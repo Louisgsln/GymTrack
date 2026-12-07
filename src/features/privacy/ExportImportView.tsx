@@ -1,0 +1,500 @@
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { tPrivacy, type PrivacyMessageKey } from '../../i18n/privacy';
+import type { ImportRowError } from '../../services/dataImport';
+import { radius } from '../../theme/radius';
+import { spacing } from '../../theme/spacing';
+import { typography } from '../../theme/typography';
+import { useTheme } from '../../theme/useTheme';
+import { DomainError } from '../../utils/errors';
+
+export type ImportFormat = 'NUTRITION_CSV' | 'WORKOUT_CSV' | 'GYMTRACK_JSON';
+
+export interface ImportPreviewSummary {
+  validCount: number;
+  errorRows: ImportRowError[];
+}
+
+export interface ExportImportViewProps {
+  locale: 'fr' | 'en';
+  defaultStartDate?: string;
+  defaultEndDate?: string;
+  isSubmitting?: boolean;
+  onExportJson(options: {
+    includeSensitiveHealth: boolean;
+    includePrivateNotes: boolean;
+  }): Promise<string | void> | string | void;
+  onExportDiaryCsv(): Promise<string | void> | string | void;
+  onExportWorkoutsCsv(): Promise<string | void> | string | void;
+  onGenerateReportHtml(options: {
+    startDate: string;
+    endDate: string;
+    locale: 'fr' | 'en';
+  }): Promise<string | void> | string | void;
+  onPreviewImport(input: {
+    format: ImportFormat;
+    rawText: string;
+  }): Promise<ImportPreviewSummary> | ImportPreviewSummary;
+  onConfirmImport(input: {
+    format: ImportFormat;
+    rawText: string;
+  }):
+    | Promise<{ importedCount: number } | void>
+    | { importedCount: number }
+    | void;
+}
+
+const IMPORT_FORMATS: readonly ImportFormat[] = [
+  'NUTRITION_CSV',
+  'WORKOUT_CSV',
+  'GYMTRACK_JSON',
+] as const;
+
+const FORMAT_LABEL_KEY: Record<ImportFormat, PrivacyMessageKey> = {
+  NUTRITION_CSV: 'privacy.import.format.NUTRITION_CSV',
+  WORKOUT_CSV: 'privacy.import.format.WORKOUT_CSV',
+  GYMTRACK_JSON: 'privacy.import.format.GYMTRACK_JSON',
+};
+
+export function ExportImportView({
+  locale,
+  defaultStartDate = '2026-08-06',
+  defaultEndDate = '2026-09-05',
+  isSubmitting = false,
+  onExportJson,
+  onExportDiaryCsv,
+  onExportWorkoutsCsv,
+  onGenerateReportHtml,
+  onPreviewImport,
+  onConfirmImport,
+}: ExportImportViewProps) {
+  const theme = useTheme();
+  const t = (
+    key: PrivacyMessageKey,
+    params?: Record<string, string | number>,
+  ) => tPrivacy(locale, key, params);
+
+  // Explicit opt-in checkboxes MUST default OFF (§182)
+  const [includeSensitiveHealth, setIncludeSensitiveHealth] = useState(false);
+  const [includePrivateNotes, setIncludePrivateNotes] = useState(false);
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const [startDate, setStartDate] = useState(defaultStartDate);
+  const [endDate, setEndDate] = useState(defaultEndDate);
+  const [reportHtmlPreview, setReportHtmlPreview] = useState<string | null>(
+    null,
+  );
+  const [reportError, setReportError] = useState<string | null>(null);
+
+  const [importFormat, setImportFormat] =
+    useState<ImportFormat>('NUTRITION_CSV');
+  const [importText, setImportText] = useState('');
+  const [importPreview, setImportPreview] =
+    useState<ImportPreviewSummary | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importSuccess, setImportSuccess] = useState<string | null>(null);
+  const [busyLocal, setBusyLocal] = useState(false);
+
+  const busy = isSubmitting || busyLocal;
+
+  const runExport = async (
+    formatLabel: string,
+    work: () => Promise<string | void> | string | void,
+  ) => {
+    if (busy) return;
+    setExportError(null);
+    setExportStatus(null);
+    setBusyLocal(true);
+    try {
+      const output = await work();
+      const chars = typeof output === 'string' ? output.length : 0;
+      setExportStatus(
+        t('privacy.export.ready', { format: formatLabel, chars }),
+      );
+    } catch {
+      setExportError(t('privacy.export.error'));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleGenerateReport = async () => {
+    if (busy) return;
+    setReportError(null);
+    setBusyLocal(true);
+    try {
+      const html = await onGenerateReportHtml({
+        startDate: startDate.trim(),
+        endDate: endDate.trim(),
+        locale,
+      });
+      if (typeof html === 'string') {
+        setReportHtmlPreview(html);
+      }
+    } catch (err) {
+      if (err instanceof DomainError && err.code === 'INVALID_DATE_RANGE') {
+        setReportError(t('privacy.report.errorDate'));
+      } else {
+        setReportError(t('privacy.report.errorGeneric'));
+      }
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handlePreviewImport = async () => {
+    if (busy) return;
+    setImportError(null);
+    setImportSuccess(null);
+    setImportPreview(null);
+    setBusyLocal(true);
+    try {
+      const preview = await onPreviewImport({
+        format: importFormat,
+        rawText: importText,
+      });
+      setImportPreview(preview);
+    } catch {
+      setImportError(t('privacy.import.errorInvalid'));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (busy) return;
+    if (!importPreview || importPreview.validCount === 0) {
+      setImportError(t('privacy.import.errorNoValidRows'));
+      return;
+    }
+    setImportError(null);
+    setBusyLocal(true);
+    try {
+      const result = await onConfirmImport({
+        format: importFormat,
+        rawText: importText,
+      });
+      const count = result?.importedCount ?? importPreview.validCount;
+      setImportSuccess(t('privacy.import.commitSuccess', { count }));
+      setImportPreview(null);
+    } catch {
+      setImportError(t('privacy.import.errorInvalid'));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  return (
+    <View style={styles.container}>
+      <Card>
+        <Label large>{t('privacy.export.title')}</Label>
+        <Label muted>{t('privacy.export.subtitle')}</Label>
+        <View
+          style={[
+            styles.noticeBox,
+            { backgroundColor: theme.raised, borderColor: theme.border },
+          ]}
+        >
+          <Text style={{ color: theme.text, fontSize: typography.caption }}>
+            {t('privacy.export.optInNotice')}
+          </Text>
+        </View>
+
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel={t('privacy.export.includeSensitiveHealth')}
+          accessibilityState={{
+            checked: includeSensitiveHealth,
+            disabled: busy,
+          }}
+          disabled={busy}
+          onPress={() => setIncludeSensitiveHealth((prev) => !prev)}
+          style={[
+            styles.checkboxRow,
+            {
+              borderColor: includeSensitiveHealth ? theme.accent : theme.border,
+              backgroundColor: theme.background,
+            },
+          ]}
+        >
+          <Text style={{ color: theme.text, fontSize: typography.caption }}>
+            {`${includeSensitiveHealth ? '[x]' : '[ ]'} ${t('privacy.export.includeSensitiveHealth')}`}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel={t('privacy.export.includePrivateNotes')}
+          accessibilityState={{ checked: includePrivateNotes, disabled: busy }}
+          disabled={busy}
+          onPress={() => setIncludePrivateNotes((prev) => !prev)}
+          style={[
+            styles.checkboxRow,
+            {
+              borderColor: includePrivateNotes ? theme.accent : theme.border,
+              backgroundColor: theme.background,
+            },
+          ]}
+        >
+          <Text style={{ color: theme.text, fontSize: typography.caption }}>
+            {`${includePrivateNotes ? '[x]' : '[ ]'} ${t('privacy.export.includePrivateNotes')}`}
+          </Text>
+        </Pressable>
+
+        <Row>
+          <Button
+            disabled={busy}
+            title={
+              busy
+                ? t('privacy.export.working')
+                : t('privacy.export.jsonButton')
+            }
+            onPress={() => {
+              void runExport('JSON', () =>
+                onExportJson({
+                  includeSensitiveHealth,
+                  includePrivateNotes,
+                }),
+              );
+            }}
+          />
+          <Button
+            secondary
+            disabled={busy}
+            title={t('privacy.export.diaryCsvButton')}
+            onPress={() => {
+              void runExport('Diary CSV', onExportDiaryCsv);
+            }}
+          />
+          <Button
+            secondary
+            disabled={busy}
+            title={t('privacy.export.workoutsCsvButton')}
+            onPress={() => {
+              void runExport('Workouts CSV', onExportWorkoutsCsv);
+            }}
+          />
+        </Row>
+
+        {exportStatus ? (
+          <Text style={{ color: theme.accent, fontSize: typography.caption }}>
+            {exportStatus}
+          </Text>
+        ) : null}
+        {exportError ? (
+          <Text style={{ color: theme.danger, fontSize: typography.caption }}>
+            {exportError}
+          </Text>
+        ) : null}
+      </Card>
+
+      <Card>
+        <Label large>{t('privacy.report.title')}</Label>
+        <Label muted>{t('privacy.report.subtitle')}</Label>
+        <Row>
+          <Field
+            label={t('privacy.report.startDate')}
+            value={startDate}
+            onChangeText={setStartDate}
+          />
+          <Field
+            label={t('privacy.report.endDate')}
+            value={endDate}
+            onChangeText={setEndDate}
+          />
+        </Row>
+        <Button
+          disabled={busy}
+          title={
+            busy
+              ? t('privacy.report.generating')
+              : t('privacy.report.generateButton')
+          }
+          onPress={() => {
+            void handleGenerateReport();
+          }}
+        />
+        {reportError ? (
+          <Text style={{ color: theme.danger, fontSize: typography.caption }}>
+            {reportError}
+          </Text>
+        ) : null}
+        {reportHtmlPreview ? (
+          <View
+            style={[
+              styles.previewBox,
+              { borderColor: theme.accent, backgroundColor: theme.background },
+            ]}
+          >
+            <Text
+              style={{
+                color: theme.accent,
+                fontSize: typography.caption,
+                fontWeight: '700',
+              }}
+            >
+              {t('privacy.report.previewTitle')}
+            </Text>
+            <Text style={{ color: theme.muted, fontSize: typography.caption }}>
+              {reportHtmlPreview.slice(0, 240)}
+            </Text>
+          </View>
+        ) : null}
+      </Card>
+
+      <Card>
+        <Label large>{t('privacy.import.title')}</Label>
+        <Label muted>{t('privacy.import.subtitle')}</Label>
+        <Label>{t('privacy.import.formatLabel')}</Label>
+        <Row>
+          {IMPORT_FORMATS.map((fmt) => {
+            const selected = importFormat === fmt;
+            const fmtLabel = t(FORMAT_LABEL_KEY[fmt]);
+            return (
+              <Pressable
+                key={fmt}
+                accessibilityRole="button"
+                accessibilityLabel={fmtLabel}
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  setImportFormat(fmt);
+                  setImportPreview(null);
+                  setImportError(null);
+                  setImportSuccess(null);
+                }}
+                style={[
+                  styles.formatChip,
+                  {
+                    backgroundColor: selected ? theme.accent : theme.raised,
+                    borderColor: selected ? theme.accent : theme.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    color: selected ? theme.accentText : theme.text,
+                    fontSize: typography.caption,
+                    fontWeight: '600',
+                  }}
+                >
+                  {fmtLabel}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </Row>
+
+        <Field
+          label={t('privacy.import.payloadLabel')}
+          placeholder={t('privacy.import.payloadPlaceholder')}
+          value={importText}
+          onChangeText={(value) => {
+            setImportText(value);
+            setImportPreview(null);
+            setImportError(null);
+            setImportSuccess(null);
+          }}
+          multiline
+        />
+
+        <Row>
+          <Button
+            secondary
+            disabled={busy}
+            title={t('privacy.import.previewButton')}
+            onPress={() => {
+              void handlePreviewImport();
+            }}
+          />
+          {importPreview && importPreview.validCount > 0 ? (
+            <Button
+              disabled={busy}
+              title={t('privacy.import.confirmButton')}
+              onPress={() => {
+                void handleConfirmImport();
+              }}
+            />
+          ) : null}
+        </Row>
+
+        {importPreview ? (
+          <View
+            style={[
+              styles.previewBox,
+              { borderColor: theme.border, backgroundColor: theme.background },
+            ]}
+          >
+            <Text
+              style={{
+                color: theme.text,
+                fontSize: typography.body,
+                fontWeight: '600',
+              }}
+            >
+              {t('privacy.import.previewSummary', {
+                valid: importPreview.validCount,
+                errors: importPreview.errorRows.length,
+              })}
+            </Text>
+            {importPreview.errorRows.slice(0, 5).map((err) => (
+              <Text
+                key={`${err.rowNumber}-${err.field ?? 'row'}`}
+                style={{ color: theme.danger, fontSize: typography.caption }}
+              >
+                {t('privacy.import.rowError', {
+                  row: err.rowNumber,
+                  message: err.message,
+                })}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+
+        {importError ? (
+          <Text style={{ color: theme.danger, fontSize: typography.caption }}>
+            {importError}
+          </Text>
+        ) : null}
+        {importSuccess ? (
+          <Text style={{ color: theme.accent, fontSize: typography.caption }}>
+            {importSuccess}
+          </Text>
+        ) : null}
+      </Card>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    gap: spacing.lg,
+  },
+  noticeBox: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    padding: spacing.md,
+  },
+  checkboxRow: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    padding: spacing.md,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  formatChip: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    minHeight: 40,
+    justifyContent: 'center',
+  },
+  previewBox: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+});

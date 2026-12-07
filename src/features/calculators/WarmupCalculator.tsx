@@ -1,0 +1,250 @@
+import { useRef, useState } from 'react';
+import { Modal } from 'react-native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Button, Card, Field, Label, Page } from '../../components/ui';
+import { useServices } from '../../providers/AppProvider';
+import { useTranslation } from '../../i18n/useTranslation';
+import { usePreferences } from '../../store/preferences';
+import { DomainError, reportError } from '../../utils/errors';
+import type { WarmupPreview } from '../../services/warmupCalculator';
+import { fromKg } from '../training/calculations';
+import {
+  defaultWarmupConfiguration,
+  MAX_WARMUP_STAGES,
+  parseWarmupNumber,
+  warmupConfigurationSchema,
+  type WarmupConfiguration,
+} from './warmups';
+
+export function WarmupCalculator({
+  sourceId,
+  onClose,
+}: {
+  sourceId: string;
+  onClose(): void;
+}) {
+  const t = useTranslation();
+  const [unit] = useState(usePreferences.getState().weightUnit);
+  const { warmupCalculator } = useServices();
+  const [pending, setPending] = useState(false);
+  const busyRef = useRef(false);
+  const close = () => {
+    if (!busyRef.current) onClose();
+  };
+  const query = useQuery({
+    queryKey: ['warmupCalculator', unit],
+    queryFn: () => warmupCalculator.load(unit),
+    retry: false,
+    gcTime: 0,
+    staleTime: Infinity,
+  });
+  return (
+    <Modal visible animationType="slide" onRequestClose={close}>
+      <Page>
+        <Label large>{t('warmupCalculator')}</Label>
+        <Button title={t('warmupClose')} disabled={pending} onPress={close} />
+        {query.isPending && <Label>{t('loading')}</Label>}
+        {query.isError && (
+          <>
+            <Label>{t('warmupLoadError')}</Label>
+            <Button
+              title={t('retry')}
+              onPress={() => {
+                void query.refetch();
+              }}
+            />
+          </>
+        )}
+        {query.isSuccess && (
+          <Editor
+            initial={query.data ?? defaultWarmupConfiguration(unit)}
+            sourceId={sourceId}
+            onClose={onClose}
+            pending={pending}
+            busyRef={busyRef}
+            setPending={setPending}
+          />
+        )}
+      </Page>
+    </Modal>
+  );
+}
+function Editor({
+  initial,
+  sourceId,
+  onClose,
+  pending,
+  busyRef,
+  setPending,
+}: {
+  initial: WarmupConfiguration;
+  sourceId: string;
+  onClose(): void;
+  pending: boolean;
+  busyRef: { current: boolean };
+  setPending(value: boolean): void;
+}) {
+  const t = useTranslation();
+  const locale = usePreferences((s) => s.locale);
+  const { warmupCalculator } = useServices();
+  const client = useQueryClient();
+  const [increment, setIncrement] = useState(String(initial.increment));
+  const [stages, setStages] = useState(
+    initial.stages.map((s, id) => ({
+      id,
+      percent: String(s.percent),
+      reps: String(s.reps),
+    })),
+  );
+  const nextId = useRef(MAX_WARMUP_STAGES);
+  const [preview, setPreview] = useState<WarmupPreview | null>(null);
+  const [error, setError] = useState<
+    'warmupActionError' | 'warmupProgression' | 'warmupStale' | null
+  >(null);
+  const parsed = warmupConfigurationSchema.safeParse({
+    unit: initial.unit,
+    increment: parseWarmupNumber(increment),
+    stages: stages.map((s) => ({
+      percent: parseWarmupNumber(s.percent),
+      reps: parseWarmupNumber(s.reps),
+    })),
+  });
+  const clear = () => {
+    setPreview(null);
+    setError(null);
+  };
+  const updateStage = (
+    id: number,
+    patch: { percent?: string; reps?: string },
+  ) => {
+    clear();
+    setStages(stages.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  };
+  const number = (value: number) =>
+    new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(value);
+  const perform = async (apply: boolean) => {
+    if (busyRef.current || !parsed.success || (apply && !preview)) return;
+    busyRef.current = true;
+    setPending(true);
+    setError(null);
+    try {
+      if (apply && preview) {
+        await warmupCalculator.apply(preview.request);
+        await client.invalidateQueries();
+        onClose();
+      } else {
+        setPreview(null);
+        setPreview(await warmupCalculator.preview(sourceId, parsed.data));
+      }
+    } catch (cause) {
+      reportError('warmup-calculator', cause);
+      const stale =
+        cause instanceof DomainError &&
+        [
+          'CONFLICT',
+          'NOT_FOUND',
+          'INVALID_SET',
+          'WORKOUT_CLOSED',
+          'WARMUP_GROUPED',
+        ].includes(cause.code);
+      if (stale) setPreview(null);
+      setError(
+        stale
+          ? 'warmupStale'
+          : cause instanceof DomainError && cause.code === 'WARMUP_PROGRESSION'
+            ? 'warmupProgression'
+            : 'warmupActionError',
+      );
+    } finally {
+      busyRef.current = false;
+      setPending(false);
+    }
+  };
+  return (
+    <>
+      <Label muted>{t('warmupHelp')}</Label>
+      <Field
+        label={`${t('warmupIncrement')} (${initial.unit})`}
+        value={increment}
+        editable={!pending}
+        keyboardType="decimal-pad"
+        maxLength={12}
+        onChangeText={(value) => {
+          clear();
+          setIncrement(value);
+        }}
+      />
+      {stages.map((s, i) => (
+        <Card key={s.id}>
+          <Field
+            label={`${t('warmupPercent')} ${i + 1} (%)`}
+            value={s.percent}
+            editable={!pending}
+            keyboardType="decimal-pad"
+            maxLength={6}
+            onChangeText={(percent) => updateStage(s.id, { percent })}
+          />
+          <Field
+            label={`${t('reps')} ${i + 1}`}
+            value={s.reps}
+            editable={!pending}
+            keyboardType="number-pad"
+            maxLength={5}
+            onChangeText={(reps) => updateStage(s.id, { reps })}
+          />
+          <Button
+            title={`${t('warmupRemove')} ${i + 1}`}
+            secondary
+            disabled={pending || stages.length <= 2}
+            onPress={() => {
+              clear();
+              setStages(stages.filter((row) => row.id !== s.id));
+            }}
+          />
+        </Card>
+      ))}
+      <Button
+        title={t('warmupAdd')}
+        secondary
+        disabled={pending || stages.length >= MAX_WARMUP_STAGES}
+        onPress={() => {
+          clear();
+          setStages([
+            ...stages,
+            { id: nextId.current++, percent: '', reps: '' },
+          ]);
+        }}
+      />
+      {!parsed.success && <Label>{t('warmupValidation')}</Label>}
+      <Button
+        title={t('warmupPreview')}
+        disabled={pending || !parsed.success}
+        onPress={() => {
+          void perform(false);
+        }}
+      />
+      {pending && <Label>{t('saving')}</Label>}
+      {error && <Label>{t(error)}</Label>}
+      {preview && (
+        <Card>
+          <Label large>{t('warmupPreviewTitle')}</Label>
+          <Label>{`${t('warmupWorking')} : ${number(fromKg(preview.workingWeightKg, initial.unit))} ${initial.unit} × ${preview.workingReps} ${t('reps')}`}</Label>
+          {preview.steps.map((step, i) => (
+            <Label
+              key={i}
+            >{`${i + 1}. ${number(step.weight)} ${initial.unit} × ${step.reps} ${t('reps')} (${number(step.percent)} %)`}</Label>
+          ))}
+          <Label muted>{t('warmupApplyHelp')}</Label>
+          {preview.grouped && <Label>{t('warmupGrouped')}</Label>}
+          <Button
+            title={t('warmupApply')}
+            disabled={pending || preview.grouped}
+            onPress={() => {
+              void perform(true);
+            }}
+          />
+        </Card>
+      )}
+    </>
+  );
+}

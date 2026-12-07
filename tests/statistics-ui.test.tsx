@@ -1,0 +1,407 @@
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import {
+  QueryClientProvider,
+  onlineManager,
+  type QueryClient,
+} from '@tanstack/react-query';
+import { beforeEach, afterEach, it, expect, vi } from 'vitest';
+import History from '../app/history';
+import { WeeklyChart } from '../src/features/statistics/WeeklyChart';
+import { setup, exerciseInput } from './helpers/database';
+import { createLocalQueryClient } from '../src/providers/localQueryClient';
+import { usePreferences } from '../src/store/preferences';
+import { fr, en } from '../src/i18n/messages';
+import { Card } from '../src/components/ui';
+import { ExercisePicker } from '../src/features/training/ExercisePicker';
+
+it('creates an exercise with validated secondary muscles, deduplicates its primary and clears the optional draft', async () => {
+  await act(async () => {
+    root = create(
+      <QueryClientProvider client={client}>
+        <ExercisePicker
+          exercises={[]}
+          training={services.training}
+          onAddMany={async () => {}}
+          pending={false}
+          run={async (action) => {
+            await action();
+            return true;
+          }}
+        />
+      </QueryClientProvider>,
+    );
+  });
+  const input = (label: string) =>
+    nodes('TextInput').find((n) => n.props.accessibilityLabel === label)!;
+  for (const [label, value] of [
+    [fr.exerciseName, 'New exercise'],
+    [fr.muscle, ' Chest '],
+    [fr.equipment, 'Barbell'],
+    [fr.secondaryMuscles, 'x'.repeat(81)],
+  ])
+    await act(async () => input(label!).props.onChangeText(value));
+  expect(button(fr.createExercise).props.disabled).toBe(true);
+  expect(await services.repo.list('exercises')).toEqual([]);
+  await act(async () =>
+    input(fr.secondaryMuscles).props.onChangeText(
+      'triceps, TRICEPS ; chest\n Épaules ; ',
+    ),
+  );
+  await tap(fr.createExercise);
+  const exercises = await services.repo.list('exercises');
+  await tap(fr.closeExerciseDetails);
+  expect(exercises).toHaveLength(1);
+  expect(exercises[0]!.secondaryMuscles).toEqual(['triceps', 'épaules']);
+  expect(input(fr.secondaryMuscles).props.value).toBe('');
+  expect(
+    await services.db.all(
+      "SELECT * FROM sync_queue WHERE entity_type='exercises'",
+    ),
+  ).toHaveLength(1);
+  await act(async () =>
+    input(fr.exerciseName).props.onChangeText('No secondary'),
+  );
+  await tap(fr.createExercise);
+  expect(
+    (await services.repo.list('exercises')).find(
+      (e) => e.name === 'No secondary',
+    )!.secondaryMuscles,
+  ).toEqual([]);
+});
+
+const muscleCards = () =>
+  root!.root.findAllByType(Card).map((card) =>
+    card
+      .findAll((n) => String(n.type) === 'Text')
+      .map((n) => n.children.join(''))
+      .join('\n'),
+  );
+const muscleCard = (name: string) => {
+  const label =
+    name === 'chest'
+      ? usePreferences.getState().locale === 'fr'
+        ? 'Pectoraux'
+        : 'Chest'
+      : name === 'triceps'
+        ? 'Triceps'
+        : name;
+  return muscleCards().find((value) => value.split('\n')[0] === label)!;
+};
+it('shows primary/secondary/combined muscle work and partial volume offline without changing data', async () => {
+  const press = await services.training.createExercise(exerciseInput);
+  const bodyweight = await services.training.createExercise({
+    ...exerciseInput,
+    name: 'Extension',
+    primaryMuscle: 'triceps',
+    secondaryMuscles: ['chest', ' Chest ', 'triceps'],
+    trackingType: 'BODYWEIGHT_REPS',
+  });
+  await session('2026-09-02', press.id);
+  await session('2026-09-03', bodyweight.id);
+  const queue = await services.db.all('SELECT * FROM sync_queue');
+  await mount();
+  await tap(fr.muscleStatistics);
+  expect(muscleCard('chest')).toContain(`${fr.muscleVolume} : 600 kg·rep`);
+  expect(muscleCard('triceps')).toContain(`${fr.muscleVolume} : —`);
+  await tap(fr.muscleSecondary);
+  expect(muscleCard('chest')).toContain(`${fr.muscleVolume} : —`);
+  expect(muscleCard('triceps')).toContain(`${fr.muscleVolume} : 600 kg·rep`);
+  await tap(fr.muscleCombined);
+  expect(muscleCard('chest')).toContain(`${fr.muscleSets} : 2`);
+  expect(muscleCard('chest')).toContain(`${fr.muscleVolumeCoverage} : 1/2`);
+  expect(muscleCard('chest')).toContain(`${fr.muscleFrequency} : 2`);
+  await act(async () =>
+    usePreferences.setState({ locale: 'en', weightUnit: 'lb' }),
+  );
+  expect(muscleCard('chest')).toContain(`${en.muscleVolume} : 1,322.77 lb·rep`);
+  expect(text()).toContain(en.muscleSecondaryRules);
+  expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
+});
+it('applies all muscle periods, preserves role selection and searches normalized muscle names', async () => {
+  const exercise = await services.training.createExercise(exerciseInput);
+  for (const day of ['2025-09-09', '2026-06-09', '2026-08-10', '2026-09-08'])
+    await session(day, exercise.id);
+  await mount();
+  await tap(fr.muscleStatistics);
+  await tap(fr.muscleSecondary);
+  for (const [period, count] of [
+    ['7D', 1],
+    ['30D', 2],
+    ['3M', 3],
+    ['1Y', 4],
+  ] as const) {
+    await tap(period);
+    expect(button(period).props.accessibilityState.selected).toBe(true);
+    expect(button(fr.muscleSecondary).props.accessibilityState.selected).toBe(
+      true,
+    );
+    expect(muscleCard('triceps')).toContain(`${fr.muscleSets} : ${count}`);
+  }
+  const search = nodes('TextInput').find(
+    (n) => n.props.accessibilityLabel === fr.muscleSearch,
+  )!;
+  await act(async () => search.props.onChangeText(' TRICEPS '));
+  expect(muscleCards()).toHaveLength(1);
+  await act(async () => search.props.onChangeText('absent'));
+  expect(text()).toContain(fr.muscleEmpty);
+});
+it('paginates muscle lists and clamps the page after data corrections', async () => {
+  const exercise = await services.training.createExercise({
+    ...exerciseInput,
+    secondaryMuscles: Array.from(
+      { length: 25 },
+      (_, i) => `muscle ${String(i).padStart(2, '0')}`,
+    ),
+  });
+  await session('2026-09-08', exercise.id);
+  await mount();
+  await tap(fr.muscleStatistics);
+  await tap(fr.muscleSecondary);
+  expect(muscleCards()).toHaveLength(12);
+  await tap(fr.muscleNext);
+  expect(muscleCards()).toHaveLength(12);
+  await tap(fr.muscleNext);
+  expect(muscleCards()).toHaveLength(1);
+  expect(button(fr.muscleNext).props.disabled).toBe(true);
+  await services.db.run(
+    "UPDATE exercises SET payload=json_set(payload,'$.secondaryMuscles',json('[]')) WHERE id=?",
+    [exercise.id],
+  );
+  await tap(fr.statsRefresh);
+  expect(text()).toContain(fr.muscleEmpty);
+  expect(button(fr.musclePrevious).props.disabled).toBe(true);
+  await tap(fr.musclePrimary);
+  expect(muscleCard('chest')).toBeDefined();
+});
+it('recovers muscle reads, labels stale results and updates civil periods on foreground without losing sessions', async () => {
+  client.setDefaultOptions({
+    queries: { ...client.getDefaultOptions().queries, retry: false },
+  });
+  const exercise = await services.training.createExercise(exerciseInput);
+  await session('2026-09-05', exercise.id);
+  const queue = await services.db.all('SELECT * FROM sync_queue');
+  const reader = vi
+    .spyOn(services.training, 'state')
+    .mockRejectedValueOnce(new Error('SQLITE_BUSY'));
+  await mount();
+  await tap(fr.muscleStatistics);
+  expect(text()).toContain(fr.statsReadFailed);
+  await tap(fr.retry);
+  expect(muscleCard('chest')).toBeDefined();
+  reader.mockRejectedValueOnce(new Error('SQLITE_BUSY'));
+  await tap(fr.statsRefresh);
+  expect(text()).toContain(fr.statsReadFailed);
+  expect(muscleCard('chest')).toBeDefined();
+  await tap(fr.retry);
+  vi.setSystemTime(new Date(2026, 8, 15, 18));
+  await act(async () => native.subscribe.mock.calls.at(-1)![1]('active'));
+  expect(text()).toContain(fr.muscleEmpty);
+  await tap('30D');
+  expect(muscleCard('chest')).toBeDefined();
+  expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
+  await tap(fr.history);
+  expect(native.remove).toHaveBeenCalled();
+});
+
+let services: Awaited<ReturnType<typeof setup>>;
+let root: ReactTestRenderer | undefined;
+let client: QueryClient;
+const native = vi.hoisted(() => ({ subscribe: vi.fn(), remove: vi.fn() }));
+vi.mock('../src/providers/AppProvider', () => ({
+  useServices: () => services,
+}));
+vi.mock('../src/features/media/MediaViewer', () => ({
+  MediaViewer: () => null,
+}));
+vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
+vi.mock('react-native', () => ({
+  Text: 'Text',
+  View: 'View',
+  ScrollView: 'ScrollView',
+  TextInput: 'TextInput',
+  Modal: 'Modal',
+  Pressable: 'Pressable',
+  StyleSheet: { create: (v: unknown) => v },
+  useColorScheme: () => 'dark',
+  Alert: { alert: vi.fn() },
+  Share: { share: vi.fn() },
+  AppState: { addEventListener: native.subscribe },
+}));
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: 'SafeAreaView',
+}));
+beforeEach(async () => {
+  (
+    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 8, 8, 18));
+  services = await setup();
+  client = createLocalQueryClient();
+  usePreferences.setState({ locale: 'fr', weightUnit: 'kg' });
+  onlineManager.setOnline(false);
+  native.subscribe.mockReset();
+  native.remove.mockReset();
+  native.subscribe.mockReturnValue({ remove: native.remove });
+});
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  root = undefined;
+  client.clear();
+  services.close();
+  onlineManager.setOnline(true);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+async function settle() {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+}
+async function mount() {
+  await act(async () => {
+    root = create(
+      <QueryClientProvider client={client}>
+        <History />
+      </QueryClientProvider>,
+    );
+  });
+  await settle();
+  await tap(fr.workoutStatistics);
+}
+const nodes = (type: string) =>
+  root!.root.findAll((n) => String(n.type) === type);
+const button = (label: string, index = 0) =>
+  nodes('Pressable').filter((n) => n.props.accessibilityLabel === label)[
+    index
+  ]!;
+async function tap(label: string, index = 0) {
+  expect(button(label, index)?.props.disabled).not.toBe(true);
+  await act(async () => button(label, index).props.onPress());
+  await settle();
+}
+const text = () =>
+  nodes('Text')
+    .map((n) => n.children.join(''))
+    .join('\n');
+async function session(day: string, exerciseId: string, weightKg = 60) {
+  services.clock.value = `${day}T12:00:00.000Z`;
+  const workout = await services.training.start('Statistics fixture');
+  const item = await services.training.addExercise(workout.id, exerciseId);
+  const set = (await services.training.state()).sets.find(
+    (s) => s.workoutExerciseId === item.id,
+  )!;
+  await services.training.updateSet(set.id, { weightKg, reps: 10 });
+  await services.training.completeSet(set.id, true);
+  services.clock.value = `${day}T13:00:00.000Z`;
+  await services.training.finish(workout.id);
+  return { workout, set };
+}
+it('navigates all graph periods offline, shows exact values, converts units/language and writes no data', async () => {
+  const exercise = await services.training.createExercise(exerciseInput);
+  await session('2026-09-01', exercise.id);
+  const queue = await services.db.all('SELECT * FROM sync_queue');
+  await mount();
+  expect(text()).toContain(`${fr.volume} : 600 kg·rep`);
+  expect(text()).toContain(`${fr.statsEstimated1RM} : 80 kg`);
+  expect(text()).toContain(`${fr.statsTrainingTime} : 60 min`);
+  for (const period of ['3M', '6M', '1Y', 'ALL', '1M']) {
+    await tap(period);
+    expect(button(period).props.accessibilityState.selected).toBe(true);
+  }
+  await tap(fr.volume);
+  expect(
+    root!.root
+      .findAllByType(WeeklyChart)[0]!
+      .props.points.some((p: { value: number }) => p.value === 600),
+  ).toBe(true);
+  await act(async () =>
+    usePreferences.setState({ locale: 'en', weightUnit: 'lb' }),
+  );
+  expect(text()).toContain(`${en.statsEstimated1RM} : 176.37 lb`);
+  expect(text()).toContain(`${en.volume} : 1,322.77 lb·rep`);
+  expect(text()).toContain(en.statsWeeklyChart);
+  expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
+});
+it('keeps exercise selection by identity, distinguishes unsupported metrics and filters the picker', async () => {
+  const first = await services.training.createExercise(exerciseInput);
+  const second = await services.training.createExercise({
+    ...exerciseInput,
+    name: 'Tractions',
+    trackingType: 'BODYWEIGHT_REPS',
+  });
+  await session('2026-09-01', first.id);
+  await session('2026-09-02', second.id);
+  await mount();
+  await tap('Tractions · Barre');
+  expect(text()).toContain(`${fr.statsMaxWeight} : —`);
+  expect(text()).toContain(`${fr.statsReps} : 10`);
+  await tap(fr.statsMaxWeight);
+  const chart = root!.root.findAllByType(WeeklyChart)[1]!;
+  expect(
+    chart.props.points.every((p: { value: number | null }) => p.value === null),
+  ).toBe(true);
+  const search = nodes('TextInput').find(
+    (n) => n.props.accessibilityLabel === fr.statsFindExercise,
+  )!;
+  await act(async () => search.props.onChangeText('introuvable'));
+  expect(text()).toContain(fr.statsNoMatch);
+  expect(root!.root.findAllByType(WeeklyChart)[1]!.props.title).toContain(
+    'Tractions',
+  );
+  await act(async () => search.props.onChangeText('test'));
+  await tap('Test press · Barre');
+  expect(text()).toContain(`${fr.statsMaxWeight} : 60 kg`);
+});
+it('offers retry on SQLite errors, refreshes corrected data and recomputes the streak on foreground', async () => {
+  client.setDefaultOptions({
+    queries: { ...client.getDefaultOptions().queries, retry: false },
+  });
+  const exercise = await services.training.createExercise(exerciseInput);
+  const { set } = await session('2026-09-01', exercise.id);
+  const state = vi
+    .spyOn(services.training, 'state')
+    .mockRejectedValueOnce(new Error('READ_FAILED'));
+  await mount();
+  expect(text()).toContain(fr.statsReadFailed);
+  await tap(fr.retry);
+  expect(text()).toContain(`${fr.volume} : 600 kg·rep`);
+  await services.db.run(
+    "UPDATE workout_sets SET payload=json_set(payload,'$.completedAt',null) WHERE id=?",
+    [set.id],
+  );
+  await tap(fr.statsRefresh);
+  expect(text()).toContain(`${fr.volume} : 0 kg·rep`);
+  expect(text()).toContain(fr.statsNoExercises);
+  expect(text()).toContain(`${fr.statsCurrentStreak} : 1`);
+  vi.setSystemTime(new Date(2026, 8, 14, 18));
+  await act(async () => native.subscribe.mock.calls[0]![1]('active'));
+  expect(text()).toContain(`${fr.statsCurrentStreak} : 0`);
+  expect(state).toHaveBeenCalled();
+  await tap(fr.history);
+  expect(native.remove).toHaveBeenCalled();
+});
+it('renders explicit empty states and paginates long graphs without changing their scale', async () => {
+  await mount();
+  expect(text()).toContain(fr.statsEmpty);
+  expect(text()).toContain(fr.statsNoExercises);
+  await tap('1Y');
+  const firstChart = root!.root.findAllByType(WeeklyChart)[0]!;
+  expect(firstChart.props.points.length).toBeGreaterThan(50);
+  const labels = () =>
+    nodes('View')
+      .filter((n) => n.props.accessible && n.props.accessibilityLabel)
+      .map((n) => n.props.accessibilityLabel as string);
+  expect(labels()).toHaveLength(12);
+  const latest = labels();
+  await tap(fr.statsOlderWeeks);
+  expect(labels()).toHaveLength(12);
+  expect(labels()).not.toEqual(latest);
+  await tap(fr.statsNewerWeeks);
+  expect(labels()).toEqual(latest);
+  expect(button(fr.statsNewerWeeks).props.disabled).toBe(true);
+  await tap('ALL');
+  expect(labels()).toHaveLength(1);
+  expect(button(fr.statsOlderWeeks).props.disabled).toBe(true);
+});

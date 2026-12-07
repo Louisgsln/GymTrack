@@ -1,0 +1,265 @@
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GoalSettings } from '../src/features/nutrition/GoalSettings';
+import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
+import {
+  nutritionGoalsEn,
+  nutritionGoalsFr,
+  tNutritionGoals,
+} from '../src/i18n/nutritionGoals';
+
+vi.mock('react-native', () => ({
+  Text: 'Text',
+  View: 'View',
+  ScrollView: 'ScrollView',
+  TextInput: 'TextInput',
+  Pressable: 'Pressable',
+  Modal: 'Modal',
+  StyleSheet: { create: (v: unknown) => v },
+  useColorScheme: () => 'dark',
+}));
+
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: 'SafeAreaView',
+}));
+
+let root: ReactTestRenderer | undefined;
+
+beforeEach(() => {
+  (
+    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+afterEach(async () => {
+  if (root) {
+    await act(async () => {
+      root!.unmount();
+    });
+  }
+  root = undefined;
+  vi.restoreAllMocks();
+});
+
+async function mount(element: React.ReactElement) {
+  await act(async () => {
+    root = create(element);
+  });
+}
+
+const nodes = (type: string) =>
+  root!.root.findAll((n) => String(n.type) === type);
+
+const findButton = (label: string) =>
+  nodes('Pressable').find((n) => n.props.accessibilityLabel === label);
+
+const findField = (label: string) =>
+  nodes('TextInput').find((n) => n.props.accessibilityLabel === label);
+
+const allText = () =>
+  nodes('Text')
+    .map((n) => n.children.join(''))
+    .join('\n');
+
+async function tap(label: string) {
+  const btn = findButton(label);
+  expect(btn, `Missing button "${label}"`).toBeDefined();
+  expect(btn!.props.disabled).not.toBe(true);
+  await act(async () => {
+    await btn!.props.onPress();
+  });
+}
+
+async function typeText(label: string, value: string) {
+  const input = findField(label);
+  expect(input, `Missing input "${label}"`).toBeDefined();
+  await act(async () => {
+    input!.props.onChangeText(value);
+  });
+}
+
+describe('nutritionGoals i18n parity & zero collisions', () => {
+  it('has 100% identical FR/EN keys, uses nutritionGoals.* prefix, is integrated into messages.ts, and interpolates params', () => {
+    const frKeys = Object.keys(
+      nutritionGoalsFr,
+    ).sort() as (keyof typeof nutritionGoalsFr)[];
+    const enKeys = Object.keys(nutritionGoalsEn).sort();
+    expect(frKeys).toEqual(enKeys);
+    expect(frKeys.length).toBeGreaterThan(40);
+
+    for (const key of frKeys) {
+      expect(key.startsWith('nutritionGoals.')).toBe(true);
+      expect(baseFr[key]).toBe(nutritionGoalsFr[key]);
+      expect(baseEn[key]).toBe(nutritionGoalsEn[key]);
+    }
+
+    expect(
+      tNutritionGoals('fr', 'nutritionGoals.percentageSum', { sum: 100 }),
+    ).toContain('100%');
+    expect(
+      tNutritionGoals('en', 'nutritionGoals.previewTdee', { tdee: 2759 }),
+    ).toBe('Estimated TDEE: 2759 kcal');
+  });
+});
+
+describe('GoalSettings UI', () => {
+  it('validates percentage sum live (must equal 100%), blocks invalid save, and saves valid percentage goal', async () => {
+    const onSave = vi.fn();
+
+    await mount(<GoalSettings locale="en" onSave={onSave} />);
+
+    // Switch to PERCENTAGE mode
+    await tap(nutritionGoalsEn['nutritionGoals.mode.PERCENTAGE']);
+    await typeText(nutritionGoalsEn['nutritionGoals.targetCalories'], '2000');
+    await typeText(nutritionGoalsEn['nutritionGoals.proteinPct'], '40');
+    await typeText(nutritionGoalsEn['nutritionGoals.carbsPct'], '40');
+    await typeText(nutritionGoalsEn['nutritionGoals.fatPct'], '10');
+
+    // Live sum is 90% -> validation alert visible, save blocked
+    expect(allText()).toContain('90%');
+    expect(allText()).toContain(
+      nutritionGoalsEn['nutritionGoals.validationPercentagesSum'],
+    );
+    await tap(nutritionGoalsEn['nutritionGoals.save']);
+    expect(onSave).not.toHaveBeenCalled();
+
+    // Fix fatPct to 20% -> sum 100%, live grams preview visible
+    await typeText(nutritionGoalsEn['nutritionGoals.fatPct'], '20');
+    expect(allText()).toContain('100%');
+    expect(allText()).toContain('200 g P');
+
+    await tap(nutritionGoalsEn['nutritionGoals.save']);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: 'PERCENTAGE',
+        targetCalories: 2000,
+        proteinPct: 40,
+        carbsPct: 40,
+        fatPct: 20,
+        proteinG: 200,
+        carbsG: 200,
+        fatG: 44.44,
+      }),
+    );
+  });
+
+  it('shows Mifflin-St Jeor calculator with visible non-medical disclaimer, previews TDEE, and applies recommended calories', async () => {
+    const onSave = vi.fn();
+
+    await mount(<GoalSettings locale="fr" onSave={onSave} />);
+
+    // Open calculator panel
+    await tap(nutritionGoalsFr['nutritionGoals.calculatorToggleShow']);
+
+    // Visible non-medical disclaimer
+    expect(allText()).toContain(
+      nutritionGoalsFr['nutritionGoals.disclaimerNonMedical'],
+    );
+
+    // Configure Male, 30yo, 180cm, 80kg, Moderate (1.55), Cut 0.5 kg/wk
+    await tap(nutritionGoalsFr['nutritionGoals.sex.MALE']);
+    await typeText(nutritionGoalsFr['nutritionGoals.ageYears'], '30');
+    await typeText(nutritionGoalsFr['nutritionGoals.heightCm'], '180');
+    await typeText(nutritionGoalsFr['nutritionGoals.weightKg'], '80');
+    await tap(nutritionGoalsFr['nutritionGoals.activity.moderate']);
+    await tap(nutritionGoalsFr['nutritionGoals.goalType.CUT']);
+    await typeText(nutritionGoalsFr['nutritionGoals.weeklyRateKg'], '0.5');
+
+    // BMR = 1780, TDEE = 2759, Cut = 2209
+    expect(allText()).toContain('1780');
+    expect(allText()).toContain('2759');
+    expect(allText()).toContain('2209');
+
+    // Apply recommended calories to main target field
+    await tap(nutritionGoalsFr['nutritionGoals.applyRecommended']);
+    expect(
+      findField(nutritionGoalsFr['nutritionGoals.targetCalories'])?.props.value,
+    ).toBe('2209');
+
+    // Configure Training/Rest deltas, Exercise calories PERCENTAGE, Net Carbs US, Dashboard HEART
+    await typeText(
+      nutritionGoalsFr['nutritionGoals.trainingDayCaloriesDelta'],
+      '250',
+    );
+    await typeText(
+      nutritionGoalsFr['nutritionGoals.trainingDayCarbsDeltaG'],
+      '50',
+    );
+    await typeText(
+      nutritionGoalsFr['nutritionGoals.restDayCaloriesDelta'],
+      '-150',
+    );
+    await tap(nutritionGoalsFr['nutritionGoals.exerciseMode.PERCENTAGE']);
+    await typeText(
+      nutritionGoalsFr['nutritionGoals.exerciseCaloriePercent'],
+      '50',
+    );
+    await tap(nutritionGoalsFr['nutritionGoals.carbDisplayMode.NET_CARBS']);
+    await tap(nutritionGoalsFr['nutritionGoals.netCarbsRegion.US']);
+    expect(allText()).toContain(
+      nutritionGoalsFr['nutritionGoals.netCarbsExplain.US'],
+    );
+    await tap(nutritionGoalsFr['nutritionGoals.dashboardMode.HEART']);
+
+    await tap(nutritionGoalsFr['nutritionGoals.save']);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetCalories: 2209,
+        trainingDayCaloriesDelta: 250,
+        trainingDayCarbsDeltaG: 50,
+        restDayCaloriesDelta: -150,
+        exerciseCalorieMode: 'PERCENTAGE',
+        exerciseCaloriePercent: 50,
+        carbDisplayMode: 'NET_CARBS',
+        netCarbsRegion: 'US',
+        dashboardMode: 'HEART',
+        energyProfile: expect.objectContaining({
+          sex: 'MALE',
+          ageYears: 30,
+          heightCm: 180,
+          weightKg: 80,
+          activityFactor: 1.55,
+          goalType: 'CUT',
+          weeklyRateKg: 0.5,
+        }),
+      }),
+    );
+  });
+
+  it('guards double taps while saving and shows localized error banner on save failure', async () => {
+    let rejectSave!: (err: Error) => void;
+    const gate = new Promise<void>((_, reject) => {
+      rejectSave = reject;
+    });
+    const onSave = vi.fn().mockImplementationOnce(() => gate);
+
+    await mount(<GoalSettings locale="en" onSave={onSave} />);
+
+    const saveBtn = findButton(nutritionGoalsEn['nutritionGoals.save'])!;
+    await act(async () => {
+      void saveBtn.props.onPress();
+      void saveBtn.props.onPress();
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(
+      findButton(nutritionGoalsEn['nutritionGoals.saving'])?.props.disabled,
+    ).toBe(true);
+
+    await act(async () => {
+      rejectSave(new Error('DB_ERROR'));
+      try {
+        await gate;
+      } catch {
+        // handled by GoalSettings
+      }
+    });
+
+    expect(allText()).toContain(
+      nutritionGoalsEn['nutritionGoals.errorGeneric'],
+    );
+  });
+});

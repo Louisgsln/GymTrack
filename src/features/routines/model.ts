@@ -48,7 +48,9 @@ const legacyRoutineSchema = z
       .array(
         z
           .object({
-            definition: exerciseDefinitionSchema,
+            definition: exerciseDefinitionSchema
+              .omit({ aliases: true, source: true })
+              .strict(),
             notes: z.string().max(5000),
             restSeconds: z.number().int().min(0).max(3600),
             sets: z.array(setTargetsSchema.strict()).max(200),
@@ -63,7 +65,19 @@ export const sharedRoutineSchema = z
     legacyRoutineSchema,
     legacyRoutineSchema
       .extend({
-        version: z.literal(2),
+        version: z.union([z.literal(2), z.literal(3)]),
+        exercises: z
+          .array(
+            z
+              .object({
+                definition: exerciseDefinitionSchema,
+                notes: z.string().max(5000),
+                restSeconds: z.number().int().min(0).max(3600),
+                sets: z.array(setTargetsSchema.strict()).max(200),
+              })
+              .strict(),
+          )
+          .max(200),
         groups: z
           .array(
             z
@@ -81,6 +95,14 @@ export const sharedRoutineSchema = z
       .strict(),
   ])
   .superRefine((source, ctx) => {
+    if (
+      source.version === 2 &&
+      source.exercises.some(
+        ({ definition }) =>
+          definition.aliases !== undefined || definition.source !== undefined,
+      )
+    )
+      ctx.addIssue({ code: 'custom', message: 'METADATA_REQUIRES_VERSION_3' });
     if (!('groups' in source)) return;
     const seen = new Set<number>();
     for (const group of source.groups) {
@@ -114,7 +136,7 @@ export function serializeRoutine(detail: RoutineDetail): string {
   const result = JSON.stringify(
     sharedRoutineSchema.parse({
       format: 'gymtrack.routine',
-      version: 2,
+      version: 3,
       groups: detail.groups.map((group) => ({
         restSeconds: group.restSeconds,
         members: detail.exercises.flatMap(({ item }, index) =>

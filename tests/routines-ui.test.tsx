@@ -15,6 +15,9 @@ import { usePreferences } from '../src/store/preferences';
 import { fr } from '../src/i18n/messages';
 import { circuitSequence } from '../src/features/training/supersets';
 let services: Awaited<ReturnType<typeof setup>>;
+vi.mock('../src/features/media/MediaViewer', () => ({
+  MediaViewer: () => null,
+}));
 let root: ReactTestRenderer;
 let client: QueryClient;
 it('composes and reorders a program offline, starts its routine, then duplicates and safely deletes the program', async () => {
@@ -329,10 +332,12 @@ vi.mock('../src/providers/AppProvider', () => ({
 vi.mock('expo-router', () => ({ router: { navigate: native.navigate } }));
 // Only the OS host boundary is replaced. UI, hooks, services, repositories and SQLite are real.
 vi.mock('react-native', () => ({
+  AppState: { addEventListener: () => ({ remove: () => {} }) },
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
+  Modal: 'Modal',
   Pressable: 'Pressable',
   StyleSheet: { create: (value: unknown) => value },
   useColorScheme: () => 'dark',
@@ -540,13 +545,7 @@ it('shows previous performance offline in kg/lb and updates records through comp
   expect(text()).not.toContain(fr.provisionalRecords);
   await tap(fr.complete);
   await tap(fr.finish);
-  const confirmation = native.alert.mock.calls.at(-1)![2] as {
-    text: string;
-    onPress?: () => void;
-  }[];
-  await act(async () =>
-    confirmation.find((b) => b.text === fr.finish)?.onPress?.(),
-  );
+  await tap(fr.summarySave);
   await settle();
   expect((await services.training.state()).active).toBeNull();
   await act(async () => root.unmount());

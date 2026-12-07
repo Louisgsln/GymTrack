@@ -1,5 +1,13 @@
 # Calculs Training
 
+Lot 18 : RPE et RIR restent deux mesures indépendantes, sans conversion automatique. OFF masque leur saisie et leur affichage dans le précédent sans effacer les valeurs enregistrées. Les huit types de séries conservent les règles de volume existantes ; les types avancés ne déclenchent pas de calcul ou de protocole implicite. Voir [SET_ENTRY.md](SET_ENTRY.md).
+
+Lot 14 : le bilan et le détail d’historique utilisent `workoutSummary` pour les comptes, la durée figée et les muscles dédupliqués. Le volume reste limité aux séries WEIGHT_REPS de travail validées, avec couverture partielle annoncée pour les autres types. Calories manuelles facultatives sans estimation ni ajustement nutritionnel ; voir [WORKOUT_SUMMARY.md](WORKOUT_SUMMARY.md).
+
+Lot 13 : le calculateur d’échauffement applique des pourcentages configurables à une série de travail, puis arrondit chaque charge vers le bas au pas choisi en kg ou lb. Il refuse les charges nulles ou identiques après arrondi. Les propositions acceptées deviennent des WARMUP non validées ; elles restent exclues du volume de travail et des PR après validation. Formule, limites, prévisualisation et garanties d’ajout détaillées dans [WARMUP_CALCULATOR.md](WARMUP_CALCULATOR.md).
+
+Lot 10 : le tableau de bord et les graphes statistiques réutilisent les règles de volume et d’Epley ci-dessous. Les statistiques ajoutent la charge maximale réellement enregistrée pour WEIGHT_DURATION et les répétitions ASSISTED_BODYWEIGHT sans changer les catégories de PR du lot 3. Les définitions complètes des semaines, périodes, fréquences et continuités sont dans [TRAINING_STATISTICS.md](TRAINING_STATISTICS.md).
+
 Stockage canonique kg. Une livre vaut exactement 0,45359237 kg ; conversion à l’affichage sans réarrondir la valeur stockée. Les champs acceptent virgule ou point décimal.
 
 Le volume de cette tranche poids × répétitions additionne uniquement les séries validées non supprimées, hors WARMUP. Une série dévalidée cesse immédiatement de contribuer. Le nombre de séries validées inclut les échauffements.
@@ -10,9 +18,9 @@ Le minuteur conserve `restEndsAt` en UTC. L’écran calcule `max(0, ceil((éch�
 
 Lot 4 : pour un exercice groupé, le repos appartient au groupe et commence quand toutes les séries présentes au rang du tour sont validées. Les membres sans série à ce rang sont sautés. Zéro seconde signifie aucune échéance. Le mode guidé suit le même ordre de tours que le moteur de repos. Les règles de modification et de reprise sont détaillées dans [SUPERSETS.md](SUPERSETS.md).
 
-Les types distance/durée/poids du corps sont prévus dans les schémas et validés lors de la complétion. L’interface de cette tranche crée seulement des exercices poids × répétitions. Les statistiques de volume ne doivent pas être étendues aux autres types sans définir leurs règles propres.
+Les sept types de suivi sont validés lors de la complétion et disponibles à la création manuelle depuis le lot 15. Les statistiques de volume ne doivent pas être étendues aux autres types sans définir leurs règles propres. Voir [CUSTOM_EXERCISES.md](CUSTOM_EXERCISES.md).
 
-Lot 2 : les champs des séries et des cibles de routine partagent `parseTargetInput` et affichent les mesures correspondant au type d’exercice, y compris les définitions importées avec durée/distance. La création manuelle d’exercice reste poids × répétitions. Le repos copié depuis une routine est utilisé avant le défaut de l’exercice ; les modifications ultérieures du modèle ne changent pas la séance. Les conversions de séance en modèle retirent toute information de validation/completion.
+Lot 2 : les champs des séries et des cibles de routine partagent `parseTargetInput` et affichent les mesures correspondant au type d’exercice, y compris les définitions importées avec durée/distance. Le lot 15 utilise aussi ce moteur pour tous les exercices créés manuellement. Le repos copié depuis une routine est utilisé avant le défaut de l’exercice ; les modifications ultérieures du modèle ne changent pas la séance. Les conversions de séance en modèle retirent toute information de validation/completion.
 
 ## Lot 3 — performances précédentes et records
 

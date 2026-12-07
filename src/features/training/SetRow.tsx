@@ -4,6 +4,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import type { WorkoutSet, Exercise } from '../../types/entities';
 import type { TrainingService } from '../../services/training';
 import { SetTargetFields } from './SetTargetFields';
+import { WarmupCalculator } from '../calculators/WarmupCalculator';
 export function SetRow({
   set,
   index,
@@ -23,6 +24,7 @@ export function SetRow({
 }) {
   const t = useTranslation();
   const [valid, setValid] = useState(true);
+  const [warmupOpen, setWarmupOpen] = useState(false);
   return (
     <>
       <Label>{`${t('set')} ${index + 1}`}</Label>
@@ -69,6 +71,22 @@ export function SetRow({
           }}
         />
       </Row>
+      {trackingType === 'WEIGHT_REPS' &&
+        set.type !== 'WARMUP' &&
+        !set.completedAt && (
+          <Button
+            title={t('warmupCalculator')}
+            secondary
+            disabled={pending || !valid || set.weightKg <= 0 || set.reps <= 0}
+            onPress={() => setWarmupOpen(true)}
+          />
+        )}
+      {warmupOpen && (
+        <WarmupCalculator
+          sourceId={set.id}
+          onClose={() => setWarmupOpen(false)}
+        />
+      )}
     </>
   );
 }

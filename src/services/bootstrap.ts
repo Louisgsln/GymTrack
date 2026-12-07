@@ -1,3 +1,12 @@
+import { observeDatabase } from '../database/observed';
+import { installExerciseCatalog } from './exerciseCatalog';
+import { RestTimerService } from './restTimer';
+import { RestNotifications } from './restNotifications';
+import {
+  expoRestNotifications,
+  installRestNotificationHandler,
+} from '../features/training/restNotificationsNative';
+import { usePreferences } from '../store/preferences';
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 import { randomUUID } from 'expo-crypto';
 import { z } from 'zod';
@@ -6,6 +15,14 @@ import { migrate } from '../database/migrations';
 import { EntityRepository } from '../repositories/entities';
 import { TrainingService } from './training';
 import { NutritionService } from './nutrition';
+import { createNutritionCoreServices } from './nutritionCore';
+import { createNutritionAdvancedServices } from './nutritionAdvanced';
+import { createHealthProgressServices } from './healthProgress';
+import { createAuthSyncServices } from './authSync';
+import { createPlanningPhotosServices } from './planningPhotos';
+import { createAiSmartHealthServices } from './aiSmartHealth';
+import { createSocialServices } from './social';
+import { createEcosystemPlatformServices } from './ecosystemPlatform';
 import { SettingsService } from './settings';
 import { RoutineService } from './routines';
 import { RoutineSharingService } from './routineSharing';
@@ -13,13 +30,29 @@ import { WorkoutTemplateService } from './workoutTemplates';
 import { SupersetService } from './supersets';
 import { RoutineFolderService } from './routineFolders';
 import { ProgramService } from './programs';
+import { WorkoutSharingService } from './workoutSharing';
+import { WorkoutMediaService, ExerciseMediaService } from './workoutMedia';
+import { WriteQueue } from '../database/connection';
+import {
+  expoMediaFiles,
+  expoExerciseMediaFiles,
+  expoMediaPicker,
+} from '../features/media/native';
+import {
+  expoProgressPhotoFileStore,
+  expoProgressPhotoPicker,
+} from '../features/progress/photoNative';
+import { PlateCalculatorService } from './plateCalculator';
+import { WarmupCalculatorService } from './warmupCalculator';
+import { WorkoutSummaryService } from './workoutSummary';
 
 export async function bootstrap() {
   const sqlite = await openDatabaseAsync('gymtrack.db');
   let writer: SQLiteDatabase | null = null;
   try {
     writer = await openDatabaseAsync('gymtrack.db', { useNewConnection: true });
-    const db = expoDatabase(sqlite, writer);
+    const observed = observeDatabase(expoDatabase(sqlite, writer));
+    const db = observed.db;
     await migrate(db);
     const ownerId = await db.transaction(async (tx) => {
       const stored = await tx.first<{ value: string }>(
@@ -38,17 +71,85 @@ export async function bootstrap() {
       now: () => new Date().toISOString(),
     });
     const settings = new SettingsService(db);
+    const preferences = await settings.load();
+    await installExerciseCatalog(repo);
+    const nutritionCore = createNutritionCoreServices(repo);
+    const nutritionAdvanced = createNutritionAdvancedServices(
+      repo,
+      nutritionCore.catalog,
+    );
+    const healthProgress = createHealthProgressServices(repo);
+    const authSync = createAuthSyncServices(repo);
+    await authSync.auth.initialize();
+    await nutritionCore.ensureDefaultMealSlots(preferences?.locale);
+    await healthProgress.ensureDefaultMeasurementTypes(preferences?.locale);
+    const mediaQueue = new WriteQueue();
+    const workoutMedia = new WorkoutMediaService(
+      repo,
+      expoMediaFiles,
+      expoMediaPicker,
+      mediaQueue,
+    );
+    const exerciseMedia = new ExerciseMediaService(
+      repo,
+      expoExerciseMediaFiles,
+      expoMediaPicker,
+      mediaQueue,
+    );
+    await workoutMedia.recover();
+    await exerciseMedia.recover();
+    const planningPhotos = createPlanningPhotosServices(repo, {
+      photoFileStore: expoProgressPhotoFileStore,
+      photoPicker: expoProgressPhotoPicker,
+      photoQueue: mediaQueue,
+    });
+    await planningPhotos.progressPhotos.recover();
+    const aiSmartHealth = createAiSmartHealthServices(
+      repo,
+      nutritionCore.catalog,
+    );
+    await aiSmartHealth.smartLogging.purgeExpiredTempImages();
+    const social = createSocialServices(repo);
+    const restNotifications = new RestNotifications(
+      repo,
+      expoRestNotifications,
+      () => usePreferences.getState().locale,
+    );
+    const ecosystemPlatform = createEcosystemPlatformServices(repo, {
+      restNotifications,
+    });
+    installRestNotificationHandler((id) => restNotifications.shouldPresent(id));
+    observed.subscribe(() => {
+      void restNotifications.reconcile();
+    });
+    await restNotifications.reconcile();
     return {
+      restTimer: new RestTimerService(repo),
+      restNotifications,
       training: new TrainingService(repo),
       supersets: new SupersetService(repo),
       routineFolders: new RoutineFolderService(repo),
       programs: new ProgramService(repo),
+      workoutSharing: new WorkoutSharingService(repo),
+      workoutMedia,
+      exerciseMedia,
+      plateCalculator: new PlateCalculatorService(repo),
+      warmupCalculator: new WarmupCalculatorService(repo),
+      workoutSummary: new WorkoutSummaryService(repo),
       nutrition: new NutritionService(repo),
+      nutritionCore,
+      nutritionAdvanced,
+      healthProgress,
+      authSync,
+      planningPhotos,
+      aiSmartHealth,
+      social,
+      ecosystemPlatform,
       routines: new RoutineService(repo),
       routineSharing: new RoutineSharingService(repo),
       workoutTemplates: new WorkoutTemplateService(repo),
       settings,
-      preferences: await settings.load(),
+      preferences,
     };
   } catch (error) {
     await writer?.closeAsync();

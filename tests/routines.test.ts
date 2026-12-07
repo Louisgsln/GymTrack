@@ -77,7 +77,183 @@ describe('routines on real SQLite', () => {
         { version: 3 },
         { version: 4 },
         { version: 5 },
+        { version: 6 },
+        { version: 7 },
+        { version: 8 },
+        { version: 9 },
+        { version: 10 },
+        { version: 11 },
+        { version: 12 },
+        { version: 13 },
+        { version: 14 },
+        { version: 15 },
+        { version: 16 },
+        { version: 17 },
+        { version: 18 },
       ]);
+    } finally {
+      s.close();
+    }
+  });
+  it('upgrades a v17 database to v18 by dropping AI Coach tables and stale sync rows while preserving Smart Logging and Medication', async () => {
+    const s = nodeDatabase();
+    try {
+      await s.db.exec(
+        'PRAGMA foreign_keys = ON; CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY);',
+      );
+      for (const migration of migrations.filter((m) => m.version <= 17)) {
+        await s.db.exec(migration.sql);
+        await s.db.run('INSERT INTO schema_migrations VALUES (?)', [
+          migration.version,
+        ]);
+      }
+
+      const ownerId = randomUUID();
+      const convId = randomUUID();
+      const medId = randomUUID();
+      const imgId = randomUUID();
+      const prefsId = randomUUID();
+      const now = '2026-09-06T10:00:00.000Z';
+
+      // Seed legacy AI Coach data + stale sync_queue/sync_cursors/sync_conflicts rows
+      await s.db.run(
+        'INSERT INTO ai_conversations(id, owner_id, revision, payload, updated_at) VALUES (?,?,?,?,?)',
+        [
+          convId,
+          ownerId,
+          1,
+          JSON.stringify({
+            id: convId,
+            ownerId,
+            revision: 1,
+            createdAt: now,
+            updatedAt: now,
+            title: 'Legacy Coach Chat',
+            domain: 'UNIFIED',
+            deletedAt: null,
+          }),
+          now,
+        ],
+      );
+      await s.db.run(
+        `INSERT INTO sync_queue(operation_id, owner_id, entity_type, entity_id, operation, payload, base_revision, created_at, next_attempt_at)
+         VALUES (?, ?, 'ai_conversations', ?, 'UPSERT', '{}', 0, ?, ?)`,
+        [randomUUID(), ownerId, convId, now, now],
+      );
+      await s.db.run(
+        `INSERT INTO sync_cursors(owner_id, entity_type, last_updated_at, last_id, updated_at)
+         VALUES (?, 'ai_messages', ?, ?, ?)`,
+        [ownerId, now, convId, now],
+      );
+      await s.db.run(
+        `INSERT INTO sync_conflicts(operation_id, owner_id, entity_type, entity_id, local_revision, remote_revision, local_payload, detected_at)
+         VALUES (?, ?, 'ai_generated_drafts', ?, 1, 2, '{}', ?)`,
+        [randomUUID(), ownerId, convId, now],
+      );
+      await s.db.run(
+        `INSERT INTO feature_flags_cache(owner_id, flag_key, enabled, source, updated_at)
+         VALUES (?, 'AI_COACH', 1, 'DEFAULT', ?)`,
+        [ownerId, now],
+      );
+      // Seed legacy home_preferences with coachTone
+      await s.db.run(
+        'INSERT INTO home_preferences(id, owner_id, revision, payload, updated_at) VALUES (?,?,?,?,?)',
+        [
+          prefsId,
+          ownerId,
+          1,
+          JSON.stringify({
+            id: prefsId,
+            ownerId,
+            revision: 1,
+            createdAt: now,
+            updatedAt: now,
+            cardOrder: ['TRAINING', 'NUTRITION'],
+            hiddenCards: [],
+            compactMode: false,
+            coachTone: 'CONCISE',
+            dismissedDiscoveryTips: [],
+            deletedAt: null,
+          }),
+          now,
+        ],
+      );
+      // Seed Smart Logging & Optional Medication data that MUST survive v18
+      await s.db.run(
+        `INSERT INTO temp_ai_images(id, owner_id, local_uri, mime_type, byte_size, keep_explicit, status, created_at, expires_at)
+         VALUES (?, ?, 'file:///scan.jpg', 'image/jpeg', 2048, 0, 'PENDING', ?, '2026-09-07T10:00:00.000Z')`,
+        [imgId, ownerId, now],
+      );
+      await s.db.run(
+        'INSERT INTO optional_medication_logs(id, owner_id, revision, payload, updated_at) VALUES (?,?,?,?,?)',
+        [
+          medId,
+          ownerId,
+          1,
+          JSON.stringify({
+            id: medId,
+            ownerId,
+            revision: 1,
+            createdAt: now,
+            updatedAt: now,
+            medicationName: 'Prescribed GLP-1',
+            category: 'GLP1',
+            doseValue: 0.5,
+            doseUnit: 'mg',
+            takenAt: now,
+            diaryDate: '2026-09-06',
+            visibility: 'PRIVATE',
+            deletedAt: null,
+          }),
+          now,
+        ],
+      );
+
+      // Run v18 migration (repeatable)
+      await migrate(s.db);
+      await migrate(s.db);
+
+      const tables = new Set(
+        (
+          await s.db.all<{ name: string }>(
+            "SELECT name FROM sqlite_master WHERE type = 'table'",
+          )
+        ).map((r) => r.name),
+      );
+      expect(tables.has('ai_conversations')).toBe(false);
+      expect(tables.has('ai_messages')).toBe(false);
+      expect(tables.has('ai_permissions')).toBe(false);
+      expect(tables.has('ai_generated_drafts')).toBe(false);
+      expect(tables.has('temp_ai_images')).toBe(true);
+      expect(tables.has('optional_medication_logs')).toBe(true);
+      expect(tables.has('optional_side_effect_logs')).toBe(true);
+
+      // Stale AI sync rows & flag cache rows cleaned
+      expect(await s.db.all('SELECT * FROM sync_queue')).toHaveLength(0);
+      expect(await s.db.all('SELECT * FROM sync_cursors')).toHaveLength(0);
+      expect(await s.db.all('SELECT * FROM sync_conflicts')).toHaveLength(0);
+      expect(await s.db.all('SELECT * FROM feature_flags_cache')).toHaveLength(
+        0,
+      );
+
+      // Legacy home_preferences survived with coachTone stripped
+      const migratedPrefs = await s.db.first<{ payload: string }>(
+        'SELECT payload FROM home_preferences WHERE id = ?',
+        [prefsId],
+      );
+      expect(migratedPrefs).not.toBeNull();
+      expect(JSON.parse(migratedPrefs!.payload).coachTone).toBeUndefined();
+
+      // Smart Logging & Medication data 100% preserved
+      expect(
+        await s.db.first('SELECT id FROM temp_ai_images WHERE id = ?', [imgId]),
+      ).toEqual({ id: imgId });
+      expect(
+        await s.db.first(
+          'SELECT id FROM optional_medication_logs WHERE id = ?',
+          [medId],
+        ),
+      ).toEqual({ id: medId });
     } finally {
       s.close();
     }

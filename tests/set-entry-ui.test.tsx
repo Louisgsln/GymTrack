@@ -1,0 +1,278 @@
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import {
+  QueryClientProvider,
+  onlineManager,
+  type QueryClient,
+} from '@tanstack/react-query';
+import { beforeEach, afterEach, it, expect, vi } from 'vitest';
+import Train from '../app/train';
+import Profile from '../app/profile';
+import { SettingsService } from '../src/services/settings';
+import { PreviousSet } from '../src/features/training/PerformanceView';
+import { RoutineEditor } from '../src/features/routines/RoutineEditor';
+import { setup, startWithSet } from './helpers/database';
+import { createLocalQueryClient } from '../src/providers/localQueryClient';
+import { usePreferences } from '../src/store/preferences';
+import { fr, en } from '../src/i18n/messages';
+let services: Awaited<ReturnType<typeof setup>> & { settings: SettingsService };
+let root: ReactTestRenderer | undefined;
+let client: QueryClient;
+vi.mock('../src/providers/AppProvider', () => ({
+  useServices: () => services,
+}));
+vi.mock('../src/features/media/MediaViewer', () => ({
+  MediaViewer: () => null,
+}));
+vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
+vi.mock('react-native', () => ({
+  Image: 'Image',
+  AppState: { addEventListener: () => ({ remove: () => {} }) },
+  Text: 'Text',
+  View: 'View',
+  ScrollView: 'ScrollView',
+  TextInput: 'TextInput',
+  Pressable: 'Pressable',
+  Modal: 'Modal',
+  StyleSheet: { create: (v: unknown) => v },
+  useColorScheme: () => 'dark',
+  Alert: { alert: vi.fn() },
+}));
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: 'SafeAreaView',
+}));
+beforeEach(async () => {
+  (
+    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
+  const system = await setup();
+  services = { ...system, settings: new SettingsService(system.db) };
+  client = createLocalQueryClient();
+  client.setDefaultOptions({
+    queries: { retry: false, networkMode: 'always' },
+  });
+  usePreferences.setState({ locale: 'fr', weightUnit: 'kg', effort: 'RPE' });
+  onlineManager.setOnline(false);
+});
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  root = undefined;
+  client.clear();
+  services.close();
+  onlineManager.setOnline(true);
+  vi.restoreAllMocks();
+});
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
+async function mount(element = <Train />) {
+  if (root) await act(async () => root!.unmount());
+  await act(async () => {
+    root = create(
+      <QueryClientProvider client={client}>{element}</QueryClientProvider>,
+    );
+  });
+  await settle();
+}
+const nodes = (type: string) =>
+  root!.root.findAll((n) => String(n.type) === type);
+const button = (label: string) =>
+  nodes('Pressable').find((n) => n.props.accessibilityLabel === label)!;
+const field = (label: string) =>
+  nodes('TextInput').find((n) => n.props.accessibilityLabel === label)!;
+const text = () =>
+  nodes('Text')
+    .map((n) => n.children.join(''))
+    .join('\n');
+async function tap(label: string) {
+  for (
+    let i = 0;
+    i < 30 && (!button(label) || button(label).props.disabled);
+    i++
+  )
+    await settle();
+  expect(button(label)?.props.disabled).toBe(false);
+  await act(async () => button(label).props.onPress());
+  await settle();
+}
+async function type(label: string, value: string) {
+  await act(async () => field(label).props.onChangeText(value));
+  await settle();
+}
+
+it('keeps decimal drafts while typing, exposes direct numeric keyboards and saves only valid changes', async () => {
+  const { set } = await startWithSet(services);
+  await mount();
+  expect(field(`${fr.weight} (kg)`).props.keyboardType).toBe('decimal-pad');
+  expect(field(`${fr.weight} (kg)`).props.selectTextOnFocus).toBe(true);
+  expect(field(fr.reps).props.keyboardType).toBe('number-pad');
+  await type(`${fr.weight} (kg)`, '12,');
+  expect(field(`${fr.weight} (kg)`).props.value).toBe('12,');
+  await type(`${fr.weight} (kg)`, '12,5');
+  await type(fr.reps, '8');
+  await type('RPE', '8,5');
+  expect((await services.training.state()).sets[0]).toMatchObject({
+    weightKg: 12.5,
+    reps: 8,
+    rpe: 8.5,
+  });
+  const queue = await services.db.all('SELECT * FROM sync_queue');
+  await type(`${fr.weight} (kg)`, 'invalid');
+  expect(button(fr.complete).props.disabled).toBe(true);
+  expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
+  await type(`${fr.weight} (kg)`, '12,5');
+  await tap(fr.complete);
+  expect(
+    (await services.training.state()).sets.find((row) => row.id === set.id)
+      ?.completedAt,
+  ).not.toBeNull();
+});
+
+it('accepts rapid edits across fields and follows a later durable correction after blur', async () => {
+  const { set } = await startWithSet(services);
+  await mount();
+  await act(async () => {
+    field(`${fr.weight} (kg)`).props.onChangeText('1');
+    field(fr.reps).props.onChangeText('8');
+    field(`${fr.weight} (kg)`).props.onChangeText('12,5');
+  });
+  await settle();
+  expect((await services.training.state()).sets[0]).toMatchObject({
+    weightKg: 12.5,
+    reps: 8,
+  });
+  expect(field(`${fr.weight} (kg)`).props.value).toBe('12,5');
+  await act(async () => field(`${fr.weight} (kg)`).props.onBlur());
+  await settle();
+  await services.training.updateSet(set.id, { weightKg: 15 });
+  await act(async () => {
+    await client.invalidateQueries();
+  });
+  await settle();
+  expect(field(`${fr.weight} (kg)`).props.value).toBe('15');
+});
+it('preserves invalid effort drafts through OFF/RIR and clears only visible validation blocks', async () => {
+  await startWithSet(services);
+  await mount();
+  await type(fr.reps, '8');
+  await type('RPE', '5');
+  expect(button(fr.complete).props.disabled).toBe(true);
+  await act(async () => usePreferences.setState({ effort: 'OFF' }));
+  await settle();
+  expect(field('RPE')).toBeUndefined();
+  expect(button(fr.complete).props.disabled).toBe(false);
+  await act(async () => usePreferences.setState({ effort: 'RIR' }));
+  await settle();
+  await type('RIR', '0');
+  await act(async () => usePreferences.setState({ effort: 'RPE' }));
+  await settle();
+  expect(field('RPE').props.value).toBe('5');
+  expect(button(fr.complete).props.disabled).toBe(true);
+  await tap(fr.chooseEffort);
+  await tap('RPE 8.5');
+  expect(button(fr.complete).props.disabled).toBe(false);
+  expect((await services.training.state()).sets[0]).toMatchObject({
+    rpe: 8.5,
+    rir: 0,
+  });
+  await tap(fr.clearEffort);
+  expect((await services.training.state()).sets[0]).toMatchObject({
+    rpe: null,
+    rir: 0,
+  });
+});
+it('preserves invalid weight by unit without reinterpreting it and converts later valid edits', async () => {
+  await startWithSet(services);
+  await mount();
+  await type(fr.reps, '8');
+  await type(`${fr.weight} (kg)`, 'bad');
+  await act(async () => usePreferences.setState({ weightUnit: 'lb' }));
+  await settle();
+  expect(field(`${fr.weight} (lb)`).props.value).toBe('0');
+  expect(button(fr.complete).props.disabled).toBe(false);
+  await act(async () => usePreferences.setState({ weightUnit: 'kg' }));
+  await settle();
+  expect(field(`${fr.weight} (kg)`).props.value).toBe('bad');
+  expect(button(fr.complete).props.disabled).toBe(true);
+  await type(`${fr.weight} (kg)`, '10');
+  await act(async () => usePreferences.setState({ weightUnit: 'lb' }));
+  await settle();
+  expect(Number(field(`${fr.weight} (lb)`).props.value)).toBeCloseTo(
+    22.0462,
+    4,
+  );
+  await type(`${fr.weight} (lb)`, '44.092452437');
+  await act(async () => usePreferences.setState({ weightUnit: 'kg' }));
+  await settle();
+  expect(Number(field(`${fr.weight} (kg)`).props.value)).toBeCloseTo(20, 4);
+});
+it('selects all RPE steps and series types through the shared routine editor', async () => {
+  const { exercise } = await startWithSet(services);
+  const routine = await services.routines.create('Targets');
+  await services.routines.addExercise(routine.id, exercise.id);
+  await mount(<RoutineEditor id={routine.id} onClose={() => {}} />);
+  await tap(fr.chooseEffort);
+  for (const value of [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10]) {
+    await tap(`RPE ${value}`);
+    expect(
+      (await services.routines.detail(routine.id)).exercises[0]!.sets[0]!.rpe,
+    ).toBe(value);
+  }
+  const values = [
+    ['WARMUP', fr.warmup],
+    ['DROP_SET', fr.drop],
+    ['FAILURE', fr.failure],
+    ['AMRAP', fr.amrap],
+    ['BACKOFF', fr.backoff],
+    ['MYO_REP', fr.myoRep],
+    ['CUSTOM', fr.customSet],
+    ['NORMAL', fr.normal],
+  ];
+  for (const [type, label] of values) {
+    await tap(label!);
+    expect(
+      (await services.routines.detail(routine.id)).exercises[0]!.sets[0]!.type,
+    ).toBe(type);
+    expect(button(`✓ ${label}`).props.accessibilityState.selected).toBe(true);
+  }
+});
+it('retries profile persistence without pretending the new effort mode was saved', async () => {
+  await mount(<Profile />);
+  vi.spyOn(services.settings, 'save').mockRejectedValueOnce(
+    new Error('WRITE_FAIL'),
+  );
+  await tap('RIR');
+  expect(usePreferences.getState().effort).toBe('RPE');
+  expect(await services.settings.load()).toBeNull();
+  expect(button(fr.off).props.disabled).toBe(true);
+  await tap(fr.retry);
+  expect(usePreferences.getState().effort).toBe('RIR');
+  expect((await services.settings.load())?.effort).toBe('RIR');
+  await tap(fr.off);
+  expect((await services.settings.load())?.effort).toBe('OFF');
+});
+it('shows previous RIR or RPE according to preference and no invented bodyweight load', async () => {
+  const { workout, set } = await startWithSet(services);
+  const previous = {
+    workoutId: workout.id,
+    startedAt: workout.startedAt,
+    set: { ...set, rpe: 8.5, rir: 2, reps: 8, weightKg: 0 },
+  };
+  await mount(
+    <PreviousSet previous={previous} trackingType="BODYWEIGHT_REPS" />,
+  );
+  expect(text()).toContain('RPE 8.5');
+  expect(text()).not.toContain('0 kg');
+  await act(async () =>
+    usePreferences.setState({ effort: 'RIR', locale: 'en' }),
+  );
+  await settle();
+  expect(text()).toContain('RIR 2');
+  expect(text()).not.toContain('RPE');
+  expect(text()).toContain(en.previousPerformance);
+  await act(async () => usePreferences.setState({ effort: 'OFF' }));
+  await settle();
+  expect(text()).not.toContain('RIR');
+});

@@ -1,18 +1,21 @@
 import { useEffect, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
+import { RestTimer } from './RestTimer';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useAction } from '../../hooks/useAction';
 import { usePreferences } from '../../store/preferences';
 import type { TrainingService } from '../../services/training';
 import type { Workout } from '../../types/entities';
-import { remainingSeconds, summarizeSets, fromKg } from './calculations';
+import { summarizeSets, fromKg } from './calculations';
 import { SetRow } from './SetRow';
 import { ExercisePicker } from './ExercisePicker';
 import { PreviousSet, WorkoutRecords } from './PerformanceView';
 import { GroupEditor } from './GroupEditor';
 import { circuitSequence, groupLabels } from './supersets';
 import { ReorderButtons } from '../../components/ReorderButtons';
+import { WorkoutSummary } from './WorkoutSummary';
+import { ExerciseDetailsButton } from './ExerciseDetails';
 
 type TrainingState = Awaited<ReturnType<TrainingService['state']>>;
 export function ActiveWorkout({
@@ -27,14 +30,20 @@ export function ActiveWorkout({
   const t = useTranslation();
   const { run, retry, pending, error } = useAction();
   const [picker, setPicker] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const [guided, setGuided] = useState(false);
   const [invalidRows, setInvalidRows] = useState<Record<string, boolean>>({});
   const [now, setNow] = useState(new Date().toISOString());
   const unit = usePreferences((s) => s.weightUnit);
-  const effort = usePreferences((s) => s.effort);
   useEffect(() => {
     const id = setInterval(() => setNow(new Date().toISOString()), 1000);
-    return () => clearInterval(id);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setNow(new Date().toISOString());
+    });
+    return () => {
+      clearInterval(id);
+      subscription.remove();
+    };
   }, []);
   const items = data.workoutExercises
     .filter((e) => e.workoutId === workout.id)
@@ -48,7 +57,6 @@ export function ActiveWorkout({
   const summary = summarizeSets(
     data.sets.filter((set) => itemIds.has(set.workoutExerciseId)),
   );
-  const remaining = remainingSeconds(workout.restEndsAt, now);
   const blocked = pending || Object.values(invalidRows).some(Boolean);
   const onValidity = (id: string, valid: boolean) =>
     setInvalidRows((previous) => ({ ...previous, [id]: !valid }));
@@ -96,40 +104,7 @@ export function ActiveWorkout({
           }}
         />
       </Card>
-      {workout.restEndsAt && (
-        <Card>
-          <Label
-            large
-          >{`${t('rest')} · ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`}</Label>
-          <Row>
-            <Button
-              secondary
-              title={t('minus15')}
-              disabled={pending}
-              onPress={() => {
-                void run(() => training.adjustRest(workout.id, -15));
-              }}
-            />
-            <Button
-              secondary
-              title={t('plus15')}
-              disabled={pending}
-              onPress={() => {
-                void run(() => training.adjustRest(workout.id, 15));
-              }}
-            />
-            <Button
-              secondary
-              title={t('skip')}
-              disabled={pending}
-              onPress={() => {
-                void run(() => training.adjustRest(workout.id, null));
-              }}
-            />
-          </Row>
-          <Label muted>{t('timerNote')}</Label>
-        </Card>
-      )}
+      <RestTimer {...{ workout, now, run, pending }} />
       <GroupEditor
         parent={{ workoutId: workout.id }}
         items={items.map((item) => ({
@@ -164,6 +139,12 @@ export function ActiveWorkout({
               {labels[item.id] ? `${labels[item.id]} · ` : ''}
               {data.exercises.find((e) => e.id === item.exerciseId)?.name}
             </Label>
+            {data.exercises.find((e) => e.id === item.exerciseId) && (
+              <ExerciseDetailsButton
+                exercise={data.exercises.find((e) => e.id === item.exerciseId)!}
+                disabled={pending}
+              />
+            )}
             <Field
               label={t('exerciseNotes')}
               defaultValue={item.notes}
@@ -182,7 +163,7 @@ export function ActiveWorkout({
               .map(
                 (set, index) =>
                   (!guided || !nextSet || set.id === nextSet.id) && (
-                    <Card key={`${set.id}-${unit}-${effort}`}>
+                    <Card key={set.id}>
                       <ReorderButtons
                         ids={data.sets
                           .filter((s) => s.workoutExerciseId === item.id)
@@ -228,13 +209,16 @@ export function ActiveWorkout({
       />
       <Button
         title={t('addExercise')}
+        disabled={pending}
         secondary
         onPress={() => setPicker((open) => !open)}
       />
       {picker && (
         <ExercisePicker
           exercises={data.exercises}
-          onAdd={(exerciseId) => training.addExercise(workout.id, exerciseId)}
+          onAddMany={(ids, requestId) =>
+            training.addExercises(workout.id, ids, requestId)
+          }
           {...{ training, run, pending }}
         />
       )}
@@ -253,18 +237,14 @@ export function ActiveWorkout({
       <Button
         title={t('finish')}
         disabled={blocked || error}
-        onPress={() =>
-          Alert.alert(t('finishTitle'), t('finishBody'), [
-            { text: t('cancel'), style: 'cancel' },
-            {
-              text: t('finish'),
-              onPress: () => {
-                void run(() => training.finish(workout.id));
-              },
-            },
-          ])
-        }
+        onPress={() => setReviewing(true)}
       />
+      {reviewing && (
+        <WorkoutSummary
+          workoutId={workout.id}
+          onClose={() => setReviewing(false)}
+        />
+      )}
       <Button
         title={t('discard')}
         secondary

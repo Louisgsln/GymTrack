@@ -12,8 +12,31 @@ const config: ExpoConfig = {
     'expo-secure-store',
     'expo-localization',
     'expo-status-bar',
+    'expo-notifications',
+    [
+      'expo-image-picker',
+      {
+        photosPermission: 'Choisir des photos et vidéos pour vos séances.',
+        cameraPermission: false,
+        microphonePermission: false,
+      },
+    ],
+    [
+      'expo-video',
+      { supportsBackgroundPlayback: false, supportsPictureInPicture: false },
+    ],
+    [
+      'expo-camera',
+      {
+        cameraPermission:
+          'Scanner les codes-barres des aliments pour les ajouter à votre journal.',
+      },
+    ],
   ],
   ios: { bundleIdentifier: 'app.gymtrack.mobile', supportsTablet: true },
-  android: { package: 'app.gymtrack.mobile' },
+  android: {
+    package: 'app.gymtrack.mobile',
+    permissions: ['android.permission.SCHEDULE_EXACT_ALARM'],
+  },
 };
 export default config;

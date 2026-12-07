@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+} from 'react';
 import { View, type GestureResponderEvent } from 'react-native';
 import { Label } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -17,7 +23,7 @@ export function FolderDragBoard({
 }) {
   const t = useTranslation();
   const theme = useTheme();
-  const nodes = useRef(new Map<string, View>());
+  const nodes = useRef(new Map<string, ComponentRef<typeof View>>());
   const drag = useRef<{
     source: FolderRow;
     x: number;

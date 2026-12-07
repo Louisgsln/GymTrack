@@ -1,0 +1,423 @@
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RECIPE_LIBRARY_ITEMS } from '../src/data/recipeLibrary';
+import { MealPlannerView } from '../src/features/planning/MealPlannerView';
+import { RecipeLibraryView } from '../src/features/planning/RecipeLibraryView';
+import {
+  mealPlannerEn,
+  mealPlannerFr,
+  tMealPlanner,
+} from '../src/i18n/mealPlanner';
+import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
+import type { MealPlanDetails } from '../src/services/mealPlanner';
+import { DomainError } from '../src/utils/errors';
+
+vi.mock('react-native', () => ({
+  Text: 'Text',
+  View: 'View',
+  ScrollView: 'ScrollView',
+  TextInput: 'TextInput',
+  Pressable: 'Pressable',
+  Modal: 'Modal',
+  StyleSheet: { create: (v: unknown) => v },
+  useColorScheme: () => 'dark',
+}));
+
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: 'SafeAreaView',
+}));
+
+let root: ReactTestRenderer | undefined;
+
+beforeEach(() => {
+  (
+    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+afterEach(async () => {
+  if (root) {
+    await act(async () => {
+      root!.unmount();
+    });
+  }
+  root = undefined;
+  vi.restoreAllMocks();
+});
+
+async function mount(element: React.ReactElement) {
+  await act(async () => {
+    root = create(element);
+  });
+}
+
+const nodes = (type: string) =>
+  root!.root.findAll((n) => String(n.type) === type);
+
+const findButton = (label: string) =>
+  nodes('Pressable').find((n) => n.props.accessibilityLabel === label);
+
+const findField = (label: string) =>
+  nodes('TextInput').find((n) => n.props.accessibilityLabel === label);
+
+const allText = () =>
+  nodes('Text')
+    .map((n) => n.children.join(''))
+    .join('\n');
+
+async function tap(label: string) {
+  const btn = findButton(label);
+  expect(btn, `Missing button "${label}"`).toBeDefined();
+  expect(btn!.props.disabled).not.toBe(true);
+  await act(async () => {
+    await btn!.props.onPress();
+  });
+}
+
+async function typeText(label: string, value: string) {
+  const input = findField(label);
+  expect(input, `Missing input "${label}"`).toBeDefined();
+  await act(async () => {
+    input!.props.onChangeText(value);
+  });
+}
+
+const OWNER_ID = '00000000-0000-4000-8000-000000000001';
+const NOW = '2026-09-15T10:00:00.000Z';
+
+const SAMPLE_PLAN_DETAILS: MealPlanDetails = {
+  plan: {
+    id: '00000000-0000-4000-8000-000000000501',
+    ownerId: OWNER_ID,
+    revision: 1,
+    createdAt: NOW,
+    updatedAt: NOW,
+    name: 'Strength Block Week',
+    startDate: '2026-09-14',
+    daysCount: 2,
+    targetCalories: 2200,
+    targetProteinG: 150,
+    targetCarbsG: 230,
+    targetFatG: 70,
+    mealsPerDay: 2,
+    budgetLevel: 'MEDIUM',
+    status: 'ACTIVE',
+    deletedAt: null,
+  },
+  days: [
+    {
+      day: {
+        id: '00000000-0000-4000-8000-000000000511',
+        ownerId: OWNER_ID,
+        revision: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        mealPlanId: '00000000-0000-4000-8000-000000000501',
+        dayIndex: 0,
+        diaryDate: '2026-09-14',
+        isTrainingDay: true,
+        targetCalories: 2420,
+        deletedAt: null,
+      },
+      meals: [
+        {
+          id: '00000000-0000-4000-8000-000000000521',
+          ownerId: OWNER_ID,
+          revision: 1,
+          createdAt: NOW,
+          updatedAt: NOW,
+          mealPlanDayId: '00000000-0000-4000-8000-000000000511',
+          mealPlanId: '00000000-0000-4000-8000-000000000501',
+          position: 0,
+          slotKey: 'LUNCH',
+          title: 'Grilled Chicken, Quinoa & Broccoli Bowl',
+          sourceType: 'RECIPE_LIBRARY',
+          sourceId: 'lib-chicken-quinoa-bowl',
+          servings: 1.5,
+          prepMinutes: 15,
+          nutrients: {
+            energy_kcal: { value: 837, unit: 'kcal' },
+            protein: { value: 74.6, unit: 'g' },
+            carbohydrates: { value: 81.4, unit: 'g' },
+            fat: { value: 23.7, unit: 'g' },
+          },
+          ingredients: [
+            {
+              name: 'Chicken breast',
+              normalizedName: 'chicken breast',
+              quantity: 240,
+              unit: 'g',
+              category: 'PROTEIN',
+            },
+          ],
+          loggedDiaryEntryId: null,
+          loggedAt: null,
+          deletedAt: null,
+        },
+      ],
+      totals: {
+        calories: 837,
+        proteinG: 74.6,
+        carbsG: 81.4,
+        fatG: 23.7,
+        nutrients: {
+          energy_kcal: { value: 837, unit: 'kcal' },
+          protein: { value: 74.6, unit: 'g' },
+          carbohydrates: { value: 81.4, unit: 'g' },
+          fat: { value: 23.7, unit: 'g' },
+        },
+      },
+    },
+    {
+      day: {
+        id: '00000000-0000-4000-8000-000000000512',
+        ownerId: OWNER_ID,
+        revision: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        mealPlanId: '00000000-0000-4000-8000-000000000501',
+        dayIndex: 1,
+        diaryDate: '2026-09-15',
+        isTrainingDay: false,
+        targetCalories: 2200,
+        deletedAt: null,
+      },
+      meals: [
+        {
+          id: '00000000-0000-4000-8000-000000000522',
+          ownerId: OWNER_ID,
+          revision: 1,
+          createdAt: NOW,
+          updatedAt: NOW,
+          mealPlanDayId: '00000000-0000-4000-8000-000000000512',
+          mealPlanId: '00000000-0000-4000-8000-000000000501',
+          position: 0,
+          slotKey: 'DINNER',
+          title: 'Red Lentil, Sweet Potato & Spinach Bowl',
+          sourceType: 'RECIPE_LIBRARY',
+          sourceId: 'lib-red-lentil-sweet-potato-bowl',
+          servings: 1,
+          prepMinutes: 15,
+          nutrients: {
+            energy_kcal: { value: 495, unit: 'kcal' },
+            protein: { value: 24, unit: 'g' },
+            carbohydrates: { value: 82.4, unit: 'g' },
+            fat: { value: 8.2, unit: 'g' },
+          },
+          ingredients: [
+            {
+              name: 'Dry red lentils',
+              normalizedName: 'dry red lentils',
+              quantity: 80,
+              unit: 'g',
+              category: 'PANTRY_STAPLES',
+            },
+          ],
+          loggedDiaryEntryId: '00000000-0000-4000-8000-000000000999',
+          loggedAt: NOW,
+          deletedAt: null,
+        },
+      ],
+      totals: {
+        calories: 495,
+        proteinG: 24,
+        carbsG: 82.4,
+        fatG: 8.2,
+        nutrients: {
+          energy_kcal: { value: 495, unit: 'kcal' },
+          protein: { value: 24, unit: 'g' },
+          carbohydrates: { value: 82.4, unit: 'g' },
+          fat: { value: 8.2, unit: 'g' },
+        },
+      },
+    },
+  ],
+  totals: {
+    calories: 1332,
+    proteinG: 98.6,
+    carbsG: 163.8,
+    fatG: 31.9,
+    nutrients: {
+      energy_kcal: { value: 1332, unit: 'kcal' },
+      protein: { value: 98.6, unit: 'g' },
+      carbohydrates: { value: 163.8, unit: 'g' },
+      fat: { value: 31.9, unit: 'g' },
+    },
+  },
+  averageDailyTotals: {
+    calories: 666,
+    proteinG: 49.3,
+    carbsG: 81.9,
+    fatG: 15.95,
+    nutrients: {
+      energy_kcal: { value: 666, unit: 'kcal' },
+      protein: { value: 49.3, unit: 'g' },
+      carbohydrates: { value: 81.9, unit: 'g' },
+      fat: { value: 15.95, unit: 'g' },
+    },
+  },
+};
+
+describe('mealPlanner i18n parity & messages.ts integration', () => {
+  it('maintains 100% FR/EN parity, mealPlanner.* prefix, and exact integration into messages.ts', () => {
+    const frKeys = Object.keys(
+      mealPlannerFr,
+    ).sort() as (keyof typeof mealPlannerFr)[];
+    const enKeys = Object.keys(mealPlannerEn).sort();
+    expect(frKeys).toEqual(enKeys);
+    expect(frKeys.length).toBeGreaterThan(30);
+
+    const baseFrMap = baseFr as Record<string, string>;
+    const baseEnMap = baseEn as Record<string, string>;
+
+    for (const key of frKeys) {
+      expect(key.startsWith('mealPlanner.')).toBe(true);
+      expect(mealPlannerFr[key].trim().length).toBeGreaterThan(0);
+      expect(mealPlannerEn[key].trim().length).toBeGreaterThan(0);
+      expect(baseFrMap[key]).toBe(mealPlannerFr[key]);
+      expect(baseEnMap[key]).toBe(mealPlannerEn[key]);
+    }
+
+    expect(tMealPlanner('fr', 'mealPlanner.plan.dayLabel', { day: 3 })).toBe(
+      'Jour 3',
+    );
+    expect(tMealPlanner('en', 'mealPlanner.plan.dayLabel', { day: 3 })).toBe(
+      'Day 3',
+    );
+  });
+});
+
+describe('MealPlannerView UI', () => {
+  it('configures planner inputs, submits onGeneratePlan, and surfaces NO_ELIGIBLE_RECIPES cleanly', async () => {
+    const onGeneratePlan = vi.fn().mockResolvedValue(undefined);
+    await mount(
+      <MealPlannerView
+        locale="en"
+        defaultStartDate="2026-09-14"
+        onGeneratePlan={onGeneratePlan}
+      />,
+    );
+
+    await typeText('Plan name', 'Cut Week');
+    await typeText('Days (1–14)', '5');
+    await typeText('Target calories (kcal)', '1950');
+    await typeText('Target protein (g)', '160');
+    await typeText('Max prep time (min, optional)', '20');
+    await tap('3');
+    await tap('Low');
+    await tap('High protein');
+    await tap('Dairy');
+    await tap('Generate plan');
+
+    expect(onGeneratePlan).toHaveBeenCalledTimes(1);
+    expect(onGeneratePlan).toHaveBeenCalledWith({
+      name: 'Cut Week',
+      startDate: '2026-09-14',
+      daysCount: 5,
+      targetCalories: 1950,
+      targetProteinG: 160,
+      targetCarbsG: 230,
+      targetFatG: 70,
+      mealsPerDay: 3,
+      budgetLevel: 'LOW',
+      maxPrepMinutes: 20,
+      dietaryPreferences: ['high_protein'],
+      allergensExcluded: ['dairy'],
+      locale: 'en',
+    });
+
+    // Reject with NO_ELIGIBLE_RECIPES -> renders localized error
+    onGeneratePlan.mockRejectedValueOnce(
+      new DomainError('NO_ELIGIBLE_RECIPES'),
+    );
+    await tap('Generate plan');
+    expect(allText()).toContain(
+      tMealPlanner('en', 'mealPlanner.errorNoEligibleRecipes'),
+    );
+  });
+
+  it('renders day-by-day meals with totals, supports day filtering, Swap, and Log to Diary', async () => {
+    const onSwapMeal = vi.fn().mockResolvedValue(undefined);
+    const onLogMeal = vi.fn().mockResolvedValue(undefined);
+
+    await mount(
+      <MealPlannerView
+        locale="en"
+        plan={SAMPLE_PLAN_DETAILS}
+        onSwapMeal={onSwapMeal}
+        onLogMeal={onLogMeal}
+      />,
+    );
+
+    const rendered = allText();
+    expect(rendered).toContain('Strength Block Week');
+    expect(rendered).toContain('Training day');
+    expect(rendered).toContain('Grilled Chicken, Quinoa & Broccoli Bowl');
+    expect(rendered).toContain('Red Lentil, Sweet Potato & Spinach Bowl');
+
+    await tap('Swap — Grilled Chicken, Quinoa & Broccoli Bowl');
+    expect(onSwapMeal).toHaveBeenCalledWith(
+      '00000000-0000-4000-8000-000000000521',
+    );
+
+    await tap('Log to Diary — Grilled Chicken, Quinoa & Broccoli Bowl');
+    expect(onLogMeal).toHaveBeenCalledTimes(1);
+    expect(onLogMeal.mock.calls[0]![0]).toBe(
+      '00000000-0000-4000-8000-000000000521',
+    );
+    expect(typeof onLogMeal.mock.calls[0]![1]).toBe('string');
+
+    // Already logged meal button is disabled
+    const loggedBtn = findButton(
+      'Logged — Red Lentil, Sweet Potato & Spinach Bowl',
+    );
+    expect(loggedBtn).toBeDefined();
+    expect(loggedBtn!.props.disabled).toBe(true);
+
+    // Filter to Day 1 only
+    await tap('Day 1');
+    const day1Text = allText();
+    expect(day1Text).toContain('Grilled Chicken, Quinoa & Broccoli Bowl');
+    expect(day1Text).not.toContain('Red Lentil, Sweet Potato & Spinach Bowl');
+  });
+});
+
+describe('RecipeLibraryView UI', () => {
+  it('filters recipes live including strict allergen exclusion and expands ingredient & instruction details', async () => {
+    const onUseInPlan = vi.fn();
+
+    await mount(
+      <RecipeLibraryView
+        locale="en"
+        recipes={RECIPE_LIBRARY_ITEMS}
+        onUseInPlan={onUseInPlan}
+      />,
+    );
+
+    expect(allText()).toContain('24 recipe(s)');
+    expect(allText()).toContain('Berry Protein Oatmeal');
+
+    // Exclude dairy -> Berry Protein Oatmeal (contains dairy) must disappear
+    await tap('Dairy');
+    expect(allText()).not.toContain('Berry Protein Oatmeal');
+
+    // Search for quinoa
+    await typeText('Search recipes or ingredients', 'quinoa');
+    expect(allText()).toContain('Grilled Chicken, Quinoa & Broccoli Bowl');
+
+    // Expand details and verify structured ingredients & instructions
+    await tap('View ingredients — Grilled Chicken, Quinoa & Broccoli Bowl');
+    const expandedText = allText();
+    expect(expandedText).toContain('Chicken breast: 320 g (PROTEIN)');
+    expect(expandedText).toContain('Rinse quinoa');
+
+    await tap('Use in plan — Grilled Chicken, Quinoa & Broccoli Bowl');
+    expect(onUseInPlan).toHaveBeenCalledTimes(1);
+    expect(onUseInPlan.mock.calls[0]![0].id).toBe('lib-chicken-quinoa-bowl');
+
+    // Reset restores all 24 recipes
+    await tap('Reset filters');
+    expect(allText()).toContain('24 recipe(s)');
+  });
+});

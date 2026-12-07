@@ -15,18 +15,16 @@ export function PreviousSet({
   const t = useTranslation();
   const unit = usePreferences((s) => s.weightUnit);
   const locale = usePreferences((s) => s.locale);
+  const effort = usePreferences((s) => s.effort);
   const number = (n: number) =>
     n.toLocaleString(locale, { maximumFractionDigits: 2 });
   if (!previous) return <Label muted>{t('noPreviousSet')}</Label>;
   const set = previous.set;
   const values: string[] = [];
   if (
-    [
-      'WEIGHT_REPS',
-      'BODYWEIGHT_REPS',
-      'ASSISTED_BODYWEIGHT',
-      'WEIGHT_DURATION',
-    ].includes(trackingType)
+    ['WEIGHT_REPS', 'ASSISTED_BODYWEIGHT', 'WEIGHT_DURATION'].includes(
+      trackingType,
+    )
   )
     values.push(
       `${trackingType === 'ASSISTED_BODYWEIGHT' ? `${t('assistance')} ` : ''}${number(fromKg(set.weightKg, unit))} ${unit}`,
@@ -43,7 +41,8 @@ export function PreviousSet({
     values.push(`${number(set.durationSeconds ?? 0)} s`);
   if (['DISTANCE', 'DISTANCE_DURATION'].includes(trackingType))
     values.push(`${number(set.distanceMeters ?? 0)} m`);
-  values.push(`RPE ${set.rpe ?? '—'}`);
+  if (effort !== 'OFF')
+    values.push(`${effort} ${(effort === 'RPE' ? set.rpe : set.rir) ?? '—'}`);
   return (
     <Label
       muted

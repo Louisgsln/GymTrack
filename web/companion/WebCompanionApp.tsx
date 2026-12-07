@@ -1,0 +1,1325 @@
+import React, { useState } from 'react';
+import { APP_NAME } from '../../src/constants/brand';
+import {
+  WEB_COMPANION_ROUTES,
+  type WebCompanionRoute,
+} from '../../src/types/adminAudit';
+import type { AuthStatus } from '../../src/types/authSync';
+import {
+  resolveCompanionShortcutKey,
+  type WebCompanionLocale,
+  type WebCompanionSnapshot,
+} from './model';
+
+export interface CompanionGdprExportSafeOptions {
+  includeSensitiveHealth: false;
+  includePrivateNotes: false;
+}
+
+export interface WebCompanionAppProps {
+  snapshot: WebCompanionSnapshot;
+  initialRoute?: WebCompanionRoute;
+  locale?: WebCompanionLocale;
+  onRouteChange?: (route: WebCompanionRoute) => void;
+  onExportJson?: (
+    options: CompanionGdprExportSafeOptions,
+  ) => Promise<string> | string;
+  onExportDiaryCsv?: () => Promise<string> | string;
+  onExportWorkoutsCsv?: () => Promise<string> | string;
+  onPrintReport?: (html: string) => void;
+}
+
+interface CompanionCopy {
+  skipToContent: string;
+  companionSubtitle: string;
+  navLabel: string;
+  shortcutsHint: string;
+  localeGroupLabel: string;
+  routes: Record<WebCompanionRoute, string>;
+  authStatusLabels: Record<AuthStatus, string>;
+  login: {
+    heading: string;
+    statusLabel: string;
+    databaseLabel: string;
+    ownerLabel: string;
+    syncQueueLabel: string;
+    pendingLabel: string;
+    conflictsLabel: string;
+    signedInAs: string;
+    unconfiguredBannerTitle: string;
+    unconfiguredBannerBody: string;
+    localOnlyNotice: string;
+    emailLabel: string;
+    passwordLabel: string;
+    submitLabel: string;
+    configRequiredError: string;
+    formSubmittedNotice: string;
+  };
+  diary: {
+    heading: string;
+    dateLabel: string;
+    caloriesLabel: string;
+    proteinLabel: string;
+    carbsLabel: string;
+    fatLabel: string;
+    goalLabel: string;
+    remainingLabel: string;
+    noGoal: string;
+    filterSlotLabel: string;
+    allSlots: string;
+    unassignedSlot: string;
+    mealCol: string;
+    foodCol: string;
+    portionCol: string;
+    kcalCol: string;
+    macrosCol: string;
+    empty: string;
+  };
+  history: {
+    heading: string;
+    workoutsCount: string;
+    completedSets: string;
+    workingVolume: string;
+    personalRecords: string;
+    dateCol: string;
+    workoutCol: string;
+    exercisesCol: string;
+    setsCol: string;
+    volumeCol: string;
+    prsCol: string;
+    recentPrsHeading: string;
+    exerciseCol: string;
+    recordTypeCol: string;
+    valueCol: string;
+    empty: string;
+  };
+  progress: {
+    heading: string;
+    asOfLabel: string;
+    weightHeading: string;
+    latestWeight: string;
+    delta7d: string;
+    delta30d: string;
+    noWeight: string;
+    waterHeading: string;
+    waterGoalMet: string;
+    waterInProgress: string;
+    streaksHeading: string;
+    loggingStreak: string;
+    trainingStreak: string;
+    waterStreak: string;
+    completionStreak: string;
+    daysUnit: string;
+    bestLabel: string;
+    overviewHeading: string;
+    workouts7d: string;
+    workouts30d: string;
+    completedDays7d: string;
+    dateCol: string;
+    weightCol: string;
+  };
+  reports: {
+    heading: string;
+    periodLabel: string;
+    privacyNotice: string;
+    printButton: string;
+    previewTitle: string;
+    htmlLengthLabel: string;
+  };
+  recipes: {
+    heading: string;
+    searchLabel: string;
+    searchPlaceholder: string;
+    userRecipesHeading: string;
+    curatedHeading: string;
+    servingsLabel: string;
+    ingredientsLabel: string;
+    perServingLabel: string;
+    prepTimeLabel: string;
+    budgetLabel: string;
+    allergensLabel: string;
+    noneLabel: string;
+    emptyUser: string;
+    emptyCurated: string;
+  };
+  routines: {
+    heading: string;
+    foldersHeading: string;
+    filterFolderLabel: string;
+    allFolders: string;
+    unfiledFolder: string;
+    routineCol: string;
+    folderCol: string;
+    exercisesCol: string;
+    emptyFolders: string;
+    emptyRoutines: string;
+  };
+  profile: {
+    heading: string;
+    accountHeading: string;
+    ownerIdLabel: string;
+    displayNameLabel: string;
+    usernameLabel: string;
+    fitnessGoalLabel: string;
+    activityLevelLabel: string;
+    unitsLabel: string;
+    dietaryLabel: string;
+    allergensLabel: string;
+    notSet: string;
+    consentsHeading: string;
+    consentTypeCol: string;
+    consentVersionCol: string;
+    consentGrantedCol: string;
+    noConsents: string;
+    exportsHeading: string;
+    privacyDefaultNotice: string;
+    exportJsonBtn: string;
+    exportDiaryCsvBtn: string;
+    exportWorkoutsCsvBtn: string;
+    exportReady: string;
+    exportUnavailable: string;
+  };
+}
+
+const COPY: Record<WebCompanionLocale, CompanionCopy> = {
+  en: {
+    skipToContent: 'Skip to main content',
+    companionSubtitle: 'Web Companion',
+    navLabel: 'Web Companion navigation',
+    shortcutsHint: 'Keyboard shortcuts: 1–8',
+    localeGroupLabel: 'Language',
+    routes: {
+      login: 'Login',
+      diary: 'Diary',
+      history: 'History',
+      progress: 'Progress',
+      reports: 'Reports',
+      recipes: 'Recipes',
+      routines: 'Routines',
+      profile: 'Profile',
+    },
+    authStatusLabels: {
+      UNCONFIGURED: 'UNCONFIGURED',
+      LOCAL_ONLY: 'LOCAL_ONLY',
+      AUTHENTICATED: 'AUTHENTICATED',
+    },
+    login: {
+      heading: 'Account & Cloud Sync Status',
+      statusLabel: 'Auth status',
+      databaseLabel: 'Active database',
+      ownerLabel: 'Active owner',
+      syncQueueLabel: 'Sync queue',
+      pendingLabel: 'Pending',
+      conflictsLabel: 'Conflicts',
+      signedInAs: 'Signed in as',
+      unconfiguredBannerTitle: 'CONFIG_REQUIRED — Cloud sync is not configured',
+      unconfiguredBannerBody:
+        'Supabase cloud authentication is not configured in this environment. Local-only SQLite data remains available without cloud login.',
+      localOnlyNotice:
+        'Cloud configuration detected. You are currently working in local-only mode.',
+      emailLabel: 'Email address',
+      passwordLabel: 'Password',
+      submitLabel: 'Sign in to cloud account',
+      configRequiredError:
+        'CONFIG_REQUIRED: Configure Supabase credentials before signing in.',
+      formSubmittedNotice:
+        'Cloud sign-in requires a connected host authentication handler.',
+    },
+    diary: {
+      heading: 'Food Diary',
+      dateLabel: 'Date',
+      caloriesLabel: 'Calories',
+      proteinLabel: 'Protein',
+      carbsLabel: 'Carbs',
+      fatLabel: 'Fat',
+      goalLabel: 'Daily goal',
+      remainingLabel: 'Remaining',
+      noGoal: 'No active nutrition goal configured.',
+      filterSlotLabel: 'Filter by meal slot',
+      allSlots: 'All meals',
+      unassignedSlot: 'Unassigned',
+      mealCol: 'Meal',
+      foodCol: 'Food',
+      portionCol: 'Portion',
+      kcalCol: 'Calories',
+      macrosCol: 'Macros (P / C / F)',
+      empty: 'No diary entries logged for this selection.',
+    },
+    history: {
+      heading: 'Workout History & Personal Records',
+      workoutsCount: 'Completed workouts',
+      completedSets: 'Completed sets',
+      workingVolume: 'Working volume',
+      personalRecords: 'Personal records',
+      dateCol: 'Date',
+      workoutCol: 'Workout',
+      exercisesCol: 'Exercises',
+      setsCol: 'Sets',
+      volumeCol: 'Volume (kg)',
+      prsCol: 'PRs',
+      recentPrsHeading: 'Personal Records Summary',
+      exerciseCol: 'Exercise',
+      recordTypeCol: 'Record',
+      valueCol: 'Value',
+      empty: 'No finished workouts recorded yet.',
+    },
+    progress: {
+      heading: 'Progress Overview',
+      asOfLabel: 'As of',
+      weightHeading: 'Weight Trend',
+      latestWeight: 'Latest weight',
+      delta7d: '7d change',
+      delta30d: '30d change',
+      noWeight: 'No weight entries recorded in this range.',
+      waterHeading: 'Hydration',
+      waterGoalMet: 'Goal met',
+      waterInProgress: 'In progress',
+      streaksHeading: 'Consistency Streaks',
+      loggingStreak: 'Nutrition logging',
+      trainingStreak: 'Training',
+      waterStreak: 'Hydration goal',
+      completionStreak: 'Completed days',
+      daysUnit: 'days',
+      bestLabel: 'best',
+      overviewHeading: 'Activity Summary',
+      workouts7d: 'Workouts (7d)',
+      workouts30d: 'Workouts (30d)',
+      completedDays7d: 'Completed days (7d)',
+      dateCol: 'Date',
+      weightCol: 'Weight (kg)',
+    },
+    reports: {
+      heading: 'Printable Reports',
+      periodLabel: 'Period',
+      privacyNotice:
+        'Privacy by default: optional sensitive health logs (medication / side effects) and private food notes are excluded.',
+      printButton: 'Print report',
+      previewTitle: 'Printable HTML report preview',
+      htmlLengthLabel: 'Report payload size',
+    },
+    recipes: {
+      heading: 'Recipes & Curated Library',
+      searchLabel: 'Search recipes',
+      searchPlaceholder: 'Filter by name or tag...',
+      userRecipesHeading: 'Your Recipes',
+      curatedHeading: 'Curated Recipe Library',
+      servingsLabel: 'servings',
+      ingredientsLabel: 'ingredients',
+      perServingLabel: 'per serving',
+      prepTimeLabel: 'Prep + cook',
+      budgetLabel: 'Budget',
+      allergensLabel: 'Allergens',
+      noneLabel: 'None',
+      emptyUser: 'No custom recipes match this search.',
+      emptyCurated: 'No curated library recipes match this search.',
+    },
+    routines: {
+      heading: 'Routines & Folders',
+      foldersHeading: 'Folders',
+      filterFolderLabel: 'Filter by folder',
+      allFolders: 'All folders',
+      unfiledFolder: 'Unfiled',
+      routineCol: 'Routine',
+      folderCol: 'Folder',
+      exercisesCol: 'Exercises',
+      emptyFolders: 'No routine folders created yet.',
+      emptyRoutines: 'No routines match this folder.',
+    },
+    profile: {
+      heading: 'Profile, Consents & GDPR Exports',
+      accountHeading: 'User Profile',
+      ownerIdLabel: 'Owner ID',
+      displayNameLabel: 'Display name',
+      usernameLabel: 'Username',
+      fitnessGoalLabel: 'Fitness goal',
+      activityLevelLabel: 'Activity level',
+      unitsLabel: 'Units',
+      dietaryLabel: 'Dietary preferences',
+      allergensLabel: 'Allergens',
+      notSet: 'Not set',
+      consentsHeading: 'Active GDPR Consents',
+      consentTypeCol: 'Consent',
+      consentVersionCol: 'Version',
+      consentGrantedCol: 'Granted at',
+      noConsents: 'No active consents recorded.',
+      exportsHeading: 'GDPR Data Exports',
+      privacyDefaultNotice:
+        'Sensitive health logs and private notes are strictly excluded by default.',
+      exportJsonBtn: 'Export GDPR JSON',
+      exportDiaryCsvBtn: 'Export Diary CSV',
+      exportWorkoutsCsvBtn: 'Export Workouts CSV',
+      exportReady: 'Export ready',
+      exportUnavailable: 'Export handler not attached in read-only mode.',
+    },
+  },
+  fr: {
+    skipToContent: 'Aller au contenu principal',
+    companionSubtitle: 'Compagnon Web',
+    navLabel: 'Navigation du Compagnon Web',
+    shortcutsHint: 'Raccourcis clavier : 1–8',
+    localeGroupLabel: 'Langue',
+    routes: {
+      login: 'Connexion',
+      diary: 'Journal',
+      history: 'Historique',
+      progress: 'Progrès',
+      reports: 'Rapports',
+      recipes: 'Recettes',
+      routines: 'Routines',
+      profile: 'Profil',
+    },
+    authStatusLabels: {
+      UNCONFIGURED: 'UNCONFIGURED',
+      LOCAL_ONLY: 'LOCAL_ONLY',
+      AUTHENTICATED: 'AUTHENTICATED',
+    },
+    login: {
+      heading: 'Compte & Statut de synchronisation cloud',
+      statusLabel: 'Statut auth',
+      databaseLabel: 'Base active',
+      ownerLabel: 'Propriétaire actif',
+      syncQueueLabel: 'File de synchro',
+      pendingLabel: 'En attente',
+      conflictsLabel: 'Conflits',
+      signedInAs: 'Connecté en tant que',
+      unconfiguredBannerTitle:
+        'CONFIG_REQUIRED — Synchronisation cloud non configurée',
+      unconfiguredBannerBody:
+        "L'authentification cloud Supabase n'est pas configurée dans cet environnement. Les données locales SQLite restent accessibles sans connexion cloud.",
+      localOnlyNotice:
+        'Configuration cloud détectée. Vous travaillez actuellement en mode local uniquement.',
+      emailLabel: 'Adresse e-mail',
+      passwordLabel: 'Mot de passe',
+      submitLabel: 'Se connecter au compte cloud',
+      configRequiredError:
+        'CONFIG_REQUIRED : Configurez les identifiants Supabase avant de vous connecter.',
+      formSubmittedNotice:
+        "La connexion cloud nécessite un gestionnaire d'authentification connecté.",
+    },
+    diary: {
+      heading: 'Journal alimentaire',
+      dateLabel: 'Date',
+      caloriesLabel: 'Calories',
+      proteinLabel: 'Protéines',
+      carbsLabel: 'Glucides',
+      fatLabel: 'Lipides',
+      goalLabel: 'Objectif du jour',
+      remainingLabel: 'Restant',
+      noGoal: 'Aucun objectif nutritionnel actif configuré.',
+      filterSlotLabel: 'Filtrer par repas',
+      allSlots: 'Tous les repas',
+      unassignedSlot: 'Non classé',
+      mealCol: 'Repas',
+      foodCol: 'Aliment',
+      portionCol: 'Portion',
+      kcalCol: 'Calories',
+      macrosCol: 'Macros (P / G / L)',
+      empty: 'Aucune entrée alimentaire pour cette sélection.',
+    },
+    history: {
+      heading: 'Historique des séances & Records personnels',
+      workoutsCount: 'Séances terminées',
+      completedSets: 'Séries validées',
+      workingVolume: 'Volume de travail',
+      personalRecords: 'Records personnels',
+      dateCol: 'Date',
+      workoutCol: 'Séance',
+      exercisesCol: 'Exercices',
+      setsCol: 'Séries',
+      volumeCol: 'Volume (kg)',
+      prsCol: 'PR',
+      recentPrsHeading: 'Résumé des records personnels',
+      exerciseCol: 'Exercice',
+      recordTypeCol: 'Record',
+      valueCol: 'Valeur',
+      empty: 'Aucune séance terminée enregistrée.',
+    },
+    progress: {
+      heading: 'Vue globale des progrès',
+      asOfLabel: 'Au',
+      weightHeading: 'Évolution du poids',
+      latestWeight: 'Dernier poids',
+      delta7d: 'Variation 7j',
+      delta30d: 'Variation 30j',
+      noWeight: 'Aucune pesée enregistrée sur cette période.',
+      waterHeading: 'Hydratation',
+      waterGoalMet: 'Objectif atteint',
+      waterInProgress: 'En cours',
+      streaksHeading: 'Séries de régularité',
+      loggingStreak: 'Journal nutrition',
+      trainingStreak: 'Entraînement',
+      waterStreak: 'Objectif hydratation',
+      completionStreak: 'Jours complétés',
+      daysUnit: 'jours',
+      bestLabel: 'record',
+      overviewHeading: "Résumé d'activité",
+      workouts7d: 'Séances (7j)',
+      workouts30d: 'Séances (30j)',
+      completedDays7d: 'Jours complétés (7j)',
+      dateCol: 'Date',
+      weightCol: 'Poids (kg)',
+    },
+    reports: {
+      heading: 'Rapports imprimables',
+      periodLabel: 'Période',
+      privacyNotice:
+        'Confidentialité par défaut : les journaux médicaux sensibles optionnels et les notes alimentaires privées sont exclus.',
+      printButton: 'Imprimer le rapport',
+      previewTitle: 'Aperçu du rapport HTML imprimable',
+      htmlLengthLabel: 'Taille du rapport',
+    },
+    recipes: {
+      heading: 'Recettes & Bibliothèque',
+      searchLabel: 'Rechercher des recettes',
+      searchPlaceholder: 'Filtrer par nom ou tag...',
+      userRecipesHeading: 'Vos recettes',
+      curatedHeading: 'Bibliothèque de recettes',
+      servingsLabel: 'portions',
+      ingredientsLabel: 'ingrédients',
+      perServingLabel: 'par portion',
+      prepTimeLabel: 'Prép + cuisson',
+      budgetLabel: 'Budget',
+      allergensLabel: 'Allergènes',
+      noneLabel: 'Aucun',
+      emptyUser: 'Aucune recette personnalisée ne correspond.',
+      emptyCurated: 'Aucune recette de la bibliothèque ne correspond.',
+    },
+    routines: {
+      heading: 'Routines & Dossiers',
+      foldersHeading: 'Dossiers',
+      filterFolderLabel: 'Filtrer par dossier',
+      allFolders: 'Tous les dossiers',
+      unfiledFolder: 'Sans dossier',
+      routineCol: 'Routine',
+      folderCol: 'Dossier',
+      exercisesCol: 'Exercices',
+      emptyFolders: 'Aucun dossier de routine créé.',
+      emptyRoutines: 'Aucune routine dans ce dossier.',
+    },
+    profile: {
+      heading: 'Profil, Consentements & Exports RGPD',
+      accountHeading: 'Profil utilisateur',
+      ownerIdLabel: 'ID propriétaire',
+      displayNameLabel: "Nom d'affichage",
+      usernameLabel: "Nom d'utilisateur",
+      fitnessGoalLabel: 'Objectif fitness',
+      activityLevelLabel: "Niveau d'activité",
+      unitsLabel: 'Unités',
+      dietaryLabel: 'Préférences alimentaires',
+      allergensLabel: 'Allergènes',
+      notSet: 'Non renseigné',
+      consentsHeading: 'Consentements RGPD actifs',
+      consentTypeCol: 'Consentement',
+      consentVersionCol: 'Version',
+      consentGrantedCol: 'Accordé le',
+      noConsents: 'Aucun consentement actif enregistré.',
+      exportsHeading: 'Exports de données RGPD',
+      privacyDefaultNotice:
+        'Les journaux médicaux sensibles et les notes privées sont strictement exclus par défaut.',
+      exportJsonBtn: 'Exporter JSON RGPD',
+      exportDiaryCsvBtn: 'Exporter Journal CSV',
+      exportWorkoutsCsvBtn: 'Exporter Séances CSV',
+      exportReady: 'Export prêt',
+      exportUnavailable:
+        "Gestionnaire d'export non connecté en mode lecture seule.",
+    },
+  },
+};
+
+function isEditableEventTarget(target: unknown): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const tagName = (target as { tagName?: unknown }).tagName;
+  if (typeof tagName !== 'string') return false;
+  const upper = tagName.toUpperCase();
+  return upper === 'INPUT' || upper === 'TEXTAREA' || upper === 'SELECT';
+}
+
+function formatSignedDelta(value: number | undefined): string {
+  if (value === undefined) return '—';
+  const sign = value > 0 ? '+' : '';
+  return `${sign}${value} kg`;
+}
+
+export function WebCompanionApp({
+  snapshot,
+  initialRoute = 'login',
+  locale: initialLocale,
+  onRouteChange,
+  onExportJson,
+  onExportDiaryCsv,
+  onExportWorkoutsCsv,
+  onPrintReport,
+}: WebCompanionAppProps) {
+  const [activeRoute, setActiveRoute] =
+    useState<WebCompanionRoute>(initialRoute);
+  const [locale, setLocale] = useState<WebCompanionLocale>(
+    initialLocale ?? snapshot.locale,
+  );
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [loginFeedback, setLoginFeedback] = useState<string | null>(null);
+  const [selectedSlotId, setSelectedSlotId] = useState<string>('ALL');
+  const [recipeQuery, setRecipeQuery] = useState('');
+  const [selectedFolderId, setSelectedFolderId] = useState<string>('ALL');
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
+
+  const t = COPY[locale];
+
+  const selectRoute = (route: WebCompanionRoute) => {
+    setActiveRoute(route);
+    onRouteChange?.(route);
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isEditableEventTarget(event.target)) return;
+    const mapped = resolveCompanionShortcutKey(event.key);
+    if (!mapped) return;
+    event.preventDefault?.();
+    selectRoute(mapped);
+  };
+
+  const handleLoginSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!snapshot.login.cloudConfigured) {
+      setLoginFeedback(t.login.configRequiredError);
+      return;
+    }
+    setLoginFeedback(t.login.formSubmittedNotice);
+  };
+
+  const handleExportJson = async () => {
+    if (!onExportJson) {
+      setExportStatus(t.profile.exportUnavailable);
+      return;
+    }
+    const payload = await onExportJson({
+      includeSensitiveHealth: false,
+      includePrivateNotes: false,
+    });
+    setExportStatus(`${t.profile.exportReady} (JSON, ${payload.length} B)`);
+  };
+
+  const handleExportDiaryCsv = async () => {
+    if (!onExportDiaryCsv) {
+      setExportStatus(t.profile.exportUnavailable);
+      return;
+    }
+    const csv = await onExportDiaryCsv();
+    setExportStatus(`${t.profile.exportReady} (Diary CSV, ${csv.length} B)`);
+  };
+
+  const handleExportWorkoutsCsv = async () => {
+    if (!onExportWorkoutsCsv) {
+      setExportStatus(t.profile.exportUnavailable);
+      return;
+    }
+    const csv = await onExportWorkoutsCsv();
+    setExportStatus(`${t.profile.exportReady} (Workouts CSV, ${csv.length} B)`);
+  };
+
+  const handlePrint = () => {
+    if (onPrintReport) {
+      onPrintReport(snapshot.reports.printableHtml);
+      return;
+    }
+    if (typeof window !== 'undefined' && typeof window.print === 'function') {
+      window.print();
+    }
+  };
+
+  const visibleDiaryEntries =
+    selectedSlotId === 'ALL'
+      ? snapshot.diary.entries
+      : selectedSlotId === 'UNASSIGNED'
+        ? snapshot.diary.unassignedEntries
+        : (snapshot.diary.entriesBySlot[selectedSlotId] ?? []);
+
+  const normalizedRecipeQuery = recipeQuery.trim().toLowerCase();
+  const filteredUserRecipes = snapshot.recipes.userRecipes.filter((item) => {
+    if (!normalizedRecipeQuery) return true;
+    const haystack = [
+      item.recipe.name,
+      item.recipe.description ?? '',
+      ...(item.recipe.tags ?? []),
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(normalizedRecipeQuery);
+  });
+  const filteredCuratedRecipes = snapshot.recipes.curatedLibrary.filter(
+    (item) => {
+      if (!normalizedRecipeQuery) return true;
+      const haystack = [
+        item.title,
+        item.titleFr,
+        item.titleEn,
+        item.descriptionFr,
+        item.descriptionEn,
+        ...item.dietaryTags,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(normalizedRecipeQuery);
+    },
+  );
+
+  const filteredRoutines = snapshot.routines.routines.filter((item) => {
+    if (selectedFolderId === 'ALL') return true;
+    if (selectedFolderId === 'UNFILED') return item.routine.folderId === null;
+    return item.routine.folderId === selectedFolderId;
+  });
+
+  return (
+    <div
+      data-testid="web-companion-root"
+      lang={locale}
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
+    >
+      <a href="#main-content" className="skip-link">
+        {t.skipToContent}
+      </a>
+
+      <header role="banner">
+        <div>
+          <h1>
+            {APP_NAME} — {t.companionSubtitle}
+          </h1>
+          <p>
+            <span>{t.authStatusLabels[snapshot.login.authStatus]}</span>
+            {' · '}
+            <span>{t.shortcutsHint}</span>
+          </p>
+        </div>
+
+        <div role="group" aria-label={t.localeGroupLabel}>
+          <button
+            type="button"
+            aria-pressed={locale === 'en'}
+            onClick={() => setLocale('en')}
+          >
+            EN
+          </button>
+          <button
+            type="button"
+            aria-pressed={locale === 'fr'}
+            onClick={() => setLocale('fr')}
+          >
+            FR
+          </button>
+        </div>
+      </header>
+
+      <nav aria-label={t.navLabel}>
+        <ul>
+          {WEB_COMPANION_ROUTES.map((route, index) => {
+            const isActive = route === activeRoute;
+            const shortcut = String(index + 1);
+            return (
+              <li key={route}>
+                <button
+                  type="button"
+                  data-route={route}
+                  aria-current={isActive ? 'page' : undefined}
+                  aria-keyshortcuts={shortcut}
+                  onClick={() => selectRoute(route)}
+                >
+                  {shortcut}. {t.routes[route]}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+
+      <main id="main-content" tabIndex={-1} aria-live="polite">
+        {activeRoute === 'login' && (
+          <section aria-labelledby="companion-login-heading">
+            <h2 id="companion-login-heading">{t.login.heading}</h2>
+
+            {snapshot.login.cloudNoticeCode === 'CONFIG_REQUIRED' ? (
+              <div role="alert" data-testid="cloud-config-notice">
+                <strong>{t.login.unconfiguredBannerTitle}</strong>
+                <p>{t.login.unconfiguredBannerBody}</p>
+              </div>
+            ) : snapshot.login.authStatus === 'LOCAL_ONLY' ? (
+              <div role="status">
+                <p>{t.login.localOnlyNotice}</p>
+              </div>
+            ) : (
+              <div role="status">
+                <p>
+                  {t.login.signedInAs}:{' '}
+                  <strong>{snapshot.login.sessionEmail ?? '—'}</strong> (
+                  {snapshot.login.sessionProvider ?? 'EMAIL'})
+                </p>
+              </div>
+            )}
+
+            <dl>
+              <dt>{t.login.statusLabel}</dt>
+              <dd>{t.authStatusLabels[snapshot.login.authStatus]}</dd>
+              <dt>{t.login.databaseLabel}</dt>
+              <dd>{snapshot.login.databaseName}</dd>
+              <dt>{t.login.ownerLabel}</dt>
+              <dd>{snapshot.login.activeOwnerId}</dd>
+              <dt>{t.login.syncQueueLabel}</dt>
+              <dd>
+                {t.login.pendingLabel}: {snapshot.login.syncPendingCount} ·{' '}
+                {t.login.conflictsLabel}: {snapshot.login.syncConflictCount}
+              </dd>
+            </dl>
+
+            <form onSubmit={handleLoginSubmit} aria-label={t.login.heading}>
+              <label htmlFor="companion-email">{t.login.emailLabel}</label>
+              <input
+                id="companion-email"
+                type="email"
+                value={emailInput}
+                onChange={(event) => setEmailInput(event.target.value)}
+                autoComplete="email"
+              />
+              <label htmlFor="companion-password">
+                {t.login.passwordLabel}
+              </label>
+              <input
+                id="companion-password"
+                type="password"
+                value={passwordInput}
+                onChange={(event) => setPasswordInput(event.target.value)}
+                autoComplete="current-password"
+              />
+              <button type="submit">{t.login.submitLabel}</button>
+            </form>
+
+            {loginFeedback && <p role="alert">{loginFeedback}</p>}
+          </section>
+        )}
+
+        {activeRoute === 'diary' && (
+          <section aria-labelledby="companion-diary-heading">
+            <h2 id="companion-diary-heading">{t.diary.heading}</h2>
+            <p>
+              {t.diary.dateLabel}: <strong>{snapshot.diary.diaryDate}</strong>
+            </p>
+
+            <div>
+              <p>
+                {t.diary.caloriesLabel}:{' '}
+                <strong>{snapshot.diary.dayTotals.calories} kcal</strong> ·{' '}
+                {t.diary.proteinLabel}:{' '}
+                <strong>{snapshot.diary.dayTotals.protein} g</strong> ·{' '}
+                {t.diary.carbsLabel}:{' '}
+                <strong>{snapshot.diary.dayTotals.carbs} g</strong> ·{' '}
+                {t.diary.fatLabel}:{' '}
+                <strong>{snapshot.diary.dayTotals.fat} g</strong>
+              </p>
+
+              {snapshot.diary.dailyGoal && snapshot.diary.remaining ? (
+                <p>
+                  {t.diary.goalLabel}:{' '}
+                  <strong>
+                    {snapshot.diary.dailyGoal.effectiveCalories} kcal
+                  </strong>{' '}
+                  (P {snapshot.diary.dailyGoal.proteinG}g / C{' '}
+                  {snapshot.diary.dailyGoal.carbsG}g / F{' '}
+                  {snapshot.diary.dailyGoal.fatG}g) · {t.diary.remainingLabel}:{' '}
+                  <strong>{snapshot.diary.remaining.calories} kcal</strong> (P{' '}
+                  {snapshot.diary.remaining.proteinG}g / C{' '}
+                  {snapshot.diary.remaining.carbsG}g / F{' '}
+                  {snapshot.diary.remaining.fatG}g)
+                </p>
+              ) : (
+                <p>{t.diary.noGoal}</p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="companion-diary-slot-filter">
+                {t.diary.filterSlotLabel}
+              </label>
+              <select
+                id="companion-diary-slot-filter"
+                value={selectedSlotId}
+                onChange={(event) => setSelectedSlotId(event.target.value)}
+              >
+                <option value="ALL">{t.diary.allSlots}</option>
+                {snapshot.diary.slots.map((slot) => (
+                  <option key={slot.id} value={slot.id}>
+                    {slot.label}
+                  </option>
+                ))}
+                {snapshot.diary.unassignedEntries.length > 0 && (
+                  <option value="UNASSIGNED">{t.diary.unassignedSlot}</option>
+                )}
+              </select>
+            </div>
+
+            {visibleDiaryEntries.length === 0 ? (
+              <p>{t.diary.empty}</p>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{t.diary.mealCol}</th>
+                    <th scope="col">{t.diary.foodCol}</th>
+                    <th scope="col">{t.diary.portionCol}</th>
+                    <th scope="col">{t.diary.kcalCol}</th>
+                    <th scope="col">{t.diary.macrosCol}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleDiaryEntries.map((entry) => (
+                    <tr key={entry.id}>
+                      <td>{entry.meal}</td>
+                      <td>{entry.name}</td>
+                      <td>
+                        {entry.servingDescription ??
+                          (entry.grams !== null && entry.grams !== undefined
+                            ? `${entry.grams} g`
+                            : '—')}
+                      </td>
+                      <td>{entry.nutrients.energy_kcal?.value ?? 0} kcal</td>
+                      <td>
+                        {entry.nutrients.protein?.value ?? 0}g /{' '}
+                        {entry.nutrients.carbohydrates?.value ?? 0}g /{' '}
+                        {entry.nutrients.fat?.value ?? 0}g
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+        )}
+
+        {activeRoute === 'history' && (
+          <section aria-labelledby="companion-history-heading">
+            <h2 id="companion-history-heading">{t.history.heading}</h2>
+
+            <dl>
+              <dt>{t.history.workoutsCount}</dt>
+              <dd>{snapshot.history.totalCompletedWorkouts}</dd>
+              <dt>{t.history.completedSets}</dt>
+              <dd>{snapshot.history.totalCompletedSets}</dd>
+              <dt>{t.history.workingVolume}</dt>
+              <dd>{snapshot.history.totalWorkingVolumeKg} kg</dd>
+              <dt>{t.history.personalRecords}</dt>
+              <dd>{snapshot.history.totalPersonalRecords}</dd>
+            </dl>
+
+            {snapshot.history.completedWorkouts.length === 0 ? (
+              <p>{t.history.empty}</p>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{t.history.dateCol}</th>
+                    <th scope="col">{t.history.workoutCol}</th>
+                    <th scope="col">{t.history.exercisesCol}</th>
+                    <th scope="col">{t.history.setsCol}</th>
+                    <th scope="col">{t.history.volumeCol}</th>
+                    <th scope="col">{t.history.prsCol}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {snapshot.history.completedWorkouts.map((workout) => (
+                    <tr key={workout.id}>
+                      <td>{workout.startedAt.slice(0, 10)}</td>
+                      <td>{workout.title}</td>
+                      <td>{workout.exerciseCount}</td>
+                      <td>{workout.completedSets}</td>
+                      <td>{workout.workingVolumeKg}</td>
+                      <td>{workout.personalRecordsCount}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+
+            {snapshot.history.recentPersonalRecords.length > 0 && (
+              <div>
+                <h3>{t.history.recentPrsHeading}</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t.history.workoutCol}</th>
+                      <th scope="col">{t.history.exerciseCol}</th>
+                      <th scope="col">{t.history.recordTypeCol}</th>
+                      <th scope="col">{t.history.valueCol}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {snapshot.history.recentPersonalRecords.map(
+                      (record, idx) => (
+                        <tr
+                          key={`${record.workoutId}-${record.exerciseId}-${record.type}-${idx}`}
+                        >
+                          <td>{record.workoutTitle}</td>
+                          <td>{record.exerciseName}</td>
+                          <td>{record.type}</td>
+                          <td>{record.value}</td>
+                        </tr>
+                      ),
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeRoute === 'progress' && (
+          <section aria-labelledby="companion-progress-heading">
+            <h2 id="companion-progress-heading">{t.progress.heading}</h2>
+            <p>
+              {t.progress.asOfLabel}:{' '}
+              <strong>{snapshot.progress.asOfDate}</strong>
+            </p>
+
+            <h3>{t.progress.weightHeading}</h3>
+            {snapshot.progress.overview.latestWeightKg !== undefined ? (
+              <dl>
+                <dt>{t.progress.latestWeight}</dt>
+                <dd>{snapshot.progress.overview.latestWeightKg} kg</dd>
+                <dt>{t.progress.delta7d}</dt>
+                <dd>
+                  {formatSignedDelta(
+                    snapshot.progress.overview.weightDelta7dKg,
+                  )}
+                </dd>
+                <dt>{t.progress.delta30d}</dt>
+                <dd>
+                  {formatSignedDelta(
+                    snapshot.progress.overview.weightDelta30dKg,
+                  )}
+                </dd>
+              </dl>
+            ) : (
+              <p>{t.progress.noWeight}</p>
+            )}
+
+            {snapshot.progress.weightHistory.length > 0 && (
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{t.progress.dateCol}</th>
+                    <th scope="col">{t.progress.weightCol}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {snapshot.progress.weightHistory.map((entry) => (
+                    <tr key={entry.id}>
+                      <td>{entry.diaryDate}</td>
+                      <td>{entry.weightKg}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+
+            <h3>{t.progress.waterHeading}</h3>
+            <p>
+              <strong>{snapshot.progress.water.totalMl} ml</strong> /{' '}
+              {snapshot.progress.water.goalMl} ml (
+              {snapshot.progress.water.percent}% —{' '}
+              {snapshot.progress.water.goalMet
+                ? t.progress.waterGoalMet
+                : t.progress.waterInProgress}
+              )
+            </p>
+
+            <h3>{t.progress.streaksHeading}</h3>
+            <ul>
+              <li>
+                {t.progress.loggingStreak}:{' '}
+                <strong>
+                  {snapshot.progress.streaks.logging.currentDays}{' '}
+                  {t.progress.daysUnit}
+                </strong>{' '}
+                ({t.progress.bestLabel}:{' '}
+                {snapshot.progress.streaks.logging.longestDays})
+              </li>
+              <li>
+                {t.progress.trainingStreak}:{' '}
+                <strong>
+                  {snapshot.progress.streaks.training.currentDays}{' '}
+                  {t.progress.daysUnit}
+                </strong>{' '}
+                ({t.progress.bestLabel}:{' '}
+                {snapshot.progress.streaks.training.longestDays})
+              </li>
+              <li>
+                {t.progress.waterStreak}:{' '}
+                <strong>
+                  {snapshot.progress.streaks.water.currentDays}{' '}
+                  {t.progress.daysUnit}
+                </strong>{' '}
+                ({t.progress.bestLabel}:{' '}
+                {snapshot.progress.streaks.water.longestDays})
+              </li>
+              <li>
+                {t.progress.completionStreak}:{' '}
+                <strong>
+                  {snapshot.progress.streaks.completion.currentDays}{' '}
+                  {t.progress.daysUnit}
+                </strong>{' '}
+                ({t.progress.bestLabel}:{' '}
+                {snapshot.progress.streaks.completion.longestDays})
+              </li>
+            </ul>
+
+            <h3>{t.progress.overviewHeading}</h3>
+            <dl>
+              <dt>{t.progress.workouts7d}</dt>
+              <dd>{snapshot.progress.overview.workoutsLast7d}</dd>
+              <dt>{t.progress.workouts30d}</dt>
+              <dd>{snapshot.progress.overview.workoutsLast30d}</dd>
+              <dt>{t.progress.completedDays7d}</dt>
+              <dd>{snapshot.progress.overview.completedDaysLast7d}</dd>
+            </dl>
+          </section>
+        )}
+
+        {activeRoute === 'reports' && (
+          <section aria-labelledby="companion-reports-heading">
+            <h2 id="companion-reports-heading">{t.reports.heading}</h2>
+            <p>
+              {t.reports.periodLabel}:{' '}
+              <strong>
+                {snapshot.reports.startDate} — {snapshot.reports.endDate}
+              </strong>
+            </p>
+            <p role="note">{t.reports.privacyNotice}</p>
+            <p>
+              {t.reports.htmlLengthLabel}:{' '}
+              <strong>{snapshot.reports.printableHtml.length} chars</strong>
+            </p>
+            <button type="button" onClick={handlePrint}>
+              {t.reports.printButton}
+            </button>
+            <iframe
+              title={t.reports.previewTitle}
+              sandbox=""
+              srcDoc={snapshot.reports.printableHtml}
+            />
+          </section>
+        )}
+
+        {activeRoute === 'recipes' && (
+          <section aria-labelledby="companion-recipes-heading">
+            <h2 id="companion-recipes-heading">{t.recipes.heading}</h2>
+
+            <div>
+              <label htmlFor="companion-recipe-search">
+                {t.recipes.searchLabel}
+              </label>
+              <input
+                id="companion-recipe-search"
+                type="search"
+                aria-label={t.recipes.searchLabel}
+                placeholder={t.recipes.searchPlaceholder}
+                value={recipeQuery}
+                onChange={(event) => setRecipeQuery(event.target.value)}
+              />
+            </div>
+
+            <h3>{t.recipes.userRecipesHeading}</h3>
+            {filteredUserRecipes.length === 0 ? (
+              <p>{t.recipes.emptyUser}</p>
+            ) : (
+              <ul>
+                {filteredUserRecipes.map((item) => (
+                  <li key={item.recipe.id}>
+                    <strong>{item.recipe.name}</strong> —{' '}
+                    {item.recipe.totalServings} {t.recipes.servingsLabel} ·{' '}
+                    {item.ingredients.length} {t.recipes.ingredientsLabel} ·{' '}
+                    {item.nutrition.perServingValues.calories ?? 0} kcal{' '}
+                    {t.recipes.perServingLabel} (P{' '}
+                    {item.nutrition.perServingValues.proteinG ?? 0}g / C{' '}
+                    {item.nutrition.perServingValues.carbsG ?? 0}g / F{' '}
+                    {item.nutrition.perServingValues.fatG ?? 0}g)
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <h3>{t.recipes.curatedHeading}</h3>
+            {filteredCuratedRecipes.length === 0 ? (
+              <p>{t.recipes.emptyCurated}</p>
+            ) : (
+              <ul>
+                {filteredCuratedRecipes.map((item) => (
+                  <li key={item.id}>
+                    <strong>
+                      {locale === 'fr' ? item.titleFr : item.titleEn}
+                    </strong>{' '}
+                    — {t.recipes.prepTimeLabel}:{' '}
+                    {item.prepMinutes + item.cookMinutes} min ·{' '}
+                    {t.recipes.budgetLabel}: {item.budgetLevel} ·{' '}
+                    {item.nutrientsPerServing.energy_kcal?.value ?? 0} kcal{' '}
+                    {t.recipes.perServingLabel} · {t.recipes.allergensLabel}:{' '}
+                    {item.allergens.length > 0
+                      ? item.allergens.join(', ')
+                      : t.recipes.noneLabel}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {activeRoute === 'routines' && (
+          <section aria-labelledby="companion-routines-heading">
+            <h2 id="companion-routines-heading">{t.routines.heading}</h2>
+
+            <h3>{t.routines.foldersHeading}</h3>
+            {snapshot.routines.folders.length === 0 ? (
+              <p>{t.routines.emptyFolders}</p>
+            ) : (
+              <ul>
+                {snapshot.routines.folders.map((folder) => (
+                  <li key={folder.id}>{folder.name}</li>
+                ))}
+              </ul>
+            )}
+
+            <div>
+              <label htmlFor="companion-folder-filter">
+                {t.routines.filterFolderLabel}
+              </label>
+              <select
+                id="companion-folder-filter"
+                aria-label={t.routines.filterFolderLabel}
+                value={selectedFolderId}
+                onChange={(event) => setSelectedFolderId(event.target.value)}
+              >
+                <option value="ALL">{t.routines.allFolders}</option>
+                {snapshot.routines.folders.map((folder) => (
+                  <option key={folder.id} value={folder.id}>
+                    {folder.name}
+                  </option>
+                ))}
+                <option value="UNFILED">{t.routines.unfiledFolder}</option>
+              </select>
+            </div>
+
+            {filteredRoutines.length === 0 ? (
+              <p>{t.routines.emptyRoutines}</p>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{t.routines.routineCol}</th>
+                    <th scope="col">{t.routines.folderCol}</th>
+                    <th scope="col">{t.routines.exercisesCol}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredRoutines.map((item) => (
+                    <tr key={item.routine.id}>
+                      <td>{item.routine.name}</td>
+                      <td>{item.folderName ?? t.routines.unfiledFolder}</td>
+                      <td>{item.exerciseCount}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+        )}
+
+        {activeRoute === 'profile' && (
+          <section aria-labelledby="companion-profile-heading">
+            <h2 id="companion-profile-heading">{t.profile.heading}</h2>
+
+            <h3>{t.profile.accountHeading}</h3>
+            <dl>
+              <dt>{t.profile.ownerIdLabel}</dt>
+              <dd>{snapshot.profile.ownerId}</dd>
+              <dt>{t.profile.displayNameLabel}</dt>
+              <dd>
+                {snapshot.profile.profile?.displayName ?? t.profile.notSet}
+              </dd>
+              <dt>{t.profile.usernameLabel}</dt>
+              <dd>{snapshot.profile.profile?.username ?? t.profile.notSet}</dd>
+              <dt>{t.profile.fitnessGoalLabel}</dt>
+              <dd>
+                {snapshot.profile.profile?.fitnessGoal ?? t.profile.notSet}
+              </dd>
+              <dt>{t.profile.activityLevelLabel}</dt>
+              <dd>
+                {snapshot.profile.profile?.activityLevel ?? t.profile.notSet}
+              </dd>
+              <dt>{t.profile.unitsLabel}</dt>
+              <dd>
+                {snapshot.profile.profile?.weightUnit ?? 'kg'} /{' '}
+                {snapshot.profile.profile?.distanceUnit ?? 'km'} /{' '}
+                {snapshot.profile.profile?.measurementUnit ?? 'cm'}
+              </dd>
+              <dt>{t.profile.dietaryLabel}</dt>
+              <dd>
+                {snapshot.profile.profile?.dietaryPreferences?.length
+                  ? snapshot.profile.profile.dietaryPreferences.join(', ')
+                  : t.profile.notSet}
+              </dd>
+              <dt>{t.profile.allergensLabel}</dt>
+              <dd>
+                {snapshot.profile.profile?.allergens?.length
+                  ? snapshot.profile.profile.allergens.join(', ')
+                  : t.profile.notSet}
+              </dd>
+            </dl>
+
+            <h3>{t.profile.consentsHeading}</h3>
+            {snapshot.profile.activeConsents.length === 0 ? (
+              <p>{t.profile.noConsents}</p>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{t.profile.consentTypeCol}</th>
+                    <th scope="col">{t.profile.consentVersionCol}</th>
+                    <th scope="col">{t.profile.consentGrantedCol}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {snapshot.profile.activeConsents.map((consent) => (
+                    <tr key={consent.id}>
+                      <td>{consent.consentType}</td>
+                      <td>{consent.version}</td>
+                      <td>{consent.grantedAt}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+
+            <h3>{t.profile.exportsHeading}</h3>
+            <p role="note">{t.profile.privacyDefaultNotice}</p>
+            <div>
+              <button type="button" onClick={() => void handleExportJson()}>
+                {t.profile.exportJsonBtn}
+              </button>
+              <button type="button" onClick={() => void handleExportDiaryCsv()}>
+                {t.profile.exportDiaryCsvBtn}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExportWorkoutsCsv()}
+              >
+                {t.profile.exportWorkoutsCsvBtn}
+              </button>
+            </div>
+            {exportStatus && (
+              <p role="status" data-testid="companion-export-status">
+                {exportStatus}
+              </p>
+            )}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}

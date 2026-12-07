@@ -1,0 +1,925 @@
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { tSocialFeed, type SocialFeedMessageKey } from '../../i18n/socialFeed';
+import { tUiPolish, type UiPolishKey } from '../../i18n/uiPolish';
+import {
+  applyOptimisticLikeToggle,
+  commitOptimisticLikeToggle,
+  createOptimisticLikeEntry,
+  makeLikeTargetKey,
+  rollbackOptimisticLikeToggle,
+  type FeedItem,
+  type FeedScope,
+  type OptimisticLikeEntry,
+  type OptimisticLikeState,
+} from '../../services/socialFeed';
+import { radius } from '../../theme/radius';
+import { spacing } from '../../theme/spacing';
+import { typography } from '../../theme/typography';
+import { useTheme } from '../../theme/useTheme';
+import {
+  likeReactions,
+  socialVisibilities,
+  type Comment,
+  type CommentTargetType,
+  type LikeReaction,
+  type LikeTargetType,
+  type ReportTargetType,
+  type SocialVisibility,
+} from '../../types/social';
+import { DomainError } from '../../utils/errors';
+
+export interface ShareableWorkoutOption {
+  id: string;
+  title: string;
+  finishedAt: string;
+  durationMinutes?: number;
+  totalVolumeKg?: number;
+  totalSets?: number;
+  exerciseCount?: number;
+}
+
+export interface LikeToggleHandlerResult {
+  liked: boolean;
+  likeCount: number;
+  reaction?: LikeReaction | null;
+}
+
+export interface SocialFeedViewProps {
+  locale: 'fr' | 'en';
+  viewerId: string;
+  scope: FeedScope;
+  items: readonly FeedItem[];
+  authorNames?: Record<string, string>;
+  commentsByTarget?: Record<string, readonly Comment[]>;
+  shareableWorkouts?: readonly ShareableWorkoutOption[];
+  isSubmitting?: boolean;
+  onChangeScope(scope: FeedScope): void;
+  onCreatePost?(input: {
+    body: string;
+    visibility: SocialVisibility;
+  }): Promise<void> | void;
+  onPublishWorkout?(input: {
+    workoutId: string;
+    visibility: SocialVisibility;
+    caption?: string;
+    hideWeights: boolean;
+  }): Promise<void> | void;
+  onToggleLike(input: {
+    targetType: LikeTargetType;
+    targetId: string;
+    reaction?: LikeReaction;
+  }): Promise<LikeToggleHandlerResult | void> | LikeToggleHandlerResult | void;
+  onAddComment?(input: {
+    targetType: CommentTargetType;
+    targetId: string;
+    body: string;
+  }): Promise<void> | void;
+  onDeletePost?(input: {
+    postId: string;
+    targetType: 'POST' | 'WORKOUT_POST';
+  }): Promise<void> | void;
+  onOpenReport?(input: {
+    targetType: ReportTargetType;
+    targetId: string;
+    targetOwnerId?: string | null;
+  }): void;
+}
+
+const FEED_SCOPES: readonly FeedScope[] = ['FOLLOWING', 'COMMUNITY', 'MINE'];
+
+const SCOPE_LABEL_KEYS: Record<FeedScope, SocialFeedMessageKey> = {
+  FOLLOWING: 'socialFeed.scope.FOLLOWING',
+  COMMUNITY: 'socialFeed.scope.COMMUNITY',
+  MINE: 'socialFeed.scope.MINE',
+};
+
+const EMPTY_LABEL_KEYS: Record<FeedScope, SocialFeedMessageKey> = {
+  FOLLOWING: 'socialFeed.empty.FOLLOWING',
+  COMMUNITY: 'socialFeed.empty.COMMUNITY',
+  MINE: 'socialFeed.empty.MINE',
+};
+
+const VISIBILITY_LABEL_KEYS: Record<SocialVisibility, SocialFeedMessageKey> = {
+  PRIVATE: 'socialFeed.visibility.PRIVATE',
+  FRIENDS: 'socialFeed.visibility.FRIENDS',
+  PUBLIC: 'socialFeed.visibility.PUBLIC',
+};
+
+const REACTION_LABEL_KEYS: Record<LikeReaction, UiPolishKey> = {
+  LIKE: 'uiPolish.social.reaction.LIKE',
+  FIRE: 'uiPolish.social.reaction.FIRE',
+  CLAP: 'uiPolish.social.reaction.CLAP',
+  STRONG: 'uiPolish.social.reaction.STRONG',
+};
+
+const REACTION_ICONS: Record<LikeReaction, string> = {
+  LIKE: '👍',
+  FIRE: '🔥',
+  CLAP: '👏',
+  STRONG: '💪',
+};
+
+function resolveAuthorName(
+  authorId: string,
+  authorNames?: Record<string, string>,
+): string {
+  return authorNames?.[authorId] ?? authorId.slice(0, 8);
+}
+
+function getBaseLikeEntry(item: FeedItem): OptimisticLikeEntry {
+  return createOptimisticLikeEntry({
+    liked: item.likedByViewer,
+    count: item.likeCount,
+    reaction: item.viewerReaction,
+  });
+}
+
+export function SocialFeedView({
+  locale,
+  viewerId,
+  scope,
+  items,
+  authorNames,
+  commentsByTarget = {},
+  shareableWorkouts = [],
+  isSubmitting = false,
+  onChangeScope,
+  onCreatePost,
+  onPublishWorkout,
+  onToggleLike,
+  onAddComment,
+  onDeletePost,
+  onOpenReport,
+}: SocialFeedViewProps) {
+  const theme = useTheme();
+  const t = (
+    key: SocialFeedMessageKey,
+    params?: Record<string, string | number>,
+  ) => tSocialFeed(locale, key, params);
+
+  // Optimistic like map keyed by `${targetType}:${targetId}` (§223)
+  const [optimisticLikes, setOptimisticLikes] = useState<OptimisticLikeState>(
+    {},
+  );
+  const [likeBannerError, setLikeBannerError] = useState<string | null>(null);
+
+  // Post composer state (§143)
+  const [postBody, setPostBody] = useState('');
+  const [postVisibility, setPostVisibility] =
+    useState<SocialVisibility>('FRIENDS');
+  const [postError, setPostError] = useState<string | null>(null);
+
+  // Workout share state (§139)
+  const [selectedWorkoutId, setSelectedWorkoutId] = useState<string>(
+    shareableWorkouts[0]?.id ?? '',
+  );
+  const [workoutVisibility, setWorkoutVisibility] =
+    useState<SocialVisibility>('FRIENDS');
+  const [workoutCaption, setWorkoutCaption] = useState('');
+  const [hideWeights, setHideWeights] = useState(false);
+  const [workoutShareError, setWorkoutShareError] = useState<string | null>(
+    null,
+  );
+
+  // Comments expansion & drafts
+  const [expandedComments, setExpandedComments] = useState<
+    Record<string, boolean>
+  >({});
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>(
+    {},
+  );
+  const [commentErrors, setCommentErrors] = useState<Record<string, string>>(
+    {},
+  );
+
+  const [busyLocal, setBusyLocal] = useState(false);
+  const busy = isSubmitting || busyLocal;
+
+  const activeWorkoutId =
+    selectedWorkoutId &&
+    shareableWorkouts.some((w) => w.id === selectedWorkoutId)
+      ? selectedWorkoutId
+      : (shareableWorkouts[0]?.id ?? '');
+
+  const handleCreatePost = async () => {
+    if (!onCreatePost || busy) return;
+    const trimmed = postBody.trim();
+    if (!trimmed) {
+      setPostError(t('socialFeed.composer.emptyError'));
+      return;
+    }
+    setPostError(null);
+    setBusyLocal(true);
+    try {
+      await onCreatePost({ body: trimmed, visibility: postVisibility });
+      setPostBody('');
+    } catch {
+      setPostError(t('socialFeed.composer.submitError'));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handlePublishWorkout = async () => {
+    if (!onPublishWorkout || !activeWorkoutId || busy) return;
+    setWorkoutShareError(null);
+    setBusyLocal(true);
+    try {
+      const trimmedCaption = workoutCaption.trim();
+      await onPublishWorkout({
+        workoutId: activeWorkoutId,
+        visibility: workoutVisibility,
+        ...(trimmedCaption.length > 0 ? { caption: trimmedCaption } : {}),
+        hideWeights,
+      });
+      setWorkoutCaption('');
+    } catch {
+      setWorkoutShareError(t('socialFeed.workoutShare.submitError'));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleOptimisticLike = async (
+    item: FeedItem,
+    reaction: LikeReaction = 'LIKE',
+  ) => {
+    const targetType: LikeTargetType =
+      item.kind === 'POST' ? 'POST' : 'WORKOUT_POST';
+    const targetKey = makeLikeTargetKey(targetType, item.id);
+    const currentEntry = optimisticLikes[targetKey] ?? getBaseLikeEntry(item);
+    const snapshotState: OptimisticLikeState = {
+      ...optimisticLikes,
+      [targetKey]: currentEntry,
+    };
+
+    const { nextState, previousEntry } = applyOptimisticLikeToggle(
+      snapshotState,
+      { targetKey, reaction },
+    );
+    const optimisticEntry = nextState[targetKey]!;
+
+    setLikeBannerError(null);
+    setOptimisticLikes(nextState);
+
+    try {
+      const result = await onToggleLike({
+        targetType,
+        targetId: item.id,
+        reaction,
+      });
+      setOptimisticLikes((prev) =>
+        commitOptimisticLikeToggle(prev, targetKey, {
+          liked: result ? result.liked : optimisticEntry.liked,
+          count: result ? result.likeCount : optimisticEntry.count,
+          reaction: result
+            ? (result.reaction ?? (result.liked ? reaction : null))
+            : optimisticEntry.reaction,
+        }),
+      );
+    } catch {
+      const rollbackMsg = t('socialFeed.like.rollbackError');
+      setOptimisticLikes((prev) =>
+        rollbackOptimisticLikeToggle(
+          prev,
+          targetKey,
+          previousEntry,
+          rollbackMsg,
+        ),
+      );
+      setLikeBannerError(rollbackMsg);
+    }
+  };
+
+  const handleAddComment = async (item: FeedItem) => {
+    if (!onAddComment || busy) return;
+    const targetType: CommentTargetType =
+      item.kind === 'POST' ? 'POST' : 'WORKOUT_POST';
+    const targetKey = `${targetType}:${item.id}`;
+    const trimmed = (commentDrafts[targetKey] ?? '').trim();
+    if (!trimmed) {
+      setCommentErrors((prev) => ({
+        ...prev,
+        [targetKey]: t('socialFeed.comments.emptyError'),
+      }));
+      return;
+    }
+    setCommentErrors((prev) => {
+      const next = { ...prev };
+      delete next[targetKey];
+      return next;
+    });
+    setBusyLocal(true);
+    try {
+      await onAddComment({ targetType, targetId: item.id, body: trimmed });
+      setCommentDrafts((prev) => ({ ...prev, [targetKey]: '' }));
+    } catch (error) {
+      const msg =
+        error instanceof DomainError && error.code === 'USER_BLOCKED'
+          ? t('socialFeed.comments.blockedError')
+          : t('socialFeed.comments.submitError');
+      setCommentErrors((prev) => ({ ...prev, [targetKey]: msg }));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const renderVisibilityPicker = (
+    current: SocialVisibility,
+    onSelect: (v: SocialVisibility) => void,
+    prefix: string,
+  ) => (
+    <Row>
+      {socialVisibilities.map((vis) => {
+        const label = t(VISIBILITY_LABEL_KEYS[vis]);
+        const selected = current === vis;
+        return (
+          <Pressable
+            key={`${prefix}-${vis}`}
+            accessibilityRole="radio"
+            accessibilityLabel={`${prefix} ${label}`}
+            accessibilityState={{ selected }}
+            onPress={() => onSelect(vis)}
+            style={[
+              styles.chip,
+              {
+                backgroundColor: selected ? theme.accent : theme.raised,
+                borderColor: selected ? theme.accent : theme.border,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.chipText,
+                { color: selected ? theme.accentText : theme.text },
+              ]}
+            >
+              {label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </Row>
+  );
+
+  return (
+    <View style={styles.container}>
+      <Card>
+        <Label large>{t('socialFeed.title')}</Label>
+        <Label muted>{t('socialFeed.subtitle')}</Label>
+        <Row>
+          {FEED_SCOPES.map((tab) => {
+            const label = t(SCOPE_LABEL_KEYS[tab]);
+            const selected = scope === tab;
+            return (
+              <Button
+                key={tab}
+                title={label}
+                secondary={!selected}
+                selected={selected}
+                onPress={() => onChangeScope(tab)}
+              />
+            );
+          })}
+        </Row>
+      </Card>
+
+      {likeBannerError ? (
+        <View
+          accessibilityRole="alert"
+          style={[
+            styles.errorBanner,
+            { borderColor: theme.danger, backgroundColor: theme.raised },
+          ]}
+        >
+          <Text style={[styles.errorText, { color: theme.danger }]}>
+            {likeBannerError}
+          </Text>
+        </View>
+      ) : null}
+
+      {onPublishWorkout && shareableWorkouts.length > 0 ? (
+        <Card>
+          <Label large>{t('socialFeed.workoutShare.title')}</Label>
+          <Label muted>{t('socialFeed.workoutShare.privacyNotice')}</Label>
+
+          <Row>
+            {shareableWorkouts.map((workout) => {
+              const selected = workout.id === activeWorkoutId;
+              return (
+                <Pressable
+                  key={workout.id}
+                  accessibilityRole="radio"
+                  accessibilityLabel={workout.title}
+                  accessibilityState={{ selected }}
+                  onPress={() => setSelectedWorkoutId(workout.id)}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: selected ? theme.accent : theme.raised,
+                      borderColor: selected ? theme.accent : theme.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      { color: selected ? theme.accentText : theme.text },
+                    ]}
+                  >
+                    {workout.title}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </Row>
+
+          <Label muted>{t('socialFeed.visibility.label')}</Label>
+          {renderVisibilityPicker(
+            workoutVisibility,
+            setWorkoutVisibility,
+            t('socialFeed.workoutShare.title'),
+          )}
+
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityLabel={t('socialFeed.workoutShare.hideWeightsLabel')}
+            accessibilityState={{ checked: hideWeights }}
+            onPress={() => setHideWeights((prev) => !prev)}
+            style={[
+              styles.checkboxRow,
+              {
+                backgroundColor: theme.raised,
+                borderColor: hideWeights ? theme.accent : theme.border,
+              },
+            ]}
+          >
+            <View style={styles.checkboxTextGroup}>
+              <Text style={[styles.checkboxLabel, { color: theme.text }]}>
+                {t('socialFeed.workoutShare.hideWeightsLabel')}
+              </Text>
+              <Text style={[styles.metaText, { color: theme.muted }]}>
+                {t('socialFeed.workoutShare.hideWeightsHint')}
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.checkboxState,
+                { color: hideWeights ? theme.accent : theme.muted },
+              ]}
+            >
+              {hideWeights
+                ? t('socialFeed.privacy.toggleOn')
+                : t('socialFeed.privacy.toggleOff')}
+            </Text>
+          </Pressable>
+
+          <Field
+            label={t('socialFeed.workoutShare.captionLabel')}
+            placeholder={t('socialFeed.workoutShare.captionPlaceholder')}
+            value={workoutCaption}
+            onChangeText={setWorkoutCaption}
+            editable={!busy}
+          />
+
+          {workoutShareError ? (
+            <Text
+              accessibilityRole="alert"
+              style={[styles.errorText, { color: theme.danger }]}
+            >
+              {workoutShareError}
+            </Text>
+          ) : null}
+
+          <Button
+            title={t('socialFeed.workoutShare.submit')}
+            disabled={busy || !activeWorkoutId}
+            onPress={() => {
+              void handlePublishWorkout();
+            }}
+          />
+        </Card>
+      ) : null}
+
+      {onCreatePost ? (
+        <Card>
+          <Label large>{t('socialFeed.composer.title')}</Label>
+          <Field
+            label={t('socialFeed.composer.bodyLabel')}
+            placeholder={t('socialFeed.composer.bodyPlaceholder')}
+            value={postBody}
+            onChangeText={(val) => {
+              setPostBody(val);
+              setPostError(null);
+            }}
+            multiline
+            editable={!busy}
+          />
+          {renderVisibilityPicker(
+            postVisibility,
+            setPostVisibility,
+            t('socialFeed.composer.title'),
+          )}
+          {postError ? (
+            <Text
+              accessibilityRole="alert"
+              style={[styles.errorText, { color: theme.danger }]}
+            >
+              {postError}
+            </Text>
+          ) : null}
+          <Button
+            title={t('socialFeed.composer.submit')}
+            disabled={busy}
+            onPress={() => {
+              void handleCreatePost();
+            }}
+          />
+        </Card>
+      ) : null}
+
+      {items.length === 0 ? (
+        <Card>
+          <Label muted>{t(EMPTY_LABEL_KEYS[scope])}</Label>
+        </Card>
+      ) : (
+        items.map((item) => {
+          const targetType: LikeTargetType =
+            item.kind === 'POST' ? 'POST' : 'WORKOUT_POST';
+          const targetKey = makeLikeTargetKey(targetType, item.id);
+          const likeEntry =
+            optimisticLikes[targetKey] ?? getBaseLikeEntry(item);
+          const authorLabel = resolveAuthorName(item.authorId, authorNames);
+          const isOwn = item.authorId === viewerId;
+          const commentsExpanded = Boolean(expandedComments[targetKey]);
+          const itemComments = commentsByTarget[targetKey] ?? [];
+          const likeButtonTitle = likeEntry.liked
+            ? t('socialFeed.like.activeAction', { count: likeEntry.count })
+            : t('socialFeed.like.action', { count: likeEntry.count });
+
+          return (
+            <Card key={targetKey}>
+              <View style={styles.cardHeader}>
+                <Text style={[styles.authorName, { color: theme.text }]}>
+                  {authorLabel}
+                </Text>
+                <Text style={[styles.metaText, { color: theme.muted }]}>
+                  {`${t(
+                    item.kind === 'WORKOUT_POST'
+                      ? 'socialFeed.card.workoutBadge'
+                      : 'socialFeed.card.postBadge',
+                  )} · ${t(VISIBILITY_LABEL_KEYS[item.visibility])}`}
+                </Text>
+              </View>
+
+              {item.kind === 'POST' ? (
+                <Label>{item.post.body}</Label>
+              ) : (
+                <View style={styles.workoutBody}>
+                  <Text style={[styles.workoutTitle, { color: theme.text }]}>
+                    {item.workoutPost.title}
+                  </Text>
+                  {item.workoutPost.caption ? (
+                    <Label>{item.workoutPost.caption}</Label>
+                  ) : null}
+                  <Row>
+                    {item.workoutPost.summary.durationMinutes !== undefined ? (
+                      <Text style={[styles.metricBadge, { color: theme.text }]}>
+                        {t('socialFeed.card.duration', {
+                          minutes: item.workoutPost.summary.durationMinutes,
+                        })}
+                      </Text>
+                    ) : null}
+                    {item.workoutPost.summary.totalSets !== undefined ? (
+                      <Text style={[styles.metricBadge, { color: theme.text }]}>
+                        {t('socialFeed.card.sets', {
+                          count: item.workoutPost.summary.totalSets,
+                        })}
+                      </Text>
+                    ) : null}
+                    {item.workoutPost.summary.exerciseCount !== undefined ? (
+                      <Text style={[styles.metricBadge, { color: theme.text }]}>
+                        {t('socialFeed.card.exercises', {
+                          count: item.workoutPost.summary.exerciseCount,
+                        })}
+                      </Text>
+                    ) : null}
+                    {item.workoutPost.summary.prCount !== undefined &&
+                    item.workoutPost.summary.prCount > 0 ? (
+                      <Text
+                        style={[styles.metricBadge, { color: theme.accent }]}
+                      >
+                        {t('socialFeed.card.prs', {
+                          count: item.workoutPost.summary.prCount,
+                        })}
+                      </Text>
+                    ) : null}
+                    {item.workoutPost.hideWeights ? (
+                      <Text
+                        style={[styles.metricBadge, { color: theme.muted }]}
+                      >
+                        {t('socialFeed.card.weightsHidden')}
+                      </Text>
+                    ) : item.workoutPost.summary.totalVolumeKg !== undefined ? (
+                      <Text style={[styles.metricBadge, { color: theme.text }]}>
+                        {t('socialFeed.card.volume', {
+                          kg: item.workoutPost.summary.totalVolumeKg,
+                        })}
+                      </Text>
+                    ) : null}
+                  </Row>
+                </View>
+              )}
+
+              {likeEntry.error ? (
+                <Text
+                  accessibilityRole="alert"
+                  style={[styles.errorText, { color: theme.danger }]}
+                >
+                  {likeEntry.error}
+                </Text>
+              ) : null}
+
+              <Row>
+                <Button
+                  title={likeButtonTitle}
+                  secondary={!likeEntry.liked}
+                  selected={likeEntry.liked}
+                  disabled={likeEntry.pending}
+                  onPress={() => {
+                    void handleOptimisticLike(
+                      item,
+                      likeEntry.liked ? (likeEntry.reaction ?? 'LIKE') : 'LIKE',
+                    );
+                  }}
+                />
+                <Button
+                  title={t('socialFeed.comments.toggle', {
+                    count: Math.max(item.commentCount, itemComments.length),
+                  })}
+                  secondary
+                  onPress={() =>
+                    setExpandedComments((prev) => ({
+                      ...prev,
+                      [targetKey]: !prev[targetKey],
+                    }))
+                  }
+                />
+                {isOwn && onDeletePost ? (
+                  <Button
+                    title={t('socialFeed.card.delete')}
+                    secondary
+                    disabled={busy}
+                    onPress={() => {
+                      void onDeletePost({
+                        postId: item.id,
+                        targetType:
+                          item.kind === 'POST' ? 'POST' : 'WORKOUT_POST',
+                      });
+                    }}
+                  />
+                ) : null}
+                {!isOwn && onOpenReport ? (
+                  <Button
+                    title={t('socialFeed.card.report')}
+                    secondary
+                    onPress={() =>
+                      onOpenReport({
+                        targetType:
+                          item.kind === 'POST' ? 'POST' : 'WORKOUT_POST',
+                        targetId: item.id,
+                        targetOwnerId: item.authorId,
+                      })
+                    }
+                  />
+                ) : null}
+              </Row>
+
+              <Row>
+                {likeReactions.map((reaction) => {
+                  const reactionLabel = tUiPolish(
+                    locale,
+                    REACTION_LABEL_KEYS[reaction],
+                  );
+                  const isActiveReaction =
+                    likeEntry.liked && likeEntry.reaction === reaction;
+                  return (
+                    <Pressable
+                      key={`${targetKey}-reaction-${reaction}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={tUiPolish(
+                        locale,
+                        'uiPolish.social.reaction.aria',
+                        { reaction: reactionLabel },
+                      )}
+                      accessibilityState={{
+                        selected: isActiveReaction,
+                        disabled: likeEntry.pending,
+                      }}
+                      disabled={likeEntry.pending}
+                      onPress={() => {
+                        void handleOptimisticLike(item, reaction);
+                      }}
+                      style={[
+                        styles.reactionChip,
+                        {
+                          backgroundColor: isActiveReaction
+                            ? theme.accent
+                            : theme.raised,
+                          borderColor: isActiveReaction
+                            ? theme.accent
+                            : theme.border,
+                          opacity: likeEntry.pending ? 0.5 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          {
+                            color: isActiveReaction
+                              ? theme.accentText
+                              : theme.text,
+                          },
+                        ]}
+                      >
+                        {`${REACTION_ICONS[reaction]} ${reactionLabel}`}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </Row>
+
+              {commentsExpanded ? (
+                <View
+                  style={[
+                    styles.commentsBox,
+                    {
+                      backgroundColor: theme.raised,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  {itemComments.length === 0 ? (
+                    <Label muted>{t('socialFeed.comments.empty')}</Label>
+                  ) : (
+                    itemComments.map((comment) => (
+                      <View key={comment.id} style={styles.commentRow}>
+                        <Text
+                          style={[styles.commentAuthor, { color: theme.text }]}
+                        >
+                          {resolveAuthorName(comment.authorId, authorNames)}
+                        </Text>
+                        <Text
+                          style={[styles.commentBody, { color: theme.text }]}
+                        >
+                          {comment.body}
+                        </Text>
+                      </View>
+                    ))
+                  )}
+
+                  {onAddComment ? (
+                    <View style={styles.commentComposer}>
+                      <Field
+                        label={t('socialFeed.comments.inputLabel')}
+                        placeholder={t('socialFeed.comments.inputPlaceholder')}
+                        value={commentDrafts[targetKey] ?? ''}
+                        onChangeText={(val) =>
+                          setCommentDrafts((prev) => ({
+                            ...prev,
+                            [targetKey]: val,
+                          }))
+                        }
+                        editable={!busy}
+                      />
+                      {commentErrors[targetKey] ? (
+                        <Text
+                          accessibilityRole="alert"
+                          style={[styles.errorText, { color: theme.danger }]}
+                        >
+                          {commentErrors[targetKey]}
+                        </Text>
+                      ) : null}
+                      <Button
+                        title={t('socialFeed.comments.submit')}
+                        disabled={busy}
+                        onPress={() => {
+                          void handleAddComment(item);
+                        }}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+            </Card>
+          );
+        })
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    width: '100%',
+    gap: spacing.md,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  authorName: {
+    fontSize: typography.body,
+    fontWeight: '700',
+  },
+  metaText: {
+    fontSize: typography.caption,
+  },
+  workoutBody: {
+    gap: spacing.sm,
+  },
+  workoutTitle: {
+    fontSize: typography.body,
+    fontWeight: '700',
+  },
+  metricBadge: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+  },
+  chip: {
+    minHeight: 38,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  chipText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+  },
+  reactionChip: {
+    minHeight: 34,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  checkboxRow: {
+    minHeight: 48,
+    padding: spacing.md,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  checkboxTextGroup: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  checkboxLabel: {
+    fontSize: typography.body,
+    fontWeight: '600',
+  },
+  checkboxState: {
+    fontSize: typography.caption,
+    fontWeight: '700',
+  },
+  errorBanner: {
+    padding: spacing.md,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+  },
+  errorText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+  },
+  commentsBox: {
+    padding: spacing.md,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    gap: spacing.sm,
+  },
+  commentRow: {
+    gap: spacing.xs,
+  },
+  commentAuthor: {
+    fontSize: typography.caption,
+    fontWeight: '700',
+  },
+  commentBody: {
+    fontSize: typography.body,
+  },
+  commentComposer: {
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+});

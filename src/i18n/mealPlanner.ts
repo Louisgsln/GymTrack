@@ -1,0 +1,230 @@
+export const mealPlannerFr = {
+  'mealPlanner.dash': '—',
+  'mealPlanner.kcal': 'kcal',
+  'mealPlanner.shortProtein': 'P',
+  'mealPlanner.shortCarbs': 'G',
+  'mealPlanner.shortFat': 'L',
+  'mealPlanner.shortFiber': 'Fib',
+  'mealPlanner.minutesShort': '{minutes} min',
+  'mealPlanner.servingsLabel': '{count}×',
+  'mealPlanner.errorGeneric': 'L’opération a échoué. Réessayez.',
+  'mealPlanner.errorNoEligibleRecipes':
+    'Aucune recette éligible ne correspond à vos filtres et exclusions d’allergènes.',
+
+  'mealPlanner.title': 'Planificateur de repas',
+  'mealPlanner.subtitle':
+    'Générez un plan équilibré hors ligne adapté à vos calories, macros, budget et allergènes.',
+  'mealPlanner.form.title': 'Paramètres du plan',
+  'mealPlanner.form.name': 'Nom du plan',
+  'mealPlanner.form.defaultName': 'Plan nutritionnel',
+  'mealPlanner.form.startDate': 'Date de début (AAAA-MM-JJ)',
+  'mealPlanner.form.daysCount': 'Nombre de jours (1–14)',
+  'mealPlanner.form.mealsPerDay': 'Repas par jour',
+  'mealPlanner.form.targetCalories': 'Calories cibles (kcal)',
+  'mealPlanner.form.targetProtein': 'Protéines cibles (g)',
+  'mealPlanner.form.targetCarbs': 'Glucides cibles (g)',
+  'mealPlanner.form.targetFat': 'Lipides cibles (g)',
+  'mealPlanner.form.budget': 'Budget',
+  'mealPlanner.form.maxPrep': 'Temps de prép. max (min, facultatif)',
+  'mealPlanner.form.dietaryPreferences': 'Préférences alimentaires',
+  'mealPlanner.form.allergensExcluded': 'Allergènes exclus',
+  'mealPlanner.form.generate': 'Générer le plan',
+  'mealPlanner.form.generating': 'Génération…',
+  'mealPlanner.form.generated': 'Plan de repas généré.',
+  'mealPlanner.form.validationName': 'Indiquez un nom de plan.',
+  'mealPlanner.form.validationDays':
+    'Le nombre de jours doit être compris entre 1 et 14.',
+  'mealPlanner.form.validationTargets':
+    'Renseignez des objectifs caloriques positifs et des macros valides.',
+  'mealPlanner.form.validationPrep':
+    'Le temps de préparation maximum doit être un entier positif.',
+
+  'mealPlanner.budget.ALL': 'Tous budgets',
+  'mealPlanner.budget.LOW': 'Économique',
+  'mealPlanner.budget.MEDIUM': 'Modéré',
+  'mealPlanner.budget.FLEXIBLE': 'Flexible',
+
+  'mealPlanner.slot.ALL': 'Tous créneaux',
+  'mealPlanner.slot.BREAKFAST': 'Petit-déjeuner',
+  'mealPlanner.slot.LUNCH': 'Déjeuner',
+  'mealPlanner.slot.DINNER': 'Dîner',
+  'mealPlanner.slot.SNACKS': 'Collation',
+
+  'mealPlanner.diet.high_protein': 'Riche en protéines',
+  'mealPlanner.diet.vegetarian': 'Végétarien',
+  'mealPlanner.diet.vegan': 'Végétalien',
+  'mealPlanner.diet.gluten_free': 'Sans gluten',
+  'mealPlanner.diet.dairy_free': 'Sans lactose',
+  'mealPlanner.diet.balanced': 'Équilibré',
+
+  'mealPlanner.allergen.gluten': 'Gluten',
+  'mealPlanner.allergen.dairy': 'Produits laitiers',
+  'mealPlanner.allergen.eggs': 'Œufs',
+  'mealPlanner.allergen.fish': 'Poisson',
+  'mealPlanner.allergen.shellfish': 'Crustacés',
+  'mealPlanner.allergen.soy': 'Soja',
+  'mealPlanner.allergen.tree_nuts': 'Fruits à coque',
+  'mealPlanner.allergen.peanuts': 'Arachides',
+  'mealPlanner.allergen.sesame': 'Sésame',
+
+  'mealPlanner.savedPlans.title': 'Plans enregistrés',
+  'mealPlanner.savedPlans.delete': 'Supprimer le plan',
+
+  'mealPlanner.plan.empty':
+    'Aucun plan actif. Configurez vos préférences ci-dessus pour en générer un.',
+  'mealPlanner.plan.summary':
+    'Moyenne / jour : {kcal} kcal · P {p}g · G {c}g · L {f}g',
+  'mealPlanner.plan.allDays': 'Tous les jours',
+  'mealPlanner.plan.dayLabel': 'Jour {day}',
+  'mealPlanner.plan.trainingDay': 'Jour d’entraînement',
+  'mealPlanner.plan.dayTarget': 'Cible : {kcal} kcal',
+  'mealPlanner.plan.dayTotal': 'Total jour',
+  'mealPlanner.plan.swap': 'Remplacer',
+  'mealPlanner.plan.swapped': 'Repas remplacé et totaux recalculés.',
+  'mealPlanner.plan.logToDiary': 'Ajouter au journal',
+  'mealPlanner.plan.loggedBadge': 'Journalisé',
+  'mealPlanner.plan.loggedSuccess': 'Repas ajouté au journal alimentaire.',
+
+  'mealPlanner.library.title': 'Bibliothèque de recettes',
+  'mealPlanner.library.subtitle':
+    'Recettes originales bilingues avec macros recalculées à partir des ingrédients.',
+  'mealPlanner.library.search': 'Rechercher une recette ou un ingrédient',
+  'mealPlanner.library.searchPlaceholder': 'Ex. poulet, quinoa, avocat…',
+  'mealPlanner.library.resultsCount': '{count} recette(s)',
+  'mealPlanner.library.empty':
+    'Aucune recette ne correspond à vos critères actuels.',
+  'mealPlanner.library.resetFilters': 'Réinitialiser les filtres',
+  'mealPlanner.library.prepAndCook': 'Prép. {prep} min · Cuisson {cook} min',
+  'mealPlanner.library.servings': '{count} portion(s)',
+  'mealPlanner.library.perServing': 'Par portion',
+  'mealPlanner.library.allergenFree': 'Sans allergènes majeurs',
+  'mealPlanner.library.allergensLabel': 'Allergènes : {list}',
+  'mealPlanner.library.viewDetails': 'Voir les ingrédients',
+  'mealPlanner.library.hideDetails': 'Masquer les détails',
+  'mealPlanner.library.ingredientsTitle': 'Ingrédients',
+  'mealPlanner.library.instructionsTitle': 'Préparation',
+  'mealPlanner.library.useInPlan': 'Utiliser dans le plan',
+} as const;
+
+export type MealPlannerKey = keyof typeof mealPlannerFr;
+
+export const mealPlannerEn: Record<MealPlannerKey, string> = {
+  'mealPlanner.dash': '—',
+  'mealPlanner.kcal': 'kcal',
+  'mealPlanner.shortProtein': 'P',
+  'mealPlanner.shortCarbs': 'C',
+  'mealPlanner.shortFat': 'F',
+  'mealPlanner.shortFiber': 'Fib',
+  'mealPlanner.minutesShort': '{minutes} min',
+  'mealPlanner.servingsLabel': '{count}×',
+  'mealPlanner.errorGeneric': 'The operation failed. Please try again.',
+  'mealPlanner.errorNoEligibleRecipes':
+    'No eligible recipes match your current filters and allergen exclusions.',
+
+  'mealPlanner.title': 'Meal Planner',
+  'mealPlanner.subtitle':
+    'Generate a balanced offline meal plan tailored to your calories, macros, budget, and allergens.',
+  'mealPlanner.form.title': 'Plan configuration',
+  'mealPlanner.form.name': 'Plan name',
+  'mealPlanner.form.defaultName': 'Weekly nutrition plan',
+  'mealPlanner.form.startDate': 'Start date (YYYY-MM-DD)',
+  'mealPlanner.form.daysCount': 'Days (1–14)',
+  'mealPlanner.form.mealsPerDay': 'Meals per day',
+  'mealPlanner.form.targetCalories': 'Target calories (kcal)',
+  'mealPlanner.form.targetProtein': 'Target protein (g)',
+  'mealPlanner.form.targetCarbs': 'Target carbs (g)',
+  'mealPlanner.form.targetFat': 'Target fat (g)',
+  'mealPlanner.form.budget': 'Budget',
+  'mealPlanner.form.maxPrep': 'Max prep time (min, optional)',
+  'mealPlanner.form.dietaryPreferences': 'Dietary preferences',
+  'mealPlanner.form.allergensExcluded': 'Excluded allergens',
+  'mealPlanner.form.generate': 'Generate plan',
+  'mealPlanner.form.generating': 'Generating…',
+  'mealPlanner.form.generated': 'Meal plan generated.',
+  'mealPlanner.form.validationName': 'Enter a plan name.',
+  'mealPlanner.form.validationDays': 'Days count must be between 1 and 14.',
+  'mealPlanner.form.validationTargets':
+    'Enter positive calorie target and valid macro targets.',
+  'mealPlanner.form.validationPrep':
+    'Max prep time must be a positive whole number.',
+
+  'mealPlanner.budget.ALL': 'All budgets',
+  'mealPlanner.budget.LOW': 'Low',
+  'mealPlanner.budget.MEDIUM': 'Medium',
+  'mealPlanner.budget.FLEXIBLE': 'Flexible',
+
+  'mealPlanner.slot.ALL': 'All slots',
+  'mealPlanner.slot.BREAKFAST': 'Breakfast',
+  'mealPlanner.slot.LUNCH': 'Lunch',
+  'mealPlanner.slot.DINNER': 'Dinner',
+  'mealPlanner.slot.SNACKS': 'Snacks',
+
+  'mealPlanner.diet.high_protein': 'High protein',
+  'mealPlanner.diet.vegetarian': 'Vegetarian',
+  'mealPlanner.diet.vegan': 'Vegan',
+  'mealPlanner.diet.gluten_free': 'Gluten-free',
+  'mealPlanner.diet.dairy_free': 'Dairy-free',
+  'mealPlanner.diet.balanced': 'Balanced',
+
+  'mealPlanner.allergen.gluten': 'Gluten',
+  'mealPlanner.allergen.dairy': 'Dairy',
+  'mealPlanner.allergen.eggs': 'Eggs',
+  'mealPlanner.allergen.fish': 'Fish',
+  'mealPlanner.allergen.shellfish': 'Shellfish',
+  'mealPlanner.allergen.soy': 'Soy',
+  'mealPlanner.allergen.tree_nuts': 'Tree nuts',
+  'mealPlanner.allergen.peanuts': 'Peanuts',
+  'mealPlanner.allergen.sesame': 'Sesame',
+
+  'mealPlanner.savedPlans.title': 'Saved plans',
+  'mealPlanner.savedPlans.delete': 'Delete plan',
+
+  'mealPlanner.plan.empty':
+    'No active plan yet. Configure your inputs above to generate one.',
+  'mealPlanner.plan.summary':
+    'Daily avg: {kcal} kcal · P {p}g · C {c}g · F {f}g',
+  'mealPlanner.plan.allDays': 'All days',
+  'mealPlanner.plan.dayLabel': 'Day {day}',
+  'mealPlanner.plan.trainingDay': 'Training day',
+  'mealPlanner.plan.dayTarget': 'Target: {kcal} kcal',
+  'mealPlanner.plan.dayTotal': 'Day total',
+  'mealPlanner.plan.swap': 'Swap',
+  'mealPlanner.plan.swapped': 'Meal swapped and totals recalculated.',
+  'mealPlanner.plan.logToDiary': 'Log to Diary',
+  'mealPlanner.plan.loggedBadge': 'Logged',
+  'mealPlanner.plan.loggedSuccess': 'Meal logged to food diary.',
+
+  'mealPlanner.library.title': 'Recipe Library',
+  'mealPlanner.library.subtitle':
+    'Original bilingual recipes with per-serving macros recalculated from ingredients.',
+  'mealPlanner.library.search': 'Search recipes or ingredients',
+  'mealPlanner.library.searchPlaceholder': 'e.g. chicken, quinoa, avocado…',
+  'mealPlanner.library.resultsCount': '{count} recipe(s)',
+  'mealPlanner.library.empty': 'No recipes match your current filters.',
+  'mealPlanner.library.resetFilters': 'Reset filters',
+  'mealPlanner.library.prepAndCook': 'Prep {prep} min · Cook {cook} min',
+  'mealPlanner.library.servings': '{count} serving(s)',
+  'mealPlanner.library.perServing': 'Per serving',
+  'mealPlanner.library.allergenFree': 'Major-allergen free',
+  'mealPlanner.library.allergensLabel': 'Allergens: {list}',
+  'mealPlanner.library.viewDetails': 'View ingredients',
+  'mealPlanner.library.hideDetails': 'Hide details',
+  'mealPlanner.library.ingredientsTitle': 'Ingredients',
+  'mealPlanner.library.instructionsTitle': 'Instructions',
+  'mealPlanner.library.useInPlan': 'Use in plan',
+};
+
+export function tMealPlanner(
+  locale: 'fr' | 'en',
+  key: MealPlannerKey,
+  params?: Record<string, string | number>,
+): string {
+  const dict = locale === 'en' ? mealPlannerEn : mealPlannerFr;
+  let template: string = dict[key];
+  if (params) {
+    for (const [k, v] of Object.entries(params)) {
+      template = template.replaceAll(`{${k}}`, String(v));
+    }
+  }
+  return template;
+}

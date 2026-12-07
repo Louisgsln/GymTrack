@@ -22,121 +22,121 @@ Dépôt sans code : seul le cahier des charges existe. Aucun package, écran, as
 | 7   | Fondations                  | ARCHITECTURE DU CODE                                          | IN_PROGRESS |
 | 8   | Fondations                  | DESIGN SYSTEM                                                 | IN_PROGRESS |
 | 9   | Fondations                  | NAVIGATION                                                    | IN_PROGRESS |
-| 10  | Compte et Today             | AUTHENTIFICATION                                              | NOT_STARTED |
-| 11  | Compte et Today             | ONBOARDING GLOBAL                                             | NOT_STARTED |
-| 12  | Compte et Today             | DASHBOARD TODAY                                               | IN_PROGRESS |
+| 10  | Compte et Today             | AUTHENTIFICATION                                              | IN_PROGRESS |
+| 11  | Compte et Today             | ONBOARDING GLOBAL                                             | DONE        |
+| 12  | Compte et Today             | DASHBOARD TODAY                                               | DONE        |
 | 13  | Training                    | MOTEUR D'ENTRAÎNEMENT                                         | IN_PROGRESS |
 | 14  | Training                    | DÉMARRAGE WORKOUT                                             | DONE        |
-| 15  | Training                    | EXERCISE DATABASE                                             | IN_PROGRESS |
-| 16  | Training                    | MUSCLES                                                       | IN_PROGRESS |
-| 17  | Training                    | ÉQUIPEMENTS                                                   | IN_PROGRESS |
-| 18  | Training                    | EXERCICES PERSONNALISÉS                                       | IN_PROGRESS |
-| 19  | Training                    | EXERCISE PICKER                                               | IN_PROGRESS |
-| 20  | Training                    | SÉRIES                                                        | IN_PROGRESS |
-| 21  | Training                    | TYPES DE SÉRIES                                               | IN_PROGRESS |
+| 15  | Training                    | EXERCISE DATABASE                                             | DONE        |
+| 16  | Training                    | MUSCLES                                                       | DONE        |
+| 17  | Training                    | ÉQUIPEMENTS                                                   | DONE        |
+| 18  | Training                    | EXERCICES PERSONNALISÉS                                       | DONE        |
+| 19  | Training                    | EXERCISE PICKER                                               | DONE        |
+| 20  | Training                    | SÉRIES                                                        | DONE        |
+| 21  | Training                    | TYPES DE SÉRIES                                               | DONE        |
 | 22  | Training                    | SET OPERATIONS                                                | DONE        |
-| 23  | Training                    | RPE / RIR                                                     | IN_PROGRESS |
+| 23  | Training                    | RPE / RIR                                                     | DONE        |
 | 24  | Training                    | SUPERSETS                                                     | DONE        |
-| 25  | Training                    | REST TIMER                                                    | IN_PROGRESS |
+| 25  | Training                    | REST TIMER                                                    | DONE        |
 | 26  | Training                    | NOTES WORKOUT                                                 | DONE        |
 | 27  | Training                    | PREVIOUS PERFORMANCE                                          | DONE        |
 | 28  | Training                    | PERSONAL RECORDS                                              | DONE        |
-| 29  | Training                    | WORKOUT SUMMARY                                               | IN_PROGRESS |
+| 29  | Training                    | WORKOUT SUMMARY                                               | DONE        |
 | 30  | Training                    | ROUTINES                                                      | DONE        |
 | 31  | Training                    | DOSSIERS DE ROUTINES                                          | DONE        |
 | 32  | Training                    | PROGRAMMES                                                    | DONE        |
-| 33  | Training                    | WORKOUT HISTORY                                               | IN_PROGRESS |
-| 34  | Training                    | WORKOUT STATISTICS                                            | NOT_STARTED |
-| 35  | Training                    | MUSCLE STATISTICS                                             | NOT_STARTED |
-| 36  | Training                    | PLATE CALCULATOR                                              | NOT_STARTED |
-| 37  | Training                    | WARMUP CALCULATOR                                             | NOT_STARTED |
-| 38  | Nutrition                   | DÉBUT DU MODULE NUTRITION                                     | IN_PROGRESS |
-| 39  | Nutrition                   | FOOD DIARY                                                    | IN_PROGRESS |
-| 40  | Nutrition                   | NAVIGATION JOURNAL                                            | IN_PROGRESS |
-| 41  | Nutrition                   | RÉSUMÉ JOURNAL                                                | IN_PROGRESS |
-| 42  | Nutrition                   | FOOD ENTRY                                                    | IN_PROGRESS |
-| 43  | Nutrition                   | FOOD MODEL                                                    | IN_PROGRESS |
-| 44  | Nutrition                   | MACRONUTRIMENTS                                               | IN_PROGRESS |
-| 45  | Nutrition                   | MICRONUTRIMENTS                                               | IN_PROGRESS |
-| 46  | Nutrition                   | FOOD SERVINGS                                                 | IN_PROGRESS |
-| 47  | Nutrition                   | NORMALISATION ALIMENTAIRE                                     | IN_PROGRESS |
-| 48  | Nutrition                   | FOOD PROVIDER ABSTRACTION                                     | NOT_STARTED |
-| 49  | Nutrition                   | SOURCE DES DONNÉES                                            | NOT_STARTED |
-| 50  | Nutrition                   | FOOD CACHE                                                    | NOT_STARTED |
-| 51  | Nutrition                   | FOOD SEARCH                                                   | NOT_STARTED |
-| 52  | Nutrition                   | RECENT FOODS                                                  | NOT_STARTED |
-| 53  | Nutrition                   | FREQUENT FOODS                                                | NOT_STARTED |
-| 54  | Nutrition                   | FAVORITES                                                     | NOT_STARTED |
-| 55  | Nutrition                   | QUICK LOG                                                     | NOT_STARTED |
-| 56  | Nutrition                   | FOOD DETAILS                                                  | NOT_STARTED |
-| 57  | Nutrition                   | BARCODE SCANNER                                               | NOT_STARTED |
-| 58  | Nutrition                   | FOOD CREATION                                                 | NOT_STARTED |
-| 59  | Nutrition                   | FOOD QUALITY SYSTEM                                           | NOT_STARTED |
-| 60  | Nutrition                   | FOOD CORRECTIONS                                              | NOT_STARTED |
-| 61  | Nutrition                   | QUICK ADD                                                     | IN_PROGRESS |
-| 62  | Nutrition                   | MULTI-DAY LOGGING                                             | NOT_STARTED |
-| 63  | Nutrition                   | COPY MEAL                                                     | NOT_STARTED |
-| 64  | Nutrition                   | COPY PREVIOUS MEAL                                            | NOT_STARTED |
-| 65  | Nutrition                   | MOVE FOOD                                                     | NOT_STARTED |
-| 66  | Nutrition                   | BULK OPERATIONS                                               | NOT_STARTED |
-| 67  | Nutrition                   | FOOD TIMESTAMPS                                               | NOT_STARTED |
-| 68  | Nutrition                   | FOOD NOTES                                                    | NOT_STARTED |
-| 69  | Nutrition                   | MY FOODS                                                      | NOT_STARTED |
-| 70  | Nutrition                   | SAVED MEALS                                                   | NOT_STARTED |
-| 71  | Nutrition                   | RECIPES                                                       | NOT_STARTED |
-| 72  | Nutrition                   | RECIPE SERVINGS                                               | NOT_STARTED |
-| 73  | Nutrition                   | BULK INGREDIENT IMPORT                                        | NOT_STARTED |
-| 74  | Nutrition                   | RECIPE IMPORT FROM WEB                                        | NOT_STARTED |
-| 75  | Nutrition                   | RESTAURANT FOODS                                              | NOT_STARTED |
-| 76  | Nutrition                   | MEAL SCAN                                                     | NOT_STARTED |
-| 77  | Nutrition                   | RÈGLE MEAL SCAN                                               | NOT_STARTED |
-| 78  | Nutrition                   | MEAL SCAN PROVIDER                                            | NOT_STARTED |
-| 79  | Nutrition                   | VOICE LOGGING                                                 | NOT_STARTED |
-| 80  | Nutrition                   | VOICE LOG REVIEW                                              | NOT_STARTED |
-| 81  | Nutrition                   | VOICE PROVIDER                                                | NOT_STARTED |
-| 82  | Nutrition                   | NUTRITION GOALS                                               | NOT_STARTED |
-| 83  | Nutrition                   | MACRO GOALS BY GRAM                                           | NOT_STARTED |
-| 84  | Nutrition                   | MACRO GOALS BY PERCENTAGE                                     | NOT_STARTED |
-| 85  | Nutrition                   | DIFFERENT GOALS BY DAY                                        | NOT_STARTED |
-| 86  | Nutrition                   | TRAINING-AWARE NUTRITION                                      | NOT_STARTED |
-| 87  | Nutrition                   | GOALS BY MEAL                                                 | NOT_STARTED |
-| 88  | Nutrition                   | ENERGY GOAL ENGINE                                            | NOT_STARTED |
-| 89  | Nutrition                   | EXERCISE CALORIE SETTINGS                                     | NOT_STARTED |
-| 90  | Nutrition                   | ANTI DOUBLE-COUNTING                                          | NOT_STARTED |
-| 91  | Nutrition                   | NET CARBS                                                     | NOT_STARTED |
-| 92  | Nutrition                   | NUTRIENT DASHBOARD                                            | NOT_STARTED |
-| 93  | Nutrition                   | DAILY NUTRIENT VIEW                                           | NOT_STARTED |
-| 94  | Nutrition                   | FOOD ANALYSIS                                                 | NOT_STARTED |
-| 95  | Nutrition                   | MACROS BY MEAL                                                | NOT_STARTED |
-| 96  | Santé et progression        | WATER                                                         | NOT_STARTED |
-| 97  | Santé et progression        | WATER HISTORY                                                 | NOT_STARTED |
-| 98  | Santé et progression        | ACTIVITY MODULE                                               | NOT_STARTED |
-| 99  | Santé et progression        | CARDIO EXERCISE                                               | NOT_STARTED |
-| 100 | Santé et progression        | STEPS                                                         | NOT_STARTED |
-| 101 | Santé et progression        | CALORIE ADJUSTMENT                                            | NOT_STARTED |
-| 102 | Santé et progression        | INTERMITTENT FASTING                                          | NOT_STARTED |
-| 103 | Santé et progression        | WEIGHT TRACKING                                               | NOT_STARTED |
-| 104 | Santé et progression        | MEASUREMENTS                                                  | NOT_STARTED |
-| 105 | Santé et progression        | PROGRESS PHOTOS                                               | NOT_STARTED |
-| 106 | Santé et progression        | PHOTO COMPARISON                                              | NOT_STARTED |
-| 107 | Santé et progression        | PROGRESS OVERVIEW                                             | NOT_STARTED |
-| 108 | Santé et progression        | WEEKLY DIGEST                                                 | NOT_STARTED |
-| 109 | Santé et progression        | FOOD GROUP INSIGHTS                                           | NOT_STARTED |
-| 110 | Santé et progression        | COMPLETE DAY                                                  | NOT_STARTED |
-| 111 | Santé et progression        | STREAKS                                                       | NOT_STARTED |
-| 112 | Santé et progression        | LOGGING REMINDERS                                             | NOT_STARTED |
-| 113 | Planification               | MEAL PLANNER                                                  | NOT_STARTED |
-| 114 | Planification               | MEAL PLANNER INPUTS                                           | NOT_STARTED |
-| 115 | Planification               | MEAL PLAN GENERATION                                          | NOT_STARTED |
-| 116 | Planification               | SWAP MEAL                                                     | NOT_STARTED |
-| 117 | Planification               | LOG FROM PLAN                                                 | NOT_STARTED |
-| 118 | Planification               | RECIPE LIBRARY                                                | NOT_STARTED |
-| 119 | Planification               | GROCERY LIST                                                  | NOT_STARTED |
-| 120 | Planification               | GROCERY NORMALIZATION                                         | NOT_STARTED |
-| 121 | Planification               | PANTRY                                                        | NOT_STARTED |
-| 122 | Planification               | GROCERY CATEGORIES                                            | NOT_STARTED |
-| 123 | Planification               | GROCERY SHARING                                               | NOT_STARTED |
-| 124 | Planification               | SHOPPING PROVIDER                                             | NOT_STARTED |
+| 33  | Training                    | WORKOUT HISTORY                                               | DONE        |
+| 34  | Training                    | WORKOUT STATISTICS                                            | DONE        |
+| 35  | Training                    | MUSCLE STATISTICS                                             | DONE        |
+| 36  | Training                    | PLATE CALCULATOR                                              | DONE        |
+| 37  | Training                    | WARMUP CALCULATOR                                             | DONE        |
+| 38  | Nutrition                   | DÉBUT DU MODULE NUTRITION                                     | DONE        |
+| 39  | Nutrition                   | FOOD DIARY                                                    | DONE        |
+| 40  | Nutrition                   | NAVIGATION JOURNAL                                            | DONE        |
+| 41  | Nutrition                   | RÉSUMÉ JOURNAL                                                | DONE        |
+| 42  | Nutrition                   | FOOD ENTRY                                                    | DONE        |
+| 43  | Nutrition                   | FOOD MODEL                                                    | DONE        |
+| 44  | Nutrition                   | MACRONUTRIMENTS                                               | DONE        |
+| 45  | Nutrition                   | MICRONUTRIMENTS                                               | DONE        |
+| 46  | Nutrition                   | FOOD SERVINGS                                                 | DONE        |
+| 47  | Nutrition                   | NORMALISATION ALIMENTAIRE                                     | DONE        |
+| 48  | Nutrition                   | FOOD PROVIDER ABSTRACTION                                     | DONE        |
+| 49  | Nutrition                   | SOURCE DES DONNÉES                                            | IN_PROGRESS |
+| 50  | Nutrition                   | FOOD CACHE                                                    | DONE        |
+| 51  | Nutrition                   | FOOD SEARCH                                                   | DONE        |
+| 52  | Nutrition                   | RECENT FOODS                                                  | DONE        |
+| 53  | Nutrition                   | FREQUENT FOODS                                                | DONE        |
+| 54  | Nutrition                   | FAVORITES                                                     | DONE        |
+| 55  | Nutrition                   | QUICK LOG                                                     | DONE        |
+| 56  | Nutrition                   | FOOD DETAILS                                                  | DONE        |
+| 57  | Nutrition                   | BARCODE SCANNER                                               | DONE        |
+| 58  | Nutrition                   | FOOD CREATION                                                 | DONE        |
+| 59  | Nutrition                   | FOOD QUALITY SYSTEM                                           | DONE        |
+| 60  | Nutrition                   | FOOD CORRECTIONS                                              | DONE        |
+| 61  | Nutrition                   | QUICK ADD                                                     | DONE        |
+| 62  | Nutrition                   | MULTI-DAY LOGGING                                             | DONE        |
+| 63  | Nutrition                   | COPY MEAL                                                     | DONE        |
+| 64  | Nutrition                   | COPY PREVIOUS MEAL                                            | DONE        |
+| 65  | Nutrition                   | MOVE FOOD                                                     | DONE        |
+| 66  | Nutrition                   | BULK OPERATIONS                                               | DONE        |
+| 67  | Nutrition                   | FOOD TIMESTAMPS                                               | DONE        |
+| 68  | Nutrition                   | FOOD NOTES                                                    | DONE        |
+| 69  | Nutrition                   | MY FOODS                                                      | DONE        |
+| 70  | Nutrition                   | SAVED MEALS                                                   | DONE        |
+| 71  | Nutrition                   | RECIPES                                                       | DONE        |
+| 72  | Nutrition                   | RECIPE SERVINGS                                               | DONE        |
+| 73  | Nutrition                   | BULK INGREDIENT IMPORT                                        | DONE        |
+| 74  | Nutrition                   | RECIPE IMPORT FROM WEB                                        | IN_PROGRESS |
+| 75  | Nutrition                   | RESTAURANT FOODS                                              | IN_PROGRESS |
+| 76  | Nutrition                   | MEAL SCAN                                                     | IN_PROGRESS |
+| 77  | Nutrition                   | RÈGLE MEAL SCAN                                               | DONE        |
+| 78  | Nutrition                   | MEAL SCAN PROVIDER                                            | IN_PROGRESS |
+| 79  | Nutrition                   | VOICE LOGGING                                                 | IN_PROGRESS |
+| 80  | Nutrition                   | VOICE LOG REVIEW                                              | DONE        |
+| 81  | Nutrition                   | VOICE PROVIDER                                                | IN_PROGRESS |
+| 82  | Nutrition                   | NUTRITION GOALS                                               | DONE        |
+| 83  | Nutrition                   | MACRO GOALS BY GRAM                                           | DONE        |
+| 84  | Nutrition                   | MACRO GOALS BY PERCENTAGE                                     | DONE        |
+| 85  | Nutrition                   | DIFFERENT GOALS BY DAY                                        | DONE        |
+| 86  | Nutrition                   | TRAINING-AWARE NUTRITION                                      | DONE        |
+| 87  | Nutrition                   | GOALS BY MEAL                                                 | DONE        |
+| 88  | Nutrition                   | ENERGY GOAL ENGINE                                            | DONE        |
+| 89  | Nutrition                   | EXERCISE CALORIE SETTINGS                                     | DONE        |
+| 90  | Nutrition                   | ANTI DOUBLE-COUNTING                                          | DONE        |
+| 91  | Nutrition                   | NET CARBS                                                     | DONE        |
+| 92  | Nutrition                   | NUTRIENT DASHBOARD                                            | DONE        |
+| 93  | Nutrition                   | DAILY NUTRIENT VIEW                                           | DONE        |
+| 94  | Nutrition                   | FOOD ANALYSIS                                                 | DONE        |
+| 95  | Nutrition                   | MACROS BY MEAL                                                | DONE        |
+| 96  | Santé et progression        | WATER                                                         | DONE        |
+| 97  | Santé et progression        | WATER HISTORY                                                 | DONE        |
+| 98  | Santé et progression        | ACTIVITY MODULE                                               | DONE        |
+| 99  | Santé et progression        | CARDIO EXERCISE                                               | DONE        |
+| 100 | Santé et progression        | STEPS                                                         | IN_PROGRESS |
+| 101 | Santé et progression        | CALORIE ADJUSTMENT                                            | DONE        |
+| 102 | Santé et progression        | INTERMITTENT FASTING                                          | DONE        |
+| 103 | Santé et progression        | WEIGHT TRACKING                                               | DONE        |
+| 104 | Santé et progression        | MEASUREMENTS                                                  | DONE        |
+| 105 | Santé et progression        | PROGRESS PHOTOS                                               | DONE        |
+| 106 | Santé et progression        | PHOTO COMPARISON                                              | DONE        |
+| 107 | Santé et progression        | PROGRESS OVERVIEW                                             | DONE        |
+| 108 | Santé et progression        | WEEKLY DIGEST                                                 | DONE        |
+| 109 | Santé et progression        | FOOD GROUP INSIGHTS                                           | DONE        |
+| 110 | Santé et progression        | COMPLETE DAY                                                  | DONE        |
+| 111 | Santé et progression        | STREAKS                                                       | DONE        |
+| 112 | Santé et progression        | LOGGING REMINDERS                                             | IN_PROGRESS |
+| 113 | Planification               | MEAL PLANNER                                                  | DONE        |
+| 114 | Planification               | MEAL PLANNER INPUTS                                           | DONE        |
+| 115 | Planification               | MEAL PLAN GENERATION                                          | DONE        |
+| 116 | Planification               | SWAP MEAL                                                     | DONE        |
+| 117 | Planification               | LOG FROM PLAN                                                 | DONE        |
+| 118 | Planification               | RECIPE LIBRARY                                                | DONE        |
+| 119 | Planification               | GROCERY LIST                                                  | DONE        |
+| 120 | Planification               | GROCERY NORMALIZATION                                         | DONE        |
+| 121 | Planification               | PANTRY                                                        | DONE        |
+| 122 | Planification               | GROCERY CATEGORIES                                            | DONE        |
+| 123 | Planification               | GROCERY SHARING                                               | DONE        |
+| 124 | Planification               | SHOPPING PROVIDER                                             | IN_PROGRESS |
 | 125 | IA                          | AI NUTRITION COACH                                            | NOT_STARTED |
 | 126 | IA                          | QUESTIONS COACH                                               | NOT_STARTED |
 | 127 | IA                          | UNIFIED FITNESS COACH                                         | NOT_STARTED |
@@ -145,34 +145,34 @@ Dépôt sans code : seul le cahier des charges existe. Aucun package, écran, as
 | 130 | IA                          | AI ROUTINE CREATION                                           | NOT_STARTED |
 | 131 | IA                          | AI MEAL CREATION                                              | NOT_STARTED |
 | 132 | IA                          | AI PROVIDER ABSTRACTION                                       | NOT_STARTED |
-| 133 | Santé sensible              | SUIVI MÉDICAMENT OPTIONNEL                                    | NOT_STARTED |
-| 134 | Santé sensible              | GLP-1 REMINDERS                                               | NOT_STARTED |
-| 135 | Santé sensible              | SIDE EFFECT TRACKING                                          | NOT_STARTED |
-| 136 | Santé sensible              | HEALTH DATA SECURITY                                          | NOT_STARTED |
-| 137 | Social                      | SOCIAL NETWORK                                                | NOT_STARTED |
-| 138 | Social                      | FOLLOW SYSTEM                                                 | NOT_STARTED |
-| 139 | Social                      | WORKOUT FEED                                                  | NOT_STARTED |
-| 140 | Social                      | NUTRITION PRIVACY                                             | NOT_STARTED |
-| 141 | Social                      | DIARY SHARING                                                 | NOT_STARTED |
-| 142 | Social                      | COPY FRIEND MEAL                                              | NOT_STARTED |
-| 143 | Social                      | COMMUNITY FEED                                                | NOT_STARTED |
-| 144 | Social                      | GROUPS                                                        | NOT_STARTED |
-| 145 | Social                      | GROUP POSTS                                                   | NOT_STARTED |
-| 146 | Social                      | BLOCKING                                                      | NOT_STARTED |
-| 147 | Social                      | REPORTING                                                     | NOT_STARTED |
-| 148 | Social                      | LEADERBOARDS                                                  | NOT_STARTED |
-| 149 | Social                      | USER COMPARISON                                               | NOT_STARTED |
-| 150 | Social                      | NOTIFICATIONS                                                 | NOT_STARTED |
-| 151 | Intégrations                | APPLE HEALTH                                                  | NOT_STARTED |
-| 152 | Intégrations                | HEALTH CONNECT                                                | NOT_STARTED |
-| 153 | Intégrations                | PARTNER INTEGRATIONS                                          | NOT_STARTED |
-| 154 | Intégrations                | STRAVA                                                        | NOT_STARTED |
-| 155 | Intégrations                | WEAR OS                                                       | NOT_STARTED |
-| 156 | Intégrations                | APPLE WATCH                                                   | NOT_STARTED |
-| 157 | Intégrations                | WIDGETS                                                       | NOT_STARTED |
-| 158 | Abonnements                 | SUBSCRIPTIONS                                                 | NOT_STARTED |
-| 159 | Abonnements                 | FEATURE FLAGS                                                 | NOT_STARTED |
-| 160 | Abonnements                 | BILLING                                                       | NOT_STARTED |
+| 133 | Santé sensible              | SUIVI MÉDICAMENT OPTIONNEL                                    | DONE        |
+| 134 | Santé sensible              | GLP-1 REMINDERS                                               | DONE        |
+| 135 | Santé sensible              | SIDE EFFECT TRACKING                                          | DONE        |
+| 136 | Santé sensible              | HEALTH DATA SECURITY                                          | DONE        |
+| 137 | Social                      | SOCIAL NETWORK                                                | IN_PROGRESS |
+| 138 | Social                      | FOLLOW SYSTEM                                                 | IN_PROGRESS |
+| 139 | Social                      | WORKOUT FEED                                                  | IN_PROGRESS |
+| 140 | Social                      | NUTRITION PRIVACY                                             | DONE        |
+| 141 | Social                      | DIARY SHARING                                                 | DONE        |
+| 142 | Social                      | COPY FRIEND MEAL                                              | DONE        |
+| 143 | Social                      | COMMUNITY FEED                                                | IN_PROGRESS |
+| 144 | Social                      | GROUPS                                                        | IN_PROGRESS |
+| 145 | Social                      | GROUP POSTS                                                   | IN_PROGRESS |
+| 146 | Social                      | BLOCKING                                                      | DONE        |
+| 147 | Social                      | REPORTING                                                     | DONE        |
+| 148 | Social                      | LEADERBOARDS                                                  | DONE        |
+| 149 | Social                      | USER COMPARISON                                               | DONE        |
+| 150 | Social                      | NOTIFICATIONS                                                 | IN_PROGRESS |
+| 151 | Intégrations                | APPLE HEALTH                                                  | IN_PROGRESS |
+| 152 | Intégrations                | HEALTH CONNECT                                                | IN_PROGRESS |
+| 153 | Intégrations                | PARTNER INTEGRATIONS                                          | IN_PROGRESS |
+| 154 | Intégrations                | STRAVA                                                        | IN_PROGRESS |
+| 155 | Intégrations                | WEAR OS                                                       | IN_PROGRESS |
+| 156 | Intégrations                | APPLE WATCH                                                   | IN_PROGRESS |
+| 157 | Intégrations                | WIDGETS                                                       | IN_PROGRESS |
+| 158 | Abonnements                 | SUBSCRIPTIONS                                                 | DONE        |
+| 159 | Abonnements                 | FEATURE FLAGS                                                 | DONE        |
+| 160 | Abonnements                 | BILLING                                                       | IN_PROGRESS |
 | 161 | Données et sécurité         | OFFLINE-FIRST NUTRITION                                       | IN_PROGRESS |
 | 162 | Données et sécurité         | OFFLINE-FIRST WORKOUT                                         | IN_PROGRESS |
 | 163 | Données et sécurité         | SYNC QUEUE                                                    | IN_PROGRESS |
@@ -182,111 +182,111 @@ Dépôt sans code : seul le cahier des charges existe. Aucun package, écran, as
 | 167 | Données et sécurité         | DATABASE AUTH                                                 | IN_PROGRESS |
 | 168 | Données et sécurité         | DATABASE TRAINING                                             | IN_PROGRESS |
 | 169 | Données et sécurité         | DATABASE NUTRITION                                            | IN_PROGRESS |
-| 170 | Données et sécurité         | DATABASE PLANNING                                             | NOT_STARTED |
-| 171 | Données et sécurité         | DATABASE HEALTH                                               | NOT_STARTED |
-| 172 | Données et sécurité         | DATABASE SOCIAL                                               | NOT_STARTED |
+| 170 | Données et sécurité         | DATABASE PLANNING                                             | DONE        |
+| 171 | Données et sécurité         | DATABASE HEALTH                                               | DONE        |
+| 172 | Données et sécurité         | DATABASE SOCIAL                                               | DONE        |
 | 173 | Données et sécurité         | DATABASE AI                                                   | NOT_STARTED |
-| 174 | Données et sécurité         | DATABASE SUBSCRIPTIONS                                        | NOT_STARTED |
+| 174 | Données et sécurité         | DATABASE SUBSCRIPTIONS                                        | DONE        |
 | 175 | Données et sécurité         | INDEXES                                                       | IN_PROGRESS |
-| 176 | Données et sécurité         | FOOD SEARCH ENGINE                                            | NOT_STARTED |
+| 176 | Données et sécurité         | FOOD SEARCH ENGINE                                            | DONE        |
 | 177 | Données et sécurité         | RLS                                                           | IN_PROGRESS |
-| 178 | Données et sécurité         | STORAGE                                                       | NOT_STARTED |
-| 179 | Données et sécurité         | TEMPORARY AI IMAGES                                           | NOT_STARTED |
-| 180 | Données et sécurité         | GDPR                                                          | NOT_STARTED |
-| 181 | Données et sécurité         | ACCOUNT DELETE                                                | NOT_STARTED |
-| 182 | Données et sécurité         | DATA EXPORT                                                   | NOT_STARTED |
-| 183 | Données et sécurité         | PRINTABLE REPORT                                              | NOT_STARTED |
-| 184 | Données et sécurité         | WEB COMPANION                                                 | NOT_STARTED |
-| 185 | Plateformes et exploitation | ADMIN WEB                                                     | NOT_STARTED |
-| 186 | Plateformes et exploitation | ADMIN FOOD                                                    | NOT_STARTED |
-| 187 | Plateformes et exploitation | ADMIN CONTENT                                                 | NOT_STARTED |
-| 188 | Plateformes et exploitation | AUDIT LOG                                                     | NOT_STARTED |
+| 178 | Données et sécurité         | STORAGE                                                       | IN_PROGRESS |
+| 179 | Données et sécurité         | TEMPORARY AI IMAGES                                           | DONE        |
+| 180 | Données et sécurité         | GDPR                                                          | DONE        |
+| 181 | Données et sécurité         | ACCOUNT DELETE                                                | IN_PROGRESS |
+| 182 | Données et sécurité         | DATA EXPORT                                                   | DONE        |
+| 183 | Données et sécurité         | PRINTABLE REPORT                                              | DONE        |
+| 184 | Données et sécurité         | WEB COMPANION                                                 | IN_PROGRESS |
+| 185 | Plateformes et exploitation | ADMIN WEB                                                     | DONE        |
+| 186 | Plateformes et exploitation | ADMIN FOOD                                                    | DONE        |
+| 187 | Plateformes et exploitation | ADMIN CONTENT                                                 | DONE        |
+| 188 | Plateformes et exploitation | AUDIT LOG                                                     | DONE        |
 | 189 | Plateformes et exploitation | I18N                                                          | IN_PROGRESS |
 | 190 | Plateformes et exploitation | LOCALES                                                       | IN_PROGRESS |
-| 191 | Plateformes et exploitation | ALLERGENS ET DIETARY PREFERENCES                              | NOT_STARTED |
-| 192 | Plateformes et exploitation | SEARCH HISTORY                                                | NOT_STARTED |
+| 191 | Plateformes et exploitation | ALLERGENS ET DIETARY PREFERENCES                              | DONE        |
+| 192 | Plateformes et exploitation | SEARCH HISTORY                                                | DONE        |
 | 193 | Plateformes et exploitation | PERFORMANCE                                                   | IN_PROGRESS |
 | 194 | Plateformes et exploitation | ACCESSIBILITY                                                 | IN_PROGRESS |
-| 195 | Plateformes et exploitation | ANALYTICS                                                     | NOT_STARTED |
-| 196 | Plateformes et exploitation | ERROR TRACKING                                                | NOT_STARTED |
-| 197 | Plateformes et exploitation | NOTIFICATION SCHEDULING                                       | NOT_STARTED |
+| 195 | Plateformes et exploitation | ANALYTICS                                                     | DONE        |
+| 196 | Plateformes et exploitation | ERROR TRACKING                                                | IN_PROGRESS |
+| 197 | Plateformes et exploitation | NOTIFICATION SCHEDULING                                       | IN_PROGRESS |
 | 198 | Plateformes et exploitation | ENV VARIABLES                                                 | IN_PROGRESS |
 | 199 | Plateformes et exploitation | SECRETS                                                       | IN_PROGRESS |
 | 200 | Plateformes et exploitation | CI                                                            | DONE        |
 | 201 | Plateformes et exploitation | BUILD                                                         | IN_PROGRESS |
-| 202 | Validation                  | TESTS UNITAIRES TRAINING                                      | IN_PROGRESS |
-| 203 | Validation                  | TESTS UNITAIRES NUTRITION                                     | IN_PROGRESS |
+| 202 | Validation                  | TESTS UNITAIRES TRAINING                                      | TESTED      |
+| 203 | Validation                  | TESTS UNITAIRES NUTRITION                                     | TESTED      |
 | 204 | Validation                  | FOOD SNAPSHOT TEST                                            | TESTED      |
-| 205 | Validation                  | OFFLINE TEST                                                  | IN_PROGRESS |
-| 206 | Validation                  | E2E TRAINING                                                  | NOT_STARTED |
-| 207 | Validation                  | E2E NUTRITION MANUAL                                          | NOT_STARTED |
-| 208 | Validation                  | E2E BARCODE                                                   | NOT_STARTED |
-| 209 | Validation                  | E2E UNKNOWN BARCODE                                           | NOT_STARTED |
-| 210 | Validation                  | E2E VOICE                                                     | NOT_STARTED |
-| 211 | Validation                  | E2E MEAL SCAN                                                 | NOT_STARTED |
-| 212 | Validation                  | E2E RECIPE                                                    | NOT_STARTED |
-| 213 | Validation                  | E2E MEAL PLAN                                                 | NOT_STARTED |
-| 214 | Validation                  | E2E SOCIAL                                                    | NOT_STARTED |
-| 215 | Validation                  | E2E DIARY SHARING                                             | NOT_STARTED |
-| 216 | Validation                  | E2E INTEGRATION                                               | NOT_STARTED |
+| 205 | Validation                  | OFFLINE TEST                                                  | TESTED      |
+| 206 | Validation                  | E2E TRAINING                                                  | DONE        |
+| 207 | Validation                  | E2E NUTRITION MANUAL                                          | DONE        |
+| 208 | Validation                  | E2E BARCODE                                                   | DONE        |
+| 209 | Validation                  | E2E UNKNOWN BARCODE                                           | DONE        |
+| 210 | Validation                  | E2E VOICE                                                     | DONE        |
+| 211 | Validation                  | E2E MEAL SCAN                                                 | DONE        |
+| 212 | Validation                  | E2E RECIPE                                                    | DONE        |
+| 213 | Validation                  | E2E MEAL PLAN                                                 | DONE        |
+| 214 | Validation                  | E2E SOCIAL                                                    | DONE        |
+| 215 | Validation                  | E2E DIARY SHARING                                             | DONE        |
+| 216 | Validation                  | E2E INTEGRATION                                               | DONE        |
 | 217 | Qualité et infrastructure   | COMPONENTS                                                    | IN_PROGRESS |
 | 218 | Qualité et infrastructure   | NUMBER INPUT WORKOUT                                          | IN_PROGRESS |
 | 219 | Qualité et infrastructure   | NUMBER INPUT NUTRITION                                        | IN_PROGRESS |
 | 220 | Qualité et infrastructure   | UX FOOD LOGGING                                               | IN_PROGRESS |
 | 221 | Qualité et infrastructure   | UX ACTIVE WORKOUT                                             | IN_PROGRESS |
-| 222 | Qualité et infrastructure   | SEARCH DEBOUNCE                                               | NOT_STARTED |
-| 223 | Qualité et infrastructure   | OPTIMISTIC UPDATES                                            | NOT_STARTED |
+| 222 | Qualité et infrastructure   | SEARCH DEBOUNCE                                               | DONE        |
+| 223 | Qualité et infrastructure   | OPTIMISTIC UPDATES                                            | DONE        |
 | 224 | Qualité et infrastructure   | SECURITY                                                      | IN_PROGRESS |
-| 225 | Qualité et infrastructure   | ABUSE PREVENTION                                              | NOT_STARTED |
-| 226 | Qualité et infrastructure   | IMAGE SECURITY                                                | NOT_STARTED |
-| 227 | Qualité et infrastructure   | MEDICAL SAFETY                                                | NOT_STARTED |
-| 228 | Qualité et infrastructure   | DATA CONSISTENCY                                              | IN_PROGRESS |
-| 229 | Qualité et infrastructure   | PRECISION                                                     | IN_PROGRESS |
-| 230 | Qualité et infrastructure   | DELETIONS                                                     | IN_PROGRESS |
-| 231 | Qualité et infrastructure   | EVENT SYSTEM                                                  | NOT_STARTED |
-| 232 | Qualité et infrastructure   | BACKGROUND JOBS                                               | NOT_STARTED |
-| 233 | Qualité et infrastructure   | DAILY AGGREGATES                                              | NOT_STARTED |
-| 234 | Qualité et infrastructure   | TRAINING AGGREGATES                                           | NOT_STARTED |
-| 235 | Qualité et infrastructure   | HOME PERSONALIZATION                                          | NOT_STARTED |
+| 225 | Qualité et infrastructure   | ABUSE PREVENTION                                              | DONE        |
+| 226 | Qualité et infrastructure   | IMAGE SECURITY                                                | DONE        |
+| 227 | Qualité et infrastructure   | MEDICAL SAFETY                                                | DONE        |
+| 228 | Qualité et infrastructure   | DATA CONSISTENCY                                              | DONE        |
+| 229 | Qualité et infrastructure   | PRECISION                                                     | DONE        |
+| 230 | Qualité et infrastructure   | DELETIONS                                                     | DONE        |
+| 231 | Qualité et infrastructure   | EVENT SYSTEM                                                  | DONE        |
+| 232 | Qualité et infrastructure   | BACKGROUND JOBS                                               | DONE        |
+| 233 | Qualité et infrastructure   | DAILY AGGREGATES                                              | DONE        |
+| 234 | Qualité et infrastructure   | TRAINING AGGREGATES                                           | DONE        |
+| 235 | Qualité et infrastructure   | HOME PERSONALIZATION                                          | DONE        |
 | 236 | Qualité et infrastructure   | COACH PERSONALIZATION                                         | NOT_STARTED |
-| 237 | Qualité et infrastructure   | FEATURE DISCOVERY                                             | NOT_STARTED |
-| 238 | Qualité et infrastructure   | DATA IMPORT                                                   | NOT_STARTED |
-| 239 | Qualité et infrastructure   | SHARE CARDS                                                   | NOT_STARTED |
-| 240 | Qualité et infrastructure   | DEEP LINKS                                                    | NOT_STARTED |
-| 241 | Qualité et infrastructure   | SEARCH GLOBAL                                                 | NOT_STARTED |
-| 242 | Qualité et infrastructure   | COMMAND PALETTE DE DÉVELOPPEMENT                              | NOT_STARTED |
-| 243 | Qualité et infrastructure   | DOCUMENTATION                                                 | IN_PROGRESS |
-| 244 | Qualité et infrastructure   | README                                                        | IN_PROGRESS |
-| 245 | Qualité et infrastructure   | SEED DATA                                                     | NOT_STARTED |
+| 237 | Qualité et infrastructure   | FEATURE DISCOVERY                                             | DONE        |
+| 238 | Qualité et infrastructure   | DATA IMPORT                                                   | DONE        |
+| 239 | Qualité et infrastructure   | SHARE CARDS                                                   | DONE        |
+| 240 | Qualité et infrastructure   | DEEP LINKS                                                    | DONE        |
+| 241 | Qualité et infrastructure   | SEARCH GLOBAL                                                 | DONE        |
+| 242 | Qualité et infrastructure   | COMMAND PALETTE DE DÉVELOPPEMENT                              | DONE        |
+| 243 | Qualité et infrastructure   | DOCUMENTATION                                                 | DONE        |
+| 244 | Qualité et infrastructure   | README                                                        | DONE        |
+| 245 | Qualité et infrastructure   | SEED DATA                                                     | DONE        |
 | 246 | Qualité et infrastructure   | MIGRATIONS                                                    | DONE        |
 | 247 | Qualité et infrastructure   | DEVELOPMENT PRINCIPLE                                         | IN_PROGRESS |
 | 248 | Qualité et infrastructure   | NO FAKE COMPLETION                                            | IN_PROGRESS |
 | 249 | Phases et acceptation       | PHASE 0 — AUDIT                                               | DONE        |
 | 250 | Phases et acceptation       | PHASE 1 — FOUNDATION                                          | IN_PROGRESS |
-| 251 | Phases et acceptation       | PHASE 2 — AUTH                                                | NOT_STARTED |
+| 251 | Phases et acceptation       | PHASE 2 — AUTH                                                | IN_PROGRESS |
 | 252 | Phases et acceptation       | PHASE 3 — TRAINING CORE                                       | IN_PROGRESS |
 | 253 | Phases et acceptation       | PHASE 4 — NUTRITION CORE                                      | IN_PROGRESS |
-| 254 | Phases et acceptation       | PHASE 5 — BARCODE                                             | NOT_STARTED |
-| 255 | Phases et acceptation       | PHASE 6 — MEALS & RECIPES                                     | NOT_STARTED |
-| 256 | Phases et acceptation       | PHASE 7 — PROGRESS                                            | NOT_STARTED |
-| 257 | Phases et acceptation       | PHASE 8 — ACTIVITY                                            | NOT_STARTED |
-| 258 | Phases et acceptation       | PHASE 9 — SMART LOGGING                                       | NOT_STARTED |
-| 259 | Phases et acceptation       | PHASE 10 — MEAL PLANNER                                       | NOT_STARTED |
-| 260 | Phases et acceptation       | PHASE 11 — SOCIAL                                             | NOT_STARTED |
-| 261 | Phases et acceptation       | PHASE 12 — AI                                                 | NOT_STARTED |
-| 262 | Phases et acceptation       | PHASE 13 — REPORTING                                          | NOT_STARTED |
-| 263 | Phases et acceptation       | PHASE 14 — SUBSCRIPTIONS                                      | NOT_STARTED |
-| 264 | Phases et acceptation       | PHASE 15 — WATCH / WIDGETS                                    | NOT_STARTED |
-| 265 | Phases et acceptation       | PHASE 16 — WEB                                                | NOT_STARTED |
-| 266 | Phases et acceptation       | PHASE 17 — ADMIN                                              | NOT_STARTED |
-| 267 | Phases et acceptation       | PHASE 18 — HARDENING                                          | NOT_STARTED |
+| 254 | Phases et acceptation       | PHASE 5 — BARCODE                                             | IN_PROGRESS |
+| 255 | Phases et acceptation       | PHASE 6 — MEALS & RECIPES                                     | IN_PROGRESS |
+| 256 | Phases et acceptation       | PHASE 7 — PROGRESS                                            | IN_PROGRESS |
+| 257 | Phases et acceptation       | PHASE 8 — ACTIVITY                                            | IN_PROGRESS |
+| 258 | Phases et acceptation       | PHASE 9 — SMART LOGGING                                       | IN_PROGRESS |
+| 259 | Phases et acceptation       | PHASE 10 — MEAL PLANNER                                       | IN_PROGRESS |
+| 260 | Phases et acceptation       | PHASE 11 — SOCIAL                                             | IN_PROGRESS |
+| 261 | Phases et acceptation       | PHASE 12 — AI                                                 | IN_PROGRESS |
+| 262 | Phases et acceptation       | PHASE 13 — REPORTING                                          | IN_PROGRESS |
+| 263 | Phases et acceptation       | PHASE 14 — SUBSCRIPTIONS                                      | IN_PROGRESS |
+| 264 | Phases et acceptation       | PHASE 15 — WATCH / WIDGETS                                    | IN_PROGRESS |
+| 265 | Phases et acceptation       | PHASE 16 — WEB                                                | IN_PROGRESS |
+| 266 | Phases et acceptation       | PHASE 17 — ADMIN                                              | IN_PROGRESS |
+| 267 | Phases et acceptation       | PHASE 18 — HARDENING                                          | IN_PROGRESS |
 | 268 | Phases et acceptation       | PROCESS À CHAQUE PHASE                                        | IN_PROGRESS |
 | 269 | Phases et acceptation       | NE PAS DEMANDER À L'UTILISATEUR DE FAIRE LE TRAVAIL TECHNIQUE | IN_PROGRESS |
-| 270 | Phases et acceptation       | CONDITIONS DE QUALITÉ — TRAINING                              | IN_PROGRESS |
-| 271 | Phases et acceptation       | CONDITIONS DE QUALITÉ — NUTRITION                             | IN_PROGRESS |
-| 272 | Phases et acceptation       | CONDITIONS ADVANCED NUTRITION                                 | NOT_STARTED |
-| 273 | Phases et acceptation       | CONDITIONS INTÉGRATION TRAINING × NUTRITION                   | NOT_STARTED |
-| 274 | Phases et acceptation       | SCÉNARIO PRODUIT COMPLET                                      | NOT_STARTED |
+| 270 | Phases et acceptation       | CONDITIONS DE QUALITÉ — TRAINING                              | DONE        |
+| 271 | Phases et acceptation       | CONDITIONS DE QUALITÉ — NUTRITION                             | DONE        |
+| 272 | Phases et acceptation       | CONDITIONS ADVANCED NUTRITION                                 | DONE        |
+| 273 | Phases et acceptation       | CONDITIONS INTÉGRATION TRAINING × NUTRITION                   | DONE        |
+| 274 | Phases et acceptation       | SCÉNARIO PRODUIT COMPLET                                      | DONE        |
 | 275 | Phases et acceptation       | DERNIÈRE RÈGLE                                                | IN_PROGRESS |
 | 276 | Phases et acceptation       | PREMIÈRE ACTION                                               | IN_PROGRESS |
 
@@ -414,6 +414,376 @@ La section §32 est livrée. Les programmes regroupent des occurrences ordonnée
 ## Maintenance — compatibilité Expo Go SDK 57 — 2026-09-08
 
 Socle migré de SDK 55 vers 56 puis 57, avec React Native 0.86.3 et dépendances natives alignées. 94 tests, TypeScript, lint, formatage, 21 contrôles Expo Doctor et exports Hermes Android/iOS validés. Commande `npm run go` ajoutée. Aucun statut fonctionnel supplémentaire n’est déclaré terminé par cette migration ; l’exécution sur téléphone reste non vérifiée. Voir [TESTING.md](TESTING.md).
+
+## Lot 7 — calendrier et filtres d’historique — 2026-09-08
+
+La tranche Calendar/List et week/month/year/custom de §33 est livrée. Le détail respecte maintenant les types de suivi durée/distance/assistance et l’ordre des séries. [HISTORY.md](HISTORY.md) fixe les règles de dates et de navigation.
+
+| Fonction                                     | Statut      | Preuve / limite                                                                                        |
+| -------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
+| Calendrier, liste et pagination              | TESTED      | Comptages par jour, sélection/désélection, navigation mensuelle et pages bornées après actualisation   |
+| Semaine, mois, année et dates personnalisées | TESTED      | Périodes civiles, bornes inclusives, dates invalides refusées, pagination réinitialisée                |
+| Fuseaux et changements d’heure               | TESTED      | Date locale de début ; processus Node dédiés à Paris, Los Angeles et Kiritimati, jours de 23/25 heures |
+| Détail des sept types de suivi               | TESTED      | Durée, distance, assistance, répétitions, kg/lb, RPE/RIR, notes et records conservés                   |
+| Parcours hors ligne et reprise               | TESTED      | Vrais hooks/services/SQLite, réouverture, autres propriétaires exclus, aucune outbox de navigation     |
+| Médias et partage de séance §33              | NOT_STARTED | Restent contractuels ; seuls répétition, copie et sauvegarde comme routine sont disponibles            |
+| Exécution sur téléphone                      | BLOCKED     | Hôtes natifs simulés ; exports Hermes vérifiés, pas de test tactile ou lecteur d’écran réel            |
+
+107 tests passent dans 15 fichiers. §33 reste IN_PROGRESS. Aucune migration ni dépendance supplémentaire.
+
+## Lot 8 — partage textuel de séance — 2026-09-08
+
+L’action share de §33 est livrée avec prévisualisation et feuille système. Les médias restent à livrer, donc §33 conserve IN_PROGRESS. Les cartes graphiques §239, liens hébergés §240 et publications sociales ne sont pas inclus. Voir [WORKOUT_SHARING.md](WORKOUT_SHARING.md).
+
+| Fonction                                | Statut      | Preuve / limite                                                                                                                                  |
+| --------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Texte de séance terminé, FR/EN et kg/lb | TESTED      | Sept types de suivi, groupes, types/ordre de séries, durée, répétitions, RPE/RIR et records actuels                                              |
+| Notes et charges sur choix explicite    | TESTED      | Options indépendantes désactivées à l’ouverture ; charge, volume et records pondérés exclus ensemble                                             |
+| Isolation et absence d’écriture         | TESTED      | Autres propriétaires/séances exclus, aucun identifiant ajouté, séances actives/abandonnées refusées, reprise SQLite et outbox inchangée          |
+| Prévisualisation exacte et échecs       | TESTED      | Texte affiché transmis sans reconstruction, anciennes réponses ignorées, double appui bloqué, annulation, erreur/retry et limite sans troncature |
+| Feuille système et réception réelle     | BLOCKED     | Appel Share testé avec doublure ; transfert vers une autre app à vérifier sur appareil                                                           |
+| Médias de séance §33                    | NOT_STARTED | Prochaine tranche ; restent contractuels                                                                                                         |
+
+117 tests passent dans 16 fichiers ; formatage, lint, TypeScript et exports Hermes Android/iOS validés. Aucune migration ni dépendance supplémentaire.
+
+## Lot 9 — médias de séance — 2026-09-08
+
+§33 passe à DONE pour ses parcours locaux : calendrier/liste, filtres, détail avec médias et actions sont implémentés. Ce statut ne certifie pas les gestes/lecteurs natifs sur téléphone ni la synchronisation cloud. Le bilan §29 reste IN_PROGRESS ; les buckets et transferts de fichiers §178 restent NOT_STARTED. Voir [WORKOUT_MEDIA.md](WORKOUT_MEDIA.md).
+
+| Fonction                                | Statut      | Preuve / limite                                                                                                                             |
+| --------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Photos/vidéos privées dans l’historique | DONE        | Sélecteur de photothèque, copie durable, légende explicite, lecture et suppression confirmée ; FR/EN                                        |
+| Validation et isolation                 | TESTED      | Signature et taille réelle, limites images/vidéos, propriétaire, séance terminée, chemins UUID, aucune URI/EXIF dans l’outbox               |
+| Transactions et reprise locale          | TESTED      | Journal STAGED/READY/DELETE_PENDING, rollback copie/outbox, nettoyage réessayable, fichier manquant, réouverture SQLite et upgrade v5→v6    |
+| Reprise de sélection Android            | TESTED      | Adaptateur simulé et marqueur durable de séance/import ; idempotence après commit avant effacement du marqueur                              |
+| Interface hors ligne                    | TESTED      | Annulation, erreur/retry, double appui, légende explicite, image en erreur/rechargement, vidéo sans autoplay et confirmation de suppression |
+| Métadonnées PostgreSQL                  | TESTED      | Migration/RPC/RLS embarquées, contraintes, relation propriétaire/séance, rejets de chemins, idempotence et tombstones                       |
+| Lecture et sélecteur sur téléphone      | BLOCKED     | Hôtes natifs simulés ; appareil/émulateur indisponible pour cette validation                                                                |
+| Fichiers cloud et buckets §178          | NOT_STARTED | Métadonnées prêtes pour le protocole ; aucun upload/download ou bucket livré                                                                |
+
+135 tests passent dans 19 fichiers. Formatage, ESLint, TypeScript, Expo Doctor (21/21) et exports Hermes Android/iOS validés. Les 277 critères contractuels restent intacts.
+
+## Lot 10 — statistiques d’entraînement — 2026-09-08
+
+§34 passe à DONE pour ses parcours locaux. Historique → Statistiques affiche les cinq mesures globales, les cinq mesures par exercice et les graphes 1M/3M/6M/1Y/ALL. Les règles de périodes, de continuité et d’applicabilité sont explicites dans [TRAINING_STATISTICS.md](TRAINING_STATISTICS.md). §35 et les agrégats matérialisés §234 restent NOT_STARTED.
+
+| Fonction                                 | Statut  | Preuve / limite                                                                                                                                            |
+| ---------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tableau de bord et graphes hebdomadaires | DONE    | Séances/semaine, séries/semaine, volume, temps et continuité ; moyennes avec dénominateur et semaines vides                                                |
+| Statistiques par exercice                | TESTED  | Charge, Epley, volume, reps, fréquence distincte ; occurrences réunies par identité, sept types de suivi et métriques indisponibles                        |
+| Calendrier et continuité                 | TESTED  | Mois glissants, fins de mois/bissextiles, semaines lundi/dimanche, semaines partielles, changement d’année, semaine courante ouverte et contexte antérieur |
+| Dates locales et durée réelle            | TESTED  | Europe/Paris (23/25 heures), UTC−7 et UTC+14 ; attribution au début, exclusion des données futures                                                         |
+| Lecture locale et isolation              | TESTED  | Projection sans mutation, propriétaire/relations, exclusion active/abandonnée/supprimée/non validée, correction et reprise SQLite sans nouvelle outbox     |
+| Parcours UI hors ligne                   | TESTED  | Périodes, métriques, sélection/recherche d’exercice, valeurs et kg/lb/FR/EN, pagination des graphes, état vide, erreur/retry et retour au premier plan     |
+| Rendu et accessibilité sur téléphone     | BLOCKED | Composants natifs simulés ; appareil/émulateur indisponible pour cette validation                                                                          |
+
+156 tests passent dans 21 fichiers ; formatage, ESLint, TypeScript et exports Hermes Android/iOS validés. Aucune dépendance ou migration supplémentaire. Les 277 critères contractuels restent intacts.
+
+## Lot 11 — statistiques musculaires — 2026-09-08
+
+§35 passe à DONE pour ses parcours locaux. Historique → Muscles propose séries, volume mesurable et fréquence sur 7D/30D/3M/1Y, avec rôles principaux, secondaires et combinés. Les règles précises sont dans [MUSCLE_STATISTICS.md](MUSCLE_STATISTICS.md). Le champ de création de muscles secondaires est également disponible ; §16 et §18 restent IN_PROGRESS pour leurs autres exigences, et les agrégats matérialisés §234 restent NOT_STARTED.
+
+| Fonction                               | Statut  | Preuve / limite                                                                                                                                        |
+| -------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Mesures musculaires et quatre périodes | DONE    | Séries de travail, volume couvert et séances distinctes ; recherche, tri et pagination ; FR/EN et kg/lb                                                |
+| Muscles secondaires et rôles combinés  | TESTED  | Attribution unitaire sans coefficient, doublons/Unicode, exclusion du principal parmi les secondaires, union des séances entre rôles                   |
+| Types de suivi et volume partiel       | TESTED  | Sept types pour séries/fréquence ; volume WEIGHT_REPS seulement, couverture affichée, zéro mesuré distinct d’indisponible                              |
+| Dates, exclusions et isolation         | TESTED  | Bornes inclusives, mois glissants, bissextiles, 7 jours civils sur changements d’heure, propriétaire/relations, séries/séances non admissibles exclues |
+| Lecture durable et corrections         | TESTED  | Réouverture SQLite, correction des muscles/séries et reconstruction sans nouvelle outbox                                                               |
+| Parcours UI hors ligne                 | TESTED  | Quatre périodes, rôles, recherche, pagination bornée après correction, FR/EN/kg/lb, état vide, erreur/retry et premier plan                            |
+| Création d’exercice avec secondaires   | TESTED  | Champ facultatif, validation 80 caractères, séparateurs, normalisation/déduplication, écriture existante atomique et remise à zéro du brouillon        |
+| Validation tactile et lecteur d’écran  | BLOCKED | Composants natifs simulés ; appareil/émulateur indisponible pour cette validation                                                                      |
+
+176 tests passent dans 22 fichiers ; formatage, ESLint, TypeScript et exports Hermes Android/iOS validés. Aucune dépendance ni migration supplémentaire. Les 277 critères contractuels restent intacts.
+
+## Lot 12 — calculateur de disques — 2026-09-08
+
+§36 passe à DONE pour son parcours local. Training → Calculateur de disques accepte cible, barre et quantités disponibles, puis restitue les deux côtés. Configurations kg/lb séparées et sauvegardées explicitement. Voir [PLATE_CALCULATOR.md](PLATE_CALCULATOR.md). Le calculateur d’échauffement §37 reste NOT_STARTED.
+
+| Fonction                               | Statut  | Preuve / limite                                                                                                                                           |
+| -------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Montage symétrique et inventaire borné | TESTED  | Paires identiques, quantités limitées, doublons regroupés avant appariement, impairs inutilisés et minimum de disques                                     |
+| Calcul exact et cible impossible       | TESTED  | Solutions non gloutonnes, meilleure charge inférieure sans dépasser, écart explicite, barre seule et cible sous la barre                                  |
+| Précision et validation                | TESTED  | Millièmes entiers, virgule/point, kg/lb, limites explicites ; 300 inventaires confrontés à une recherche exhaustive et cas dense aux limites              |
+| Configuration locale                   | TESTED  | Documents versionnés par propriétaire/unité, reprise SQLite, corruption refusée, échec d’écriture sans perte et aucune outbox ajoutée                     |
+| Interface et séance active             | TESTED  | Résultat retiré après édition, profils/brouillons distincts, FR/EN, erreurs/retry, double sauvegarde bloquée ; séance et validation des champs préservées |
+| Validation sur téléphone               | BLOCKED | Hôtes natifs simulés ; appareil/émulateur indisponible pour cette validation                                                                              |
+
+191 tests passent dans 24 fichiers ; formatage, ESLint, TypeScript et exports Hermes Android/iOS validés. Aucune dépendance ni migration supplémentaire. Les 277 critères contractuels restent intacts.
+
+## Lot 13 — calculateur d’échauffement — 2026-09-09
+
+§37 passe à DONE pour le calcul depuis une série poids + répétitions. Pourcentages, répétitions, nombre de paliers et pas de charge configurables, aperçu explicite puis insertion locale avant la série de travail. Voir [WARMUP_CALCULATOR.md](WARMUP_CALCULATOR.md). L’aperçu reste disponible dans les groupes ; leur insertion est refusée pour conserver les tours guidés.
+
+| Fonction                 | Statut  | Preuve / limite                                                                                                                     |
+| ------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Progression configurable | TESTED  | 2 à 8 paliers, kg/lb, arrondi inférieur, charges positives croissantes sous la charge de travail, grille impossible refusée         |
+| Ajout et reprise locale  | TESTED  | WARMUP non validées, positions et valeurs de travail conservées, transaction séries/outbox/réglages/reçu, reprise SQLite            |
+| Concurrence et erreurs   | TESTED  | Aperçus périmés et concurrents refusés, double appui, perte de réponse, réessai idempotent et rollback complet sur erreur           |
+| Interface hors ligne     | TESTED  | FR/EN, virgule, paramètres invalides, aperçu retiré après modification, annulation, reprise des réglages et erreur/retry            |
+| Protocole distant        | TESTED  | Vraie outbox rejouée par RPC dans PostgreSQL embarqué, positions, WARMUP, idempotence et isolation RLS ; transport cloud non activé |
+| Validation sur téléphone | BLOCKED | Hôtes natifs simulés ; appareil/émulateur indisponible                                                                              |
+
+208 tests passent dans 26 fichiers ; formatage, ESLint, TypeScript et exports Hermes Android/iOS validés. Aucune dépendance ni migration supplémentaire. Les 277 critères contractuels restent intacts ; §29 reste IN_PROGRESS.
+
+## Lot 14 — bilan de fin de séance — 2026-09-09
+
+§29 passe à DONE pour le parcours local. Terminer ouvre une revue des métriques, PR, muscles, photos et vidéos, puis permet de modifier titre, notes, confidentialité et calories manuelles facultatives avant confirmation. Voir [WORKOUT_SUMMARY.md](WORKOUT_SUMMARY.md).
+
+| Fonction                       | Statut  | Preuve / limite                                                                                                                                                   |
+| ------------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bilan et métriques             | TESTED  | Durée figée, séries/exercices distincts, volume couvert, sept types de suivi, muscles dédupliqués et records ; séance vide et séries non validées explicites      |
+| Métadonnées finales            | TESTED  | Titre, notes, PRIVATE/FRIENDS/PUBLIC et calories facultatives, validation FR/EN, virgule, distinction zéro/inconnu ; aucune publication ni ajustement alimentaire |
+| Sauvegarde et concurrence      | TESTED  | Transaction finale/outbox/reçu, rollback, double appui, perte de réponse, réouverture SQLite, propriétaire et revue périmée                                       |
+| Médias avant clôture           | TESTED  | Photos/vidéos sur séance active, conservation après finalisation, sélection en cours bloquant la fermeture, tombstones et nettoyage après abandon                 |
+| Migration et protocole distant | TESTED  | SQLite v6→v7 sans réécriture ; septième migration PostgreSQL, calories bornées, RPC idempotente et RLS propriétaire                                               |
+| Validation sur téléphone       | BLOCKED | Hôtes natifs simulés ; appareil/émulateur indisponible                                                                                                            |
+
+223 tests passent dans 28 fichiers ; formatage, ESLint, TypeScript et exports Hermes Android/iOS validés. Aucun package supplémentaire. Les 277 critères contractuels restent intacts ; auth, sync et publication sociale restent à livrer.
+
+## Lot 15 — exercices personnalisés — 2026-09-09
+
+§18 passe à DONE pour les parcours locaux. Création avec les sept types de suivi, muscles, équipement, instructions, repos par défaut et médias facultatifs après enregistrement. La fiche est accessible depuis la bibliothèque, les séances, les routines et l’historique. Voir [CUSTOM_EXERCISES.md](CUSTOM_EXERCISES.md). Le catalogue §15 et le sélecteur avancé §19 restent IN_PROGRESS.
+
+| Fonction                          | Statut  | Preuve / limite                                                                                                                   |
+| --------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Définition et sept types de suivi | TESTED  | Formulaire FR/EN, limites, champs applicables, complétion et repos ; mêmes entités et moteur Training                             |
+| Routines et partage portable      | TESTED  | Cibles, instructions, type et repos conservés ; import indépendant sans pièces jointes ni URI privés                              |
+| Création et réessais              | TESTED  | UUID stable, perte de réponse après commit sans doublon, conflit de définition, propriétaire et réouverture SQLite                |
+| Photos et vidéos d’exercice       | TESTED  | Fiche, légendes, suppression, fichiers séparés des séances, pannes/outbox, récupération Android idempotente et fermeture protégée |
+| Migration et protocole distant    | TESTED  | SQLite v7→v8 sans réécriture des définitions/outbox ; huitième migration PostgreSQL, contraintes, RPC et RLS propriétaire         |
+| Validation sur téléphone          | BLOCKED | Hôtes natifs simulés ; appareil/émulateur indisponible                                                                            |
+
+248 tests passent dans 30 fichiers ; formatage, ESLint sans avertissement, TypeScript et exports Hermes Android/iOS validés. Aucune nouvelle dépendance. Les 277 critères originaux restent intacts ; le transfert cloud des fichiers reste à livrer.
+
+## Lot 16 — sélecteur d’exercices — 2026-09-12
+
+§19 passe à DONE pour la bibliothèque locale. Recherche instantanée, filtres combinés, favoris durables, récents issus des séances, cartes avec miniature et sélection multiple ordonnée sont disponibles dans Training et les routines. Voir [EXERCISE_PICKER.md](EXERCISE_PICKER.md). Le catalogue natif §15 reste IN_PROGRESS ; le filtre Personnalisés reflète les définitions créées ou importées actuellement disponibles.
+
+| Fonction                 | Statut  | Preuve / limite                                                                                                                                                   |
+| ------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Recherche et filtres     | TESTED  | Casse/accents/espaces normalisés, muscles secondaires, équipement, type, favoris/récents/personnalisés combinés, vide et réinitialisation                         |
+| Favoris et récents       | TESTED  | SQLite par propriétaire, réouverture, écriture idempotente, pannes et corruption sans effacement ; usages dédupliqués hors séances abandonnées/futures/étrangères |
+| Cartes et pagination     | TESTED  | Nom, muscle, équipement, photo locale et remplacement sans photo, erreur/rechargement ; 30 résultats par page, homonymes distincts                                |
+| Sélection multiple       | TESTED  | Ordre conservé entre filtres/pages, retrait, remise à zéro, ajout en séance et routine, une série initiale par exercice                                           |
+| Atomicité et réessais    | TESTED  | Enfants/outbox/reçu atomiques, échecs intermédiaires et du reçu, double appui, réponse perdue, réouverture et absence de résurrection                             |
+| Protocole distant        | TESTED  | Vraie outbox des deux destinations, RPC/RLS PostgreSQL existantes, ordre et répétitions ; favoris/reçus locaux                                                    |
+| Validation sur téléphone | BLOCKED | Hôtes natifs simulés ; appareil/émulateur indisponible                                                                                                            |
+
+266 tests passent dans 32 fichiers. Aucun package ni migration supplémentaire : SQLite v8 et huit migrations PostgreSQL. Les 277 critères originaux restent intacts ; favoris cloud et catalogue prérempli ne sont pas déclarés livrés.
+
+## Lot 17 — minuteur de repos — 2026-09-12
+
+§25 passe à DONE pour le parcours local implémenté. Sept préréglages, durée personnalisée, +15/-15/Skip et notification locale avec activation explicite sont disponibles dans la séance. L’échéance SQLite conserve le temps restant pendant les interruptions ; le système prend en charge l’alerte programmée. Voir [REST_TIMER.md](REST_TIMER.md) pour les garanties et limites de livraison native.
+
+| Fonction                       | Statut  | Preuve / limite                                                                                                                       |
+| ------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Réglages et actions            | TESTED  | Sept préréglages, personnalisé 1–3600 secondes, ajustements bornés, arrêt, réglage durable par propriétaire                           |
+| Atomicité et réessais          | TESTED  | Échéance/outbox/réglage/reçu atomiques ; rollback, réponse perdue, double appui, fermeture de séance et isolation                     |
+| Reprise et arrière-plan        | TESTED  | Calcul depuis l’échéance UTC, retour au premier plan, réouverture SQLite, absence de prolongation ou reprogrammation après expiration |
+| Programmation locale           | TESTED  | Adaptateur Expo simulé, canal Android, permission explicite, FR/EN, inventaire système, remplacement et annulation, erreur/réessai    |
+| Intégration Training           | TESTED  | Observation après commit, tours de superset, bilan final, clôture pendant programmation, regroupement des demandes et reprise         |
+| Protocole distant              | TESTED  | Échéances et Skip par la RPC workout existante, répétitions et RLS ; réglages/notifications/reçus locaux                              |
+| Livraison réelle sur téléphone | BLOCKED | Appareil/émulateur indisponible ; permissions, écran verrouillé, restrictions système et précision des alarmes à vérifier             |
+
+292 tests passent dans 35 fichiers ; formatage, ESLint sans avertissement, TypeScript, compatibilité Expo et exports Hermes Android/iOS validés. SQLite reste en v8 avec huit migrations PostgreSQL. Module `expo-notifications` ajouté et correctifs Expo SDK 57 alignés. Les 277 critères originaux restent intacts ; aucune notification push distante ni garantie de livraison native non testée n’est annoncée.
+
+## Lot 18 — saisie des séries et effort — 2026-09-12
+
+§20, §21 et §23 passent à DONE pour leurs parcours locaux. La saisie conserve les brouillons lors des changements de mode/unité, expose les choix rapides RPE/RIR et permet de réessayer une préférence de profil non sauvegardée. Les huit types de séries sont vérifiés jusqu’au redémarrage et à la copie en routine. Voir [SET_ENTRY.md](SET_ENTRY.md).
+
+| Fonction                 | Statut  | Preuve / limite                                                                                                                                                     |
+| ------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Champs et saisie rapide  | TESTED  | Numéro, précédent, mesures, effort et complétion ; clavier numérique direct déclaré, décimales, saisies rapprochées et sauvegarde canonique                         |
+| Brouillons et validation | TESTED  | Invalides sans écriture, conservation kg/lb et RPE/RIR/OFF, blocage des champs visibles, conversion sans réinterprétation et source actualisée après perte de focus |
+| Types de séries          | TESTED  | NORMAL/WARMUP/DROP_SET/FAILURE et AMRAP/BACKOFF/MYO_REP/CUSTOM ; sélection UI, réouverture SQLite, copie en routine, échauffements hors volume de travail           |
+| RPE et RIR               | TESTED  | RPE 6–10 par demi-point, RIR 0–10 entier, choix rapide, effacement nullable et indépendance des valeurs                                                             |
+| Profil et précédent      | TESTED  | Préférence durable RPE/RIR/OFF, échec sans faux succès et réessai ; précédent adapté au mode, aucune charge fictive poids du corps                                  |
+| Validation sur téléphone | BLOCKED | Hôtes natifs simulés ; ouverture réelle du clavier, gestes, lecteurs d’écran et vitesse perçue à vérifier                                                           |
+
+308 tests passent dans 37 fichiers ; formatage, ESLint sans avertissement, TypeScript et exports Hermes Android/iOS validés. Aucune nouvelle dépendance ni migration. Les 277 critères originaux restent intacts ; les fonctionnalités de catalogue, d’authentification et de synchronisation complète gardent leurs statuts propres.
+
+## Lot 19 — muscles et équipements — 2026-09-12
+
+§16 et §17 passent à DONE pour leurs parcours locaux. Les 19 muscles et 13 équipements contractuels disposent d’identifiants stables, de libellés FR/EN et de listes recherchables dans la création et les filtres. Les extensions libres restent possibles. §15 reste IN_PROGRESS pour le catalogue initial, les alias et la provenance. Voir [TRAINING_TAXONOMY.md](TRAINING_TAXONOMY.md).
+
+| Fonction                  | Statut  | Preuve / limite                                                                                                     |
+| ------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
+| Référentiels extensibles  | TESTED  | 32 entrées, correspondances FR/EN/identifiants, accents et valeurs personnelles                                     |
+| Création et rôles         | TESTED  | Choix principal, secondaires multiples/désélection, exclusion du principal et déduplication entre langues           |
+| Recherche et présentation | TESTED  | Filtres combinés sur les deux rôles et l’équipement, changement de langue, fiches, bilan et statistiques localisés  |
+| Compatibilité             | TESTED  | Lectures sans réécriture des exercices/outbox ; routine exportée/importée avec identifiants et extensions conservés |
+| Statistiques              | TESTED  | Comptage principal/secondaire/combiné conservé ; aucune fusion rétroactive des synonymes                            |
+| Validation sur téléphone  | BLOCKED | Hôtes natifs simulés ; rendu, gestes et lecteurs d’écran à vérifier sur appareil                                    |
+
+315 tests passent dans 39 fichiers ; formatage, ESLint, TypeScript et exports Hermes Android/iOS validés. Aucune nouvelle dépendance ni migration. Les 277 critères originaux restent intacts.
+
+## Lot 20 — bibliothèque d’exercices (§15) — 2026-09-12
+
+§15 passe à DONE pour le catalogue local, les alias et la provenance. Un catalogue initial original de 11 exercices (couvrant les sept types de suivi, avec instructions FR/EN et alias français) est installé de manière atomique et idempotente par propriétaire. Les alias personnalisés, la provenance (`CUSTOM | GYMTRACK | IMPORTED`) et l’export portable de routine v3 sont intégrés sans réécrire les anciennes données. Voir [EXERCISE_CATALOG.md](EXERCISE_CATALOG.md).
+
+| Fonction                      | Statut  | Preuve / limite                                                                                                                                              |
+| ----------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Catalogue initial original    | TESTED  | 11 exercices originaux, 7 types de suivi, taxonomie canonique §16–17, instructions FR/EN, alias français, provenance GYMTRACK, aucun média ni dataset tiers  |
+| Installation atomique/reprise | TESTED  | Reçu `exercise_catalog:<ownerId>:v1`, concurrence, réouverture SQLite, isolation propriétaire, rollback complet, reçu corrompu refusé et homonymes préservés |
+| Alias et provenance           | TESTED  | Normalisation/déduplication, limite 20 alias × 120 caractères, recherche par alias, filtre Personnalisés excluant GYMTRACK, affichage FR/EN dans les fiches  |
+| Partage de routine v3         | TESTED  | Alias et provenance conservés en v3, compatibilité v1/v2 vérifiée, rejet des champs v3 en v2 et provenance IMPORTED à l’import                               |
+| Migration PostgreSQL et RPC   | TESTED  | Neuvième migration (`valid_exercise_aliases`, `exercise_catalog_metadata`), payloads historiques acceptés, valeurs invalides refusées, idempotence et RLS    |
+| Validation téléphone et cloud | BLOCKED | Hôtes natifs simulés et PostgreSQL embarqué ; appareil/émulateur et synchronisation cloud réelle non vérifiés ; aucun média prérempli inclus                 |
+
+325 tests passent dans 41 fichiers ; formatage, ESLint sans avertissement, TypeScript et exports Hermes Android/iOS validés. SQLite reste en v8 avec neuf migrations PostgreSQL ; aucune nouvelle dépendance. Les 277 critères originaux restent intacts.
+
+## Lot 21 — Nutrition Core (§38–§56, §58–§69) — 2026-09-13
+
+§38–§40, §42–§48, §50–§56 et §58–§69 passent à `DONE` pour leurs parcours locaux hors ligne et leur protocole synchronisable. §41 reste `IN_PROGRESS` (consommé, macros, fibres/micros et total partiel livrés ; objectif/restant dépendent des objectifs §82–§87), §49 reste `IN_PROGRESS` (licences documentées dans [FOOD_DATA_LICENSING.md](FOOD_DATA_LICENSING.md) et adaptateurs USDA/OFF testés avec HTTP simulé uniquement ; appels réseau réels non exécutés) et §57 reste `IN_PROGRESS` (validation GS1 EAN-8/EAN-13/UPC-A/UPC-E, lookup manuel Custom→Cache→Remote et création d’aliment préremplie testés ; le scan caméra natif requiert `expo-camera` et un test sur appareil). Voir [NUTRITION_CALCULATIONS.md](NUTRITION_CALCULATIONS.md) et [FOOD_DATA_LICENSING.md](FOOD_DATA_LICENSING.md).
+
+| Fonction                              | Statut      | Preuve / limite                                                                                                                                                                                                      |
+| ------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nutriments, portions et normalisation | TESTED      | 35 clés canoniques + `extraMicros`, conversions sans perte (`kcal↔kJ`, `g↔mg↔µg`, `sodium↔sel`), portions fractionnaires/libres, inconnus préservés (`undefined`/`—`) et snapshots immuables vérifiés                |
+| Qualité et signalements (§59–§60)     | TESTED      | Score 0–100, vérifications de plausibilité Atwater/macros, étiquettes honnêtes (`VERIFIED\|TRUSTED\|COMMUNITY\|PERSONAL`) et persistance/sync des signalements `food_reports`                                        |
+| Providers, cache et recherche         | TESTED      | 32 aliments originaux FR/EN (`InternalFoodProvider`), aliments privés (`user_foods`), cache SQLite local (`food_cache` TTL + fallback périmé hors ligne), recherche classée/paginée, OFF/USDA simulés (0 scraping)   |
+| Journal, créneaux et opérations       | TESTED      | 4 créneaux par défaut (seed idempotent au démarrage) + créneaux illimités, date/semaine/calendrier, récents/fréquents/favoris, Quick Log, Quick Add étendu, multi-jours, copie/comme hier, move, bulk, notes privées |
+| Interface raccordée hors ligne        | TESTED      | `DiaryView`/`ConnectedDiaryView` intégré dans `app/index.tsx` (plafond 5 onglets conservé), 166 clés FR/EN paritaires, test E2E hors ligne sur fichier SQLite avec fermeture/réouverture                             |
+| SQLite v9 et PostgreSQL #10           | TESTED      | Tables `user_foods`, `meal_slots`, `food_notes`, `food_reports`, `food_cache` (local), métadonnées additives sur `food_diary_entries`, upgrade non destructif v8→v9, RPC `apply_local_operation`, FK composites, RLS |
+| Caméra code-barres (§57) & réseau     | IN_PROGRESS | Lookup manuel/checksum testé ; scan caméra `expo-camera`, appels live USDA/OFF, haptique/rendu natif sur appareil et transport cloud actif non encore vérifiés                                                       |
+
+364 tests passent dans 45 fichiers ; formatage, ESLint sans avertissement, TypeScript et exports Hermes Android (1648 modules) / iOS (1512 modules) validés. SQLite passe en v9 avec dix migrations PostgreSQL et aucune nouvelle dépendance. Les 277 critères originaux restent intacts.
+
+## Lot 22 — repas, recettes, objectifs et analytique nutritionnelle (§41, §70–§75, §82–§95) — 2026-09-14
+
+§41, §70–§73 et §82–§95 passent à `DONE` pour leurs parcours locaux hors ligne et leur protocole synchronisable. §74 reste `IN_PROGRESS` (parser JSON-LD `schema.org/Recipe` hors ligne + confirmation explicite testés ; le fetch HTTP d’une URL distante via proxy serveur reste à brancher) et §75 reste `IN_PROGRESS` (`RestaurantFoodProvider` sans scraping et état `CONFIG_REQUIRED` testés ; aucun dataset restaurant tiers licencié n’est encore chargé). Voir [NUTRITION_CALCULATIONS.md](NUTRITION_CALCULATIONS.md).
+
+| Fonction                              | Statut      | Preuve / limite                                                                                                                                                                                                  |
+| ------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Repas enregistrés & recettes (§70–72) | TESTED      | CRUD, multiplicateur, total/par portion/pour 100 g sans fabriquer de zéros, snapshots immuables et reçus d’idempotence sur SQLite v10 + UI `SavedMealsView` / `RecipeEditor`                                     |
+| Import bloc & JSON-LD (§73–§74)       | TESTED      | Parsing texte FR/EN, JSON-LD/HTML `schema.org/Recipe`, matching catalogue en lecture seule et porte de confirmation explicite (`confirmed: true`) ; fetch URL distant serveur non branché (§74 `IN_PROGRESS`)    |
+| Provider Restaurant (§75)             | IN_PROGRESS | `RestaurantFoodProvider` injectable (0 scraping, `CONFIG_REQUIRED` sans dataset autorisé, `TRUSTED` avec dataset) ; datasets externes licenciés à fournir                                                        |
+| Objectifs, Training-Aware & Énergie   | TESTED      | Grammes ↔ pourcentages (100 % ±0,01 Zod/SQLite/PG), jours de semaine, auto-détection `workouts`, objectifs par repas, Mifflin-St Jeor non médical, déduplication calories d’exercice, net carbs US/EU            |
+| Analytique & Résumé (§41, §92–§95)    | TESTED      | Résumé consommé/objectif/restant sur Diary, tableau de bord 5 modes, vue des 35 nutriments, contributeurs neutres et macros par repas, inconnus conservés (`—`) et intégrés dans `ConnectedDiaryView`            |
+| SQLite v10 et PostgreSQL #11          | TESTED      | 6 nouvelles tables synchronisables (`saved_meals`, `saved_meal_items`, `recipes`, `recipe_ingredients`, `nutrition_goals`, `daily_nutrition_overrides`), FK composites, checks pourcentages, RLS et RPC 24 types |
+| Validation appareil & réseau          | BLOCKED     | Hôtes React Native simulés et PostgreSQL embarqué ; rendu/gestes sur téléphone, proxy web §74 et transport cloud actif non vérifiés                                                                              |
+
+418 tests passent dans 51 fichiers ; formatage, ESLint sans avertissement, TypeScript et exports Hermes Android (1665 modules) / iOS (1533 modules) validés. SQLite passe en v10 avec onze migrations PostgreSQL et aucune nouvelle dépendance. Les 277 critères originaux restent intacts.
+
+## Lot 23 — santé, activité, progression, agrégats et Today (§12, §96–§112, §231, §233–§234) — 2026-09-15
+
+§12, §96–§99, §101–§104, §107–§111, §231 et §233–§234 passent à `DONE` pour leurs parcours locaux hors ligne et leur protocole synchronisable. §100 (`STEPS`) reste `IN_PROGRESS` (saisie manuelle/importée et garde anti-fabrication testées ; la synchronisation podomètre Apple Health / Health Connect n’est pas connectée), §112 (`LOGGING REMINDERS`) reste `IN_PROGRESS` (préférences, heures calmes et adaptateur de planification testés ; livraison OS sur téléphone non encore vérifiée) et §105–§106 (`PROGRESS PHOTOS` / `PHOTO COMPARISON`) restent `NOT_STARTED`.
+
+| Fonction                                 | Statut      | Preuve / limite                                                                                                                                                                                                   |
+| ---------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Eau, activité, pas & jeûne (§96–§102)    | TESTED      | Hydratation canonique ml (`ml\|L\|oz`), reçus `health-op`, cardio + MET non médical, déduplication §90, ajustement calorique, pas manuels sans fabrication, jeûne optionnel non médical (`one_active_fast`)       |
+| Poids, mensurations & progrès (§103–111) | TESTED      | Poids canonique kg + moyenne mobile 7 j (`7D\|30D\|90D\|1Y\|ALL`), 9 types de mensurations par défaut + custom, vue Progression, bilan hebdomadaire, groupes alimentaires neutres, clôture de journée, 4 streaks  |
+| Événements & agrégats (§231, §233–§234)  | TESTED      | `domain_events`, `daily_aggregates` et `training_aggregates` strictement locaux (hors `sync_queue`), transactionnels, reconstructibles après purge complète, alignés sur `epley` / `buildPerformance` / §90       |
+| Today unifié & Progression (§12, §9)     | TESTED      | `ConnectedTodayView` + `QuickActionSheet` + `CompleteDayModal` dans `app/index.tsx` (`Aujourd’hui \| Nutrition`) et `ConnectedProgressView` dans `app/history.tsx` (`Progression`) ; plafond 5 onglets préservé   |
+| SQLite v11 et PostgreSQL #12             | TESTED      | 9 nouvelles tables synchronisables + 3 tables locales dérivées, FK composites, index `(owner_id, source, externalEventId)` (§175), `one_active_fast`, RLS `owner_read`, RPC étendue aux 33 tables synchronisables |
+| Podomètre natif & rappels OS (§100, 112) | IN_PROGRESS | Apple Health / Health Connect non branchés ; livraison des notifications OS sur téléphone et rendu natif appareil non encore vérifiés                                                                             |
+
+462 tests passent dans 58 fichiers ; formatage, ESLint sans avertissement, TypeScript et exports Hermes Android (1700 modules) / iOS (1564 modules) validés. SQLite passe en v11 avec douze migrations PostgreSQL et aucune nouvelle dépendance. Les 277 critères originaux restent intacts.
+
+## Lot 24 — auth, onboarding, isolation des comptes et synchronisation bidirectionnelle (§10, §11, §163–§165, §167) — 2026-09-16
+
+§11 (`ONBOARDING GLOBAL`) passe à `DONE` pour ses parcours locaux hors ligne et son protocole synchronisable. §10 (`AUTHENTIFICATION`) passe de `NOT_STARTED` à `IN_PROGRESS` (client GoTrue REST injectable, `SecureSessionStore`, isolation des bases par compte `gymtrack-<uuid>.db`, migration explicite confirmée des données locales et UI `AuthScreen`/`LocalMigrationPrompt` livrés et testés ; les identifiants Supabase live, les SDK OAuth natifs Apple/Google sur appareil, la vérification e-mail réelle et la suppression de compte §181 restent ouverts). §163 (`SYNC QUEUE`), §165 (`CONFLICT RESOLUTION`) et §167 (`DATABASE AUTH`) restent honnêtement `IN_PROGRESS` malgré la livraison et les tests 2-appareils PGlite du moteur bidirectionnel, des curseurs keyset, du compactage sûr et de la résolution explicite des conflits (`KEEP_LOCAL` / `KEEP_REMOTE` / `MERGED`).
+
+| Fonction                                        | Statut  | Preuve / limite                                                                                                                                                                                                           |
+| ----------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Transport Auth GoTrue & stockage session (§10)  | TESTED  | `createSupabaseAuthTransport` (refus explicite `CONFIG_REQUIRED` sans clés, 0 fausse auth, mapping d’erreurs HTTP GoTrue), `createExpoSecureSessionStore` + fallback mémoire, `AuthService` (e-mail, mot de passe, reset) |
+| Isolation par compte & migration locale (§167)  | TESTED  | `databaseNameForAccount` (`gymtrack-<uuid>.db`), inspection des 34 tables, migration atomique parent-avant-enfant uniquement si `confirmed: true`, reçu d’idempotence, rollback complet, `gymtrack.db` préservé intact    |
+| Onboarding progressif 6 étapes (§11)            | TESTED  | `OnboardingFlow` + `src/services/onboarding.ts` : 6 étapes optionnelles/skippables, équipement canonique §17, allergènes/régimes, aperçu Mifflin-St Jeor non médical, reprise sur disque SQLite v12 et synchronisation    |
+| Sync bidirectionnelle & curseurs (§163)         | TESTED  | `pullRemoteChanges` sur les 34 tables `SYNCABLE_ENTITY_ORDER` en pagination keyset `(updated_at, id)`, garde anti-écrasement local, `PERMANENT_ERROR`, compactage sûr des seules opérations `SYNCED`                      |
+| Résolution explicite des conflits (§165)        | TESTED  | Table locale `sync_conflicts`, détection push/pull sans LWW silencieux, résolution atomique `KEEP_LOCAL` / `KEEP_REMOTE` / `MERGED` (champ par champ) + UI `SyncStatusCard` & `ConflictResolver` dans `app/profile.tsx`   |
+| SQLite v12 & PostgreSQL #13 (2 appareils)       | TESTED  | `user_profiles` (unicité active, owner immutable, checks JSONB, RLS `owner_read`), `sync_cursors`, `sync_conflicts`, `apply_local_operation` (34 tables), `pull_owner_changes` & `get_remote_entity` vérifiés 2-appareils |
+| Instance Supabase live, OAuth natif & appareils | BLOCKED | Aucune instance Supabase distante configurée ; SDK natifs Sign in with Apple / Google Sign-In, flux e-mail réel, suppression de compte §181, exécution sur téléphone et stress réseau multi-appareils non vérifiés        |
+
+514 tests passent dans 65 fichiers ; formatage, ESLint sans avertissement, TypeScript et exports Hermes Android (1725 modules) / iOS (1589 modules) validés. SQLite passe en v12 avec treize migrations PostgreSQL (34 tables synchronisables) et aucune nouvelle dépendance. Les 277 critères originaux restent intacts.
+
+## Lot 25 — photos de progression, planification de repas, bibliothèque de recettes, courses et garde-manger (§105–§106, §113–§124, §170) — 2026-09-17
+
+§105 (`PROGRESS PHOTOS`), §106 (`PHOTO COMPARISON`), §113–§123 (`MEAL PLANNER`, `MEAL PLANNER INPUTS`, `MEAL PLAN GENERATION`, `SWAP MEAL`, `LOG FROM PLAN`, `RECIPE LIBRARY`, `GROCERY LIST`, `GROCERY NORMALIZATION`, `PANTRY`, `GROCERY CATEGORIES`, `GROCERY SHARING`) et §170 (`DATABASE PLANNING`) passent à `DONE` pour leurs parcours hors ligne complets, leurs contrats SQLite v13 et leur réplication PostgreSQL #14 validée en PGlite. §124 (`SHOPPING PROVIDER`) passe à `IN_PROGRESS` : l’abstraction `GroceryProvider` et `GroceryProviderRegistry` sont livrées et testées, avec `UnconfiguredGroceryProvider` renvoyant honnêtement `CONFIG_REQUIRED` tant qu’aucune API marchand autorisée n’est configurée (zéro scraping, zéro faux checkout). Le plafond de cinq onglets dans `app/_layout.tsx` est préservé : `PHOTOS` s’intègre dans `ConnectedProgressView.tsx` et la planification (Plan repas, Recettes, Courses, Garde-manger) s’intègre via bascule `Entraînement | Plan repas` dans `app/plan.tsx`.
+
+| Fonction                                                          | Statut      | Preuve / limite                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Photos de progression privées & comparaison (§105–§106)           | TESTED      | `ProgressPhotoService` + `photoNative.ts` (`visibility: 'PRIVATE'` verrouillé Zod/SQLite/PG, `PHOTO_PRIVACY_VIOLATION`, journal local `progress_photo_files`, `recover()` au boot, `ProgressPhotosView` + `PhotoComparisonView` côte à côte & slider)    |
+| Bibliothèque de 24 recettes originales FR/EN (§118)               | TESTED      | `RECIPE_LIBRARY_ITEMS` (24 recettes originales couvrant 4 créneaux, 3 budgets, 5–45 min, nutriments recalculés depuis les ingrédients), `filterRecipeLibrary` avec exclusion stricte des allergènes FR/EN, `RecipeLibraryView`                           |
+| Planificateur de repas, swap & log 1-clic (§113–§117)             | TESTED      | `generateMealPlan` (1–14 j, 1–6 repas, scaling 0,5–3,0× par pas 0,25, boost jours d’entraînement, recalcul intégral depuis ingrédients + recettes perso), `swapMealPlanMeal`, `logMealFromPlan` (snapshot immuable + reçu `plan-log`), `MealPlannerView` |
+| Liste de courses, normalisation, catégories & partage (§119–§123) | TESTED      | `generateGroceryListFromMealPlan` (fusion `500g+1kg→1.5kg`, `250ml+1l→1.25l`, préservation des unités incompatibles, 9 catégories, soustraction garde-manger `Already have`), export texte & JSON portable v1 sans IDs perso + import validé             |
+| Garde-manger / Pantry (§121)                                      | TESTED      | `listPantryItems`, `upsertPantryItem`, `adjustPantryQuantity`, `deletePantryItem`, `listExpiringPantryItems`, `PantryView` (badges expiré / expire bientôt / stock bas, contrôles +/-)                                                                   |
+| Abstraction `GroceryProvider` (§124)                              | IN_PROGRESS | `GroceryProvider`, `GroceryProviderRegistry` & `UnconfiguredGroceryProvider` (`CONFIG_REQUIRED`, zéro scraping) ; aucun fournisseur marchand/livraison live autorisé configuré                                                                           |
+| SQLite v13 & PostgreSQL #14 (41 tables synchronisables, §170)     | TESTED      | `planningPhotosMigration.ts` + `202609170001_planning_and_progress_photos.sql` : 7 tables synchronisables, FK composites, `visibility='PRIVATE'`, RLS `owner_read`, RPC étendues à 41 tables, `progress_photo_files` strictement SQLite                  |
+| Stockage cloud photos & exécution appareil réel                   | BLOCKED     | Aucun bucket Storage cloud distant (§178) ni vérification caméra/photothèque physique sur iOS/Android                                                                                                                                                    |
+
+554 tests passent dans 71 fichiers ; formatage, ESLint sans avertissement, TypeScript et exports Hermes Android (1635 modules, 5,7 Mo) / iOS (1640 modules, 5,7 Mo) validés. SQLite passe en v13 avec quatorze migrations PostgreSQL (41 tables synchronisables) et aucune nouvelle dépendance. Les 277 critères originaux restent intacts.
+
+## Lot 26 — Smart Logging, Coach IA unifié et suivi santé sensible optionnel (§76–§81, §125–§136, §171, §173, §179, §227) — 2026-09-18
+
+§77 (`RÈGLE MEAL SCAN`), §80 (`VOICE LOG REVIEW`), §128–§131 (`AI CONTEXT PERMISSIONS`, `AI ACTION SAFETY`, `AI ROUTINE CREATION`, `AI MEAL CREATION`), §133–§136 (`SUIVI MÉDICAMENT OPTIONNEL`, `GLP-1 REMINDERS`, `SIDE EFFECT TRACKING`, `HEALTH DATA SECURITY`), §171 (`DATABASE HEALTH`), §173 (`DATABASE AI`), §179 (`TEMPORARY AI IMAGES`) et §227 (`MEDICAL SAFETY`) passent à `DONE` pour leurs parcours hors ligne complets, leurs verrous de confirmation et de confidentialité et leur réplication PostgreSQL #15 validée en PGlite. §76 (`MEAL SCAN`), §78 (`MEAL SCAN PROVIDER`), §79 (`VOICE LOGGING`), §81 (`VOICE PROVIDER`), §125–§127 (`AI NUTRITION COACH`, `QUESTIONS COACH`, `UNIFIED FITNESS COACH`) et §132 (`AI PROVIDER ABSTRACTION`) passent honnêtement à `IN_PROGRESS` : les interfaces fournisseur, le parseur NLP FR/EN hors ligne, le coach analytique déterministe local et les revues de confirmation sont livrés et testés, mais aucune clé API Vision/STT/LLM cloud live (proxy serveur) ni capture micro/caméra physique n’est configurée. Le plafond de cinq onglets dans `app/_layout.tsx` reste strictement préservé (`TODAY | NUTRITION | COACH` dans `app/index.tsx`, `SMART_LOG` dans `ConnectedDiaryView.tsx`, `MEDICATION` dans `ConnectedProgressView.tsx`).
+
+| Fonction                                                                | Statut      | Preuve / limite                                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Smart Logging Meal Scan & Voice Log + revue obligatoire (§76–§81, §179) | TESTED      | `LocalFoodTextParser` FR/EN, `scanMealPhoto`, `transcribeAndParseVoiceMeal`, revue éditable (`requiresConfirmation: true`, `SMART_LOG_CONFIRMATION_REQUIRED`, reçu `smart-log`), purge auto/TTL `temp_ai_images` sauf `keepExplicit`, `MealScanView` & `VoiceLogView` |
+| Coach IA unifié, permissions & brouillons confirmés (§125–§132)         | TESTED      | `LocalAnalyticsCoachProvider`, `getAiPermissions`/`saveAiPermissions` (photos, notes privées & médicament OFF par défaut), `buildPermissionedAiContext` filtré, `proposeRoutineDraft`/`proposeMealDraft` recalculé depuis catalogue, `confirmAiDraft` atomique        |
+| Suivi médicament/GLP-1 optionnel, effets & sécurité (§133–§136, §227)   | TESTED      | Désactivé par défaut, porte d’acceptation non médicale (`MEDICATION_MEDICAL_ACK_REQUIRED`), `MedicalDisclaimerBanner`, `visibility: 'PRIVATE'` verrouillé Zod/SQLite/PG, effets secondaires 1–5, rappels utilisateur opt-in annulés à la désactivation                |
+| SQLite v14 & PostgreSQL #15 (47 tables synchronisables, §171, §173)     | TESTED      | `aiSmartHealthMigration.ts` + `202609180001_ai_smart_logging_glp1.sql` : 6 tables synchronisables, FK composites, `visibility='PRIVATE'`, `one_active_ai_permissions`, RLS `owner_read`, RPC 47 tables ; `temp_ai_images` strictement SQLite                          |
+| Providers cloud Vision / STT / LLM & micro/caméra physiques             | IN_PROGRESS | `UnconfiguredMealVisionProvider`, `UnconfiguredSpeechProvider` & `UnconfiguredRemoteAiProvider` renvoient honnêtement `CONFIG_REQUIRED` (zéro clé `EXPO_PUBLIC_` secrète) ; capture audio/caméra physique iOS/Android non vérifiée                                    |
+
+598 tests passent dans 77 fichiers ; formatage, ESLint sans avertissement, TypeScript et exports Hermes Android (1656 modules, 6 Mo) / iOS (1661 modules, 6 Mo) validés. SQLite passe en v14 avec quinze migrations PostgreSQL (47 tables synchronisables) et aucune nouvelle dépendance. Les 277 critères originaux restent intacts.
+
+## Lot 27 — réseau social, confidentialité nutrition, partage de journal, groupes, modération et notifications (§137–§150, §172, §225) — 2026-09-19
+
+§140 (`NUTRITION PRIVACY`), §141 (`DIARY SHARING`), §142 (`COPY FRIEND MEAL`), §146 (`BLOCKING`), §147 (`REPORTING`), §148 (`LEADERBOARDS`), §149 (`USER COMPARISON`), §172 (`DATABASE SOCIAL`) et §225 (`ABUSE PREVENTION`) passent à `DONE` pour leurs services hors ligne complets, leurs garanties strictes de confidentialité (partage nutritionnel `PRIVATE` par défaut, notes alimentaires privées et suivi médicament/GLP-1 jamais partageables, liens hachés SHA-256 révocables, blocage bidirectionnel atomique, classements et comparaisons strictement opt-in), leurs interfaces React Native FR/EN, leur schéma SQLite v15 et leur réplication PostgreSQL #16 validée en PGlite (62 tables synchronisables + RPC serveur `check_rate_limit`). §137 (`SOCIAL NETWORK`), §138 (`FOLLOW SYSTEM`), §139 (`WORKOUT FEED`), §143 (`COMMUNITY FEED`), §144 (`GROUPS`), §145 (`GROUP POSTS`) et §150 (`NOTIFICATIONS`) passent honnêtement à `IN_PROGRESS` : les flux sociaux locaux, groupes modérés, notifications granulaires à 14 types et politiques RLS PostgreSQL sensibles au blocage sont implémentés et testés, mais aucun backend social multi-utilisateurs hébergé en direct ni passerelle push APNs/FCM n’est configuré. Le plafond de cinq onglets dans `app/_layout.tsx` reste strictement préservé (`PROFILE | SOCIAL` dans `app/profile.tsx`, section `SHARING` dans `ConnectedDiaryView.tsx`, badge notifications dans `app/index.tsx`).
+
+| Fonction                                                                              | Statut      | Preuve / limite                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Graphe social, blocage bidirectionnel, feed & signalements (§137–139, §143, §146–147) | TESTED      | `socialGraph.ts`, `socialFeed.ts`, `SocialFeedView`, `SocialProfileView`, `FollowRequestsView`, `ReportModal` : blocage annule follows/demandes, `hideWeights`, réactions optimistes avec rollback sur échec (§223), anti-doublon signalement                                          |
+| Confidentialité nutrition, partage journal & copie repas (§140–§142)                  | TESTED      | `diarySharing.ts`, `DiarySharingView`, `FriendDiaryViewer` : `PRIVATE` par défaut, `shareNotes=false` & `shareMedication=false` verrouillés Zod/SQLite/PG, liens SHA-256 révocables, copie repas ami en nouvelles `DiaryEntry` indépendantes + reçu idempotent `friend_copy`           |
+| Classements opt-in & comparaison sécurisée (§148–§149)                                | TESTED      | `leaderboards.ts`, `LeaderboardsView`, `UserComparisonView` : opt-in obligatoire (`leaderboardOptIn`/`comparisonOptIn` OFF par défaut), blocage respecté, zéro fuite de poids/calories/nutrition/médicaments                                                                           |
+| Groupes communautaires, modération, notifications & anti-abus (§144–145, §150, §225)  | TESTED      | `communityGroups.ts`, `notifications.ts`, `abusePrevention.ts`, `GroupsView`, `GroupDetailView`, `NotificationsView` : rôles `OWNER`/`MODERATOR`/`MEMBER`, file de modération, 14 types de notifications + heures silencieuses, `rate_limit_buckets` local + RPC PG `check_rate_limit` |
+| SQLite v15 & PostgreSQL #16 (62 tables synchronisables, §172)                         | TESTED      | `socialMigration.ts` + `202609190001_social_community_notifications.sql` : 15 tables synchronisables, FK composites, RLS sensible à la visibilité et aux blocages (`is_blocked_between`), RPC 62 tables ; `notification_preferences` & `rate_limit_buckets` exclus du sync             |
+| Backend social temps réel multi-comptes & push APNs/FCM                               | IN_PROGRESS | Aucun déploiement temps réel Supabase hébergé ni jeton push natif APNs/FCM actif ; tout le modèle local, les politiques RLS et la synchronisation PGlite sont vérifiés                                                                                                                 |
+
+638 tests passent dans 83 fichiers ; formatage, ESLint sans avertissement, TypeScript et exports Hermes Android (1681 modules, 6,4 Mo) / iOS (1686 modules, 6,4 Mo) validés. SQLite passe en v15 avec seize migrations PostgreSQL (62 tables synchronisables) et aucune nouvelle dépendance. Les 277 critères originaux restent intacts.
+
+## Lot 28 — intégrations, abonnements/feature flags, RGPD/exports/imports et UX plateforme (§151–§160, §174, §176, §178, §180–§183, §191–§192, §195–§197, §222–§223, §226, §232, §235–§242, §245) — 2026-09-20
+
+§158–§159 (`SUBSCRIPTIONS`, `FEATURE FLAGS`), §174 (`DATABASE SUBSCRIPTIONS`), §176 (`FOOD SEARCH ENGINE`), §180 (`GDPR`), §182–§183 (`DATA EXPORT`, `PRINTABLE REPORT`), §191–§192 (`ALLERGENS ET DIETARY PREFERENCES`, `SEARCH HISTORY`), §195 (`ANALYTICS`), §222–§223 (`SEARCH DEBOUNCE`, `OPTIMISTIC UPDATES`), §226 (`IMAGE SECURITY`), §232 (`BACKGROUND JOBS`), §235–§242 (`HOME PERSONALIZATION`, `COACH PERSONALIZATION`, `FEATURE DISCOVERY`, `DATA IMPORT`, `SHARE CARDS`, `DEEP LINKS`, `SEARCH GLOBAL`, `COMMAND PALETTE DE DÉVELOPPEMENT`) et §245 (`SEED DATA`) passent à `DONE` pour leurs moteurs hors ligne complets, leurs garanties strictes de sécurité (abonnements/entitlements strictement `PULL_ONLY_ENTITY` côté PostgreSQL et refus `BILLING_SERVER_VERIFICATION_REQUIRED` côté client, `shareNutritionDefault = false` verrouillé Zod/SQLite/PG, zéro jeton OAuth en base, validation magic-bytes/EXIF des images, exports JSON excluant médicaments et notes privées par défaut, CSV protégé contre l’injection de formules, rapport HTML échappé XSS, imports atomiques avec prévisualisation, télémétrie soumise au consentement et purgée de tout PII/santé), leur schéma SQLite v16 et leur dix-septième migration PostgreSQL validée en PGlite (66 tables push / 68 tables pull + index FTS `user_foods` + 6 politiques de buckets Storage). §151–§157 (`APPLE HEALTH`, `HEALTH CONNECT`, `PARTNER INTEGRATIONS`, `STRAVA`, `WEAR OS`, `APPLE WATCH`, `WIDGETS`), §160 (`BILLING`), §178 (`STORAGE`), §181 (`ACCOUNT DELETE`), §196 (`ERROR TRACKING`) et §197 (`NOTIFICATION SCHEDULING`) passent honnêtement à `IN_PROGRESS` : les adaptateurs, modèles de snapshots, suppression locale intégrale, politiques Storage et façades de suivi sont livrés et testés, mais aucun pont natif HealthKit/Health Connect/Watch/Widgets compilé sur appareil, aucun proxy OAuth partenaire/billing App Store/Play Store/Stripe live, aucun bucket Storage Supabase distant, aucune purge cloud active ni DSN Sentry n’est configuré. Le plafond de cinq onglets dans `app/_layout.tsx` reste strictement préservé (`PROFILE | SOCIAL | MORE` dans `app/profile.tsx` via `ConnectedEcosystemView`, modals `GlobalSearchModal` / `HomePersonalizationSheet` / `ShareCardModal` dans `app/index.tsx`, écouteur deep-link dans `AppProvider.tsx`).
+
+| Fonction                                                                                                                                          | Statut      | Preuve / limite                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Intégrations santé, partenaires, montres & widgets (§151–§157)                                                                                    | IN_PROGRESS | `healthIntegration.ts`, `partnerIntegration.ts`, `wearablesWidgets.ts`, `IntegrationsView` : adaptateurs `UNAVAILABLE`/`CONFIG_REQUIRED` honnêtes, déduplication anti-double-comptage + `activity_adjustments`, `shareNutritionDefault=false`, zéro jeton OAuth, snapshots Watch & 4 Widgets                  |
+| Abonnements, 11 feature flags & billing vérifié serveur (§158–§160, §174)                                                                         | TESTED      | `billing.ts`, `subscriptions.ts`, `SubscriptionView` : `FREE/PRO/PRO_PLUS`, `BILLING_SERVER_VERIFICATION_REQUIRED`, `PULL_ONLY_ENTITY` PG, `feature_flags_cache` kill-switch + rollout déterministe ; provider store live `CONFIG_REQUIRED` (§160 `IN_PROGRESS`)                                              |
+| Sécurité Storage/Images, RGPD, suppression, exports & imports (§178, §180–§183, §226, §238)                                                       | TESTED      | `storageSecurity.ts`, `gdpr.ts`, `dataExport.ts`, `dataImport.ts`, `PrivacyCenterView`, `ExportImportView` : 6 buckets privés + EXIF/magic-bytes, consentements, wipe local 68 tables (`DELETE`), JSON/CSV sécurisé, HTML XSS-safe, imports atomiques ; Storage/purge cloud `IN_PROGRESS`                     |
+| Recherche globale, historique, debounce, télémétrie, jobs, personnalisation & seed (§176, §191–§192, §195–§197, §222–§223, §232, §235–§242, §245) | TESTED      | `globalSearch.ts`, `analyticsTelemetry.ts`, `backgroundJobs.ts`, `personalization.ts`, `GlobalSearchModal`, `ShareCardModal`, `HomePersonalizationSheet`, `DevCommandPalette` (`__DEV__`), `scripts/seed.ts` (`npm run seed`) ; DSN Sentry & planification OS native `IN_PROGRESS`                            |
+| SQLite v16 & PostgreSQL #17 (66 push / 68 pull, FTS & 6 buckets Storage)                                                                          | TESTED      | `ecosystemPlatformMigration.ts` + `202609200001_ecosystem_subscriptions_gdpr.sql` : 6 tables sync + 3 locales, `PULL_ONLY_ENTITY` sur `subscriptions`/`entitlements`, `user_foods_fts_idx`, `storage_bucket_policies` (6 buckets privés), `subscription_events`, `feature_flags`, `account_deletion_requests` |
+
+692 tests passent dans 91 fichiers ; formatage, ESLint sans avertissement, TypeScript et exports Hermes Android (1710 modules, 6,7 Mo) / iOS (1715 modules, 6,7 Mo) validés. SQLite passe en v16 avec dix-sept migrations PostgreSQL (68 tables synchronisables dont 2 pull-only) et aucune nouvelle dépendance. Les 277 critères originaux restent intacts.
+
+## Lot 29 — Web Companion, Admin Web RBAC, journal d’audit immuable, E2E et durcissement (§184–§188, §193–§194, §206–§216, §243–§244, §270–§274) — 2026-09-21
+
+§185–§188 (`ADMIN WEB`, `ADMIN FOOD`, `ADMIN CONTENT`, `AUDIT LOG`), §206–§216 (`E2E TRAINING` à `E2E INTEGRATION` — suites automatisées sur SQLite v17 disque, les E2E sur téléphones physiques restant explicitement externes), §228–§230 (`DATA CONSISTENCY`, `PRECISION`, `DELETIONS`), §243–§244 (`DOCUMENTATION`, `README`) et §270–§274 (`CONDITIONS DE QUALITÉ` & `SCÉNARIO PRODUIT COMPLET` pour leurs portes automatisées hors ligne/PGlite) passent à `DONE` ; §202–§203 (`TESTS UNITAIRES TRAINING`, `TESTS UNITAIRES NUTRITION`) et §205 (`OFFLINE TEST`) passent à `TESTED`. §184 (`WEB COMPANION` — interface React sémantique sur les 8 routes livrée et testée ; session Supabase hébergée en attente), §193–§194 (`PERFORMANCE`, `ACCESSIBILITY` — stress/pagination/a11y automatisés validés ; profilage et VoiceOver/TalkBack sur appareil physique externes) et les synthèses de phases §250–§267 sont portés honnêtement à `IN_PROGRESS` (conformément à §248/§275 : **0 section `NOT_STARTED`** sur les 277 critères, tout prérequis cloud/OAuth/billing/appareil physique restant clairement distingué). Le plafond de cinq onglets dans `app/_layout.tsx` reste strictement préservé.
+
+| Fonction                                                                                  | Statut      | Preuve / limite                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web Companion 8 routes (`web/companion/`, §184)                                           | IN_PROGRESS | `model.ts`, `WebCompanionApp.tsx`, `tests/web-companion.test.tsx` (4 tests) : 8 routes (`login..profile`), raccourcis clavier `1..8`, ARIA landmarks, FR/EN, exports RGPD sans médicament/notes privées par défaut ; session Supabase hébergée en attente                                 |
+| Admin Web RBAC, Admin Food/Content & Audit Log immuable (§185–§188)                       | TESTED      | `src/services/adminService.ts`, `web/admin/AdminWebApp.tsx`, SQLite v17 + PG #18 (`admin_roles`, `admin_audit_logs`, `admin_food_overrides`, 5 RPC `SECURITY DEFINER`, triggers `AUDIT_LOG_IMMUTABLE`), `tests/admin-rbac-audit.test.ts` (5 tests) & `tests/admin-web.test.tsx` (4 tests) |
+| Suites E2E automatisées (§206–§216, §270–§274)                                            | TESTED      | `tests/e2e/{e2e-training,e2e-nutrition,e2e-smart-planning,e2e-social-integration,e2e-full-product-scenario}.test.tsx` (5 fichiers, 11 tests sur SQLite v17 disque + réouverture + outbox) ; les tests E2E sur téléphones physiques iOS/Android restent externes                           |
+| Durcissement perf, a11y, stress offline, dates/DST & précision (§193–194, §205, §228–229) | TESTED      | `tests/hardening-perf-a11y.test.tsx` (16 tests : 120 workouts / 200 entrées, stress 100+ mutations disque + `integrity_check`, DST/bissextile, conversions sans perte, 10 000 bps) ; profilage et lecteurs d’écran sur téléphone physique restent externes                                |
+| Documentation contractuelle complète (§243–§244)                                          | DONE        | `AI.md`, `PRIVACY.md`, `FOOD_DATA.md`, `FOOD_DATA_LICENSING.md`, `ARCHITECTURE.md`, `DATABASE.md`, `SYNC.md`, `SECURITY.md`, `TESTING.md`, `FEATURE_MATRIX.md`, `ROADMAP.md`, `README.md` alignés sur SQLite v17, 18 migrations PG et 733 tests                                           |
+
+733 tests passent dans 100 fichiers (dont 23 tests PGlite sur les 18 migrations PostgreSQL) ; formatage, ESLint (`--max-warnings=0`), TypeScript, `expo install --check`, `expo-doctor` (20/20) et exports Hermes Android (1712 modules, 6,8 Mo) / iOS (1717 modules, 6,8 Mo) validés. SQLite passe en v17 avec dix-huit migrations PostgreSQL (68 tables synchronisables utilisateur dont 2 pull-only + 3 tables admin/audit immuables) et aucune nouvelle dépendance. Les 277 critères originaux restent intacts avec **0 `NOT_STARTED`** et **0 incohérence index/détail**.
+
+## Lot 30 — retrait du Coach IA, caméra code-barres, finition UI, Edge Functions Supabase et serveurs Web — 2026-09-22
+
+Par décision produit explicite, le module **Coach IA conversationnel** (§125–§132, §173, §236) est retiré proprement du produit (code, UI, i18n, feature flags `11 → 10`, cartes Today `8 → 7`, SQLite v18 et PostgreSQL #19 qui suppriment les 4 tables `ai_*` tout en conservant les migrations historiques) ; ces 10 sections repassent honnêtement à `NOT_STARTED` dans l’index et les sections détaillées afin de ne jamais déclarer comme livrée une fonction retirée, tandis que **Smart Logging** (§76–§81, `temp_ai_images` §179) et le **suivi santé/GLP-1 optionnel** (§133–§136) restent 100 % intacts. §57 (`BARCODE SCANNER`) passe à `DONE` avec la livraison du scanner caméra réel (`expo-camera`, `BarcodeScannerModal` câblé dans `FoodSearch`). §49 (`SOURCE DES DONNÉES`), §74 (`RECIPE IMPORT FROM WEB`), §160 (`BILLING`), §181 (`ACCOUNT DELETE`) et §184 (`WEB COMPANION`) reçoivent leurs implémentations serveur exécutables (5 Supabase Edge Functions + serveurs HTTP SSR `npm run web:companion` / `npm run web:admin`) tout en restant honnêtement `IN_PROGRESS` tant qu’un projet Supabase hébergé avec secrets live n’est pas provisionné. §191 (`ALLERGENS`), §235 (`HOME PERSONALIZATION`) et §237 (`FEATURE DISCOVERY`) sont désormais câblés en direct dans les écrans finaux. Le plafond strict de 5 onglets dans `app/_layout.tsx` reste préservé.
+
+| Fonction                                                                                | Statut | Preuve / limite                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Retrait propre du Coach IA (§125–§132, §173, §236)                                      | TESTED | Suppression des 9 fichiers Coach IA + `src/features/ai/`, SQLite v18 (`removeAiCoachMigration.ts`) & PG #19 (`202609220001_remove_ai_coach.sql`), 64 entités sync (62 push / 64 pull), 10 feature flags, 7 cartes Today ; Smart Logging & GLP-1 intacts                                                                                                                         |
+| Scanner caméra code-barres (`expo-camera`, §57)                                         | TESTED | `BarcodeScannerModal.tsx` (`EAN-13`, `EAN-8`, `UPC-A`, `UPC-E`, torche, verrou anti-double-scan, permissions `undetermined`/`denied`/`unavailable`, repli manuel) câblé dans `FoodSearch.tsx`, `app.config.ts`, `src/i18n/barcodeCamera.ts` (23 clés FR/EN) ; `tests/barcode-scanner-ui.test.tsx` (11 tests)                                                                    |
+| Finition UI live (§102, §112, §139, §141, §148–149, §191, §235, §237)                   | TESTED | Personnalisation live Today (7 cartes, compact, 4 tips), alertes allergènes + disclaimer dans `FoodDetails`/`MealPlannerView`/`RecipeLibraryView` via `authSync.getUserProfile()`, jeûne `CUSTOM`, sous-onglets scrollables, `reminderStatus` réel, 4 réactions, lien partagé par jeton, `PlateCalculator` dans `app/profile.tsx` ; `tests/ui-completeness.test.tsx` (10 tests) |
+| 5 Supabase Edge Functions & guide déploiement (§49, §74, §76–§81, §160, §181, §224)     | TESTED | `supabase/functions/{_shared/http.ts,usda-proxy,recipe-import,smart-logging,billing-webhook,account-delete}/index.ts` + `supabase/DEPLOYMENT.md` (garde SSRF HTTPS/443, HMAC SHA-256, `503 CONFIG_REQUIRED`, purge 6 buckets) ; `tests/edge-functions.test.ts` (43 tests) ; déploiement Supabase live externe                                                                   |
+| Serveurs Web Companion & Admin exécutables (`web/server.ts`, §184–§185)                 | TESTED | `web/companion/render.ts`, `web/admin/render.ts`, `web/server.ts` (`npm run web:companion`, `npm run web:admin`, SQLite v18, SSR, en-têtes CSP/`X-Frame-Options`, RBAC Admin, exports) ; `tests/web-server.test.ts` (3 tests) ; session Supabase hébergée externe                                                                                                               |
+| Synchronisation `UI_UX_DESIGN_BRIEF.md`, `AI.md` & documentation permanente (§243–§244) | DONE   | Retrait des écrans Coach IA, mise à jour 7 cartes / 10 flags / 64 entités sync / SQLite v18 / 19 migrations PG / `expo-camera` / Edge Functions / serveurs Web                                                                                                                                                                                                                  |
+
+**789 tests passent dans 102 fichiers** (dont 24 tests PGlite sur les 19 migrations PostgreSQL) ; formatage Prettier, ESLint (`--max-warnings=0`), TypeScript strict, `npx expo install --check`, `npx expo-doctor` (**20/20**) et exports Hermes Android (**1716 modules, 6,7 Mo**) / iOS (**1721 modules, 6,7 Mo**) validés. SQLite passe en v18 avec dix-neuf migrations PostgreSQL (64 entités synchronisables utilisateur dont 62 push / 64 pull + 3 tables admin/audit immuables) et ajout d’`expo-camera` `~58.0.14`. Les 277 critères contractuels restent intégralement conservés avec **0 incohérence index/détail** (les 10 sections Coach IA retirées par décision produit sont explicitement marquées `NOT_STARTED`).
 
 ## Critères contractuels exhaustifs
 
@@ -844,7 +1214,7 @@ Ne pas sacrifier l'ergonomie pour reproduire une navigation concurrente.
 
 ### 10. AUTHENTIFICATION
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -873,7 +1243,7 @@ Stocker les tokens sensibles correctement.
 
 ### 11. ONBOARDING GLOBAL
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -918,7 +1288,7 @@ Ne jamais présenter les estimations nutritionnelles comme un diagnostic médica
 
 ### 12. DASHBOARD TODAY
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1023,7 +1393,7 @@ Le bouton Discard demande confirmation.
 
 ### 15. EXERCISE DATABASE
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1056,7 +1426,7 @@ DISTANCE_DURATION
 
 ### 16. MUSCLES
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1097,7 +1467,7 @@ pour les statistiques.
 
 ### 17. ÉQUIPEMENTS
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1122,7 +1492,7 @@ Other
 
 ### 18. EXERCICES PERSONNALISÉS
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1145,7 +1515,7 @@ Ils doivent fonctionner exactement comme les exercices natifs.
 
 ### 19. EXERCISE PICKER
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1174,7 +1544,7 @@ Possibilité de sélectionner plusieurs exercices.
 
 ### 20. SÉRIES
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1200,7 +1570,7 @@ Un tap sur le poids ouvre directement le clavier numérique.
 
 ### 21. TYPES DE SÉRIES
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1242,7 +1612,7 @@ Chaque modification est sauvegardée immédiatement localement.
 
 ### 23. RPE / RIR
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1295,7 +1665,7 @@ Les timers et la navigation doivent comprendre ce groupement.
 
 ### 25. REST TIMER
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1386,7 +1756,7 @@ Créer une interface permettant d'ajouter d'autres formules.
 
 ### 29. WORKOUT SUMMARY
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1483,7 +1853,7 @@ Home Training
 
 ### 33. WORKOUT HISTORY
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1521,7 +1891,7 @@ share
 
 ### 34. WORKOUT STATISTICS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1554,7 +1924,7 @@ ALL
 
 ### 35. MUSCLE STATISTICS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1578,7 +1948,7 @@ Documenter précisément le traitement des muscles secondaires.
 
 ### 36. PLATE CALCULATOR
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1597,7 +1967,7 @@ configuration de chaque côté.
 
 ### 37. WARMUP CALCULATOR
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1612,7 +1982,7 @@ Algorithme configurable.
 
 ### 38. DÉBUT DU MODULE NUTRITION
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1625,7 +1995,7 @@ Un utilisateur doit pouvoir ouvrir l'app et enregistrer un aliment en quelques s
 
 ### 39. FOOD DIARY
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1664,7 +2034,7 @@ Ne pas limiter artificiellement à 4 repas.
 
 ### 40. NAVIGATION JOURNAL
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1684,7 +2054,7 @@ Permettre de modifier les journées passées ou futures.
 
 ### 41. RÉSUMÉ JOURNAL
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1709,7 +2079,7 @@ Puis accès aux micronutriments.
 
 ### 42. FOOD ENTRY
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1745,7 +2115,7 @@ FoodEntryNutrientSnapshot.
 
 ### 43. FOOD MODEL
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1779,7 +2149,7 @@ permettant d'étendre la liste.
 
 ### 44. MACRONUTRIMENTS
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1806,7 +2176,7 @@ sugar_alcohols
 
 ### 45. MICRONUTRIMENTS
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1844,7 +2214,7 @@ etc.
 
 ### 46. FOOD SERVINGS
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1885,7 +2255,7 @@ servings.
 
 ### 47. NORMALISATION ALIMENTAIRE
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1908,7 +2278,7 @@ Ne jamais transformer 99 kcal en 100 kcal au niveau de la base de calcul pour de
 
 ### 48. FOOD PROVIDER ABSTRACTION
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1935,7 +2305,7 @@ Ne jamais scraper MyFitnessPal.
 
 ### 49. SOURCE DES DONNÉES
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1968,7 +2338,7 @@ Ne jamais mélanger des bases légalement incompatibles sans analyse de licence.
 
 ### 50. FOOD CACHE
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -1992,7 +2362,7 @@ provider_revision
 
 ### 51. FOOD SEARCH
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2020,7 +2390,7 @@ verification
 
 ### 52. RECENT FOODS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2035,7 +2405,7 @@ basé sur l'historique utilisateur.
 
 ### 53. FREQUENT FOODS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2052,7 +2422,7 @@ Utiliser cela pour accélérer la saisie.
 
 ### 54. FAVORITES
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2063,7 +2433,7 @@ L'utilisateur peut explicitement ajouter un aliment en favori.
 
 ### 55. QUICK LOG
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2081,7 +2451,7 @@ toast
 
 ### 56. FOOD DETAILS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2111,7 +2481,7 @@ LOG.
 
 ### 57. BARCODE SCANNER
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2150,7 +2520,7 @@ avec code déjà prérempli.
 
 ### 58. FOOD CREATION
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2184,7 +2554,7 @@ Ne jamais publier automatiquement un aliment utilisateur sans consentement.
 
 ### 59. FOOD QUALITY SYSTEM
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2212,7 +2582,7 @@ Ne jamais laisser entendre qu'un aliment est vérifié s'il ne l'est pas.
 
 ### 60. FOOD CORRECTIONS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2237,7 +2607,7 @@ Créer workflow de modération.
 
 ### 61. QUICK ADD
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2262,7 +2632,7 @@ QuickAddEntry.
 
 ### 62. MULTI-DAY LOGGING
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2285,7 +2655,7 @@ Friday
 
 ### 63. COPY MEAL
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2300,7 +2670,7 @@ Copy to Another Meal
 
 ### 64. COPY PREVIOUS MEAL
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2315,7 +2685,7 @@ permettant de récupérer le contenu du même meal slot de la dernière journée
 
 ### 65. MOVE FOOD
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2334,7 +2704,7 @@ sans recréer l'entrée.
 
 ### 66. BULK OPERATIONS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2350,7 +2720,7 @@ duplicate
 
 ### 67. FOOD TIMESTAMPS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2374,7 +2744,7 @@ nutrition autour des entraînements
 
 ### 68. FOOD NOTES
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2391,7 +2761,7 @@ Ne pas envoyer automatiquement ces notes à l'IA sans permission.
 
 ### 69. MY FOODS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2406,7 +2776,7 @@ aliments privés
 
 ### 70. SAVED MEALS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2434,7 +2804,7 @@ ajoute toutes les entrées.
 
 ### 71. RECIPES
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2469,7 +2839,7 @@ per serving nutrition
 
 ### 72. RECIPE SERVINGS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2484,7 +2854,7 @@ et la nutrition par portion est recalculée.
 
 ### 73. BULK INGREDIENT IMPORT
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2504,7 +2874,7 @@ L'utilisateur valide chaque correspondance avant calcul final.
 
 ### 74. RECIPE IMPORT FROM WEB
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2531,7 +2901,7 @@ Toujours afficher un écran de confirmation.
 
 ### 75. RESTAURANT FOODS
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2558,7 +2928,7 @@ Ne jamais scraper illégalement des menus propriétaires.
 
 ### 76. MEAL SCAN
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2599,7 +2969,7 @@ Diary Logging
 
 ### 77. RÈGLE MEAL SCAN
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2618,7 +2988,7 @@ L'utilisateur garde le dernier mot.
 
 ### 78. MEAL SCAN PROVIDER
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2639,7 +3009,7 @@ Ne pas lier le domaine métier à un fournisseur IA précis.
 
 ### 79. VOICE LOGGING
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2672,7 +3042,7 @@ Log
 
 ### 80. VOICE LOG REVIEW
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2699,7 +3069,7 @@ confirm
 
 ### 81. VOICE PROVIDER
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2715,7 +3085,7 @@ Interchangeables.
 
 ### 82. NUTRITION GOALS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2741,7 +3111,7 @@ macro percentage.
 
 ### 83. MACRO GOALS BY GRAM
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2758,7 +3128,7 @@ Calculer les pourcentages affichés.
 
 ### 84. MACRO GOALS BY PERCENTAGE
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2775,7 +3145,7 @@ La somme doit faire 100%.
 
 ### 85. DIFFERENT GOALS BY DAY
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2802,7 +3172,7 @@ Supporter un calendrier hebdomadaire.
 
 ### 86. TRAINING-AWARE NUTRITION
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2822,7 +3192,7 @@ Mais l'utilisateur peut modifier manuellement.
 
 ### 87. GOALS BY MEAL
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2842,7 +3212,7 @@ Permettre également objectifs protéines par repas.
 
 ### 88. ENERGY GOAL ENGINE
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2881,7 +3251,7 @@ Ne pas prétendre reproduire un algorithme propriétaire concurrent.
 
 ### 89. EXERCISE CALORIE SETTINGS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2903,7 +3273,7 @@ les exercices restent enregistrés mais ne modifient pas la cible.
 
 ### 90. ANTI DOUBLE-COUNTING
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2934,7 +3304,7 @@ external id
 
 ### 91. NET CARBS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2958,7 +3328,7 @@ La logique doit être documentée et adaptée au contexte réglementaire/local.
 
 ### 92. NUTRIENT DASHBOARD
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2977,7 +3347,7 @@ Ce sont des présentations originales, pas des copies visuelles.
 
 ### 93. DAILY NUTRIENT VIEW
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -2995,7 +3365,7 @@ pour tous les nutriments configurés.
 
 ### 94. FOOD ANALYSIS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3016,7 +3386,7 @@ Utiliser des formulations informatives.
 
 ### 95. MACROS BY MEAL
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3034,7 +3404,7 @@ Graphique relatif.
 
 ### 96. WATER
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3063,7 +3433,7 @@ fl oz
 
 ### 97. WATER HISTORY
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3079,7 +3449,7 @@ Pas besoin de transformer l'hydratation en recommandation médicale.
 
 ### 98. ACTIVITY MODULE
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3099,7 +3469,7 @@ steps
 
 ### 99. CARDIO EXERCISE
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3118,7 +3488,7 @@ Les calories manuelles doivent être identifiées comme estimées.
 
 ### 100. STEPS
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3142,7 +3512,7 @@ Ne pas prétendre compter les pas directement si le système ne fournit pas cett
 
 ### 101. CALORIE ADJUSTMENT
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3165,7 +3535,7 @@ L'utilisateur doit comprendre pourquoi son objectif change.
 
 ### 102. INTERMITTENT FASTING
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3205,7 +3575,7 @@ Ne pas promouvoir le jeûne comme traitement médical.
 
 ### 103. WEIGHT TRACKING
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3228,7 +3598,7 @@ Historique graphique.
 
 ### 104. MEASUREMENTS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3253,7 +3623,7 @@ L'utilisateur peut créer d'autres mesures.
 
 ### 105. PROGRESS PHOTOS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3279,7 +3649,7 @@ Photos privées par défaut.
 
 ### 106. PHOTO COMPARISON
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3300,7 +3670,7 @@ Ne jamais rendre une progress photo publique automatiquement.
 
 ### 107. PROGRESS OVERVIEW
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3326,7 +3696,7 @@ previous week
 
 ### 108. WEEKLY DIGEST
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3351,7 +3721,7 @@ Historiser les rapports.
 
 ### 109. FOOD GROUP INSIGHTS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3373,7 +3743,7 @@ La classification doit être séparée des données nutritionnelles.
 
 ### 110. COMPLETE DAY
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3396,7 +3766,7 @@ nutrition balance
 
 ### 111. STREAKS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3414,7 +3784,7 @@ Ne jamais supprimer définitivement des données à cause d'un streak cassé.
 
 ### 112. LOGGING REMINDERS
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3438,7 +3808,7 @@ Exemple :
 
 ### 113. MEAL PLANNER
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3460,7 +3830,7 @@ Planning jour par jour.
 
 ### 114. MEAL PLANNER INPUTS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3484,7 +3854,7 @@ leftover preference
 
 ### 115. MEAL PLAN GENERATION
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3504,7 +3874,7 @@ Ne jamais fabriquer une nutrition sans recalculer à partir des ingrédients.
 
 ### 116. SWAP MEAL
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3525,7 +3895,7 @@ budget
 
 ### 117. LOG FROM PLAN
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3542,7 +3912,7 @@ servings
 
 ### 118. RECIPE LIBRARY
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3569,7 +3939,7 @@ Chaque recette contient de vraies données calculables.
 
 ### 119. GROCERY LIST
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3589,7 +3959,7 @@ Olive oil 150 ml
 
 ### 120. GROCERY NORMALIZATION
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3609,7 +3979,7 @@ lorsque les unités sont compatibles.
 
 ### 121. PANTRY
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3624,7 +3994,7 @@ L'ingrédient sort de la liste à acheter.
 
 ### 122. GROCERY CATEGORIES
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3645,7 +4015,7 @@ Other
 
 ### 123. GROCERY SHARING
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3662,7 +4032,7 @@ La personne peut importer une copie.
 
 ### 124. SHOPPING PROVIDER
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3684,6 +4054,8 @@ Ne jamais intégrer un service sans API/autorisation compatible.
 ### 125. AI NUTRITION COACH
 
 Statut : NOT_STARTED
+
+> Décision produit (Lot 30) : module Coach IA retiré proprement (SQLite v18 / PG #19). Smart Logging (§76–§81) et suivi santé optionnel (§133–§136) conservés.
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3711,6 +4083,8 @@ preferences
 
 Statut : NOT_STARTED
 
+> Décision produit (Lot 30) : module Coach IA retiré proprement (SQLite v18 / PG #19).
+
 <details>
 <summary>Critères originaux intégraux</summary>
 
@@ -3734,6 +4108,8 @@ Exemples :
 
 Statut : NOT_STARTED
 
+> Décision produit (Lot 30) : module Coach IA retiré proprement (SQLite v18 / PG #19).
+
 <details>
 <summary>Critères originaux intégraux</summary>
 
@@ -3755,6 +4131,8 @@ Le même moteur peut également répondre :
 
 Statut : NOT_STARTED
 
+> Décision produit (Lot 30) : table `ai_permissions` et module Coach IA retirés proprement (SQLite v18 / PG #19).
+
 <details>
 <summary>Critères originaux intégraux</summary>
 
@@ -3774,6 +4152,8 @@ Photos désactivées par défaut.
 ### 129. AI ACTION SAFETY
 
 Statut : NOT_STARTED
+
+> Décision produit (Lot 30) : brouillons Coach IA retirés proprement (SQLite v18 / PG #19) ; la porte de révision obligatoire Smart Logging (§77, §80) reste active.
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3799,6 +4179,8 @@ Puis l'utilisateur confirme.
 
 Statut : NOT_STARTED
 
+> Décision produit (Lot 30) : module Coach IA retiré proprement (SQLite v18 / PG #19).
+
 <details>
 <summary>Critères originaux intégraux</summary>
 
@@ -3815,6 +4197,8 @@ SAVE ROUTINE.
 ### 131. AI MEAL CREATION
 
 Statut : NOT_STARTED
+
+> Décision produit (Lot 30) : module Coach IA retiré proprement (SQLite v18 / PG #19).
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3835,6 +4219,8 @@ Ne jamais prendre pour vérité les macros générées textuellement par un LLM.
 
 Statut : NOT_STARTED
 
+> Décision produit (Lot 30) : `src/providers/aiProvider.ts` et module Coach IA retirés proprement ; les providers Smart Logging (`src/providers/smartLogging.ts` + `supabase/functions/smart-logging`) restent actifs.
+
 <details>
 <summary>Critères originaux intégraux</summary>
 
@@ -3853,7 +4239,7 @@ Aucun composant UI ne dépend directement du fournisseur.
 
 ### 133. SUIVI MÉDICAMENT OPTIONNEL
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3877,7 +4263,7 @@ notes
 
 ### 134. GLP-1 REMINDERS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3890,7 +4276,7 @@ L'application ne décide jamais elle-même de la fréquence ni de la dose.
 
 ### 135. SIDE EFFECT TRACKING
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3916,7 +4302,7 @@ Stocker ces données comme hautement sensibles.
 
 ### 136. HEALTH DATA SECURITY
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3938,7 +4324,7 @@ Ne jamais les rendre sociales par défaut.
 
 ### 137. SOCIAL NETWORK
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3964,7 +4350,7 @@ training stats
 
 ### 138. FOLLOW SYSTEM
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -3987,7 +4373,7 @@ PRIVATE
 
 ### 139. WORKOUT FEED
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4013,7 +4399,7 @@ share
 
 ### 140. NUTRITION PRIVACY
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4031,7 +4417,7 @@ Le partage alimentaire doit être explicitement activé.
 
 ### 141. DIARY SHARING
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4053,7 +4439,7 @@ Permettre de consulter uniquement ce que l'utilisateur a choisi.
 
 ### 142. COPY FRIEND MEAL
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4070,7 +4456,7 @@ Ne pas créer de références modifiables vers les entrées originales.
 
 ### 143. COMMUNITY FEED
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4088,7 +4474,7 @@ likes
 
 ### 144. GROUPS
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4112,7 +4498,7 @@ moderators
 
 ### 145. GROUP POSTS
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4126,7 +4512,7 @@ Moderation obligatoire.
 
 ### 146. BLOCKING
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4145,7 +4531,7 @@ selon la politique produit.
 
 ### 147. REPORTING
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4167,7 +4553,7 @@ Admin review.
 
 ### 148. LEADERBOARDS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4192,7 +4578,7 @@ Opt-in uniquement pour global leaderboard.
 
 ### 149. USER COMPARISON
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4211,7 +4597,7 @@ Ne jamais comparer poids/nutrition sans permission explicite.
 
 ### 150. NOTIFICATIONS
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4239,7 +4625,7 @@ Préférences granulaires.
 
 ### 151. APPLE HEALTH
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4269,7 +4655,7 @@ Permissions explicites.
 
 ### 152. HEALTH CONNECT
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4289,7 +4675,7 @@ selon APIs réellement disponibles.
 
 ### 153. PARTNER INTEGRATIONS
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4315,7 +4701,7 @@ mapping
 
 ### 154. STRAVA
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4330,7 +4716,7 @@ Ne jamais envoyer la nutrition à Strava par défaut.
 
 ### 155. WEAR OS
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4359,7 +4745,7 @@ rest timer
 
 ### 156. APPLE WATCH
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4374,7 +4760,7 @@ Sync avec téléphone.
 
 ### 157. WIDGETS
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4393,7 +4779,7 @@ Favorite routine
 
 ### 158. SUBSCRIPTIONS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4410,7 +4796,7 @@ Noms modifiables.
 
 ### 159. FEATURE FLAGS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4435,7 +4821,7 @@ Les limites sont server-driven.
 
 ### 160. BILLING
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4662,7 +5048,7 @@ recipe_tags
 
 ### 170. DATABASE PLANNING
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4679,7 +5065,7 @@ pantry_items
 
 ### 171. DATABASE HEALTH
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4706,7 +5092,7 @@ optional_side_effect_logs
 
 ### 172. DATABASE SOCIAL
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4737,6 +5123,8 @@ share_links
 
 Statut : NOT_STARTED
 
+> Décision produit (Lot 30) : tables `ai_conversations`, `ai_messages`, `ai_permissions` et `ai_generated_drafts` supprimées via SQLite v18 (`src/database/removeAiCoachMigration.ts`) et PostgreSQL #19 (`supabase/migrations/202609220001_remove_ai_coach.sql`). La table locale `temp_ai_images` (§179) reste intacte.
+
 <details>
 <summary>Critères originaux intégraux</summary>
 
@@ -4751,7 +5139,7 @@ ai_generated_drafts
 
 ### 174. DATABASE SUBSCRIPTIONS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4789,7 +5177,7 @@ Utiliser trigram/full-text search lorsque pertinent.
 
 ### 176. FOOD SEARCH ENGINE
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4835,7 +5223,7 @@ Les fonctions sociales suivent les règles de privacy.
 
 ### 178. STORAGE
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4857,7 +5245,7 @@ Signed URLs lorsque nécessaire.
 
 ### 179. TEMPORARY AI IMAGES
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4868,7 +5256,7 @@ Les images Meal Scan temporaires doivent pouvoir être supprimées automatiqueme
 
 ### 180. GDPR
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4885,7 +5273,7 @@ data retention policy
 
 ### 181. ACCOUNT DELETE
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4903,7 +5291,7 @@ delete/anonymize account data according to policy
 
 ### 182. DATA EXPORT
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4932,7 +5320,7 @@ Ne pas mélanger automatiquement les données de santé sensibles avec un export
 
 ### 183. PRINTABLE REPORT
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4951,7 +5339,7 @@ Format imprimable.
 
 ### 184. WEB COMPANION
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4978,7 +5366,7 @@ Réutiliser API métier.
 
 ### 185. ADMIN WEB
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -4996,7 +5384,7 @@ SUPER_ADMIN
 
 ### 186. ADMIN FOOD
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5016,7 +5404,7 @@ Audit log obligatoire.
 
 ### 187. ADMIN CONTENT
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5033,7 +5421,7 @@ users
 
 ### 188. AUDIT LOG
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5101,7 +5489,7 @@ selon configuration.
 
 ### 191. ALLERGENS ET DIETARY PREFERENCES
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5124,7 +5512,7 @@ Ne jamais prétendre qu'une recette est garantie sans allergène sans source fia
 
 ### 192. SEARCH HISTORY
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5178,7 +5566,7 @@ keyboard navigation web
 
 ### 195. ANALYTICS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5213,7 +5601,7 @@ Ne jamais envoyer le texte sensible exact dans les analytics.
 
 ### 196. ERROR TRACKING
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5234,7 +5622,7 @@ Ne jamais envoyer automatiquement des diary contents à Sentry.
 
 ### 197. NOTIFICATION SCHEDULING
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5340,7 +5728,7 @@ avec EAS.
 
 ### 202. TESTS UNITAIRES TRAINING
 
-Statut : IN_PROGRESS
+Statut : TESTED
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5360,7 +5748,7 @@ timer
 
 ### 203. TESTS UNITAIRES NUTRITION
 
-Statut : IN_PROGRESS
+Statut : TESTED
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5399,7 +5787,7 @@ Créer un test critique :
 
 ### 205. OFFLINE TEST
 
-Statut : IN_PROGRESS
+Statut : TESTED
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5420,7 +5808,7 @@ Toutes les données doivent être synchronisées sans perte.
 
 ### 206. E2E TRAINING
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5453,7 +5841,7 @@ Stats
 
 ### 207. E2E NUTRITION MANUAL
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5480,7 +5868,7 @@ Entry still exists
 
 ### 208. E2E BARCODE
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5501,7 +5889,7 @@ Diary totals update
 
 ### 209. E2E UNKNOWN BARCODE
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5520,7 +5908,7 @@ log
 
 ### 210. E2E VOICE
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5544,7 +5932,7 @@ two diary entries
 
 ### 211. E2E MEAL SCAN
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5565,7 +5953,7 @@ nutrition totals
 
 ### 212. E2E RECIPE
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5586,7 +5974,7 @@ daily totals correct
 
 ### 213. E2E MEAL PLAN
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5609,7 +5997,7 @@ log planned meal
 
 ### 214. E2E SOCIAL
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5628,7 +6016,7 @@ B receives notification.
 
 ### 215. E2E DIARY SHARING
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5645,7 +6033,7 @@ Copied items appear in A diary as independent entries.
 
 ### 216. E2E INTEGRATION
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5793,7 +6181,7 @@ Le clavier ne doit pas gêner le scroll.
 
 ### 222. SEARCH DEBOUNCE
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5808,7 +6196,7 @@ annuler requêtes obsolètes.
 
 ### 223. OPTIMISTIC UPDATES
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5850,7 +6238,7 @@ uploads
 
 ### 225. ABUSE PREVENTION
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5871,7 +6259,7 @@ moderation when appropriate
 
 ### 226. IMAGE SECURITY
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5888,7 +6276,7 @@ Strip metadata sensible lorsque pertinent.
 
 ### 227. MEDICAL SAFETY
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5906,7 +6294,7 @@ Les objectifs nutritionnels automatiques sont des estimations.
 
 ### 228. DATA CONSISTENCY
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5925,7 +6313,7 @@ Attention aux voyages et DST.
 
 ### 229. PRECISION
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5940,7 +6328,7 @@ Ne pas utiliser uniquement INTEGER pour des grammes décimaux.
 
 ### 230. DELETIONS
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5953,7 +6341,7 @@ Pour les données personnelles, la suppression demandée par l'utilisateur doit 
 
 ### 231. EVENT SYSTEM
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5980,7 +6368,7 @@ sans coupler les modules.
 
 ### 232. BACKGROUND JOBS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -5998,7 +6386,7 @@ media cleanup
 
 ### 233. DAILY AGGREGATES
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6017,7 +6405,7 @@ peut être recalculé.
 
 ### 234. TRAINING AGGREGATES
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6033,7 +6421,7 @@ recalculables depuis workouts.
 
 ### 235. HOME PERSONALIZATION
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6055,6 +6443,8 @@ Streak
 
 Statut : NOT_STARTED
 
+> Décision produit (Lot 30) : `coach_tone` et `getPersonalizedCoachPrompts` retirés proprement (SQLite v18 / PG #19).
+
 <details>
 <summary>Critères originaux intégraux</summary>
 
@@ -6071,7 +6461,7 @@ Sans exposer inutilement les données.
 
 ### 237. FEATURE DISCOVERY
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6091,7 +6481,7 @@ more menu
 
 ### 238. DATA IMPORT
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6110,7 +6500,7 @@ Ne pas copier de données concurrentes en violation de leurs CGU.
 
 ### 239. SHARE CARDS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6131,7 +6521,7 @@ Jamais le poids sans opt-in explicite.
 
 ### 240. DEEP LINKS
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6154,7 +6544,7 @@ Support :
 
 ### 241. SEARCH GLOBAL
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6173,7 +6563,7 @@ Résultats séparés par catégories.
 
 ### 242. COMMAND PALETTE DE DÉVELOPPEMENT
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6193,7 +6583,7 @@ Jamais en production.
 
 ### 243. DOCUMENTATION
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6217,7 +6607,7 @@ TESTING.md
 
 ### 244. README
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6240,7 +6630,7 @@ build
 
 ### 245. SEED DATA
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6364,7 +6754,7 @@ error handling
 
 ### 251. PHASE 2 — AUTH
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6419,7 +6809,7 @@ Nutrition doit devenir réellement utilisable avant de continuer.
 
 ### 254. PHASE 5 — BARCODE
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6433,7 +6823,7 @@ unknown product flow
 
 ### 255. PHASE 6 — MEALS & RECIPES
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6448,7 +6838,7 @@ copy/move
 
 ### 256. PHASE 7 — PROGRESS
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6463,7 +6853,7 @@ nutrition charts
 
 ### 257. PHASE 8 — ACTIVITY
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6478,7 +6868,7 @@ health platform integrations
 
 ### 258. PHASE 9 — SMART LOGGING
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6493,7 +6883,7 @@ advanced search
 
 ### 259. PHASE 10 — MEAL PLANNER
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6508,7 +6898,7 @@ meal swap
 
 ### 260. PHASE 11 — SOCIAL
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6524,7 +6914,7 @@ community
 
 ### 261. PHASE 12 — AI
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6538,7 +6928,7 @@ permissions
 
 ### 262. PHASE 13 — REPORTING
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6552,7 +6942,7 @@ PDF/web reports
 
 ### 263. PHASE 14 — SUBSCRIPTIONS
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6565,7 +6955,7 @@ entitlements
 
 ### 264. PHASE 15 — WATCH / WIDGETS
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6578,7 +6968,7 @@ home widgets
 
 ### 265. PHASE 16 — WEB
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6592,7 +6982,7 @@ history
 
 ### 266. PHASE 17 — ADMIN
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6607,7 +6997,7 @@ content
 
 ### 267. PHASE 18 — HARDENING
 
-Statut : NOT_STARTED
+Statut : IN_PROGRESS
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6677,7 +7067,7 @@ Agis directement sur le repository.
 
 ### 270. CONDITIONS DE QUALITÉ — TRAINING
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6724,7 +7114,7 @@ La partie entraînement n'est pas terminée tant qu'un utilisateur ne peut pas r
 
 ### 271. CONDITIONS DE QUALITÉ — NUTRITION
 
-Statut : IN_PROGRESS
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6783,7 +7173,7 @@ La partie nutrition n'est pas terminée tant qu'un utilisateur ne peut pas réel
 
 ### 272. CONDITIONS ADVANCED NUTRITION
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6828,7 +7218,7 @@ La version avancée doit également permettre :
 
 ### 273. CONDITIONS INTÉGRATION TRAINING × NUTRITION
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>
@@ -6853,7 +7243,7 @@ Sans double counting.
 
 ### 274. SCÉNARIO PRODUIT COMPLET
 
-Statut : NOT_STARTED
+Statut : DONE
 
 <details>
 <summary>Critères originaux intégraux</summary>

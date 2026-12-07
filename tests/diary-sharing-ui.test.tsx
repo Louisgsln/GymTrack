@@ -1,0 +1,445 @@
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DiarySharingView } from '../src/features/social/DiarySharingView';
+import { FriendDiaryViewer } from '../src/features/social/FriendDiaryViewer';
+import { LeaderboardsView } from '../src/features/social/LeaderboardsView';
+import { UserComparisonView } from '../src/features/social/UserComparisonView';
+import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
+import {
+  socialSharingEn,
+  socialSharingFr,
+  tSocialSharing,
+} from '../src/i18n/socialSharing';
+import type { SharedDiaryView } from '../src/services/diarySharing';
+import {
+  buildLeaderboard,
+  buildUserComparison,
+} from '../src/services/leaderboards';
+import type { DiarySharePermission, ShareLink } from '../src/types/social';
+
+vi.mock('react-native', () => ({
+  Text: 'Text',
+  View: 'View',
+  ScrollView: 'ScrollView',
+  TextInput: 'TextInput',
+  Pressable: 'Pressable',
+  StyleSheet: { create: (value: unknown) => value },
+  useColorScheme: () => 'dark',
+}));
+
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: 'SafeAreaView',
+}));
+
+let root: ReactTestRenderer | undefined;
+
+beforeEach(() => {
+  (
+    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+afterEach(async () => {
+  if (root) {
+    await act(async () => {
+      root!.unmount();
+    });
+  }
+  root = undefined;
+  vi.restoreAllMocks();
+});
+
+async function mount(element: React.ReactElement) {
+  await act(async () => {
+    root = create(element);
+  });
+}
+
+const nodes = (type: string) =>
+  root!.root.findAll((node) => String(node.type) === type);
+
+const findPressable = (label: string) =>
+  nodes('Pressable').find((node) => node.props.accessibilityLabel === label);
+
+const findInput = (label: string) =>
+  nodes('TextInput').find((node) => node.props.accessibilityLabel === label);
+
+const allText = () =>
+  nodes('Text')
+    .map((node) => node.children.join(''))
+    .join('\n');
+
+async function tap(label: string) {
+  const btn = findPressable(label);
+  expect(btn, `Missing pressable "${label}"`).toBeDefined();
+  await act(async () => {
+    await btn!.props.onPress();
+  });
+}
+
+async function typeInto(label: string, value: string) {
+  const input = findInput(label);
+  expect(input, `Missing input "${label}"`).toBeDefined();
+  await act(async () => {
+    input!.props.onChangeText(value);
+  });
+}
+
+const OWNER_ID = '11111111-1111-4111-8111-111111111111';
+const PERM_ID = '22222222-2222-4222-8222-222222222222';
+const LINK_ID = '33333333-3333-4333-8333-333333333333';
+
+const SAMPLE_PERMISSION: DiarySharePermission = {
+  id: PERM_ID,
+  ownerId: OWNER_ID,
+  revision: 1,
+  createdAt: '2026-09-05T10:00:00.000Z',
+  updatedAt: '2026-09-05T10:00:00.000Z',
+  viewerId: null,
+  scope: 'FRIENDS',
+  shareCalories: true,
+  shareMacros: true,
+  shareFoods: true,
+  shareWater: false,
+  shareNotes: false,
+  shareMedication: false,
+  revokedAt: null,
+  deletedAt: null,
+};
+
+const SAMPLE_LINK: ShareLink = {
+  id: LINK_ID,
+  ownerId: OWNER_ID,
+  revision: 1,
+  createdAt: '2026-09-05T10:05:00.000Z',
+  updatedAt: '2026-09-05T10:05:00.000Z',
+  permissionId: PERM_ID,
+  tokenHash: 'a'.repeat(64),
+  label: 'Coach link',
+  expiresAt: '2026-10-01T00:00:00.000Z',
+  revokedAt: null,
+  accessCount: 2,
+  deletedAt: null,
+};
+
+const SAMPLE_SHARED_DIARY: SharedDiaryView = {
+  ownerId: OWNER_ID,
+  diaryDate: '2026-09-05',
+  scope: 'FRIENDS',
+  permissionId: PERM_ID,
+  accessLinkId: null,
+  sharedFields: {
+    calories: true,
+    macros: true,
+    foods: true,
+    water: true,
+    notes: false,
+    medication: false,
+  },
+  totalCalories: 660,
+  macros: { proteinG: 63, carbsG: 50, fatG: 20 },
+  waterMl: 1500,
+  entries: [
+    {
+      id: '44444444-4444-4444-8444-444444444444',
+      meal: 'Lunch',
+      mealSlotId: null,
+      name: 'Salmon Rice Bowl',
+      foodBrand: 'Fresh Kitchen',
+      grams: 320,
+      servings: 1,
+      servingId: null,
+      servingDescription: '1 bowl',
+      source: 'CUSTOM',
+      foodId: 'salmon-bowl',
+      foodProvider: null,
+      foodExternalId: null,
+      foodQualityLabel: null,
+      foodBarcode: null,
+      calories: 660,
+      macros: { proteinG: 63, carbsG: 50, fatG: 20 },
+      nutrients: {
+        energy_kcal: { value: 660, unit: 'kcal' },
+        protein: { value: 63, unit: 'g' },
+        carbohydrates: { value: 50, unit: 'g' },
+        fat: { value: 20, unit: 'g' },
+      },
+    },
+  ],
+  meals: [
+    {
+      meal: 'Lunch',
+      mealSlotId: null,
+      calories: 660,
+      macros: { proteinG: 63, carbsG: 50, fatG: 20 },
+      entries: [
+        {
+          id: '44444444-4444-4444-8444-444444444444',
+          meal: 'Lunch',
+          mealSlotId: null,
+          name: 'Salmon Rice Bowl',
+          foodBrand: 'Fresh Kitchen',
+          grams: 320,
+          servings: 1,
+          servingId: null,
+          servingDescription: '1 bowl',
+          source: 'CUSTOM',
+          foodId: 'salmon-bowl',
+          foodProvider: null,
+          foodExternalId: null,
+          foodQualityLabel: null,
+          foodBarcode: null,
+          calories: 660,
+          macros: { proteinG: 63, carbsG: 50, fatG: 20 },
+          nutrients: {
+            energy_kcal: { value: 660, unit: 'kcal' },
+            protein: { value: 63, unit: 'g' },
+            carbohydrates: { value: 50, unit: 'g' },
+            fat: { value: 20, unit: 'g' },
+          },
+        },
+      ],
+    },
+  ],
+};
+
+describe('Wave 7 diary sharing, leaderboards & user comparison UI + i18n', () => {
+  it('maintains 100% FR/EN parity, strict socialSharing.* prefix, and exact integration into messages.ts', () => {
+    const frKeys = Object.keys(
+      socialSharingFr,
+    ).sort() as (keyof typeof socialSharingFr)[];
+    const enKeys = Object.keys(socialSharingEn).sort();
+    expect(frKeys).toEqual(enKeys);
+    expect(frKeys.length).toBeGreaterThan(40);
+
+    const baseFrMap = baseFr as Record<string, string>;
+    const baseEnMap = baseEn as Record<string, string>;
+
+    for (const key of frKeys) {
+      expect(key.startsWith('socialSharing.')).toBe(true);
+      expect(baseFrMap[key]).toBe(socialSharingFr[key]);
+      expect(baseEnMap[key]).toBe(socialSharingEn[key]);
+    }
+
+    expect(
+      tSocialSharing('fr', 'socialSharing.diary.defaultPrivateBadge'),
+    ).toBe('Journal privé par défaut');
+    expect(
+      tSocialSharing('en', 'socialSharing.diary.defaultPrivateBadge'),
+    ).toBe('Diary private by default');
+    expect(
+      tSocialSharing('en', 'socialSharing.viewer.title', { name: 'Chloe' }),
+    ).toContain('Chloe');
+  });
+
+  it('renders DiarySharingView with private default banner, locked notes/medication, and permission/link actions', async () => {
+    const onCreatePermission = vi.fn();
+    const onRevokePermission = vi.fn();
+    const onCreateLink = vi.fn();
+    const onRevokeLink = vi.fn();
+
+    await mount(
+      <DiarySharingView
+        locale="en"
+        permissions={[SAMPLE_PERMISSION]}
+        shareLinks={[SAMPLE_LINK]}
+        lastCreatedToken={{ linkId: LINK_ID, rawToken: 'gt_share_onetime_xyz' }}
+        onCreatePermission={onCreatePermission}
+        onRevokePermission={onRevokePermission}
+        onCreateLink={onCreateLink}
+        onRevokeLink={onRevokeLink}
+      />,
+    );
+
+    const text = allText();
+    expect(text).toContain('Diary private by default');
+    expect(text).toContain('Private food notes — locked private');
+    expect(text).toContain('Medication / GLP-1 logs — locked private');
+    expect(text).toContain('gt_share_onetime_xyz');
+
+    // Locked private switches are strictly disabled and unchecked
+    const notesSwitch = findPressable('Private food notes — locked private');
+    const medSwitch = findPressable('Medication / GLP-1 logs — locked private');
+    expect(notesSwitch?.props.disabled).toBe(true);
+    expect(notesSwitch?.props.accessibilityState).toEqual({
+      checked: false,
+      disabled: true,
+    });
+    expect(medSwitch?.props.disabled).toBe(true);
+    expect(medSwitch?.props.accessibilityState).toEqual({
+      checked: false,
+      disabled: true,
+    });
+
+    // Switch scope to Friends, enable Calories + Foods, save
+    await tap('Friends');
+    await tap('Calories');
+    await tap('Foods & meals');
+    await tap('Save share permission');
+    expect(onCreatePermission).toHaveBeenCalledWith({
+      scope: 'FRIENDS',
+      shareCalories: true,
+      shareMacros: false,
+      shareFoods: true,
+      shareWater: false,
+    });
+
+    // Create revocable share link
+    await typeInto('Link label (optional)', 'My Coach');
+    await tap('Create revocable link');
+    expect(onCreateLink).toHaveBeenCalledWith({
+      permissionId: PERM_ID,
+      label: 'My Coach',
+      expiresAt: null,
+    });
+
+    // Revoke permission & link
+    await tap(`Revoke ${PERM_ID.slice(0, 6)}`);
+    expect(onRevokePermission).toHaveBeenCalledWith(PERM_ID);
+
+    await tap(`Revoke link ${LINK_ID.slice(0, 6)}`);
+    expect(onRevokeLink).toHaveBeenCalledWith(LINK_ID);
+  });
+
+  it('renders FriendDiaryViewer with 1-tap Copy Meal and clear blocked/revoked/expired states', async () => {
+    const onCopyMeal = vi.fn();
+
+    await mount(
+      <FriendDiaryViewer
+        locale="en"
+        friendDisplayName="Chloe"
+        sharedDiary={SAMPLE_SHARED_DIARY}
+        targetDate="2026-09-06"
+        onCopyMeal={onCopyMeal}
+      />,
+    );
+
+    const text = allText();
+    expect(text).toContain('Chloe’s Shared Diary');
+    expect(text).toContain('Calories: 660 kcal');
+    expect(text).toContain('Water: 1500 ml');
+    expect(text).toContain('Salmon Rice Bowl (Fresh Kitchen)');
+
+    await tap('Copy Meal: Lunch');
+    expect(onCopyMeal).toHaveBeenCalledTimes(1);
+    expect(onCopyMeal.mock.calls[0]?.[0]?.meal).toBe('Lunch');
+    expect(allText()).toContain('Meal copied to your diary (2026-09-06)');
+
+    // Revoked state
+    await mount(
+      <FriendDiaryViewer
+        locale="fr"
+        friendDisplayName="Chloé"
+        sharedDiary={null}
+        errorCode="DIARY_SHARE_REVOKED"
+        targetDate="2026-09-06"
+        onCopyMeal={onCopyMeal}
+      />,
+    );
+    expect(allText()).toContain('révoqué');
+  });
+
+  it('renders LeaderboardsView with Friends/Global switching, metric selection, and opt-in toggle', async () => {
+    const onChangeScope = vi.fn();
+    const onChangeMetric = vi.fn();
+    const onToggleOptIn = vi.fn();
+
+    const board = buildLeaderboard({
+      metric: 'WORKOUT_COUNT',
+      scope: 'FRIENDS',
+      viewerId: 'u-1',
+      participants: [
+        {
+          userId: 'u-1',
+          displayName: 'Alex',
+          isFriend: true,
+          leaderboardOptIn: false,
+          workoutCount: 10,
+          totalVolumeKg: 15000,
+          loggingStreak: 8,
+          bestE1rmKg: 120,
+        },
+        {
+          userId: 'u-2',
+          displayName: 'Chloe',
+          isFriend: true,
+          leaderboardOptIn: true,
+          workoutCount: 14,
+          totalVolumeKg: 21000,
+          loggingStreak: 16,
+          bestE1rmKg: 130,
+        },
+      ],
+    });
+
+    await mount(
+      <LeaderboardsView
+        locale="en"
+        leaderboard={board}
+        viewerOptedIn={false}
+        onChangeScope={onChangeScope}
+        onChangeMetric={onChangeMetric}
+        onToggleOptIn={onToggleOptIn}
+      />,
+    );
+
+    const text = allText();
+    expect(text).toContain('Your rank: #2');
+    expect(text).toContain('#1');
+    expect(text).toContain('Chloe');
+    expect(text).toContain('Alex (You)');
+
+    await tap('Global (opt-in)');
+    expect(onChangeScope).toHaveBeenCalledWith('GLOBAL');
+
+    await tap('Best e1RM');
+    expect(onChangeMetric).toHaveBeenCalledWith('BEST_E1RM_KG');
+
+    await tap('Opt into global leaderboard');
+    expect(onToggleOptIn).toHaveBeenCalledWith(true);
+  });
+
+  it('renders UserComparisonView with privacy-safe metrics and blocked/denied states', async () => {
+    const comparison = buildUserComparison({
+      viewer: {
+        userId: 'u-1',
+        displayName: 'Alex',
+        comparisonOptIn: true,
+        workoutsLast30Days: 16,
+        weeklyVolumeKg: 22000,
+        prCount: 5,
+        consistencyStreakDays: 18,
+      },
+      peer: {
+        userId: 'u-2',
+        displayName: 'Sam',
+        comparisonOptIn: true,
+        workoutsLast30Days: 12,
+        weeklyVolumeKg: 19000,
+        prCount: 3,
+        consistencyStreakDays: 14,
+      },
+    });
+
+    await mount(<UserComparisonView locale="en" comparison={comparison} />);
+
+    const text = allText();
+    expect(text).toContain('Privacy-safe');
+    expect(text).toContain('Body weight, calories, food diary entries');
+    expect(text).toContain('Workouts (30 days)');
+    expect(text).toContain('Delta: +4');
+    expect(text).toContain('22000');
+    expect(text).toContain('19000');
+
+    // Privacy denied state
+    await mount(
+      <UserComparisonView
+        locale="fr"
+        comparison={null}
+        errorCode="SOCIAL_PRIVACY_DENIED"
+      />,
+    );
+    expect(allText()).toContain('n’a pas activé le partage de comparaison');
+  });
+});

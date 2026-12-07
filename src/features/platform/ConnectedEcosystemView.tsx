@@ -1,0 +1,400 @@
+import { useCallback, useState } from 'react';
+import { View } from 'react-native';
+import { router } from 'expo-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Button, Label, Row } from '../../components/ui';
+import { useTranslation } from '../../i18n/useTranslation';
+import { useServices } from '../../providers/AppProvider';
+import { usePreferences } from '../../store/preferences';
+import { localDiaryDate } from '../nutrition/calculations';
+import type { EcosystemPlatformServices } from '../../services/ecosystemPlatform';
+import {
+  IntegrationsView,
+  type ProviderActionOutcome,
+} from '../integrations/IntegrationsView';
+import { SubscriptionView } from '../subscriptions/SubscriptionView';
+import { PrivacyCenterView } from '../privacy/PrivacyCenterView';
+import {
+  ExportImportView,
+  type ImportFormat,
+  type ImportPreviewSummary,
+} from '../privacy/ExportImportView';
+import { DevCommandPalette } from './DevCommandPalette';
+import type { ParsedDeepLink } from '../../services/personalization';
+import {
+  FEATURE_FLAG_KEYS,
+  type HealthIntegrationProviderId,
+} from '../../types/ecosystemPlatform';
+import { partnerIntegrationProviders } from '../../providers/partnerIntegration';
+
+export type EcosystemSubTab =
+  'INTEGRATIONS' | 'SUBSCRIPTION' | 'PRIVACY' | 'EXPORT_IMPORT';
+
+export interface BoundEcosystemViewProps {
+  ecosystemPlatform: EcosystemPlatformServices;
+  initialTab?: EcosystemSubTab;
+}
+
+function navigateForDeepLink(parsed: ParsedDeepLink): void {
+  switch (parsed.route) {
+    case 'today':
+    case 'diary':
+      router.navigate('/');
+      return;
+    case 'train':
+    case 'workout':
+      router.navigate('/train');
+      return;
+    case 'plan':
+      router.navigate('/plan');
+      return;
+    case 'profile':
+      router.navigate('/profile');
+      return;
+  }
+}
+
+export function BoundEcosystemView({
+  ecosystemPlatform,
+  initialTab = 'INTEGRATIONS',
+}: BoundEcosystemViewProps) {
+  const t = useTranslation();
+  const locale = usePreferences((s) => s.locale);
+  const queryClient = useQueryClient();
+  const todayDate = localDiaryDate(new Date());
+  const [subTab, setSubTab] = useState<EcosystemSubTab>(initialTab);
+  const [devPaletteVisible, setDevPaletteVisible] = useState(false);
+
+  const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
+
+  const invalidateEcosystem = useCallback(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: ['ecosystem-platform', ecosystemPlatform.ownerId],
+    });
+  }, [ecosystemPlatform.ownerId, queryClient]);
+
+  const query = useQuery({
+    queryKey: ['ecosystem-platform', ecosystemPlatform.ownerId, todayDate],
+    queryFn: async () => {
+      const [
+        connections,
+        watchSnapshot,
+        widgetSnapshots,
+        subscription,
+        featureFlags,
+        activeConsents,
+        backgroundJobs,
+        pendingRow,
+      ] = await Promise.all([
+        ecosystemPlatform.integrations.listConnections(),
+        ecosystemPlatform.wearablesWidgets.buildWatchSyncSnapshot(todayDate),
+        ecosystemPlatform.wearablesWidgets.buildWidgetSnapshots(todayDate),
+        ecosystemPlatform.subscriptions.getActive(),
+        ecosystemPlatform.subscriptions.evaluateAllFlags(),
+        ecosystemPlatform.gdpr.listActiveConsents(),
+        ecosystemPlatform.backgroundJobs.list({ limit: 25 }),
+        ecosystemPlatform.db.first<{ count: number }>(
+          "SELECT COUNT(*) AS count FROM sync_queue WHERE owner_id = ? AND status IN ('PENDING','SYNCING','ERROR')",
+          [ecosystemPlatform.ownerId],
+        ),
+      ]);
+      return {
+        connections,
+        watchSnapshot,
+        widgetSnapshots,
+        subscription,
+        featureFlags,
+        activeConsents,
+        backgroundJobs,
+        pendingSyncCount: Number(pendingRow?.count ?? 0),
+      };
+    },
+  });
+
+  const handleConnect = useCallback(
+    async (
+      provider: HealthIntegrationProviderId,
+    ): Promise<ProviderActionOutcome> => {
+      if (provider === 'APPLE_HEALTH') {
+        const available =
+          await ecosystemPlatform.integrations.appleHealthAdapter.isAvailable();
+        if (!available) return 'UNAVAILABLE';
+      } else if (provider === 'HEALTH_CONNECT') {
+        const available =
+          await ecosystemPlatform.integrations.healthConnectAdapter.isAvailable();
+        if (!available) return 'UNAVAILABLE';
+      } else if (
+        (partnerIntegrationProviders as readonly string[]).includes(provider)
+      ) {
+        const partnerKey =
+          provider as (typeof partnerIntegrationProviders)[number];
+        const adapter =
+          ecosystemPlatform.integrations.partnerAdapters[partnerKey];
+        if (!adapter.isConfigured()) return 'CONFIG_REQUIRED';
+      } else {
+        return 'UNAVAILABLE';
+      }
+      await ecosystemPlatform.integrations.connect({
+        provider,
+        scopes: ['workouts', 'steps'],
+      });
+      await invalidateEcosystem();
+      return 'OK';
+    },
+    [ecosystemPlatform, invalidateEcosystem],
+  );
+
+  const handleDisconnect = useCallback(
+    async (provider: HealthIntegrationProviderId) => {
+      await ecosystemPlatform.integrations.disconnect(provider);
+      await invalidateEcosystem();
+    },
+    [ecosystemPlatform, invalidateEcosystem],
+  );
+
+  const handleSync = useCallback(
+    async (
+      provider: HealthIntegrationProviderId,
+    ): Promise<ProviderActionOutcome> => {
+      if (provider === 'APPLE_HEALTH') {
+        const res = await ecosystemPlatform.integrations.syncHealthPlatform({
+          adapter: ecosystemPlatform.integrations.appleHealthAdapter,
+          diaryDate: todayDate,
+          exerciseCalorieMode: 'OFF',
+        });
+        await invalidateEcosystem();
+        return res.status === 'OK' ? 'OK' : 'UNAVAILABLE';
+      }
+      if (provider === 'HEALTH_CONNECT') {
+        const res = await ecosystemPlatform.integrations.syncHealthPlatform({
+          adapter: ecosystemPlatform.integrations.healthConnectAdapter,
+          diaryDate: todayDate,
+          exerciseCalorieMode: 'OFF',
+        });
+        await invalidateEcosystem();
+        return res.status === 'OK' ? 'OK' : 'UNAVAILABLE';
+      }
+      if (
+        (partnerIntegrationProviders as readonly string[]).includes(provider)
+      ) {
+        const partnerKey =
+          provider as (typeof partnerIntegrationProviders)[number];
+        const adapter =
+          ecosystemPlatform.integrations.partnerAdapters[partnerKey];
+        return adapter.isConfigured() ? 'OK' : 'CONFIG_REQUIRED';
+      }
+      return 'UNAVAILABLE';
+    },
+    [ecosystemPlatform, invalidateEcosystem, todayDate],
+  );
+
+  const handlePreviewImport = useCallback(
+    async ({
+      format,
+      rawText,
+    }: {
+      format: ImportFormat;
+      rawText: string;
+    }): Promise<ImportPreviewSummary> => {
+      if (format === 'NUTRITION_CSV') {
+        const res = ecosystemPlatform.dataImport.previewNutritionCsv(rawText);
+        return { validCount: res.validCount, errorRows: res.errorRows };
+      }
+      if (format === 'WORKOUT_CSV') {
+        const res = ecosystemPlatform.dataImport.previewWorkoutCsv(rawText);
+        return { validCount: res.validCount, errorRows: res.errorRows };
+      }
+      const res = ecosystemPlatform.dataImport.previewGymTrackJson(rawText);
+      return { validCount: res.validCount, errorRows: res.errorRows };
+    },
+    [ecosystemPlatform],
+  );
+
+  const handleConfirmImport = useCallback(
+    async ({
+      format,
+      rawText,
+    }: {
+      format: ImportFormat;
+      rawText: string;
+    }): Promise<{ importedCount: number }> => {
+      if (format === 'NUTRITION_CSV') {
+        const preview =
+          ecosystemPlatform.dataImport.previewNutritionCsv(rawText);
+        const committed = await ecosystemPlatform.dataImport.commitNutrition(
+          preview.items,
+        );
+        await invalidateEcosystem();
+        return { importedCount: committed.importedCount };
+      }
+      if (format === 'WORKOUT_CSV') {
+        const preview = ecosystemPlatform.dataImport.previewWorkoutCsv(rawText);
+        const committed = await ecosystemPlatform.dataImport.commitWorkouts(
+          preview.items,
+        );
+        await invalidateEcosystem();
+        return { importedCount: committed.workoutsImported };
+      }
+      const preview = ecosystemPlatform.dataImport.previewGymTrackJson(rawText);
+      let importedCount = 0;
+      if (preview.nutritionItems.length > 0) {
+        const res = await ecosystemPlatform.dataImport.commitNutrition(
+          preview.nutritionItems,
+        );
+        importedCount += res.importedCount;
+      }
+      if (preview.workoutItems.length > 0) {
+        const res = await ecosystemPlatform.dataImport.commitWorkouts(
+          preview.workoutItems,
+        );
+        importedCount += res.workoutsImported;
+      }
+      await invalidateEcosystem();
+      return { importedCount };
+    },
+    [ecosystemPlatform, invalidateEcosystem],
+  );
+
+  if (query.isPending && !query.data) {
+    return <Label>{t('loading')}</Label>;
+  }
+
+  const data = query.data;
+  if (!data) {
+    return <Label>{t('error')}</Label>;
+  }
+
+  const devFlagSnapshots = FEATURE_FLAG_KEYS.map((key) => ({
+    key,
+    enabled: data.featureFlags[key].enabled,
+    source: data.featureFlags[key].reason,
+  }));
+
+  return (
+    <View style={{ gap: 12 }}>
+      <Row>
+        {(
+          [
+            { key: 'INTEGRATIONS', label: t('moreSubIntegrations') },
+            { key: 'SUBSCRIPTION', label: t('moreSubSubscription') },
+            { key: 'PRIVACY', label: t('moreSubPrivacy') },
+            { key: 'EXPORT_IMPORT', label: t('moreSubExportImport') },
+          ] as const
+        ).map((tab) => (
+          <Button
+            key={tab.key}
+            title={tab.label}
+            selected={subTab === tab.key}
+            secondary={subTab !== tab.key}
+            onPress={() => setSubTab(tab.key)}
+          />
+        ))}
+        {isDev && (
+          <Button
+            title={t('moreDevPaletteAction')}
+            secondary
+            onPress={() => setDevPaletteVisible((v) => !v)}
+          />
+        )}
+      </Row>
+
+      {isDev && (
+        <DevCommandPalette
+          locale={locale}
+          visible={devPaletteVisible}
+          isDev={isDev}
+          pendingSyncCount={data.pendingSyncCount}
+          featureFlags={devFlagSnapshots}
+          backgroundJobs={data.backgroundJobs}
+          onRunBackgroundJobs={async () => {
+            const res = await ecosystemPlatform.backgroundJobs.runPending();
+            await invalidateEcosystem();
+            return res;
+          }}
+          onJumpDeepLink={(parsed) => {
+            setDevPaletteVisible(false);
+            navigateForDeepLink(parsed);
+          }}
+          onClose={() => setDevPaletteVisible(false)}
+        />
+      )}
+
+      {subTab === 'INTEGRATIONS' && (
+        <IntegrationsView
+          locale={locale}
+          connections={data.connections}
+          watchSnapshot={data.watchSnapshot}
+          widgetSnapshots={data.widgetSnapshots}
+          onConnect={handleConnect}
+          onDisconnect={handleDisconnect}
+          onSync={handleSync}
+        />
+      )}
+
+      {subTab === 'SUBSCRIPTION' && (
+        <SubscriptionView
+          locale={locale}
+          subscription={data.subscription}
+          featureFlags={data.featureFlags}
+          billingProvider={ecosystemPlatform.billing.provider}
+          onRefresh={invalidateEcosystem}
+        />
+      )}
+
+      {subTab === 'PRIVACY' && (
+        <PrivacyCenterView
+          locale={locale}
+          activeConsents={data.activeConsents}
+          onToggleConsent={async (input) => {
+            if (input.granted) {
+              await ecosystemPlatform.gdpr.recordConsent(input);
+            } else {
+              await ecosystemPlatform.gdpr.revokeConsent(input.consentType);
+            }
+            await invalidateEcosystem();
+          }}
+          onRequestDeletion={async (input) => {
+            const result =
+              await ecosystemPlatform.gdpr.requestAccountDeletion(input);
+            await invalidateEcosystem();
+            return result;
+          }}
+        />
+      )}
+
+      {subTab === 'EXPORT_IMPORT' && (
+        <ExportImportView
+          locale={locale}
+          defaultEndDate={todayDate}
+          onExportJson={async (opts) => {
+            const payload = await ecosystemPlatform.dataExport.exportJson(opts);
+            return JSON.stringify(payload, null, 2);
+          }}
+          onExportDiaryCsv={() => ecosystemPlatform.dataExport.exportDiaryCsv()}
+          onExportWorkoutsCsv={() =>
+            ecosystemPlatform.dataExport.exportWorkoutsCsv()
+          }
+          onGenerateReportHtml={(opts) =>
+            ecosystemPlatform.dataExport.generatePrintableReportHtml(opts)
+          }
+          onPreviewImport={handlePreviewImport}
+          onConfirmImport={handleConfirmImport}
+        />
+      )}
+    </View>
+  );
+}
+
+export function ConnectedEcosystemView({
+  initialTab,
+}: {
+  initialTab?: EcosystemSubTab;
+}) {
+  const { ecosystemPlatform } = useServices();
+  return (
+    <BoundEcosystemView
+      ecosystemPlatform={ecosystemPlatform}
+      initialTab={initialTab}
+    />
+  );
+}

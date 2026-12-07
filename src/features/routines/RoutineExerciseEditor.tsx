@@ -5,7 +5,7 @@ import { SetTargetFields } from '../training/SetTargetFields';
 import type { RoutineDetail } from './model';
 import type { RoutineService } from '../../services/routines';
 import { useTranslation } from '../../i18n/useTranslation';
-import { usePreferences } from '../../store/preferences';
+import { ExerciseDetailsButton } from '../training/ExerciseDetails';
 export function RoutineExerciseEditor({
   entry,
   routines,
@@ -20,12 +20,11 @@ export function RoutineExerciseEditor({
   onValidity(id: string, valid: boolean): void;
 }) {
   const t = useTranslation();
-  const unit = usePreferences((s) => s.weightUnit);
-  const effort = usePreferences((s) => s.effort);
   const [restValid, setRestValid] = useState(true);
   return (
     <Card>
       <Label large>{entry.exercise.name}</Label>
+      <ExerciseDetailsButton exercise={entry.exercise} disabled={pending} />
       <Field
         label={t('exerciseNotes')}
         defaultValue={entry.item.notes}
@@ -58,7 +57,7 @@ export function RoutineExerciseEditor({
       />
       {!restValid && <Label>{t('validation')}</Label>}
       {entry.sets.map((set, index) => (
-        <Card key={`${set.id}-${unit}-${effort}`}>
+        <Card key={set.id}>
           <Label>{`${t('set')} ${index + 1}`}</Label>
           <SetTargetFields
             targets={set}

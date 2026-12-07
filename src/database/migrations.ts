@@ -3,6 +3,19 @@ import { routinesMigration } from './routinesMigration';
 import { supersetsMigration } from './supersetsMigration';
 import { foldersMigration } from './foldersMigration';
 import { programsMigration } from './programsMigration';
+import { mediaMigration } from './mediaMigration';
+import { summaryMigration } from './summaryMigration';
+import { exerciseMediaMigration } from './exerciseMediaMigration';
+import { nutritionCoreMigration } from './nutritionCoreMigration';
+import { nutritionAdvancedMigration } from './nutritionAdvancedMigration';
+import { healthProgressMigration } from './healthProgressMigration';
+import { authSyncMigration } from './authSyncMigration';
+import { planningPhotosMigration } from './planningPhotosMigration';
+import { aiSmartHealthMigration } from './aiSmartHealthMigration';
+import { socialMigration } from './socialMigration';
+import { ecosystemPlatformMigration } from './ecosystemPlatformMigration';
+import { adminAuditMigration } from './adminAuditMigration';
+import { removeAiCoachMigration } from './removeAiCoachMigration';
 
 export const migrations = [
   {
@@ -61,6 +74,19 @@ export const migrations = [
   supersetsMigration,
   foldersMigration,
   programsMigration,
+  mediaMigration,
+  summaryMigration,
+  exerciseMediaMigration,
+  nutritionCoreMigration,
+  nutritionAdvancedMigration,
+  healthProgressMigration,
+  authSyncMigration,
+  planningPhotosMigration,
+  aiSmartHealthMigration,
+  socialMigration,
+  ecosystemPlatformMigration,
+  adminAuditMigration,
+  removeAiCoachMigration,
 ] as const;
 
 export async function migrate(db: Database): Promise<void> {

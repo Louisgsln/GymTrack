@@ -1,0 +1,318 @@
+export const socialFeedFr = {
+  // Feed header & scopes (§139, §143)
+  'socialFeed.title': 'Fil social & communauté',
+  'socialFeed.subtitle':
+    'Partagez vos séances sur demande et suivez votre communauté dans le respect de votre vie privée.',
+  'socialFeed.scope.FOLLOWING': 'Abonnements',
+  'socialFeed.scope.COMMUNITY': 'Communauté',
+  'socialFeed.scope.MINE': 'Mes publications',
+  'socialFeed.empty.FOLLOWING':
+    'Aucune publication dans votre fil d’abonnements pour le moment.',
+  'socialFeed.empty.COMMUNITY':
+    'Aucune publication publique disponible dans la communauté.',
+  'socialFeed.empty.MINE': 'Vous n’avez encore rien publié.',
+
+  // Visibility labels (§137, §139, §143)
+  'socialFeed.visibility.label': 'Visibilité',
+  'socialFeed.visibility.PRIVATE': 'Privé',
+  'socialFeed.visibility.FRIENDS': 'Amis',
+  'socialFeed.visibility.PUBLIC': 'Public',
+
+  // Post composer (§143)
+  'socialFeed.composer.title': 'Nouvelle publication',
+  'socialFeed.composer.bodyLabel': 'Message',
+  'socialFeed.composer.bodyPlaceholder':
+    'Partagez un bilan d’entraînement ou une note avec la communauté…',
+  'socialFeed.composer.submit': 'Publier',
+  'socialFeed.composer.emptyError': 'Saisissez un message avant de publier.',
+  'socialFeed.composer.submitError':
+    'Impossible de publier ce message pour le moment.',
+
+  // Workout share card (§139)
+  'socialFeed.workoutShare.title': 'Partager une séance terminée',
+  'socialFeed.workoutShare.workoutLabel': 'Séance terminée',
+  'socialFeed.workoutShare.captionLabel': 'Légende (facultatif)',
+  'socialFeed.workoutShare.captionPlaceholder':
+    'Ressenti, objectif de la séance…',
+  'socialFeed.workoutShare.hideWeightsLabel':
+    'Masquer les charges et le volume',
+  'socialFeed.workoutShare.hideWeightsHint':
+    'Lorsque activé, le volume total (kg) est omis de la publication.',
+  'socialFeed.workoutShare.privacyNotice':
+    'Publication manuelle uniquement : calories, poids corporel, journal alimentaire et traitements ne sont jamais partagés.',
+  'socialFeed.workoutShare.submit': 'Partager la séance',
+  'socialFeed.workoutShare.submitError':
+    'Impossible de partager cette séance pour le moment.',
+
+  // Feed cards & workout metrics
+  'socialFeed.card.workoutBadge': 'Séance',
+  'socialFeed.card.postBadge': 'Publication',
+  'socialFeed.card.duration': '{minutes} min',
+  'socialFeed.card.sets': '{count} séries',
+  'socialFeed.card.exercises': '{count} exercices',
+  'socialFeed.card.prs': '{count} PR',
+  'socialFeed.card.volume': '{kg} kg',
+  'socialFeed.card.weightsHidden': 'Charges masquées',
+  'socialFeed.card.delete': 'Supprimer',
+  'socialFeed.card.report': 'Signaler',
+
+  // Likes & optimistic rollback (§139, §143, §223)
+  'socialFeed.like.action': 'J’aime ({count})',
+  'socialFeed.like.activeAction': 'Aimé ({count})',
+  'socialFeed.like.rollbackError':
+    'Impossible d’enregistrer votre réaction. Le compteur a été restauré.',
+
+  // Comments (§139, §143)
+  'socialFeed.comments.toggle': 'Commentaires ({count})',
+  'socialFeed.comments.empty': 'Aucun commentaire pour le moment.',
+  'socialFeed.comments.inputLabel': 'Ajouter un commentaire',
+  'socialFeed.comments.inputPlaceholder': 'Écrire un commentaire…',
+  'socialFeed.comments.submit': 'Envoyer',
+  'socialFeed.comments.emptyError':
+    'Saisissez un commentaire avant de l’envoyer.',
+  'socialFeed.comments.blockedError':
+    'Impossible de commenter : cet utilisateur est bloqué.',
+  'socialFeed.comments.submitError':
+    'Impossible d’ajouter ce commentaire pour le moment.',
+
+  // Social profile (§137, §138, §146)
+  'socialFeed.profile.title': 'Profil social',
+  'socialFeed.profile.privateBadge': 'Compte privé',
+  'socialFeed.profile.followers': 'Abonnés : {count}',
+  'socialFeed.profile.following': 'Abonnements : {count}',
+  'socialFeed.profile.workoutPosts': 'Séances partagées : {count}',
+  'socialFeed.profile.follow': 'Suivre',
+  'socialFeed.profile.unfollow': 'Ne plus suivre',
+  'socialFeed.profile.requestFollow': 'Demander à suivre',
+  'socialFeed.profile.requestPending': 'Demande envoyée',
+  'socialFeed.profile.block': 'Bloquer l’utilisateur',
+  'socialFeed.profile.blockConfirmPrompt':
+    'Bloquer cet utilisateur mettra fin aux abonnements et masquera ses contenus.',
+  'socialFeed.profile.blockConfirm': 'Confirmer le blocage',
+  'socialFeed.profile.blockCancel': 'Annuler',
+  'socialFeed.profile.unblock': 'Débloquer l’utilisateur',
+  'socialFeed.profile.blockedBanner':
+    'Cet utilisateur est bloqué. Ses publications et interactions sont masquées.',
+  'socialFeed.profile.reportUser': 'Signaler cet utilisateur',
+  'socialFeed.profile.actionError':
+    'Impossible d’effectuer cette action pour le moment.',
+
+  // Social privacy settings (§137, §140, §148, §149)
+  'socialFeed.privacy.title': 'Paramètres de confidentialité sociale',
+  'socialFeed.privacy.subtitle':
+    'Par défaut, votre journal alimentaire reste privé et tous les partages sont désactivés.',
+  'socialFeed.privacy.diaryVisibility': 'Journal alimentaire : {scope}',
+  'socialFeed.privacy.diaryScope.PRIVATE': 'Privé',
+  'socialFeed.privacy.diaryScope.FRIENDS': 'Amis',
+  'socialFeed.privacy.diaryScope.PUBLIC': 'Public',
+  'socialFeed.privacy.diaryScope.ACCESS_LINK': 'Lien d’accès',
+  'socialFeed.privacy.autoPublishWorkouts': 'Publication auto des séances',
+  'socialFeed.privacy.shareBodyWeight': 'Partager le poids corporel',
+  'socialFeed.privacy.leaderboardOptIn': 'Participer aux classements',
+  'socialFeed.privacy.comparisonOptIn': 'Autoriser les comparaisons',
+  'socialFeed.privacy.toggleOn': 'Activé',
+  'socialFeed.privacy.toggleOff': 'Désactivé',
+
+  // Follow requests (§138)
+  'socialFeed.requests.title': 'Demandes d’abonnement',
+  'socialFeed.requests.incomingTitle': 'Demandes reçues',
+  'socialFeed.requests.outgoingTitle': 'Demandes envoyées',
+  'socialFeed.requests.empty': 'Aucune demande d’abonnement en attente.',
+  'socialFeed.requests.accept': 'Accepter',
+  'socialFeed.requests.decline': 'Refuser',
+  'socialFeed.requests.cancel': 'Annuler la demande',
+  'socialFeed.requests.actionError':
+    'Impossible de traiter cette demande pour le moment.',
+
+  // Report modal (§147)
+  'socialFeed.report.title': 'Signaler un contenu',
+  'socialFeed.report.subtitle':
+    'Indiquez la raison de votre signalement. Notre équipe modère chaque signalement.',
+  'socialFeed.report.targetLabel': 'Cible : {targetType}',
+  'socialFeed.report.target.USER': 'Utilisateur',
+  'socialFeed.report.target.POST': 'Publication',
+  'socialFeed.report.target.WORKOUT_POST': 'Séance partagée',
+  'socialFeed.report.target.COMMENT': 'Commentaire',
+  'socialFeed.report.target.GROUP_POST': 'Publication de groupe',
+  'socialFeed.report.target.GROUP_COMMENT': 'Commentaire de groupe',
+  'socialFeed.report.reasonLabel': 'Motif du signalement',
+  'socialFeed.report.reason.SPAM': 'Spam ou contenu indésirable',
+  'socialFeed.report.reason.HARASSMENT': 'Harcèlement ou intimidation',
+  'socialFeed.report.reason.HATE': 'Discours haineux',
+  'socialFeed.report.reason.MISINFORMATION': 'Désinformation dangereuse',
+  'socialFeed.report.reason.SELF_HARM': 'Automutilation ou danger grave',
+  'socialFeed.report.reason.INAPPROPRIATE': 'Contenu inapproprié',
+  'socialFeed.report.reason.OTHER': 'Autre motif',
+  'socialFeed.report.detailsLabel': 'Détails supplémentaires (facultatif)',
+  'socialFeed.report.detailsPlaceholder': 'Précisez le contexte si utile…',
+  'socialFeed.report.submit': 'Envoyer le signalement',
+  'socialFeed.report.cancel': 'Fermer',
+  'socialFeed.report.submitted':
+    'Signalement enregistré. Merci de contribuer à une communauté sûre.',
+  'socialFeed.report.duplicateError':
+    'Vous avez déjà un signalement ouvert pour cet élément.',
+  'socialFeed.report.genericError':
+    'Impossible d’envoyer ce signalement pour le moment.',
+} as const;
+
+export type SocialFeedMessageKey = keyof typeof socialFeedFr;
+
+export const socialFeedEn: Record<SocialFeedMessageKey, string> = {
+  // Feed header & scopes (§139, §143)
+  'socialFeed.title': 'Social & Community Feed',
+  'socialFeed.subtitle':
+    'Share finished workouts intentionally and follow your community with privacy-first defaults.',
+  'socialFeed.scope.FOLLOWING': 'Following',
+  'socialFeed.scope.COMMUNITY': 'Community',
+  'socialFeed.scope.MINE': 'My Posts',
+  'socialFeed.empty.FOLLOWING': 'No posts in your following feed yet.',
+  'socialFeed.empty.COMMUNITY': 'No public community posts available yet.',
+  'socialFeed.empty.MINE': 'You have not published any posts yet.',
+
+  // Visibility labels (§137, §139, §143)
+  'socialFeed.visibility.label': 'Visibility',
+  'socialFeed.visibility.PRIVATE': 'Private',
+  'socialFeed.visibility.FRIENDS': 'Friends',
+  'socialFeed.visibility.PUBLIC': 'Public',
+
+  // Post composer (§143)
+  'socialFeed.composer.title': 'New Post',
+  'socialFeed.composer.bodyLabel': 'Message',
+  'socialFeed.composer.bodyPlaceholder':
+    'Share a training update or note with the community…',
+  'socialFeed.composer.submit': 'Publish',
+  'socialFeed.composer.emptyError': 'Enter a message before publishing.',
+  'socialFeed.composer.submitError': 'Unable to publish this post right now.',
+
+  // Workout share card (§139)
+  'socialFeed.workoutShare.title': 'Share Finished Workout',
+  'socialFeed.workoutShare.workoutLabel': 'Finished workout',
+  'socialFeed.workoutShare.captionLabel': 'Caption (optional)',
+  'socialFeed.workoutShare.captionPlaceholder': 'How the session felt, goals…',
+  'socialFeed.workoutShare.hideWeightsLabel': 'Hide weights and total volume',
+  'socialFeed.workoutShare.hideWeightsHint':
+    'When enabled, total volume (kg) is omitted from the shared workout post.',
+  'socialFeed.workoutShare.privacyNotice':
+    'Manual sharing only: calories, body weight, food diary, and medication are never shared.',
+  'socialFeed.workoutShare.submit': 'Share Workout',
+  'socialFeed.workoutShare.submitError':
+    'Unable to share this workout right now.',
+
+  // Feed cards & workout metrics
+  'socialFeed.card.workoutBadge': 'Workout',
+  'socialFeed.card.postBadge': 'Post',
+  'socialFeed.card.duration': '{minutes} min',
+  'socialFeed.card.sets': '{count} sets',
+  'socialFeed.card.exercises': '{count} exercises',
+  'socialFeed.card.prs': '{count} PRs',
+  'socialFeed.card.volume': '{kg} kg',
+  'socialFeed.card.weightsHidden': 'Weights hidden',
+  'socialFeed.card.delete': 'Delete',
+  'socialFeed.card.report': 'Report',
+
+  // Likes & optimistic rollback (§139, §143, §223)
+  'socialFeed.like.action': 'Like ({count})',
+  'socialFeed.like.activeAction': 'Liked ({count})',
+  'socialFeed.like.rollbackError':
+    'Could not save your reaction. Like count was restored.',
+
+  // Comments (§139, §143)
+  'socialFeed.comments.toggle': 'Comments ({count})',
+  'socialFeed.comments.empty': 'No comments yet.',
+  'socialFeed.comments.inputLabel': 'Add a comment',
+  'socialFeed.comments.inputPlaceholder': 'Write a comment…',
+  'socialFeed.comments.submit': 'Send',
+  'socialFeed.comments.emptyError': 'Enter a comment before sending.',
+  'socialFeed.comments.blockedError':
+    'Cannot comment because this user is blocked.',
+  'socialFeed.comments.submitError': 'Unable to add this comment right now.',
+
+  // Social profile (§137, §138, §146)
+  'socialFeed.profile.title': 'Social Profile',
+  'socialFeed.profile.privateBadge': 'Private account',
+  'socialFeed.profile.followers': 'Followers: {count}',
+  'socialFeed.profile.following': 'Following: {count}',
+  'socialFeed.profile.workoutPosts': 'Shared workouts: {count}',
+  'socialFeed.profile.follow': 'Follow',
+  'socialFeed.profile.unfollow': 'Unfollow',
+  'socialFeed.profile.requestFollow': 'Request Follow',
+  'socialFeed.profile.requestPending': 'Request Pending',
+  'socialFeed.profile.block': 'Block User',
+  'socialFeed.profile.blockConfirmPrompt':
+    'Blocking this user severs follows and hides all of their content.',
+  'socialFeed.profile.blockConfirm': 'Confirm Block',
+  'socialFeed.profile.blockCancel': 'Cancel',
+  'socialFeed.profile.unblock': 'Unblock User',
+  'socialFeed.profile.blockedBanner':
+    'This user is blocked. Their posts and interactions are hidden.',
+  'socialFeed.profile.reportUser': 'Report User',
+  'socialFeed.profile.actionError': 'Unable to complete this action right now.',
+
+  // Social privacy settings (§137, §140, §148, §149)
+  'socialFeed.privacy.title': 'Social Privacy Settings',
+  'socialFeed.privacy.subtitle':
+    'By default, your nutrition diary stays private and all sharing opt-ins are off.',
+  'socialFeed.privacy.diaryVisibility': 'Nutrition diary: {scope}',
+  'socialFeed.privacy.diaryScope.PRIVATE': 'Private',
+  'socialFeed.privacy.diaryScope.FRIENDS': 'Friends',
+  'socialFeed.privacy.diaryScope.PUBLIC': 'Public',
+  'socialFeed.privacy.diaryScope.ACCESS_LINK': 'Access link',
+  'socialFeed.privacy.autoPublishWorkouts': 'Auto-publish workouts',
+  'socialFeed.privacy.shareBodyWeight': 'Share body weight',
+  'socialFeed.privacy.leaderboardOptIn': 'Join leaderboards',
+  'socialFeed.privacy.comparisonOptIn': 'Allow user comparisons',
+  'socialFeed.privacy.toggleOn': 'On',
+  'socialFeed.privacy.toggleOff': 'Off',
+
+  // Follow requests (§138)
+  'socialFeed.requests.title': 'Follow Requests',
+  'socialFeed.requests.incomingTitle': 'Incoming requests',
+  'socialFeed.requests.outgoingTitle': 'Outgoing requests',
+  'socialFeed.requests.empty': 'No pending follow requests.',
+  'socialFeed.requests.accept': 'Accept',
+  'socialFeed.requests.decline': 'Decline',
+  'socialFeed.requests.cancel': 'Cancel Request',
+  'socialFeed.requests.actionError':
+    'Unable to process this request right now.',
+
+  // Report modal (§147)
+  'socialFeed.report.title': 'Report Content',
+  'socialFeed.report.subtitle':
+    'Select a reason for reporting. Reports are reviewed to keep the community safe.',
+  'socialFeed.report.targetLabel': 'Target: {targetType}',
+  'socialFeed.report.target.USER': 'User',
+  'socialFeed.report.target.POST': 'Post',
+  'socialFeed.report.target.WORKOUT_POST': 'Workout post',
+  'socialFeed.report.target.COMMENT': 'Comment',
+  'socialFeed.report.target.GROUP_POST': 'Group post',
+  'socialFeed.report.target.GROUP_COMMENT': 'Group comment',
+  'socialFeed.report.reasonLabel': 'Report reason',
+  'socialFeed.report.reason.SPAM': 'Spam or unwanted content',
+  'socialFeed.report.reason.HARASSMENT': 'Harassment or bullying',
+  'socialFeed.report.reason.HATE': 'Hate speech',
+  'socialFeed.report.reason.MISINFORMATION': 'Dangerous misinformation',
+  'socialFeed.report.reason.SELF_HARM': 'Self-harm or severe danger',
+  'socialFeed.report.reason.INAPPROPRIATE': 'Inappropriate content',
+  'socialFeed.report.reason.OTHER': 'Other reason',
+  'socialFeed.report.detailsLabel': 'Additional details (optional)',
+  'socialFeed.report.detailsPlaceholder': 'Provide helpful context…',
+  'socialFeed.report.submit': 'Submit Report',
+  'socialFeed.report.cancel': 'Close',
+  'socialFeed.report.submitted':
+    'Report submitted. Thank you for helping keep the community safe.',
+  'socialFeed.report.duplicateError':
+    'You already have an open report for this item.',
+  'socialFeed.report.genericError': 'Unable to submit this report right now.',
+};
+
+export function tSocialFeed(
+  locale: 'fr' | 'en',
+  key: SocialFeedMessageKey,
+  params?: Record<string, string | number>,
+): string {
+  const template = locale === 'fr' ? socialFeedFr[key] : socialFeedEn[key];
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (_, token: string) =>
+    params[token] !== undefined ? String(params[token]) : `{${token}}`,
+  );
+}

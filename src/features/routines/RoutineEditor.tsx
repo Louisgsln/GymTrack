@@ -131,6 +131,7 @@ export function RoutineEditor({
       ))}
       <Button
         title={t('addExercise')}
+        disabled={pending}
         secondary
         onPress={() => setPicker((v) => !v)}
       />
@@ -140,7 +141,9 @@ export function RoutineEditor({
           training={training}
           run={run}
           pending={pending}
-          onAdd={(exerciseId) => routines.addExercise(id, exerciseId)}
+          onAddMany={(ids, requestId) =>
+            routines.addExercises(id, ids, requestId)
+          }
         />
       )}
       <Button title={t('close')} disabled={blocked} onPress={onClose} />

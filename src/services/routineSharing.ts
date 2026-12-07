@@ -60,7 +60,7 @@ export class RoutineSharingService {
         if (!exerciseId) {
           const exercise = await this.repo.save(
             'exercises',
-            { ...this.repo.base(), ...entry.definition },
+            { ...this.repo.base(), ...entry.definition, source: 'IMPORTED' },
             tx,
           );
           exerciseId = exercise.id;

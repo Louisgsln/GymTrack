@@ -1,0 +1,488 @@
+import { z } from 'zod';
+import {
+  authSessionSchema,
+  type AuthProviderKind,
+  type AuthSession,
+} from '../types/authSync';
+import { DomainError } from '../utils/errors';
+
+export type OAuthProviderKind = Exclude<AuthProviderKind, 'EMAIL'>;
+
+export interface AuthTransport {
+  isConfigured(): boolean;
+  signUpWithEmail(email: string, password: string): Promise<AuthSession>;
+  signInWithEmail(email: string, password: string): Promise<AuthSession>;
+  requestPasswordReset(email: string): Promise<void>;
+  signInWithOAuth(
+    provider: OAuthProviderKind,
+    idToken?: string,
+  ): Promise<AuthSession>;
+  refreshSession(refreshToken: string): Promise<AuthSession>;
+  signOut(accessToken: string): Promise<void>;
+}
+
+export interface SecureSessionStore {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+  deleteItem(key: string): Promise<void>;
+}
+
+export interface SupabaseAuthTransportConfig {
+  url?: string;
+  anonKey?: string;
+  fetchFn?: typeof fetch;
+  now?: () => number;
+}
+
+/** In-memory SecureSessionStore suitable for tests and non-native fallback. */
+export function createMemorySessionStore(
+  initial: Record<string, string> = {},
+): SecureSessionStore {
+  const map = new Map<string, string>(Object.entries(initial));
+  return {
+    async getItem(key: string) {
+      return map.get(key) ?? null;
+    },
+    async setItem(key: string, value: string) {
+      map.set(key, value);
+    },
+    async deleteItem(key: string) {
+      map.delete(key);
+    },
+  };
+}
+
+interface ExpoSecureStoreModule {
+  isAvailableAsync?: () => Promise<boolean>;
+  getItemAsync: (key: string) => Promise<string | null>;
+  setItemAsync: (key: string, value: string) => Promise<void>;
+  deleteItemAsync: (key: string) => Promise<void>;
+}
+
+/**
+ * Default SecureSessionStore backed by `expo-secure-store` on native platforms,
+ * with a safe in-memory fallback when running outside Expo native runtimes.
+ */
+export function createExpoSecureSessionStore(
+  fallback: SecureSessionStore = createMemorySessionStore(),
+): SecureSessionStore {
+  let resolvedStore: SecureSessionStore | null = null;
+  let resolving: Promise<SecureSessionStore> | null = null;
+
+  const getStore = async (): Promise<SecureSessionStore> => {
+    if (resolvedStore) return resolvedStore;
+    if (!resolving) {
+      resolving = (async () => {
+        try {
+          const mod =
+            (await import('expo-secure-store')) as unknown as ExpoSecureStoreModule;
+          const available =
+            typeof mod.isAvailableAsync === 'function'
+              ? await mod.isAvailableAsync()
+              : typeof mod.getItemAsync === 'function' &&
+                typeof mod.setItemAsync === 'function' &&
+                typeof mod.deleteItemAsync === 'function';
+          if (available) {
+            resolvedStore = {
+              getItem: (key) => mod.getItemAsync(key),
+              setItem: (key, value) => mod.setItemAsync(key, value),
+              deleteItem: (key) => mod.deleteItemAsync(key),
+            };
+            return resolvedStore;
+          }
+        } catch {
+          // Non-native runtime (e.g. Node tests or web without secure storage)
+        }
+        resolvedStore = fallback;
+        return resolvedStore;
+      })();
+    }
+    return resolving;
+  };
+
+  return {
+    async getItem(key: string) {
+      return (await getStore()).getItem(key);
+    },
+    async setItem(key: string, value: string) {
+      await (await getStore()).setItem(key, value);
+    },
+    async deleteItem(key: string) {
+      await (await getStore()).deleteItem(key);
+    },
+  };
+}
+
+interface GoTrueUserPayload {
+  id?: unknown;
+  email?: unknown;
+  email_confirmed_at?: unknown;
+  confirmed_at?: unknown;
+  app_metadata?: { provider?: unknown } | null;
+}
+
+interface GoTrueSessionPayload {
+  access_token?: unknown;
+  refresh_token?: unknown;
+  expires_at?: unknown;
+  expires_in?: unknown;
+  user?: GoTrueUserPayload | null;
+  session?: GoTrueSessionPayload | null;
+}
+
+interface GoTrueErrorPayload {
+  error?: unknown;
+  error_code?: unknown;
+  code?: unknown;
+  msg?: unknown;
+  message?: unknown;
+  error_description?: unknown;
+}
+
+function normalizeUrl(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return null;
+  const parsed = z.url().safeParse(trimmed);
+  return parsed.success ? trimmed : null;
+}
+
+function extractErrorSignal(body: GoTrueErrorPayload | null): string {
+  if (!body) return '';
+  const fields = [
+    body.error_code,
+    body.code,
+    body.error,
+    body.msg,
+    body.message,
+    body.error_description,
+  ];
+  return fields
+    .filter((value): value is string => typeof value === 'string')
+    .join(' ')
+    .toLowerCase();
+}
+
+function mapGoTrueError(
+  status: number,
+  body: GoTrueErrorPayload | null,
+  context: 'signup' | 'signin' | 'oauth' | 'refresh' | 'signout' | 'recover',
+): DomainError {
+  const signal = extractErrorSignal(body);
+
+  if (
+    signal.includes('user_already_exists') ||
+    signal.includes('email_exists') ||
+    signal.includes('already registered') ||
+    signal.includes('already been registered')
+  ) {
+    return new DomainError('AUTH_EMAIL_IN_USE');
+  }
+
+  if (
+    signal.includes('weak_password') ||
+    signal.includes('password should be at least')
+  ) {
+    return new DomainError('AUTH_WEAK_PASSWORD');
+  }
+
+  if (
+    signal.includes('provider_disabled') ||
+    signal.includes('unsupported_provider') ||
+    signal.includes('unsupported provider')
+  ) {
+    return new DomainError('AUTH_PROVIDER_UNSUPPORTED');
+  }
+
+  if (
+    context === 'refresh' ||
+    context === 'signout' ||
+    signal.includes('refresh_token_not_found') ||
+    signal.includes('session_not_found') ||
+    signal.includes('bad_jwt') ||
+    signal.includes('jwt expired') ||
+    signal.includes('token is expired') ||
+    signal.includes('session_expired')
+  ) {
+    if (status === 400 || status === 401 || status === 403 || status === 422) {
+      return new DomainError('AUTH_SESSION_EXPIRED');
+    }
+  }
+
+  if (
+    signal.includes('invalid_credentials') ||
+    signal.includes('invalid login credentials') ||
+    signal.includes('invalid_grant') ||
+    signal.includes('email_not_confirmed') ||
+    signal.includes('invalid email or password')
+  ) {
+    return new DomainError('AUTH_INVALID_CREDENTIALS');
+  }
+
+  if (status === 422 && context === 'signup') {
+    return new DomainError('AUTH_EMAIL_IN_USE');
+  }
+
+  if (status === 400 || status === 401 || status === 403) {
+    if (context === 'signin' || context === 'oauth' || context === 'signup') {
+      return new DomainError('AUTH_INVALID_CREDENTIALS');
+    }
+    if (context === 'recover') {
+      return new DomainError('AUTH_INVALID_CREDENTIALS');
+    }
+    return new DomainError('AUTH_SESSION_EXPIRED');
+  }
+
+  return new DomainError('AUTH_UNAVAILABLE');
+}
+
+function inferProvider(
+  explicitProvider: AuthProviderKind | undefined,
+  user: GoTrueUserPayload | null | undefined,
+): AuthProviderKind {
+  if (explicitProvider) return explicitProvider;
+  const raw =
+    typeof user?.app_metadata?.provider === 'string'
+      ? user.app_metadata.provider.toUpperCase()
+      : 'EMAIL';
+  if (raw === 'APPLE' || raw === 'GOOGLE') return raw;
+  return 'EMAIL';
+}
+
+function parseGoTrueSession(
+  raw: GoTrueSessionPayload,
+  nowMs: number,
+  options: { provider?: AuthProviderKind; fallbackEmail?: string } = {},
+): AuthSession {
+  const container =
+    raw.session && typeof raw.session === 'object' ? raw.session : raw;
+  const user = container.user ?? raw.user;
+  const accessToken =
+    typeof container.access_token === 'string' ? container.access_token : '';
+  const accountId = typeof user?.id === 'string' ? user.id : '';
+  if (!accessToken || !accountId) {
+    throw new DomainError('AUTH_UNAVAILABLE');
+  }
+
+  let expiresAtIso: string;
+  if (
+    typeof container.expires_at === 'number' &&
+    Number.isFinite(container.expires_at)
+  ) {
+    expiresAtIso = new Date(container.expires_at * 1000).toISOString();
+  } else if (
+    typeof container.expires_in === 'number' &&
+    Number.isFinite(container.expires_in) &&
+    container.expires_in > 0
+  ) {
+    expiresAtIso = new Date(nowMs + container.expires_in * 1000).toISOString();
+  } else {
+    expiresAtIso = new Date(nowMs + 3600 * 1000).toISOString();
+  }
+
+  const refreshToken =
+    typeof container.refresh_token === 'string' &&
+    container.refresh_token.length > 0
+      ? container.refresh_token
+      : null;
+
+  const email =
+    typeof user?.email === 'string' && user.email.trim().length > 0
+      ? user.email.trim()
+      : (options.fallbackEmail ?? null);
+
+  const emailVerified = Boolean(user?.email_confirmed_at ?? user?.confirmed_at);
+
+  try {
+    return authSessionSchema.parse({
+      accountId,
+      email,
+      provider: inferProvider(options.provider, user),
+      accessToken,
+      refreshToken,
+      expiresAt: expiresAtIso,
+      emailVerified,
+    });
+  } catch {
+    throw new DomainError('AUTH_UNAVAILABLE');
+  }
+}
+
+/**
+ * Supabase GoTrue REST transport.
+ * Explicitly rejects with `DomainError('CONFIG_REQUIRED')` when URL or anon key
+ * is absent — never fakes authentication.
+ */
+export function createSupabaseAuthTransport(
+  config?: SupabaseAuthTransportConfig,
+): AuthTransport {
+  const rawUrl =
+    config && 'url' in config
+      ? config.url
+      : process.env.EXPO_PUBLIC_SUPABASE_URL;
+  const rawAnonKey =
+    config && 'anonKey' in config
+      ? config.anonKey
+      : process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+
+  const baseUrl = normalizeUrl(rawUrl);
+  const anonKey =
+    typeof rawAnonKey === 'string' && rawAnonKey.trim().length > 0
+      ? rawAnonKey.trim()
+      : null;
+  const fetchImpl = config?.fetchFn ?? globalThis.fetch;
+  const now = config?.now ?? Date.now;
+
+  const isConfigured = (): boolean => Boolean(baseUrl && anonKey);
+
+  const requireConfig = (): { url: string; key: string } => {
+    if (!baseUrl || !anonKey) {
+      throw new DomainError('CONFIG_REQUIRED');
+    }
+    return { url: baseUrl, key: anonKey };
+  };
+
+  const request = async <T>(
+    path: string,
+    body: Record<string, unknown> | null,
+    context: 'signup' | 'signin' | 'oauth' | 'refresh' | 'signout' | 'recover',
+    bearerToken?: string,
+  ): Promise<T | null> => {
+    const { url, key } = requireConfig();
+    if (typeof fetchImpl !== 'function') {
+      throw new DomainError('AUTH_UNAVAILABLE');
+    }
+
+    let response: Response;
+    try {
+      response = await fetchImpl(`${url}${path}`, {
+        method: 'POST',
+        headers: {
+          apikey: key,
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${bearerToken ?? key}`,
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      throw new DomainError('AUTH_UNAVAILABLE');
+    }
+
+    const text = await response.text().catch(() => '');
+    let parsed: unknown = null;
+    if (text.length > 0) {
+      try {
+        parsed = JSON.parse(text) as unknown;
+      } catch {
+        parsed = null;
+      }
+    }
+
+    if (!response.ok) {
+      throw mapGoTrueError(
+        response.status,
+        parsed && typeof parsed === 'object'
+          ? (parsed as GoTrueErrorPayload)
+          : null,
+        context,
+      );
+    }
+
+    return (parsed as T | null) ?? null;
+  };
+
+  return {
+    isConfigured,
+
+    async signUpWithEmail(
+      email: string,
+      password: string,
+    ): Promise<AuthSession> {
+      const data = await request<GoTrueSessionPayload>(
+        '/auth/v1/signup',
+        { email, password },
+        'signup',
+      );
+      if (!data) throw new DomainError('AUTH_UNAVAILABLE');
+      return parseGoTrueSession(data, now(), {
+        provider: 'EMAIL',
+        fallbackEmail: email,
+      });
+    },
+
+    async signInWithEmail(
+      email: string,
+      password: string,
+    ): Promise<AuthSession> {
+      const data = await request<GoTrueSessionPayload>(
+        '/auth/v1/token?grant_type=password',
+        { email, password },
+        'signin',
+      );
+      if (!data) throw new DomainError('AUTH_UNAVAILABLE');
+      return parseGoTrueSession(data, now(), {
+        provider: 'EMAIL',
+        fallbackEmail: email,
+      });
+    },
+
+    async requestPasswordReset(email: string): Promise<void> {
+      await request<Record<string, unknown>>(
+        '/auth/v1/recover',
+        { email },
+        'recover',
+      );
+    },
+
+    async signInWithOAuth(
+      provider: OAuthProviderKind,
+      idToken?: string,
+    ): Promise<AuthSession> {
+      requireConfig();
+      if (provider !== 'APPLE' && provider !== 'GOOGLE') {
+        throw new DomainError('AUTH_PROVIDER_UNSUPPORTED');
+      }
+      const trimmedToken = idToken?.trim() ?? '';
+      if (!trimmedToken) {
+        throw new DomainError('CONFIG_REQUIRED');
+      }
+      const data = await request<GoTrueSessionPayload>(
+        '/auth/v1/token?grant_type=id_token',
+        {
+          provider: provider.toLowerCase(),
+          id_token: trimmedToken,
+        },
+        'oauth',
+      );
+      if (!data) throw new DomainError('AUTH_UNAVAILABLE');
+      return parseGoTrueSession(data, now(), { provider });
+    },
+
+    async refreshSession(refreshToken: string): Promise<AuthSession> {
+      requireConfig();
+      const trimmed = refreshToken.trim();
+      if (!trimmed) {
+        throw new DomainError('AUTH_SESSION_EXPIRED');
+      }
+      const data = await request<GoTrueSessionPayload>(
+        '/auth/v1/token?grant_type=refresh_token',
+        { refresh_token: trimmed },
+        'refresh',
+      );
+      if (!data) throw new DomainError('AUTH_SESSION_EXPIRED');
+      return parseGoTrueSession(data, now());
+    },
+
+    async signOut(accessToken: string): Promise<void> {
+      requireConfig();
+      const trimmed = accessToken.trim();
+      if (!trimmed) return;
+      await request<Record<string, unknown>>(
+        '/auth/v1/logout',
+        null,
+        'signout',
+        trimmed,
+      );
+    },
+  };
+}

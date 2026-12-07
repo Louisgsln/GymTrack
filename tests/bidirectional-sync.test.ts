@@ -1,0 +1,933 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { observeDatabase } from '../src/database/observed';
+import {
+  diffConflictPayloads,
+  getSyncConflict,
+  listOpenSyncConflicts,
+  resolveSyncConflict,
+} from '../src/sync/conflicts';
+import {
+  compactSyncedOperations,
+  deriveSyncDisplayStatus,
+  getSyncStatusSummary,
+  syncBidirectional,
+} from '../src/sync/coordinator';
+import type { SyncOperation } from '../src/sync/engine';
+import {
+  getSyncCursor,
+  listSyncCursors,
+  pullRemoteChanges,
+  resetSyncCursors,
+  type BidirectionalSyncTransport,
+  type PushOperationResult,
+} from '../src/sync/pull';
+import type { RemoteEntityRow } from '../src/types/authSync';
+import type { EntityType } from '../src/types/entities';
+import { DomainError } from '../src/utils/errors';
+import {
+  setup,
+  startWithSet,
+  userFoodInput,
+  userProfileInput,
+  waterLogInput,
+} from './helpers/database';
+
+/**
+ * In-memory multi-device reference sync server matching PostgreSQL's
+ * apply_local_operation + pull_owner_changes + get_remote_entity contracts:
+ * - Optimistic concurrency check on base_revision
+ * - Idempotent operation_id receipt deduplication
+ * - Deterministic keyset pagination ordered by (updatedAt ASC, id ASC)
+ */
+class ReferenceSyncServer implements BidirectionalSyncTransport {
+  private readonly tables = new Map<EntityType, Map<string, RemoteEntityRow>>();
+  private readonly receipts = new Map<
+    string,
+    {
+      ownerId: string;
+      entityType: EntityType;
+      entityId: string;
+      baseRevision: number;
+      payload: string;
+    }
+  >();
+  private tick = 0;
+  public permanentErrorIds = new Set<string>();
+
+  private nextServerTimestamp(): string {
+    this.tick += 1;
+    const baseMs = Date.parse('2026-09-05T12:00:00.000Z');
+    return new Date(baseMs + this.tick * 1000).toISOString();
+  }
+
+  private table(entityType: EntityType): Map<string, RemoteEntityRow> {
+    let map = this.tables.get(entityType);
+    if (!map) {
+      map = new Map<string, RemoteEntityRow>();
+      this.tables.set(entityType, map);
+    }
+    return map;
+  }
+
+  async applyOperation(operation: SyncOperation): Promise<PushOperationResult> {
+    if (this.permanentErrorIds.has(operation.operation_id)) {
+      return 'PERMANENT_ERROR';
+    }
+
+    const existingReceipt = this.receipts.get(operation.operation_id);
+    if (existingReceipt) {
+      if (
+        existingReceipt.ownerId === operation.owner_id &&
+        existingReceipt.entityType === operation.entity_type &&
+        existingReceipt.entityId === operation.entity_id &&
+        existingReceipt.baseRevision === operation.base_revision &&
+        existingReceipt.payload === operation.payload
+      ) {
+        return 'DUPLICATE';
+      }
+      return 'PERMANENT_ERROR';
+    }
+
+    const parsed = JSON.parse(operation.payload) as Record<string, unknown>;
+    if (
+      parsed.id !== operation.entity_id ||
+      parsed.ownerId !== operation.owner_id ||
+      parsed.revision !== operation.base_revision + 1
+    ) {
+      return 'PERMANENT_ERROR';
+    }
+
+    const store = this.table(operation.entity_type);
+    const current = store.get(operation.entity_id);
+    if (current && current.ownerId !== operation.owner_id) {
+      return 'PERMANENT_ERROR';
+    }
+    const currentRevision = current?.revision ?? 0;
+    if (currentRevision !== operation.base_revision) {
+      return 'CONFLICT';
+    }
+
+    const row: RemoteEntityRow = {
+      id: operation.entity_id,
+      ownerId: operation.owner_id,
+      revision: operation.base_revision + 1,
+      payload: structuredClone(parsed),
+      updatedAt: this.nextServerTimestamp(),
+    };
+    store.set(operation.entity_id, row);
+    this.receipts.set(operation.operation_id, {
+      ownerId: operation.owner_id,
+      entityType: operation.entity_type,
+      entityId: operation.entity_id,
+      baseRevision: operation.base_revision,
+      payload: operation.payload,
+    });
+    return 'APPLIED';
+  }
+
+  async pullOwnerChanges(params: {
+    ownerId: string;
+    entityType: EntityType;
+    sinceUpdatedAt: string | null;
+    sinceId: string | null;
+    limit: number;
+  }): Promise<{ rows: RemoteEntityRow[]; hasMore: boolean }> {
+    const store = this.table(params.entityType);
+    const ownerRows = [...store.values()]
+      .filter((r) => r.ownerId === params.ownerId)
+      .sort((a, b) => {
+        if (a.updatedAt !== b.updatedAt) {
+          return a.updatedAt < b.updatedAt ? -1 : 1;
+        }
+        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+      });
+
+    const filtered = ownerRows.filter((row) => {
+      if (!params.sinceUpdatedAt || !params.sinceId) return true;
+      if (row.updatedAt > params.sinceUpdatedAt) return true;
+      if (row.updatedAt === params.sinceUpdatedAt && row.id > params.sinceId) {
+        return true;
+      }
+      return false;
+    });
+
+    const page = filtered.slice(0, params.limit).map((row) => ({
+      ...row,
+      payload: structuredClone(row.payload),
+    }));
+    return {
+      rows: page,
+      hasMore: filtered.length > params.limit,
+    };
+  }
+
+  async getRemoteEntity(params: {
+    ownerId: string;
+    entityType: EntityType;
+    entityId: string;
+  }): Promise<RemoteEntityRow | null> {
+    const row = this.table(params.entityType).get(params.entityId);
+    if (!row || row.ownerId !== params.ownerId) return null;
+    return {
+      ...row,
+      payload: structuredClone(row.payload),
+    };
+  }
+}
+
+describe('Bidirectional Sync Engine (§163–§165)', () => {
+  it('pushes multi-entity graph from Device A and pulls in FK-safe order into Device B with 0 new outbox ops', async () => {
+    const ownerId = randomUUID();
+    const server = new ReferenceSyncServer();
+    const deviceA = await setup(':memory:', ownerId);
+    const deviceB = await setup(':memory:', ownerId);
+    try {
+      // Create workout + exercise + workout_exercise + workout_set
+      const { exercise, workout, item, set } = await startWithSet(deviceA);
+
+      // Create custom food, diary entry, water log, and user profile
+      const customFood = await deviceA.repo.db.transaction((tx) =>
+        deviceA.repo.save('user_foods', userFoodInput(deviceA.repo), tx),
+      );
+      const diaryEntry = await deviceA.nutrition.quickAdd({
+        name: 'Post-workout shake',
+        diaryDate: '2026-09-05',
+        meal: 'Lunch',
+        nutrients: {
+          energy_kcal: { value: 320, unit: 'kcal' },
+          protein: { value: 40, unit: 'g' },
+          carbohydrates: { value: 25, unit: 'g' },
+          fat: { value: 6, unit: 'g' },
+        },
+      });
+      const waterLog = await deviceA.repo.db.transaction((tx) =>
+        deviceA.repo.save(
+          'water_logs',
+          waterLogInput(deviceA.repo, { amountMl: 500 }),
+          tx,
+        ),
+      );
+      const profile = await deviceA.repo.db.transaction((tx) =>
+        deviceA.repo.save(
+          'user_profiles',
+          userProfileInput(deviceA.repo, {
+            displayName: 'Sam Lifter',
+            onboardingCompleted: true,
+            onboardingStep: 6,
+          }),
+          tx,
+        ),
+      );
+
+      // Device A pushes everything to server
+      const pushSummary = await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+      expect(pushSummary.pushedApplied).toBe(8);
+      expect(pushSummary.pushedConflicts).toBe(0);
+      expect(pushSummary.pushedPermanentErrors).toBe(0);
+      expect(pushSummary.pendingCount).toBe(0);
+      expect(pushSummary.unresolvedConflictCount).toBe(0);
+
+      // Device B pulls through observeDatabase with small pageSize=1 to exercise pagination
+      const observedB = observeDatabase(deviceB.db);
+      let observerCalls = 0;
+      observedB.subscribe(() => {
+        observerCalls++;
+      });
+      const appliedBatches: {
+        entityType: EntityType;
+        entityIds: string[];
+      }[] = [];
+
+      const pullSummary = await syncBidirectional(
+        observedB.db,
+        ownerId,
+        server,
+        {
+          now: () => deviceB.clock.value,
+          pageSize: 1,
+          onApplied: (batch) => {
+            appliedBatches.push(batch);
+          },
+        },
+      );
+
+      expect(pullSummary.pushedApplied).toBe(0);
+      expect(pullSummary.pull.entityTypesPulled).toBe(64);
+      expect(pullSummary.pull.rowsFetched).toBe(8);
+      expect(pullSummary.pull.rowsApplied).toBe(8);
+      expect(pullSummary.pull.conflictsDetected).toBe(0);
+      expect(observerCalls).toBeGreaterThanOrEqual(8);
+      expect(appliedBatches.map((b) => b.entityType)).toEqual([
+        'user_profiles',
+        'exercises',
+        'workouts',
+        'workout_exercises',
+        'workout_sets',
+        'user_foods',
+        'food_diary_entries',
+        'water_logs',
+      ]);
+
+      // Verify exact entity parity in Device B
+      expect(await deviceB.repo.get('user_profiles', profile.id)).toEqual(
+        profile,
+      );
+      expect(await deviceB.repo.get('exercises', exercise.id)).toEqual(
+        exercise,
+      );
+      expect(await deviceB.repo.get('workouts', workout.id)).toEqual(workout);
+      expect(await deviceB.repo.get('workout_exercises', item.id)).toEqual(
+        item,
+      );
+      expect(await deviceB.repo.get('workout_sets', set.id)).toEqual(set);
+      expect(await deviceB.repo.get('user_foods', customFood.id)).toEqual(
+        customFood,
+      );
+      expect(
+        await deviceB.repo.get('food_diary_entries', diaryEntry.id),
+      ).toEqual(diaryEntry);
+      expect(await deviceB.repo.get('water_logs', waterLog.id)).toEqual(
+        waterLog,
+      );
+
+      // CRITICAL: Pulling remote entities MUST NOT insert any new outbox ops in Device B
+      const bQueue = await deviceB.db.all('SELECT * FROM sync_queue');
+      expect(bQueue).toHaveLength(0);
+
+      // Re-pulling with persisted cursors fetches 0 rows
+      const secondPull = await pullRemoteChanges(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+      expect(secondPull.rowsFetched).toBe(0);
+      expect(secondPull.rowsApplied).toBe(0);
+    } finally {
+      deviceA.close();
+      deviceB.close();
+    }
+  });
+
+  it('captures offline edit conflicts in sync_conflicts without silently overwriting local state', async () => {
+    const ownerId = randomUUID();
+    const server = new ReferenceSyncServer();
+    const deviceA = await setup(':memory:', ownerId);
+    const deviceB = await setup(':memory:', ownerId);
+    try {
+      // Seed v1 on Device A, sync to server and Device B
+      const workout = await deviceA.training.start('Baseline Workout');
+      await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+      await syncBidirectional(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+
+      // Both devices edit the same workout offline
+      deviceA.clock.value = '2026-09-05T12:05:00.000Z';
+      await deviceA.training.editWorkout(workout.id, {
+        title: 'Device A Title',
+        notes: 'Notes from A',
+      });
+
+      deviceB.clock.value = '2026-09-05T12:06:00.000Z';
+      await deviceB.training.editWorkout(workout.id, {
+        title: 'Device B Local Title',
+        notes: 'Notes from B',
+      });
+
+      // Device A pushes v2 first
+      const resA = await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+      expect(resA.pushedApplied).toBe(1);
+
+      // Device B syncs: push gets CONFLICT, pull sees dirty local op -> ZERO silent overwrite
+      const resB = await syncBidirectional(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+      expect(resB.pushedConflicts).toBe(1);
+      expect(resB.unresolvedConflictCount).toBe(1);
+
+      // Device B's local entity MUST remain untouched!
+      const localWorkoutB = await deviceB.repo.get('workouts', workout.id);
+      expect(localWorkoutB.title).toBe('Device B Local Title');
+      expect(localWorkoutB.notes).toBe('Notes from B');
+      expect(localWorkoutB.revision).toBe(2);
+
+      // Explicit conflict record captured with both localPayload and remotePayload
+      const conflicts = await listOpenSyncConflicts(deviceB.db, ownerId);
+      expect(conflicts).toHaveLength(1);
+      const conflict = conflicts[0]!;
+      expect(conflict).toMatchObject({
+        ownerId,
+        entityType: 'workouts',
+        entityId: workout.id,
+        localRevision: 2,
+        remoteRevision: 2,
+        resolvedAt: null,
+        resolution: null,
+      });
+      expect(conflict.localPayload.title).toBe('Device B Local Title');
+      expect(conflict.remotePayload?.title).toBe('Device A Title');
+
+      const diffs = diffConflictPayloads(
+        conflict.localPayload,
+        conflict.remotePayload,
+      );
+      expect(diffs.map((d) => d.field)).toEqual(['notes', 'title']);
+
+      // Status summary reflects CONFLICT honestly
+      const status = await getSyncStatusSummary(deviceB.db, ownerId);
+      expect(status.conflict).toBe(1);
+      expect(status.openConflicts).toBe(1);
+      expect(
+        deriveSyncDisplayStatus({
+          summary: status,
+          isConfigured: true,
+          isOnline: true,
+        }),
+      ).toBe('CONFLICT');
+    } finally {
+      deviceA.close();
+      deviceB.close();
+    }
+  });
+
+  it('prevents silent overwrite during pull-only when local entity has a PENDING op', async () => {
+    const ownerId = randomUUID();
+    const server = new ReferenceSyncServer();
+    const deviceA = await setup(':memory:', ownerId);
+    const deviceB = await setup(':memory:', ownerId);
+    try {
+      const profile = await deviceA.repo.db.transaction((tx) =>
+        deviceA.repo.save(
+          'user_profiles',
+          userProfileInput(deviceA.repo, { displayName: 'Initial Name' }),
+          tx,
+        ),
+      );
+      await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+      await syncBidirectional(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+
+      // Device A edits and pushes v2
+      deviceA.clock.value = '2026-09-05T12:10:00.000Z';
+      const profA = await deviceA.repo.get('user_profiles', profile.id);
+      await deviceA.repo.db.transaction((tx) =>
+        deviceA.repo.save(
+          'user_profiles',
+          { ...profA, displayName: 'Remote Name' },
+          tx,
+        ),
+      );
+      await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+
+      // Device B edits offline (op is PENDING, not pushed yet)
+      deviceB.clock.value = '2026-09-05T12:11:00.000Z';
+      const profB = await deviceB.repo.get('user_profiles', profile.id);
+      await deviceB.repo.db.transaction((tx) =>
+        deviceB.repo.save(
+          'user_profiles',
+          { ...profB, displayName: 'Local Unpushed Name' },
+          tx,
+        ),
+      );
+
+      // Run pullRemoteChanges directly on Device B
+      const pull = await pullRemoteChanges(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+      expect(pull.conflictsDetected).toBe(1);
+      expect(pull.rowsApplied).toBe(0);
+
+      // Local edit preserved; conflict explicitly recorded
+      expect(
+        (await deviceB.repo.get('user_profiles', profile.id)).displayName,
+      ).toBe('Local Unpushed Name');
+      const open = await listOpenSyncConflicts(deviceB.db, ownerId);
+      expect(open).toHaveLength(1);
+      expect(open[0]!.localPayload.displayName).toBe('Local Unpushed Name');
+      expect(open[0]!.remotePayload?.displayName).toBe('Remote Name');
+    } finally {
+      deviceA.close();
+      deviceB.close();
+    }
+  });
+
+  it('converges both devices after all 3 explicit conflict resolutions (KEEP_LOCAL, KEEP_REMOTE, MERGED)', async () => {
+    const ownerId = randomUUID();
+    const server = new ReferenceSyncServer();
+    const deviceA = await setup(':memory:', ownerId);
+    const deviceB = await setup(':memory:', ownerId);
+    try {
+      // Seed 3 independent entities (1 per resolution mode)
+      const foodLocal = await deviceA.repo.db.transaction((tx) =>
+        deviceA.repo.save(
+          'user_foods',
+          userFoodInput(deviceA.repo, { name: 'Oats v1' }),
+          tx,
+        ),
+      );
+      const foodRemote = await deviceA.repo.db.transaction((tx) =>
+        deviceA.repo.save(
+          'user_foods',
+          userFoodInput(deviceA.repo, { name: 'Rice v1' }),
+          tx,
+        ),
+      );
+      const workoutMerged = await deviceA.training.start('Push Day v1');
+
+      await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+      await syncBidirectional(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+
+      // --- 1) KEEP_LOCAL ---
+      deviceA.clock.value = '2026-09-05T13:00:00.000Z';
+      const a1 = await deviceA.repo.get('user_foods', foodLocal.id);
+      await deviceA.repo.db.transaction((tx) =>
+        deviceA.repo.save('user_foods', { ...a1, name: 'Oats Remote A' }, tx),
+      );
+      await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+
+      deviceB.clock.value = '2026-09-05T13:01:00.000Z';
+      const b1 = await deviceB.repo.get('user_foods', foodLocal.id);
+      await deviceB.repo.db.transaction((tx) =>
+        deviceB.repo.save('user_foods', { ...b1, name: 'Oats Local B' }, tx),
+      );
+      await syncBidirectional(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+
+      const openC1 = await listOpenSyncConflicts(deviceB.db, ownerId);
+      expect(openC1).toHaveLength(1);
+      const c1 = openC1[0]!;
+      const resolvedLocal = await resolveSyncConflict(deviceB.db, ownerId, {
+        operationId: c1.operationId,
+        resolution: 'KEEP_LOCAL',
+        now: '2026-09-05T13:02:00.000Z',
+      });
+      expect(resolvedLocal.nextRevision).toBe(3);
+      expect(resolvedLocal.conflict.resolution).toBe('KEEP_LOCAL');
+
+      // Double resolution throws SYNC_CONFLICT_ALREADY_RESOLVED
+      await expect(
+        resolveSyncConflict(deviceB.db, ownerId, {
+          operationId: c1.operationId,
+          resolution: 'KEEP_LOCAL',
+        }),
+      ).rejects.toThrow(new DomainError('SYNC_CONFLICT_ALREADY_RESOLVED'));
+
+      // Missing conflict throws SYNC_CONFLICT_NOT_FOUND
+      await expect(
+        resolveSyncConflict(deviceB.db, ownerId, {
+          operationId: randomUUID(),
+          resolution: 'KEEP_LOCAL',
+        }),
+      ).rejects.toThrow(new DomainError('SYNC_CONFLICT_NOT_FOUND'));
+
+      // Push B v3 and pull into A -> exact convergence
+      deviceB.clock.value = '2026-09-05T13:03:00.000Z';
+      await syncBidirectional(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+      await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+      expect(await deviceA.repo.get('user_foods', foodLocal.id)).toEqual(
+        await deviceB.repo.get('user_foods', foodLocal.id),
+      );
+      expect((await deviceA.repo.get('user_foods', foodLocal.id)).name).toBe(
+        'Oats Local B',
+      );
+      expect(
+        (await deviceA.repo.get('user_foods', foodLocal.id)).revision,
+      ).toBe(3);
+
+      // --- 2) KEEP_REMOTE ---
+      deviceA.clock.value = '2026-09-05T13:10:00.000Z';
+      const a2 = await deviceA.repo.get('user_foods', foodRemote.id);
+      await deviceA.repo.db.transaction((tx) =>
+        deviceA.repo.save('user_foods', { ...a2, name: 'Jasmine Rice A' }, tx),
+      );
+      await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+
+      deviceB.clock.value = '2026-09-05T13:11:00.000Z';
+      const b2 = await deviceB.repo.get('user_foods', foodRemote.id);
+      await deviceB.repo.db.transaction((tx) =>
+        deviceB.repo.save('user_foods', { ...b2, name: 'Basmati Rice B' }, tx),
+      );
+      await syncBidirectional(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+
+      const openC2 = await listOpenSyncConflicts(deviceB.db, ownerId);
+      expect(openC2).toHaveLength(1);
+      const c2 = openC2[0]!;
+      const resolvedRemote = await resolveSyncConflict(deviceB.db, ownerId, {
+        operationId: c2.operationId,
+        resolution: 'KEEP_REMOTE',
+        now: '2026-09-05T13:12:00.000Z',
+      });
+      expect(resolvedRemote.nextRevision).toBe(2);
+      expect(resolvedRemote.conflict.resolution).toBe('KEEP_REMOTE');
+
+      const syncAfterRemote = await syncBidirectional(
+        deviceB.db,
+        ownerId,
+        server,
+        { now: () => deviceB.clock.value },
+      );
+      expect(syncAfterRemote.pushedApplied).toBe(0);
+      expect(syncAfterRemote.unresolvedConflictCount).toBe(0);
+      expect(await deviceB.repo.get('user_foods', foodRemote.id)).toEqual(
+        await deviceA.repo.get('user_foods', foodRemote.id),
+      );
+      expect((await deviceB.repo.get('user_foods', foodRemote.id)).name).toBe(
+        'Jasmine Rice A',
+      );
+
+      // --- 3) MERGED ---
+      deviceA.clock.value = '2026-09-05T13:20:00.000Z';
+      await deviceA.training.editWorkout(workoutMerged.id, {
+        title: 'Upper Body Push',
+      });
+      await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+
+      deviceB.clock.value = '2026-09-05T13:21:00.000Z';
+      await deviceB.training.editWorkout(workoutMerged.id, {
+        notes: 'Felt strong on bench press',
+      });
+      await syncBidirectional(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+
+      const openC3 = await listOpenSyncConflicts(deviceB.db, ownerId);
+      expect(openC3).toHaveLength(1);
+      const c3 = openC3[0]!;
+
+      // Invalid merge payloads MUST be rejected with INVALID_CONFLICT_MERGE
+      await expect(
+        resolveSyncConflict(deviceB.db, ownerId, {
+          operationId: c3.operationId,
+          resolution: 'MERGED',
+          mergedPayload: {
+            ...c3.localPayload,
+            id: randomUUID(),
+            revision: c3.remoteRevision + 1,
+          },
+        }),
+      ).rejects.toThrow(new DomainError('INVALID_CONFLICT_MERGE'));
+
+      await expect(
+        resolveSyncConflict(deviceB.db, ownerId, {
+          operationId: c3.operationId,
+          resolution: 'MERGED',
+          mergedPayload: {
+            ...c3.localPayload,
+            revision: 99,
+          },
+        }),
+      ).rejects.toThrow(new DomainError('INVALID_CONFLICT_MERGE'));
+
+      await expect(
+        resolveSyncConflict(deviceB.db, ownerId, {
+          operationId: c3.operationId,
+          resolution: 'MERGED',
+          mergedPayload: {
+            ...c3.localPayload,
+            title: '',
+            revision: c3.remoteRevision + 1,
+          },
+        }),
+      ).rejects.toThrow(new DomainError('INVALID_CONFLICT_MERGE'));
+
+      // Valid merge combines A's title and B's notes at remoteRevision + 1
+      const resolvedMerged = await resolveSyncConflict(deviceB.db, ownerId, {
+        operationId: c3.operationId,
+        resolution: 'MERGED',
+        mergedPayload: {
+          ...c3.localPayload,
+          title: c3.remotePayload?.title,
+          notes: c3.localPayload.notes,
+          revision: c3.remoteRevision + 1,
+        },
+        now: '2026-09-05T13:22:00.000Z',
+      });
+      expect(resolvedMerged.nextRevision).toBe(3);
+
+      deviceB.clock.value = '2026-09-05T13:23:00.000Z';
+      await syncBidirectional(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+      await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+
+      const finalA = await deviceA.repo.get('workouts', workoutMerged.id);
+      const finalB = await deviceB.repo.get('workouts', workoutMerged.id);
+      expect(finalA).toEqual(finalB);
+      expect(finalA.title).toBe('Upper Body Push');
+      expect(finalA.notes).toBe('Felt strong on bench press');
+      expect(finalA.revision).toBe(3);
+      expect(await listOpenSyncConflicts(deviceB.db, ownerId)).toHaveLength(0);
+      expect(
+        (await getSyncConflict(deviceB.db, ownerId, c3.operationId))
+          ?.resolution,
+      ).toBe('MERGED');
+    } finally {
+      deviceA.close();
+      deviceB.close();
+    }
+  });
+
+  it('safely compacts only SYNCED outbox ops while preserving PENDING, SYNCING, CONFLICT, and PERMANENT_ERROR ops', async () => {
+    const ownerId = randomUUID();
+    const server = new ReferenceSyncServer();
+    const device = await setup(':memory:', ownerId);
+    try {
+      // Create 4 water logs and sync them -> 4 SYNCED ops
+      for (let i = 0; i < 4; i++) {
+        await device.repo.db.transaction((tx) =>
+          device.repo.save(
+            'water_logs',
+            waterLogInput(device.repo, { amountMl: 200 + i * 50 }),
+            tx,
+          ),
+        );
+      }
+      await syncBidirectional(device.db, ownerId, server, {
+        now: () => device.clock.value,
+      });
+
+      // Create 4 more ops and put them in PENDING, SYNCING, CONFLICT, and PERMANENT_ERROR states
+      const pendingLog = await device.repo.db.transaction((tx) =>
+        device.repo.save('water_logs', waterLogInput(device.repo), tx),
+      );
+      const syncingLog = await device.repo.db.transaction((tx) =>
+        device.repo.save('water_logs', waterLogInput(device.repo), tx),
+      );
+      const conflictLog = await device.repo.db.transaction((tx) =>
+        device.repo.save('water_logs', waterLogInput(device.repo), tx),
+      );
+      const permErrorLog = await device.repo.db.transaction((tx) =>
+        device.repo.save('water_logs', waterLogInput(device.repo), tx),
+      );
+
+      await device.db.run(
+        "UPDATE sync_queue SET status='SYNCING' WHERE entity_id=?",
+        [syncingLog.id],
+      );
+      await device.db.run(
+        "UPDATE sync_queue SET status='ERROR', error_code='CONFLICT' WHERE entity_id=?",
+        [conflictLog.id],
+      );
+      await device.db.run(
+        "UPDATE sync_queue SET status='ERROR', error_code='PERMANENT_ERROR' WHERE entity_id=?",
+        [permErrorLog.id],
+      );
+
+      // Compact retaining latest 1 SYNCED op -> deletes 3 SYNCED ops
+      const deleted1 = await compactSyncedOperations(device.db, ownerId, {
+        retainLatest: 1,
+      });
+      expect(deleted1).toBe(3);
+
+      const summaryAfter1 = await getSyncStatusSummary(device.db, ownerId);
+      expect(summaryAfter1).toMatchObject({
+        synced: 1,
+        pending: 1,
+        syncing: 1,
+        conflict: 1,
+        permanentError: 1,
+      });
+
+      // Compact with retainLatest: 0 -> deletes final SYNCED op only
+      const deleted2 = await compactSyncedOperations(device.db, ownerId);
+      expect(deleted2).toBe(1);
+
+      const remaining = await device.db.all<{
+        entity_id: string;
+        status: string;
+        error_code: string | null;
+      }>(
+        'SELECT entity_id, status, error_code FROM sync_queue ORDER BY rowid ASC',
+      );
+      expect(remaining).toEqual([
+        { entity_id: pendingLog.id, status: 'PENDING', error_code: null },
+        { entity_id: syncingLog.id, status: 'SYNCING', error_code: null },
+        {
+          entity_id: conflictLog.id,
+          status: 'ERROR',
+          error_code: 'CONFLICT',
+        },
+        {
+          entity_id: permErrorLog.id,
+          status: 'ERROR',
+          error_code: 'PERMANENT_ERROR',
+        },
+      ]);
+    } finally {
+      device.close();
+    }
+  });
+
+  it('handles PERMANENT_ERROR from transport without creating fake conflicts and halts FIFO', async () => {
+    const ownerId = randomUUID();
+    const server = new ReferenceSyncServer();
+    const device = await setup(':memory:', ownerId);
+    try {
+      await device.repo.db.transaction((tx) =>
+        device.repo.save('water_logs', waterLogInput(device.repo), tx),
+      );
+      await device.repo.db.transaction((tx) =>
+        device.repo.save('water_logs', waterLogInput(device.repo), tx),
+      );
+
+      const firstOp = await device.db.first<{ operation_id: string }>(
+        'SELECT operation_id FROM sync_queue ORDER BY rowid LIMIT 1',
+      );
+      server.permanentErrorIds.add(firstOp!.operation_id);
+
+      const res = await syncBidirectional(device.db, ownerId, server, {
+        now: () => device.clock.value,
+      });
+      expect(res.pushedPermanentErrors).toBe(1);
+      expect(res.pushedConflicts).toBe(0);
+      expect(res.unresolvedConflictCount).toBe(0);
+      expect(res.pendingCount).toBe(1);
+
+      const summary = await getSyncStatusSummary(device.db, ownerId);
+      expect(summary.permanentError).toBe(1);
+      expect(summary.pending).toBe(1);
+      expect(summary.conflict).toBe(0);
+      expect(await listOpenSyncConflicts(device.db, ownerId)).toHaveLength(0);
+    } finally {
+      device.close();
+    }
+  });
+
+  it('persists keyset cursors across SQLite close/reopen and supports resetSyncCursors', async () => {
+    const ownerId = randomUUID();
+    const server = new ReferenceSyncServer();
+    const dir = mkdtempSync(join(tmpdir(), 'gymtrack-sync-cursor-'));
+    const dbPath = join(dir, 'deviceB.sqlite');
+    const deviceA = await setup(':memory:', ownerId);
+    let deviceB: Awaited<ReturnType<typeof setup>> | null = null;
+    try {
+      const log1 = await deviceA.repo.db.transaction((tx) =>
+        deviceA.repo.save(
+          'water_logs',
+          waterLogInput(deviceA.repo, { amountMl: 300 }),
+          tx,
+        ),
+      );
+      await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+
+      // First session on disk-backed SQLite
+      deviceB = await setup(dbPath, ownerId);
+      const firstPull = await pullRemoteChanges(deviceB.db, ownerId, server, {
+        entityTypes: ['water_logs'],
+        now: () => deviceB!.clock.value,
+      });
+      expect(firstPull.rowsApplied).toBe(1);
+      const cursorBeforeClose = await getSyncCursor(
+        deviceB.db,
+        ownerId,
+        'water_logs',
+      );
+      expect(cursorBeforeClose).not.toBeNull();
+      expect(cursorBeforeClose?.lastId).toBe(log1.id);
+
+      // Close and reopen the same SQLite database file
+      deviceB.close();
+      deviceB = await setup(dbPath, ownerId);
+
+      const cursorAfterReopen = await getSyncCursor(
+        deviceB.db,
+        ownerId,
+        'water_logs',
+      );
+      expect(cursorAfterReopen).toEqual(cursorBeforeClose);
+      expect(await listSyncCursors(deviceB.db, ownerId)).toEqual([
+        cursorBeforeClose,
+      ]);
+
+      // Pulling again fetches 0 rows because cursor persisted on disk
+      const incrementalEmpty = await pullRemoteChanges(
+        deviceB.db,
+        ownerId,
+        server,
+        {
+          entityTypes: ['water_logs'],
+          now: () => deviceB!.clock.value,
+        },
+      );
+      expect(incrementalEmpty.rowsFetched).toBe(0);
+
+      // New write on Device A is fetched incrementally after reopen
+      deviceA.clock.value = '2026-09-05T14:00:00.000Z';
+      const log2 = await deviceA.repo.db.transaction((tx) =>
+        deviceA.repo.save(
+          'water_logs',
+          waterLogInput(deviceA.repo, { amountMl: 450 }),
+          tx,
+        ),
+      );
+      await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+
+      const incrementalNext = await pullRemoteChanges(
+        deviceB.db,
+        ownerId,
+        server,
+        {
+          entityTypes: ['water_logs'],
+          now: () => deviceB!.clock.value,
+        },
+      );
+      expect(incrementalNext.rowsFetched).toBe(1);
+      expect(incrementalNext.rowsApplied).toBe(1);
+      expect((await deviceB.repo.get('water_logs', log2.id)).amountMl).toBe(
+        450,
+      );
+
+      // Resetting cursors replays cleanly and skips already-matching rows
+      await resetSyncCursors(deviceB.db, ownerId, ['water_logs']);
+      expect(await getSyncCursor(deviceB.db, ownerId, 'water_logs')).toBeNull();
+
+      const replay = await pullRemoteChanges(deviceB.db, ownerId, server, {
+        entityTypes: ['water_logs'],
+        now: () => deviceB!.clock.value,
+      });
+      expect(replay.rowsFetched).toBe(2);
+      expect(replay.rowsApplied).toBe(0);
+      expect(replay.rowsSkippedSameOrOlder).toBe(2);
+    } finally {
+      deviceB?.close();
+      deviceA.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

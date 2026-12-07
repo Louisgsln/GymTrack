@@ -1,0 +1,217 @@
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import {
+  QueryClientProvider,
+  onlineManager,
+  type QueryClient,
+} from '@tanstack/react-query';
+import { beforeEach, afterEach, it, expect, vi } from 'vitest';
+import Train from '../app/train';
+import { setup, startWithSet } from './helpers/database';
+import { createLocalQueryClient } from '../src/providers/localQueryClient';
+import { usePreferences } from '../src/store/preferences';
+import { fr } from '../src/i18n/messages';
+let foreground: ((state: string) => void) | undefined;
+let services: Awaited<ReturnType<typeof setup>>;
+let root: ReactTestRenderer | undefined;
+let client: QueryClient;
+vi.mock('../src/providers/AppProvider', () => ({
+  useServices: () => services,
+}));
+vi.mock('../src/features/media/MediaViewer', () => ({
+  MediaViewer: () => null,
+}));
+vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
+vi.mock('react-native', () => ({
+  Image: 'Image',
+  AppState: {
+    addEventListener: (_event: string, listener: (state: string) => void) => {
+      foreground = listener;
+      return {
+        remove: () => {
+          foreground = undefined;
+        },
+      };
+    },
+  },
+  Text: 'Text',
+  View: 'View',
+  ScrollView: 'ScrollView',
+  TextInput: 'TextInput',
+  Pressable: 'Pressable',
+  Modal: 'Modal',
+  StyleSheet: { create: (v: unknown) => v },
+  useColorScheme: () => 'dark',
+  Alert: { alert: vi.fn() },
+}));
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: 'SafeAreaView',
+}));
+beforeEach(async () => {
+  (
+    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
+  services = await setup();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(services.clock.value));
+  client = createLocalQueryClient();
+  client.setDefaultOptions({
+    queries: { retry: false, networkMode: 'always' },
+  });
+  usePreferences.setState({ locale: 'fr', weightUnit: 'kg', effort: 'OFF' });
+  onlineManager.setOnline(false);
+});
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  root = undefined;
+  client.clear();
+  services.close();
+  onlineManager.setOnline(true);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
+async function mount(element = <Train />) {
+  await act(async () => {
+    root = create(
+      <QueryClientProvider client={client}>{element}</QueryClientProvider>,
+    );
+  });
+  await settle();
+}
+const nodes = (type: string) =>
+  root!.root.findAll((n) => String(n.type) === type);
+const button = (label: string) =>
+  nodes('Pressable').find((n) => n.props.accessibilityLabel === label)!;
+const field = (label: string) =>
+  nodes('TextInput').find((n) => n.props.accessibilityLabel === label)!;
+const text = () =>
+  nodes('Text')
+    .map((n) => n.children.join(''))
+    .join('\n');
+async function tap(label: string) {
+  for (
+    let attempt = 0;
+    attempt < 30 && (!button(label) || button(label).props.disabled);
+    attempt++
+  )
+    await settle();
+  expect(button(label)?.props.disabled).toBe(false);
+  await act(async () => button(label).props.onPress());
+  await settle();
+}
+async function type(label: string, value: string) {
+  await act(async () => field(label).props.onChangeText(value));
+  await settle();
+}
+
+it('uses presets, custom duration, +/-15 and skip without disturbing workout sets', async () => {
+  const { set } = await startWithSet(services);
+  await mount();
+  for (const seconds of [30, 45, 60, 90, 120, 180, 300])
+    expect(button(`${seconds} ${fr.restSecondsShort}`)).toBeDefined();
+  await tap(`45 ${fr.restSecondsShort}`);
+  await tap(fr.startRest);
+  expect(text()).toContain(`${fr.rest} · 0:45`);
+  await tap(fr.plus15);
+  expect(text()).toContain(`${fr.rest} · 1:00`);
+  await tap(fr.minus15);
+  expect(text()).toContain(`${fr.rest} · 0:45`);
+  await type(fr.customRestSeconds, '3601');
+  expect(button(fr.startRest).props.disabled).toBe(true);
+  await type(fr.customRestSeconds, '0');
+  expect(button(fr.startRest).props.disabled).toBe(true);
+  await type(fr.customRestSeconds, '37');
+  await tap(fr.startRest);
+  expect(text()).toContain(`${fr.rest} · 0:37`);
+  await tap(fr.skip);
+  expect((await services.training.state()).active!.restEndsAt).toBeNull();
+  expect((await services.training.state()).sets[0]).toEqual(set);
+});
+it('recomputes remaining time immediately on foreground without restarting an expired timer', async () => {
+  await startWithSet(services);
+  await mount();
+  await tap(fr.startRest);
+  const deadline = (await services.training.state()).active!.restEndsAt;
+  await act(async () => {
+    services.clock.value = '2026-09-05T12:00:40.000Z';
+    vi.setSystemTime(new Date(services.clock.value));
+    foreground!('active');
+  });
+  expect(text()).toContain(`${fr.rest} · 0:50`);
+  await act(async () => {
+    services.clock.value = '2026-09-05T12:10:00.000Z';
+    vi.setSystemTime(new Date(services.clock.value));
+    foreground!('active');
+  });
+  expect(text()).toContain(fr.restComplete);
+  expect(text()).toContain(`${fr.rest} · 0:00`);
+  expect((await services.training.state()).active!.restEndsAt).toBe(deadline);
+  expect(button(fr.minus15).props.disabled).toBe(true);
+});
+it('handles denied notifications, later permission and disabling while keeping timer usable', async () => {
+  await startWithSet(services);
+  await mount();
+  services.notificationPermission.granted = false;
+  await tap(fr.enableRestNotifications);
+  expect(text()).toContain(fr.restNotificationsDenied);
+  await tap(fr.startRest);
+  expect((await services.training.state()).active!.restEndsAt).not.toBeNull();
+  services.notificationPermission.granted = true;
+  await tap(fr.retryRestNotifications);
+  expect(text()).toContain(fr.restNotificationsScheduled);
+  expect(services.scheduledRest.size).toBe(1);
+  await tap(fr.disableRestNotifications);
+  expect(text()).toContain(fr.restNotificationsOff);
+  expect(services.scheduledRest.size).toBe(0);
+});
+it('retries a lost command acknowledgement without adding another 15 seconds', async () => {
+  await startWithSet(services);
+  await mount();
+  await tap(fr.startRest);
+  const original = services.restTimer.command.bind(services.restTimer);
+  vi.spyOn(services.restTimer, 'command').mockImplementationOnce(
+    async (request) => {
+      await original(request);
+      throw new Error('LOST_ACK');
+    },
+  );
+  await tap(fr.plus15);
+  const queue = await services.db.all('SELECT * FROM sync_queue');
+  const deadline = (await services.training.state()).active!.restEndsAt;
+  await tap(fr.retry);
+  expect((await services.training.state()).active!.restEndsAt).toBe(deadline);
+  expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
+  expect(text()).toContain(`${fr.rest} · 1:45`);
+});
+
+it('blocks duplicate taps and editing during a delayed timer command', async () => {
+  await startWithSet(services);
+  await mount();
+  let release!: () => void;
+  const delay = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const original = services.restTimer.command.bind(services.restTimer);
+  const spy = vi
+    .spyOn(services.restTimer, 'command')
+    .mockImplementation(async (request) => {
+      await delay;
+      return original(request);
+    });
+  const press = button(fr.plus15).props.onPress;
+  await act(async () => {
+    press();
+    press();
+  });
+  expect(spy).toHaveBeenCalledTimes(1);
+  expect(field(fr.customRestSeconds).props.editable).toBe(false);
+  expect(button(fr.startRest).props.disabled).toBe(true);
+  await act(async () => release());
+  await settle();
+  expect(text()).toContain(`${fr.rest} · 0:15`);
+});

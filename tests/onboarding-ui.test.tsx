@@ -1,0 +1,339 @@
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
+import {
+  onboardingEn,
+  onboardingFr,
+  tOnboarding,
+} from '../src/i18n/onboarding';
+import { OnboardingFlow } from '../src/features/onboarding/OnboardingFlow';
+
+vi.mock('react-native', () => ({
+  Modal: 'Modal',
+  Text: 'Text',
+  View: 'View',
+  ScrollView: 'ScrollView',
+  TextInput: 'TextInput',
+  Pressable: 'Pressable',
+  StyleSheet: { create: (v: unknown) => v },
+  useColorScheme: () => 'dark',
+}));
+
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: 'SafeAreaView',
+}));
+
+let root: ReactTestRenderer | undefined;
+
+beforeEach(() => {
+  (
+    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+afterEach(async () => {
+  if (root) {
+    await act(async () => {
+      root!.unmount();
+    });
+  }
+  root = undefined;
+  vi.restoreAllMocks();
+});
+
+async function mount(element: React.ReactElement) {
+  await act(async () => {
+    root = create(element);
+  });
+}
+
+const nodes = (type: string) =>
+  root!.root.findAll((n) => String(n.type) === type);
+
+const findButton = (label: string) =>
+  nodes('Pressable').find((n) => n.props.accessibilityLabel === label);
+
+const findInput = (label: string) =>
+  nodes('TextInput').find((n) => n.props.accessibilityLabel === label);
+
+const allText = () =>
+  nodes('Text')
+    .map((n) => n.children.join(''))
+    .join('\n');
+
+async function tap(label: string) {
+  const btn = findButton(label);
+  expect(btn, `Missing button "${label}"`).toBeDefined();
+  await act(async () => {
+    await btn!.props.onPress();
+  });
+}
+
+async function typeInto(label: string, value: string) {
+  const input = findInput(label);
+  expect(input, `Missing input "${label}"`).toBeDefined();
+  await act(async () => {
+    input!.props.onChangeText(value);
+  });
+}
+
+describe('Onboarding i18n slice (§11)', () => {
+  it('has 100% FR/EN parity, onboarding.* prefix, and exact integration in messages.ts', () => {
+    const frKeys = Object.keys(
+      onboardingFr,
+    ).sort() as (keyof typeof onboardingFr)[];
+    const enKeys = Object.keys(onboardingEn).sort();
+    expect(frKeys).toEqual(enKeys);
+    expect(frKeys.length).toBeGreaterThan(40);
+
+    for (const key of frKeys) {
+      expect(key.startsWith('onboarding.')).toBe(true);
+      expect(onboardingFr[key].trim().length).toBeGreaterThan(0);
+      expect(onboardingEn[key].trim().length).toBeGreaterThan(0);
+      expect(baseFr[key]).toBe(onboardingFr[key]);
+      expect(baseEn[key]).toBe(onboardingEn[key]);
+    }
+
+    expect(
+      tOnboarding('fr', 'onboarding.stepProgress', { current: 2, total: 6 }),
+    ).toBe('Étape 2 sur 6');
+    expect(
+      tOnboarding('en', 'onboarding.stepProgress', { current: 2, total: 6 }),
+    ).toBe('Step 2 of 6');
+  });
+});
+
+describe('OnboardingFlow UI (§11)', () => {
+  it('validates invalid fields inline, allows fixing, navigates across all 6 steps, toggles chips, renders live Mifflin-St Jeor preview & completes', async () => {
+    const onSaveStep = vi.fn().mockResolvedValue(undefined);
+    const onComplete = vi.fn().mockResolvedValue(undefined);
+
+    await mount(
+      <OnboardingFlow
+        locale="en"
+        nowDate="2026-09-05"
+        onSaveStep={onSaveStep}
+        onComplete={onComplete}
+      />,
+    );
+
+    // Step 1/6 (Identity)
+    expect(allText()).toContain('1/6');
+    expect(allText()).toContain('Identity & Units');
+
+    await typeInto('Display name', 'Alex Runner');
+    await typeInto('Username', 'INVALID NAME');
+    await tap('Next');
+
+    // Validation blocks advancing and displays inline error
+    expect(allText()).toContain('1/6');
+    expect(allText()).toContain('Username must be 3–32 characters');
+    expect(onSaveStep).not.toHaveBeenCalled();
+
+    // Fix username & select units
+    await typeInto('Username', 'alex_runner');
+    await tap('lb');
+    await tap('mi');
+    await tap('in');
+    await tap('Next');
+
+    expect(onSaveStep).toHaveBeenCalledWith(
+      0,
+      expect.objectContaining({
+        displayName: 'Alex Runner',
+        username: 'alex_runner',
+        locale: 'en',
+        weightUnit: 'lb',
+        distanceUnit: 'mi',
+        measurementUnit: 'in',
+      }),
+    );
+
+    // Step 2/6 (Body Metrics)
+    expect(allText()).toContain('2/6');
+    await typeInto('Height (cm)', '999');
+    await tap('Next');
+    expect(allText()).toContain('Height must be between 50 and 280 cm.');
+    expect(allText()).toContain('2/6');
+
+    await typeInto('Birth date (YYYY-MM-DD)', '1996-01-01');
+    await tap('Male');
+    await typeInto('Height (cm)', '180');
+    await typeInto('Current weight (kg)', '80');
+    await typeInto('Target weight (kg)', '76');
+    await tap('Next');
+
+    expect(onSaveStep).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({
+        birthDate: '1996-01-01',
+        biologicalSex: 'MALE',
+        heightCm: 180,
+        weightKg: 80,
+        targetWeightKg: 76,
+      }),
+    );
+
+    // Step 3/6 (Goals & Activity)
+    expect(allText()).toContain('3/6');
+    await tap('Fat loss');
+    await tap('Moderately active');
+    await tap('Next');
+
+    expect(onSaveStep).toHaveBeenCalledWith(2, {
+      fitnessGoal: 'FAT_LOSS',
+      activityLevel: 'MODERATE',
+    });
+
+    // Step 4/6 (Training Profile — canonical equipment chips)
+    expect(allText()).toContain('4/6');
+    await tap('Intermediate');
+    await typeInto('Weekly sessions (0–14)', '4');
+    await tap('Barbell');
+    await tap('Dumbbell');
+    await tap('Cable');
+    // Toggle Cable off again
+    await tap('Cable');
+    await tap('Next');
+
+    expect(onSaveStep).toHaveBeenCalledWith(3, {
+      liftingExperience: 'INTERMEDIATE',
+      weeklySessions: 4,
+      availableEquipment: ['barbell', 'dumbbell'],
+    });
+
+    // Step 5/6 (Dietary & Allergens)
+    expect(allText()).toContain('5/6');
+    await tap('High protein');
+    await tap('Gluten-free');
+    await tap('Peanuts');
+    await tap('Milk');
+    await tap('Milk'); // deselect
+    await tap('Next');
+
+    expect(onSaveStep).toHaveBeenCalledWith(4, {
+      dietaryPreferences: ['high_protein', 'gluten_free'],
+      allergens: ['peanuts'],
+    });
+
+    // Step 6/6 (Review + live Mifflin-St Jeor preview + explicit non-medical disclaimer)
+    const reviewText = allText();
+    expect(reviewText).toContain('6/6');
+    expect(reviewText).toContain('Alex Runner');
+    expect(reviewText).toContain('Mifflin-St Jeor');
+    expect(reviewText).toContain('1780 kcal/day');
+    expect(reviewText).toContain('2759 kcal/day');
+    expect(reviewText).toContain('2209 kcal/day');
+    expect(reviewText).toContain('not medical or dietary advice');
+
+    // Back navigation works and returns to step 5/6
+    await tap('Back');
+    expect(allText()).toContain('5/6');
+    await tap('Next');
+    expect(allText()).toContain('6/6');
+
+    // Finish invokes onComplete with full collected draft
+    await tap('Finish');
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        displayName: 'Alex Runner',
+        username: 'alex_runner',
+        birthDate: '1996-01-01',
+        biologicalSex: 'MALE',
+        heightCm: 180,
+        weightKg: 80,
+        fitnessGoal: 'FAT_LOSS',
+        activityLevel: 'MODERATE',
+        liftingExperience: 'INTERMEDIATE',
+        weeklySessions: 4,
+        availableEquipment: ['barbell', 'dumbbell'],
+        dietaryPreferences: ['high_protein', 'gluten_free'],
+        allergens: ['peanuts'],
+      }),
+    );
+  });
+
+  it('supports Skip Step across optional steps, shows honest skipped-metrics notice on review, and triggers Skip All', async () => {
+    const onSaveStep = vi.fn().mockResolvedValue(undefined);
+    const onSkipAll = vi.fn().mockResolvedValue(undefined);
+
+    await mount(
+      <OnboardingFlow
+        locale="fr"
+        nowDate="2026-09-05"
+        onSaveStep={onSaveStep}
+        onSkipAll={onSkipAll}
+      />,
+    );
+
+    expect(allText()).toContain('1/6');
+    for (let i = 0; i < 5; i += 1) {
+      await tap('Passer cette étape');
+    }
+
+    const reviewText = allText();
+    expect(reviewText).toContain('6/6');
+    expect(reviewText).toContain('Mesures corporelles non renseignées');
+    expect(reviewText).not.toContain('kcal/j');
+
+    await tap('Tout ignorer');
+    expect(onSkipAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('guards against double-tap while async callbacks are in flight', async () => {
+    let resolveStep!: () => void;
+    const pendingPromise = new Promise<void>((resolve) => {
+      resolveStep = resolve;
+    });
+    const onSaveStep = vi.fn(() => pendingPromise);
+
+    await mount(<OnboardingFlow locale="en" onSaveStep={onSaveStep} />);
+
+    const nextBtn = findButton('Next');
+    expect(nextBtn).toBeDefined();
+
+    // Fire two rapid taps before the first promise settles
+    await act(async () => {
+      nextBtn!.props.onPress();
+      nextBtn!.props.onPress();
+    });
+
+    expect(onSaveStep).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveStep();
+      await pendingPromise;
+    });
+
+    expect(allText()).toContain('2/6');
+  });
+
+  it('resumes from initialProfile onboardingStep, switches locale live, and surfaces save errors cleanly', async () => {
+    const onLocaleChange = vi.fn();
+    const onSaveStep = vi.fn().mockRejectedValue(new Error('DISK_FULL'));
+
+    await mount(
+      <OnboardingFlow
+        locale="fr"
+        initialProfile={{
+          displayName: 'Claire',
+          onboardingStep: 0,
+        }}
+        onLocaleChange={onLocaleChange}
+        onSaveStep={onSaveStep}
+      />,
+    );
+
+    expect(allText()).toContain('Configuration du profil');
+    await tap('English');
+    expect(onLocaleChange).toHaveBeenCalledWith('en');
+    expect(allText()).toContain('Profile Setup');
+
+    // Failed save stays on step 1/6 and shows inline save error
+    await tap('Next');
+    expect(allText()).toContain('1/6');
+    expect(allText()).toContain('Unable to save this step. Please try again.');
+  });
+});

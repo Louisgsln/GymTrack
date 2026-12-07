@@ -1,3 +1,6 @@
+import { AppState } from 'react-native';
+import * as Linking from 'expo-linking';
+import { router } from 'expo-router';
 import {
   createContext,
   useContext,
@@ -9,6 +12,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { createLocalQueryClient } from './localQueryClient';
 import { getLocales } from 'expo-localization';
 import { bootstrap, type Services } from '../services/bootstrap';
+import { parseDeepLink } from '../services/personalization';
 import { usePreferences } from '../store/preferences';
 import { reportError } from '../utils/errors';
 import { useTranslation } from '../i18n/useTranslation';
@@ -49,6 +53,57 @@ export function AppProvider({ children }: PropsWithChildren) {
       mounted = false;
     };
   }, [attempt]);
+  useEffect(() => {
+    if (!services) return;
+    void services.restNotifications.reconcile();
+    const subscription = AppState.addEventListener('change', () => {
+      void services.restNotifications.reconcile();
+    });
+    const stop = usePreferences.subscribe(() => {
+      void services.restNotifications.reconcile();
+    });
+    const handleIncomingUrl = (rawUrl: string | null | undefined) => {
+      if (!rawUrl) return;
+      try {
+        const parsed = parseDeepLink(rawUrl);
+        if (typeof router?.navigate !== 'function') return;
+        switch (parsed.route) {
+          case 'today':
+          case 'diary':
+            router.navigate('/');
+            break;
+          case 'train':
+          case 'workout':
+            router.navigate('/train');
+            break;
+          case 'plan':
+            router.navigate('/plan');
+            break;
+          case 'profile':
+            router.navigate('/profile');
+            break;
+        }
+      } catch (error: unknown) {
+        reportError('deep-link', error);
+      }
+    };
+    if (typeof Linking?.getInitialURL === 'function') {
+      void Linking.getInitialURL()
+        .then((url) => handleIncomingUrl(url))
+        .catch((error: unknown) => reportError('deep-link', error));
+    }
+    const linkingSub =
+      typeof Linking?.addEventListener === 'function'
+        ? Linking.addEventListener('url', (event) => {
+            handleIncomingUrl(event?.url);
+          })
+        : null;
+    return () => {
+      subscription.remove();
+      stop();
+      linkingSub?.remove();
+    };
+  }, [services]);
   if (!services)
     return (
       <Page>

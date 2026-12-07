@@ -1,0 +1,492 @@
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
+import { progressEn, progressFr, tProgress } from '../src/i18n/progress';
+import { BodyMetricsView } from '../src/features/progress/BodyMetricsView';
+import { CompleteDayModal } from '../src/features/progress/CompleteDayModal';
+import { ProgressOverview } from '../src/features/progress/ProgressOverview';
+import { computeWeightTrend, kgToLb } from '../src/features/progress/body';
+import type {
+  ProgressOverviewReport,
+  WeeklyDigestReport,
+} from '../src/features/progress/overview';
+import type {
+  DailyCompletion,
+  FoodGroupInsight,
+  LoggingReminderPrefs,
+  MeasurementEntry,
+  MeasurementType,
+  WeightEntry,
+} from '../src/types/healthProgress';
+
+vi.mock('react-native', () => ({
+  Text: 'Text',
+  View: 'View',
+  ScrollView: 'ScrollView',
+  TextInput: 'TextInput',
+  Pressable: 'Pressable',
+  StyleSheet: { create: (v: unknown) => v },
+  useColorScheme: () => 'dark',
+}));
+
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: 'SafeAreaView',
+}));
+
+let root: ReactTestRenderer | undefined;
+
+beforeEach(() => {
+  (
+    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+afterEach(async () => {
+  if (root) {
+    await act(async () => {
+      root!.unmount();
+    });
+  }
+  root = undefined;
+  vi.restoreAllMocks();
+});
+
+async function mount(element: React.ReactElement) {
+  await act(async () => {
+    root = create(element);
+  });
+}
+
+const nodes = (type: string) =>
+  root!.root.findAll((n) => String(n.type) === type);
+
+const findButton = (label: string) =>
+  nodes('Pressable').find((n) => n.props.accessibilityLabel === label);
+
+const findInput = (label: string) =>
+  nodes('TextInput').find((n) => n.props.accessibilityLabel === label);
+
+const allText = () =>
+  nodes('Text')
+    .map((n) => n.children.join(''))
+    .join('\n');
+
+async function tap(label: string) {
+  const btn = findButton(label);
+  expect(btn, `Missing button "${label}"`).toBeDefined();
+  await act(async () => {
+    await btn!.props.onPress();
+  });
+}
+
+async function typeInto(label: string, value: string) {
+  const input = findInput(label);
+  expect(input, `Missing input "${label}"`).toBeDefined();
+  await act(async () => {
+    input!.props.onChangeText(value);
+  });
+}
+
+const OWNER_ID = '00000000-0000-4000-8000-000000000001';
+const NOW = '2026-09-05T12:00:00.000Z';
+
+const SAMPLE_WEIGHTS: WeightEntry[] = [
+  {
+    id: '00000000-0000-4000-8000-000000000101',
+    ownerId: OWNER_ID,
+    revision: 1,
+    createdAt: NOW,
+    updatedAt: NOW,
+    diaryDate: '2026-09-01',
+    weightKg: 80.5,
+    loggedAt: '2026-09-01T07:30:00.000Z',
+    deletedAt: null,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000102',
+    ownerId: OWNER_ID,
+    revision: 1,
+    createdAt: NOW,
+    updatedAt: NOW,
+    diaryDate: '2026-09-05',
+    weightKg: 79.5,
+    bodyFatPercent: 15.2,
+    loggedAt: '2026-09-05T07:30:00.000Z',
+    deletedAt: null,
+  },
+];
+
+const SAMPLE_TYPES: MeasurementType[] = [
+  {
+    id: '00000000-0000-4000-8000-000000000201',
+    ownerId: OWNER_ID,
+    revision: 1,
+    createdAt: NOW,
+    updatedAt: NOW,
+    key: 'waist',
+    label: 'Waist',
+    unit: 'cm',
+    isDefault: true,
+    position: 0,
+    archived: false,
+    deletedAt: null,
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000202',
+    ownerId: OWNER_ID,
+    revision: 1,
+    createdAt: NOW,
+    updatedAt: NOW,
+    key: 'body_fat',
+    label: 'Body fat',
+    unit: 'percent',
+    isDefault: true,
+    position: 1,
+    archived: false,
+    deletedAt: null,
+  },
+];
+
+const SAMPLE_MEASUREMENTS: MeasurementEntry[] = [
+  {
+    id: '00000000-0000-4000-8000-000000000301',
+    ownerId: OWNER_ID,
+    revision: 1,
+    createdAt: NOW,
+    updatedAt: NOW,
+    measurementTypeId: SAMPLE_TYPES[0]!.id,
+    diaryDate: '2026-09-05',
+    valueCanonical: 82.0,
+    unit: 'cm',
+    loggedAt: '2026-09-05T07:35:00.000Z',
+    deletedAt: null,
+  },
+];
+
+describe('progress i18n parity & collision safety', () => {
+  it('has 100% FR/EN parity, progress.* prefix, and is integrated into messages.ts', () => {
+    const frKeys = Object.keys(
+      progressFr,
+    ).sort() as (keyof typeof progressFr)[];
+    const enKeys = Object.keys(progressEn).sort();
+    expect(frKeys).toEqual(enKeys);
+    expect(frKeys.length).toBeGreaterThan(50);
+
+    for (const key of frKeys) {
+      expect(key.startsWith('progress.')).toBe(true);
+      expect(baseFr[key]).toBe(progressFr[key]);
+      expect(baseEn[key]).toBe(progressEn[key]);
+    }
+
+    expect(
+      tProgress('en', 'progress.completeDay.caloriesWithGoal', {
+        kcal: 1950,
+        goal: 2200,
+      }),
+    ).toBe('Recorded energy: 1950 / 2200 kcal');
+    expect(
+      tProgress('fr', 'progress.completeDay.caloriesWithGoal', {
+        kcal: 1950,
+        goal: 2200,
+      }),
+    ).toBe('Énergie enregistrée : 1950 / 2200 kcal');
+  });
+});
+
+describe('BodyMetricsView UI (§103–§104)', () => {
+  it('displays weight trend in kg/lb, logs weight converting lb->kg, deletes entries, and creates/logs measurements', async () => {
+    const onLogWeight = vi.fn();
+    const onDeleteWeight = vi.fn();
+    const onCreateMeasurementType = vi.fn();
+    const onLogMeasurement = vi.fn();
+
+    await mount(
+      <BodyMetricsView
+        locale="en"
+        weightUnit="lb"
+        referenceDate="2026-09-05"
+        weightEntries={SAMPLE_WEIGHTS}
+        measurementTypes={SAMPLE_TYPES}
+        measurementEntries={SAMPLE_MEASUREMENTS}
+        onLogWeight={onLogWeight}
+        onDeleteWeight={onDeleteWeight}
+        onCreateMeasurementType={onCreateMeasurementType}
+        onLogMeasurement={onLogMeasurement}
+      />,
+    );
+
+    const text = allText();
+    expect(text).toContain('7-day moving average');
+    expect(text).toContain(`${Math.round(kgToLb(79.5) * 10) / 10} lb`);
+    expect(text).toContain('82 cm');
+
+    // Log weight in lb -> callback receives canonical kg
+    await typeInto('Weight (lb)', '176.37');
+    await typeInto('Body fat % (optional)', '14.8');
+    await tap(progressEn['progress.body.logWeight']);
+    expect(onLogWeight).toHaveBeenCalledTimes(1);
+    const loggedArg = onLogWeight.mock.calls[0]![0];
+    expect(loggedArg.diaryDate).toBe('2026-09-05');
+    expect(loggedArg.weightKg).toBeCloseTo(80.0, 1);
+    expect(loggedArg.bodyFatPercent).toBe(14.8);
+
+    // Delete specific weight entry
+    await tap('Delete weight entry from 2026-09-05');
+    expect(onDeleteWeight).toHaveBeenCalledWith(SAMPLE_WEIGHTS[1]!.id);
+
+    // Log measurement on selected Waist type
+    await typeInto('Value (cm)', '81.5');
+    await tap(progressEn['progress.body.logMeasurement']);
+    expect(onLogMeasurement).toHaveBeenCalledWith({
+      measurementTypeId: SAMPLE_TYPES[0]!.id,
+      diaryDate: '2026-09-05',
+      valueCanonical: 81.5,
+    });
+
+    // Create custom measurement type
+    await typeInto(progressEn['progress.body.customTypeName'], 'Forearm');
+    await tap(progressEn['progress.body.unit.mm']);
+    await tap(progressEn['progress.body.createType']);
+    expect(onCreateMeasurementType).toHaveBeenCalledWith({
+      label: 'Forearm',
+      unit: 'mm',
+    });
+  });
+});
+
+describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
+  it('switches periods, displays streaks, weekly digest, neutral food groups, and validates/saves reminder prefs', async () => {
+    const onPeriodChange = vi.fn();
+    const onSaveReminders = vi.fn();
+
+    const overview: ProgressOverviewReport = {
+      asOfDate: '2026-09-05',
+      latestWeightKg: 79.5,
+      weightDelta7dKg: -1.0,
+      weightDelta30dKg: -1.0,
+      averageCalories7d: 2100,
+      averageWaterMl7d: 2200,
+      workoutsLast7d: 3,
+      workoutsLast30d: 12,
+      completedDaysLast7d: 5,
+      streaks: {
+        asOfDate: '2026-09-05',
+        logging: {
+          currentDays: 6,
+          longestDays: 14,
+          lastActiveDate: '2026-09-05',
+        },
+        training: {
+          currentDays: 2,
+          longestDays: 5,
+          lastActiveDate: '2026-09-05',
+        },
+        water: { currentDays: 4, longestDays: 9, lastActiveDate: '2026-09-05' },
+        completion: {
+          currentDays: 3,
+          longestDays: 7,
+          lastActiveDate: '2026-09-05',
+        },
+      },
+      periodDays: 30,
+      periodStartDate: '2026-08-07',
+      weightTrend: computeWeightTrend(SAMPLE_WEIGHTS, {
+        period: '30D',
+        referenceDate: '2026-09-05',
+      }),
+      measurements: [],
+      periodWorkoutsCompleted: 12,
+      periodTrainingVolumeKg: 42000,
+      averageCaloriesPeriod: 2100,
+      averageProteinGPeriod: 162,
+      calorieGoal: 2200,
+      proteinGoalG: 160,
+      calorieAdherencePercent: 95.5,
+      proteinAdherencePercent: 101.3,
+      averageWaterMlPeriod: 2200,
+      waterGoalMl: 2000,
+      loggedNutritionDaysPeriod: 24,
+    };
+
+    const digest: WeeklyDigestReport = {
+      startDate: '2026-08-30',
+      endDate: '2026-09-05',
+      daysLogged: 6,
+      daysCompleted: 5,
+      averageCalories: 2100,
+      averageProteinG: 162,
+      averageCarbsG: 215,
+      averageFatG: 65,
+      totalWaterMl: 15400,
+      averageWaterMl: 2200,
+      totalSteps: 58000,
+      totalActivityCalories: 1400,
+      workoutsCompleted: 3,
+      totalVolumeKg: 11200,
+      weightStartKg: 80.5,
+      weightEndKg: 79.5,
+      weightChangeKg: -1.0,
+      highlights: [
+        { kind: 'WORKOUTS_COMPLETED', value: 3 },
+        { kind: 'DAYS_COMPLETED', value: 5 },
+      ],
+    };
+
+    const insights: FoodGroupInsight[] = [
+      {
+        category: 'PROTEIN_RICH',
+        entryCount: 10,
+        totalCalories: 4200,
+        calorieSharePercent: 40,
+        totalProteinG: 520,
+      },
+      {
+        category: 'FIBER_RICH',
+        entryCount: 6,
+        totalCalories: 2100,
+        calorieSharePercent: 20,
+        totalProteinG: 65,
+      },
+    ];
+
+    const initialReminders: LoggingReminderPrefs = {
+      enabled: false,
+      breakfastTime: '08:00',
+      quietHoursStart: '22:00',
+      quietHoursEnd: '07:00',
+    };
+
+    await mount(
+      <ProgressOverview
+        locale="en"
+        weightUnit="kg"
+        period="30D"
+        onPeriodChange={onPeriodChange}
+        overview={overview}
+        weeklyDigest={digest}
+        foodGroupInsights={insights}
+        reminderPrefs={initialReminders}
+        reminderStatus="unavailable"
+        onSaveReminders={onSaveReminders}
+      />,
+    );
+
+    const text = allText();
+    expect(text).toContain('Current: 6d');
+    expect(text).toContain('Best: 14d');
+    expect(text).toContain('Weekly digest');
+    expect(text).toContain('Days logged: 6/7');
+    expect(text).toContain('Protein-rich');
+    expect(text).toContain('40%');
+    expect(text).toContain(progressEn['progress.reminders.status.unavailable']);
+
+    // Switch period to 7D
+    await tap('7D');
+    expect(onPeriodChange).toHaveBeenCalledWith('7D');
+
+    // Enable reminders, try invalid time first, then valid time
+    await tap(progressEn['progress.reminders.enable']);
+    await typeInto(progressEn['progress.reminders.lunch'], '25:99');
+    await tap(progressEn['progress.reminders.save']);
+    expect(allText()).toContain(progressEn['progress.reminders.invalidTime']);
+    expect(onSaveReminders).not.toHaveBeenCalled();
+
+    await typeInto(progressEn['progress.reminders.lunch'], '12:30');
+    await tap(progressEn['progress.reminders.save']);
+    expect(onSaveReminders).toHaveBeenCalledWith({
+      enabled: true,
+      breakfastTime: '08:00',
+      lunchTime: '12:30',
+      quietHoursStart: '22:00',
+      quietHoursEnd: '07:00',
+    });
+  });
+});
+
+describe('CompleteDayModal UI (§110)', () => {
+  it('shows neutral low-intake note under 800 kcal without blocking completion, and allows reopening completed days', async () => {
+    const onComplete = vi.fn();
+    const onReopen = vi.fn();
+    const onClose = vi.fn();
+
+    // Hidden when visible=false
+    await mount(
+      <CompleteDayModal
+        visible={false}
+        locale="en"
+        diaryDate="2026-09-05"
+        totalCalories={500}
+        onComplete={onComplete}
+        onClose={onClose}
+      />,
+    );
+    expect(allText()).toBe('');
+
+    // Visible with < 800 kcal -> neutral completeness note shown, completion still enabled
+    await mount(
+      <CompleteDayModal
+        visible
+        locale="en"
+        diaryDate="2026-09-05"
+        totalCalories={600}
+        goalCalories={2200}
+        onComplete={onComplete}
+        onClose={onClose}
+      />,
+    );
+    expect(allText()).toContain(
+      progressEn['progress.completeDay.lowIntakeNotice'],
+    );
+    expect(allText()).toContain('Recorded energy: 600 / 2200 kcal');
+
+    await typeInto(
+      progressEn['progress.common.noteOptional'],
+      'Fasted morning',
+    );
+    await tap(progressEn['progress.completeDay.confirmButton']);
+    expect(onComplete).toHaveBeenCalledWith({
+      diaryDate: '2026-09-05',
+      totalCalories: 600,
+      goalCalories: 2200,
+      note: 'Fasted morning',
+    });
+
+    // Already completed day -> shows badge & Reopen Day button
+    const completed: DailyCompletion = {
+      id: '00000000-0000-4000-8000-000000000401',
+      ownerId: OWNER_ID,
+      revision: 1,
+      createdAt: NOW,
+      updatedAt: NOW,
+      diaryDate: '2026-09-05',
+      completedAt: NOW,
+      totalCalories: 2150,
+      goalCalories: 2200,
+      status: 'COMPLETED',
+      deletedAt: null,
+    };
+
+    await mount(
+      <CompleteDayModal
+        visible
+        locale="en"
+        diaryDate="2026-09-05"
+        totalCalories={2150}
+        goalCalories={2200}
+        existingCompletion={completed}
+        onComplete={onComplete}
+        onReopen={onReopen}
+        onClose={onClose}
+      />,
+    );
+    expect(allText()).toContain(
+      progressEn['progress.completeDay.completedBadge'],
+    );
+    expect(allText()).not.toContain(
+      progressEn['progress.completeDay.lowIntakeNotice'],
+    );
+    await tap(progressEn['progress.completeDay.reopenButton']);
+    expect(onReopen).toHaveBeenCalledWith('2026-09-05');
+  });
+});

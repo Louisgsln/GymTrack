@@ -1,0 +1,508 @@
+import React, { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Button, Card, Field, Label, Row } from '../../components/ui';
+import {
+  tGroupsNotifs,
+  type GroupsNotifsMessageKey,
+} from '../../i18n/groupsNotifications';
+import type { NotificationPreferencesPatch } from '../../services/notifications';
+import { radius } from '../../theme/radius';
+import { spacing } from '../../theme/spacing';
+import { typography } from '../../theme/typography';
+import { useTheme } from '../../theme/useTheme';
+import {
+  SOCIAL_NOTIFICATION_TYPES,
+  type NotificationPreferences,
+  type SocialNotification,
+  type SocialNotificationType,
+} from '../../types/social';
+
+export interface NotificationsViewProps {
+  locale: 'fr' | 'en';
+  notifications: readonly SocialNotification[];
+  preferences: NotificationPreferences;
+  unreadCount?: number;
+  isSubmitting?: boolean;
+  onMarkRead(notificationId: string): Promise<void> | void;
+  onMarkAllRead(): Promise<void> | void;
+  onSavePreferences(patch: NotificationPreferencesPatch): Promise<void> | void;
+}
+
+type NotificationFilter = 'ALL' | 'UNREAD';
+
+const HHMM_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function formatTimestamp(iso: string): string {
+  return iso.slice(0, 16).replace('T', ' ');
+}
+
+export function NotificationsView({
+  locale,
+  notifications,
+  preferences,
+  unreadCount,
+  isSubmitting = false,
+  onMarkRead,
+  onMarkAllRead,
+  onSavePreferences,
+}: NotificationsViewProps) {
+  const theme = useTheme();
+  const t = (
+    key: GroupsNotifsMessageKey,
+    params?: Record<string, string | number>,
+  ) => tGroupsNotifs(locale, key, params);
+
+  const [filter, setFilter] = useState<NotificationFilter>('ALL');
+  const [quietStart, setQuietStart] = useState(
+    preferences.quietHoursStart ?? '',
+  );
+  const [quietEnd, setQuietEnd] = useState(preferences.quietHoursEnd ?? '');
+  const [quietError, setQuietError] = useState<string | null>(null);
+  const [busyLocal, setBusyLocal] = useState(false);
+
+  const busy = isSubmitting || busyLocal;
+
+  const activeNotifications = useMemo(
+    () => notifications.filter((n) => !n.deletedAt),
+    [notifications],
+  );
+
+  const effectiveUnreadCount = useMemo(
+    () =>
+      unreadCount ??
+      activeNotifications.filter((n) => n.readAt === null || !n.readAt).length,
+    [unreadCount, activeNotifications],
+  );
+
+  const visibleNotifications = useMemo(() => {
+    if (filter === 'UNREAD') {
+      return activeNotifications.filter((n) => !n.readAt);
+    }
+    return activeNotifications;
+  }, [activeNotifications, filter]);
+
+  const handleMarkRead = async (notificationId: string) => {
+    if (busy) return;
+    setBusyLocal(true);
+    try {
+      await onMarkRead(notificationId);
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    if (busy || effectiveUnreadCount === 0) return;
+    setBusyLocal(true);
+    try {
+      await onMarkAllRead();
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleToggleMuteAll = async () => {
+    if (busy) return;
+    setBusyLocal(true);
+    try {
+      await onSavePreferences({ muteAll: !preferences.muteAll });
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleToggleType = async (type: SocialNotificationType) => {
+    if (busy) return;
+    setBusyLocal(true);
+    try {
+      await onSavePreferences({
+        enabledTypes: {
+          [type]: !preferences.enabledTypes[type],
+        },
+      });
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleSaveQuietHours = async () => {
+    if (busy) return;
+    setQuietError(null);
+    const trimmedStart = quietStart.trim();
+    const trimmedEnd = quietEnd.trim();
+    if (!HHMM_PATTERN.test(trimmedStart) || !HHMM_PATTERN.test(trimmedEnd)) {
+      setQuietError(t('groupsNotifs.notifications.quietInvalid'));
+      return;
+    }
+    setBusyLocal(true);
+    try {
+      await onSavePreferences({
+        quietHoursStart: trimmedStart,
+        quietHoursEnd: trimmedEnd,
+      });
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleClearQuietHours = async () => {
+    if (busy) return;
+    setQuietError(null);
+    setBusyLocal(true);
+    try {
+      await onSavePreferences({
+        quietHoursStart: null,
+        quietHoursEnd: null,
+      });
+      setQuietStart('');
+      setQuietEnd('');
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  return (
+    <View style={styles.container}>
+      {/* Notification Center header & feed */}
+      <Card>
+        <View style={styles.headerRow}>
+          <Label large>{t('groupsNotifs.notifications.title')}</Label>
+          <Text
+            style={[
+              styles.unreadPill,
+              {
+                color:
+                  effectiveUnreadCount > 0 ? theme.accentText : theme.muted,
+                backgroundColor:
+                  effectiveUnreadCount > 0 ? theme.accent : theme.raised,
+              },
+            ]}
+          >
+            {effectiveUnreadCount > 0
+              ? t('groupsNotifs.notifications.unreadCount', {
+                  count: effectiveUnreadCount,
+                })
+              : t('groupsNotifs.notifications.allRead')}
+          </Text>
+        </View>
+
+        <Row>
+          {(['ALL', 'UNREAD'] as const).map((item) => {
+            const selected = filter === item;
+            return (
+              <Button
+                key={item}
+                title={t(`groupsNotifs.notifications.filter.${item}`)}
+                secondary={!selected}
+                selected={selected}
+                onPress={() => setFilter(item)}
+              />
+            );
+          })}
+          <Button
+            title={t('groupsNotifs.notifications.markAllRead')}
+            secondary
+            disabled={busy || effectiveUnreadCount === 0}
+            onPress={() => {
+              void handleMarkAllRead();
+            }}
+          />
+        </Row>
+
+        {visibleNotifications.length === 0 ? (
+          <Label muted>
+            {filter === 'UNREAD'
+              ? t('groupsNotifs.notifications.emptyUnread')
+              : t('groupsNotifs.notifications.empty')}
+          </Label>
+        ) : (
+          visibleNotifications.map((notification) => {
+            const isRead = Boolean(notification.readAt);
+            return (
+              <View
+                key={notification.id}
+                style={[
+                  styles.notificationItem,
+                  {
+                    backgroundColor: theme.raised,
+                    borderColor: isRead ? theme.border : theme.accent,
+                  },
+                ]}
+              >
+                <Row>
+                  <Text
+                    style={[
+                      styles.typeBadge,
+                      {
+                        color: theme.text,
+                        backgroundColor: theme.surface,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
+                    {t(`groupsNotifs.notifications.type.${notification.type}`)}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.metaText,
+                      { color: isRead ? theme.muted : theme.accent },
+                    ]}
+                  >
+                    {isRead
+                      ? t('groupsNotifs.notifications.readBadge')
+                      : t('groupsNotifs.notifications.unreadBadge')}
+                  </Text>
+                  <Text style={[styles.metaText, { color: theme.muted }]}>
+                    {formatTimestamp(notification.createdAt)}
+                  </Text>
+                </Row>
+
+                <Text style={[styles.notifTitle, { color: theme.text }]}>
+                  {notification.title}
+                </Text>
+                <Label muted={isRead}>{notification.body}</Label>
+
+                {!isRead && (
+                  <Row>
+                    <Button
+                      title={`${t('groupsNotifs.notifications.markRead')} · ${notification.title}`}
+                      secondary
+                      disabled={busy}
+                      onPress={() => {
+                        void handleMarkRead(notification.id);
+                      }}
+                    />
+                  </Row>
+                )}
+              </View>
+            );
+          })
+        )}
+      </Card>
+
+      {/* Granular local-only notification preferences (§150) */}
+      <Card>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>
+          {t('groupsNotifs.notifications.prefsTitle')}
+        </Text>
+        <Label muted>{t('groupsNotifs.notifications.prefsSubtitle')}</Label>
+
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityLabel={t('groupsNotifs.notifications.muteAll')}
+          accessibilityState={{ checked: preferences.muteAll, disabled: busy }}
+          disabled={busy}
+          onPress={() => {
+            void handleToggleMuteAll();
+          }}
+          style={[
+            styles.toggleRow,
+            {
+              backgroundColor: theme.raised,
+              borderColor: preferences.muteAll ? theme.danger : theme.border,
+            },
+          ]}
+        >
+          <Text style={[styles.toggleLabel, { color: theme.text }]}>
+            {t('groupsNotifs.notifications.muteAll')}
+          </Text>
+          <Text
+            style={[
+              styles.toggleState,
+              { color: preferences.muteAll ? theme.danger : theme.muted },
+            ]}
+          >
+            {preferences.muteAll
+              ? t('groupsNotifs.notifications.stateOn')
+              : t('groupsNotifs.notifications.stateOff')}
+          </Text>
+        </Pressable>
+
+        {/* Quiet hours */}
+        <View style={styles.quietBox}>
+          <Text style={[styles.subTitle, { color: theme.text }]}>
+            {t('groupsNotifs.notifications.quietHoursTitle')}
+          </Text>
+          <Row>
+            <Field
+              label={t('groupsNotifs.notifications.quietStartLabel')}
+              placeholder="22:00"
+              value={quietStart}
+              onChangeText={(value) => {
+                setQuietError(null);
+                setQuietStart(value);
+              }}
+            />
+            <Field
+              label={t('groupsNotifs.notifications.quietEndLabel')}
+              placeholder="07:00"
+              value={quietEnd}
+              onChangeText={(value) => {
+                setQuietError(null);
+                setQuietEnd(value);
+              }}
+            />
+          </Row>
+          {quietError && (
+            <Text
+              accessibilityRole="alert"
+              style={[styles.errorText, { color: theme.danger }]}
+            >
+              {quietError}
+            </Text>
+          )}
+          <Row>
+            <Button
+              title={t('groupsNotifs.notifications.quietSave')}
+              secondary
+              disabled={busy}
+              onPress={() => {
+                void handleSaveQuietHours();
+              }}
+            />
+            <Button
+              title={t('groupsNotifs.notifications.quietClear')}
+              secondary
+              disabled={busy}
+              onPress={() => {
+                void handleClearQuietHours();
+              }}
+            />
+          </Row>
+        </View>
+
+        {/* All 14 granular notification type toggles */}
+        <View style={styles.togglesList}>
+          {SOCIAL_NOTIFICATION_TYPES.map((type) => {
+            const enabled = preferences.enabledTypes[type];
+            const label = t(`groupsNotifs.notifications.type.${type}`);
+            return (
+              <Pressable
+                key={type}
+                accessibilityRole="switch"
+                accessibilityLabel={label}
+                accessibilityState={{
+                  checked: enabled,
+                  disabled: busy || preferences.muteAll,
+                }}
+                disabled={busy || preferences.muteAll}
+                onPress={() => {
+                  void handleToggleType(type);
+                }}
+                style={[
+                  styles.toggleRow,
+                  {
+                    backgroundColor: theme.raised,
+                    borderColor:
+                      enabled && !preferences.muteAll
+                        ? theme.accent
+                        : theme.border,
+                    opacity: preferences.muteAll ? 0.55 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.toggleLabel, { color: theme.text }]}>
+                  {label}
+                </Text>
+                <Text
+                  style={[
+                    styles.toggleState,
+                    {
+                      color:
+                        enabled && !preferences.muteAll
+                          ? theme.accent
+                          : theme.muted,
+                    },
+                  ]}
+                >
+                  {enabled
+                    ? t('groupsNotifs.notifications.stateOn')
+                    : t('groupsNotifs.notifications.stateOff')}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Card>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    gap: spacing.md,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  unreadPill: {
+    fontSize: typography.caption,
+    fontWeight: '700',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.pill,
+    overflow: 'hidden',
+  },
+  sectionTitle: {
+    fontSize: typography.heading,
+    fontWeight: '700',
+  },
+  subTitle: {
+    fontSize: typography.body,
+    fontWeight: '700',
+  },
+  notificationItem: {
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+  typeBadge: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  notifTitle: {
+    fontSize: typography.body,
+    fontWeight: '700',
+  },
+  metaText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+  },
+  quietBox: {
+    gap: spacing.sm,
+  },
+  togglesList: {
+    gap: spacing.xs,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+  },
+  toggleLabel: {
+    flex: 1,
+    fontSize: typography.body,
+  },
+  toggleState: {
+    fontSize: typography.caption,
+    fontWeight: '700',
+  },
+  errorText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+  },
+});

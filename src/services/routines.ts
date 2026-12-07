@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { addExerciseSelection } from './exerciseLibrary';
 import { EntityRepository } from '../repositories/entities';
 import { RoutineRepository } from '../repositories/routines';
 import {
@@ -73,40 +74,57 @@ export class RoutineService {
     if (set.deletedAt) throw new DomainError('NOT_FOUND');
     return set;
   }
+  addExercises(routineId: string, exerciseIds: string[], requestId: string) {
+    return addExerciseSelection(
+      this.repo,
+      'routine',
+      routineId,
+      exerciseIds,
+      requestId,
+      (id, tx) => this.appendExercise(routineId, id, tx),
+    );
+  }
   addExercise(routineId: string, exerciseId: string) {
-    return this.repo.db.transaction(async (tx) => {
-      await this.repository.live(routineId, tx);
-      const exercise = await this.repo.get('exercises', exerciseId, tx);
-      const siblings = await this.repository.exercises(routineId, tx);
-      const item = await this.repo.save(
-        'routine_exercises',
-        {
-          ...this.repo.base(),
-          routineId,
-          exerciseId,
-          position: siblings.length
-            ? Math.max(...siblings.map((e) => e.position)) + 1
-            : 0,
-          notes: '',
-          restSeconds: exercise.defaultRestSeconds,
-          supersetGroupId: null,
-          deletedAt: null,
-        },
-        tx,
-      );
-      await this.repo.save(
-        'routine_sets',
-        {
-          ...this.repo.base(),
-          ...emptyTargets,
-          routineExerciseId: item.id,
-          position: 0,
-          deletedAt: null,
-        },
-        tx,
-      );
-      return item;
-    });
+    return this.repo.db.transaction((tx) =>
+      this.appendExercise(routineId, exerciseId, tx),
+    );
+  }
+  private async appendExercise(
+    routineId: string,
+    exerciseId: string,
+    tx: SqlConnection,
+  ) {
+    await this.repository.live(routineId, tx);
+    const exercise = await this.repo.get('exercises', exerciseId, tx);
+    const siblings = await this.repository.exercises(routineId, tx);
+    const item = await this.repo.save(
+      'routine_exercises',
+      {
+        ...this.repo.base(),
+        routineId,
+        exerciseId,
+        position: siblings.length
+          ? Math.max(...siblings.map((e) => e.position)) + 1
+          : 0,
+        notes: '',
+        restSeconds: exercise.defaultRestSeconds,
+        supersetGroupId: null,
+        deletedAt: null,
+      },
+      tx,
+    );
+    await this.repo.save(
+      'routine_sets',
+      {
+        ...this.repo.base(),
+        ...emptyTargets,
+        routineExerciseId: item.id,
+        position: 0,
+        deletedAt: null,
+      },
+      tx,
+    );
+    return item;
   }
   updateExercise(id: string, input: unknown) {
     const patch = routineExerciseSchema

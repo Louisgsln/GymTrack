@@ -1,0 +1,438 @@
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PhotoComparisonView } from '../src/features/progress/PhotoComparisonView';
+import { ProgressPhotosView } from '../src/features/progress/ProgressPhotosView';
+import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
+import {
+  progressPhotosEn,
+  progressPhotosFr,
+  tProgressPhotos,
+} from '../src/i18n/progressPhotos';
+import type { ProgressPhotoItem } from '../src/services/progressPhotos';
+
+vi.mock('react-native', () => ({
+  Image: 'Image',
+  Text: 'Text',
+  View: 'View',
+  ScrollView: 'ScrollView',
+  TextInput: 'TextInput',
+  Pressable: 'Pressable',
+  StyleSheet: { create: (value: unknown) => value },
+  useColorScheme: () => 'dark',
+}));
+
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: 'SafeAreaView',
+}));
+
+let root: ReactTestRenderer | undefined;
+
+beforeEach(() => {
+  (
+    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+afterEach(async () => {
+  if (root) {
+    await act(async () => {
+      root!.unmount();
+    });
+  }
+  root = undefined;
+  vi.restoreAllMocks();
+});
+
+async function mount(element: React.ReactElement) {
+  await act(async () => {
+    root = create(element);
+  });
+}
+
+const nodes = (type: string) =>
+  root!.root.findAll((node) => String(node.type) === type);
+
+const findButton = (label: string) =>
+  nodes('Pressable').find((node) => node.props.accessibilityLabel === label);
+
+const findInput = (label: string) =>
+  nodes('TextInput').find((node) => node.props.accessibilityLabel === label);
+
+const allText = () =>
+  nodes('Text')
+    .map((node) => node.children.join(''))
+    .join('\n');
+
+async function tap(label: string) {
+  const btn = findButton(label);
+  expect(btn, `Missing button "${label}"`).toBeDefined();
+  await act(async () => {
+    await btn!.props.onPress();
+  });
+}
+
+async function typeInto(label: string, value: string) {
+  const input = findInput(label);
+  expect(input, `Missing input "${label}"`).toBeDefined();
+  await act(async () => {
+    input!.props.onChangeText(value);
+  });
+}
+
+const OWNER_ID = '11111111-1111-4111-8111-111111111111';
+
+const PHOTO_FRONT_OLD: ProgressPhotoItem = {
+  photo: {
+    id: '22222222-2222-4222-8222-222222222221',
+    ownerId: OWNER_ID,
+    revision: 1,
+    createdAt: '2026-07-01T08:00:00.000Z',
+    updatedAt: '2026-07-01T08:00:00.000Z',
+    diaryDate: '2026-07-01',
+    pose: 'FRONT',
+    visibility: 'PRIVATE',
+    weightKgSnapshot: 82.0,
+    note: 'Start of cut',
+    mimeType: 'image/jpeg',
+    byteSize: 120_000,
+    width: 1080,
+    height: 1440,
+    capturedAt: '2026-07-01T08:00:00.000Z',
+    deletedAt: null,
+  },
+  localUri: 'file:///private/progress-photos/front-old.jpg',
+};
+
+const PHOTO_FRONT_NEW: ProgressPhotoItem = {
+  photo: {
+    id: '22222222-2222-4222-8222-222222222222',
+    ownerId: OWNER_ID,
+    revision: 1,
+    createdAt: '2026-08-01T08:00:00.000Z',
+    updatedAt: '2026-08-01T08:00:00.000Z',
+    diaryDate: '2026-08-01',
+    pose: 'FRONT',
+    visibility: 'PRIVATE',
+    weightKgSnapshot: 79.5,
+    note: 'Month 1 check-in',
+    mimeType: 'image/png',
+    byteSize: 150_000,
+    width: 1080,
+    height: 1440,
+    capturedAt: '2026-08-01T08:00:00.000Z',
+    deletedAt: null,
+  },
+  localUri: 'file:///private/progress-photos/front-new.png',
+};
+
+const PHOTO_CUSTOM_NO_WEIGHT: ProgressPhotoItem = {
+  photo: {
+    id: '22222222-2222-4222-8222-222222222223',
+    ownerId: OWNER_ID,
+    revision: 1,
+    createdAt: '2026-08-15T08:00:00.000Z',
+    updatedAt: '2026-08-15T08:00:00.000Z',
+    diaryDate: '2026-08-15',
+    pose: 'CUSTOM',
+    customPoseLabel: 'Double biceps',
+    visibility: 'PRIVATE',
+    mimeType: 'image/webp',
+    byteSize: 90_000,
+    capturedAt: '2026-08-15T08:00:00.000Z',
+    deletedAt: null,
+  },
+  localUri: 'file:///private/progress-photos/custom.webp',
+};
+
+describe('Progress Photos i18n parity & messages.ts integration', () => {
+  it('maintains 100% FR/EN parity, progressPhotos.* prefix, and exact integration into messages.ts', () => {
+    const frKeys = Object.keys(
+      progressPhotosFr,
+    ).sort() as (keyof typeof progressPhotosFr)[];
+    const enKeys = Object.keys(progressPhotosEn).sort();
+    expect(frKeys).toEqual(enKeys);
+    expect(frKeys.length).toBeGreaterThan(25);
+
+    const baseFrMap = baseFr as Record<string, string>;
+    const baseEnMap = baseEn as Record<string, string>;
+
+    for (const key of frKeys) {
+      expect(key.startsWith('progressPhotos.')).toBe(true);
+      expect(progressPhotosFr[key].trim().length).toBeGreaterThan(0);
+      expect(progressPhotosEn[key].trim().length).toBeGreaterThan(0);
+      expect(baseFrMap[key]).toBe(progressPhotosFr[key]);
+      expect(baseEnMap[key]).toBe(progressPhotosEn[key]);
+    }
+
+    expect(
+      tProgressPhotos('fr', 'progressPhotos.compare.daysElapsed', { days: 31 }),
+    ).toBe('31 jours d’écart');
+    expect(
+      tProgressPhotos('en', 'progressPhotos.compare.daysElapsed', { days: 31 }),
+    ).toBe('31 days elapsed');
+  });
+});
+
+describe('ProgressPhotosView UI', () => {
+  it('renders explicit Privé/Private lock badge and filters photos by pose', async () => {
+    const onAddPhoto = vi.fn();
+    const onDeletePhoto = vi.fn();
+
+    await mount(
+      <ProgressPhotosView
+        locale="fr"
+        defaultDate="2026-09-05"
+        items={[PHOTO_CUSTOM_NO_WEIGHT, PHOTO_FRONT_NEW, PHOTO_FRONT_OLD]}
+        onAddPhoto={onAddPhoto}
+        onDeletePhoto={onDeletePhoto}
+      />,
+    );
+
+    expect(allText()).toContain(
+      progressPhotosFr['progressPhotos.privacyBadge'],
+    );
+    expect(allText()).toContain(progressPhotosFr['progressPhotos.privacyNote']);
+    expect(allText()).toContain('Double biceps');
+    expect(allText()).toContain('2026-07-01');
+
+    // Filter to CUSTOM
+    await tap(progressPhotosFr['progressPhotos.pose.CUSTOM']);
+    expect(allText()).toContain('Double biceps');
+    expect(allText()).not.toContain('Start of cut');
+
+    // Filter to BACK (empty state)
+    await tap(progressPhotosFr['progressPhotos.pose.BACK']);
+    expect(allText()).toContain(progressPhotosFr['progressPhotos.empty']);
+
+    // Filter back to ALL
+    await tap(progressPhotosFr['progressPhotos.filter.ALL']);
+    expect(allText()).toContain('Start of cut');
+  });
+
+  it('validates and submits the add photo form with pose, date, optional weight & note', async () => {
+    const onAddPhoto = vi.fn();
+    const onDeletePhoto = vi.fn();
+
+    await mount(
+      <ProgressPhotosView
+        locale="en"
+        weightUnit="kg"
+        defaultDate="2026-09-05"
+        items={[]}
+        onAddPhoto={onAddPhoto}
+        onDeletePhoto={onDeletePhoto}
+      />,
+    );
+
+    expect(allText()).toContain(
+      progressPhotosEn['progressPhotos.privacyBadge'],
+    );
+
+    await tap(progressPhotosEn['progressPhotos.add.toggle']);
+
+    // Invalid date blocks submit
+    await typeInto(
+      progressPhotosEn['progressPhotos.add.dateLabel'],
+      'bad-date',
+    );
+    await tap(progressPhotosEn['progressPhotos.add.pickAndSave']);
+    expect(allText()).toContain(
+      progressPhotosEn['progressPhotos.add.invalidDate'],
+    );
+    expect(onAddPhoto).not.toHaveBeenCalled();
+
+    // Select CUSTOM pose and provide valid date, weight, custom pose label & note
+    await tap(
+      `${progressPhotosEn['progressPhotos.add.poseLabel']}: ${progressPhotosEn['progressPhotos.pose.CUSTOM']}`,
+    );
+    await typeInto(
+      progressPhotosEn['progressPhotos.add.customPoseLabel'],
+      'Lat spread',
+    );
+    await typeInto(
+      progressPhotosEn['progressPhotos.add.dateLabel'],
+      '2026-09-05',
+    );
+    await typeInto(
+      tProgressPhotos('en', 'progressPhotos.add.weightLabel', { unit: 'kg' }),
+      '76.8',
+    );
+    await typeInto(
+      progressPhotosEn['progressPhotos.add.noteLabel'],
+      'Post-workout check',
+    );
+
+    await tap(progressPhotosEn['progressPhotos.add.pickAndSave']);
+    expect(onAddPhoto).toHaveBeenCalledTimes(1);
+    expect(onAddPhoto).toHaveBeenCalledWith({
+      diaryDate: '2026-09-05',
+      pose: 'CUSTOM',
+      customPoseLabel: 'Lat spread',
+      weightKgSnapshot: 76.8,
+      note: 'Post-workout check',
+    });
+  });
+
+  it('requires two-step delete confirmation before calling onDeletePhoto', async () => {
+    const onAddPhoto = vi.fn();
+    const onDeletePhoto = vi.fn();
+
+    await mount(
+      <ProgressPhotosView
+        locale="en"
+        defaultDate="2026-09-05"
+        items={[PHOTO_FRONT_OLD]}
+        onAddPhoto={onAddPhoto}
+        onDeletePhoto={onDeletePhoto}
+      />,
+    );
+
+    // Step 1: Request delete -> does not delete yet
+    await tap(
+      `${progressPhotosEn['progressPhotos.delete.request']} · 2026-07-01`,
+    );
+    expect(onDeletePhoto).not.toHaveBeenCalled();
+    expect(allText()).toContain(
+      progressPhotosEn['progressPhotos.delete.confirmPrompt'],
+    );
+
+    // Cancel aborts deletion
+    await tap(progressPhotosEn['progressPhotos.delete.cancel']);
+    expect(onDeletePhoto).not.toHaveBeenCalled();
+    expect(allText()).not.toContain(
+      progressPhotosEn['progressPhotos.delete.confirmPrompt'],
+    );
+
+    // Request again and confirm
+    await tap(
+      `${progressPhotosEn['progressPhotos.delete.request']} · 2026-07-01`,
+    );
+    await tap(progressPhotosEn['progressPhotos.delete.confirm']);
+    expect(onDeletePhoto).toHaveBeenCalledTimes(1);
+    expect(onDeletePhoto).toHaveBeenCalledWith(PHOTO_FRONT_OLD.photo.id);
+  });
+
+  it('selects 2 photos and launches PhotoComparisonView then returns to gallery', async () => {
+    await mount(
+      <ProgressPhotosView
+        locale="en"
+        defaultDate="2026-09-05"
+        items={[PHOTO_FRONT_NEW, PHOTO_FRONT_OLD]}
+        onAddPhoto={vi.fn()}
+        onDeletePhoto={vi.fn()}
+      />,
+    );
+
+    expect(
+      findButton(progressPhotosEn['progressPhotos.openCompare']),
+    ).toBeUndefined();
+
+    await tap(
+      `${progressPhotosEn['progressPhotos.selectForCompare']} · 2026-08-01`,
+    );
+    await tap(
+      `${progressPhotosEn['progressPhotos.selectForCompare']} · 2026-07-01`,
+    );
+    await tap(progressPhotosEn['progressPhotos.openCompare']);
+
+    expect(allText()).toContain(
+      progressPhotosEn['progressPhotos.compare.title'],
+    );
+    expect(allText()).toContain('2026-07-01 → 2026-08-01');
+    expect(allText()).toContain('31 days elapsed');
+    expect(allText()).toContain('-2.5 kg');
+
+    await tap(progressPhotosEn['progressPhotos.compare.close']);
+    expect(allText()).toContain(progressPhotosEn['progressPhotos.title']);
+  });
+});
+
+describe('PhotoComparisonView UI', () => {
+  it('supports SIDE_BY_SIDE and SLIDER (0-100%) modes with dates, days elapsed, and weight delta', async () => {
+    await mount(
+      <PhotoComparisonView
+        locale="en"
+        weightUnit="kg"
+        photoA={PHOTO_FRONT_NEW}
+        photoB={PHOTO_FRONT_OLD}
+      />,
+    );
+
+    // Chronological ordering & metrics in SIDE_BY_SIDE mode
+    expect(allText()).toContain(
+      progressPhotosEn['progressPhotos.privacyBadge'],
+    );
+    expect(allText()).toContain('2026-07-01 → 2026-08-01 · 31 days elapsed');
+    expect(allText()).toContain('Weight change: -2.5 kg');
+    expect(nodes('Image')).toHaveLength(2);
+
+    // Switch to SLIDER mode
+    await tap(progressPhotosEn['progressPhotos.compare.mode.SLIDER']);
+    expect(allText()).toContain('Slider split: 50%');
+
+    const getOverlayWidth = () => {
+      const overlay = root!.root.find(
+        (node) => node.props.testID === 'photo-comparison-slider-overlay',
+      );
+      const styleArray = Array.isArray(overlay.props.style)
+        ? overlay.props.style
+        : [overlay.props.style];
+      const widthEntry = styleArray.find(
+        (entry: Record<string, unknown> | undefined) =>
+          entry && 'width' in entry,
+      );
+      return widthEntry?.width;
+    };
+
+    expect(getOverlayWidth()).toBe('50%');
+
+    // Step +10% and -10%
+    await tap(progressPhotosEn['progressPhotos.compare.sliderIncrease']);
+    expect(allText()).toContain('Slider split: 60%');
+    expect(getOverlayWidth()).toBe('60%');
+
+    await tap(progressPhotosEn['progressPhotos.compare.sliderDecrease']);
+    expect(allText()).toContain('Slider split: 50%');
+
+    // Jump to 0% and 100% bounds
+    await tap(
+      tProgressPhotos('en', 'progressPhotos.compare.sliderPreset', {
+        percent: 0,
+      }),
+    );
+    expect(allText()).toContain('Slider split: 0%');
+    expect(getOverlayWidth()).toBe('0%');
+    expect(
+      findButton(progressPhotosEn['progressPhotos.compare.sliderDecrease'])
+        ?.props.disabled,
+    ).toBe(true);
+
+    await tap(
+      tProgressPhotos('en', 'progressPhotos.compare.sliderPreset', {
+        percent: 100,
+      }),
+    );
+    expect(allText()).toContain('Slider split: 100%');
+    expect(getOverlayWidth()).toBe('100%');
+    expect(
+      findButton(progressPhotosEn['progressPhotos.compare.sliderIncrease'])
+        ?.props.disabled,
+    ).toBe(true);
+  });
+
+  it('displays honest unavailable weight message when either snapshot is missing', async () => {
+    await mount(
+      <PhotoComparisonView
+        locale="fr"
+        photoA={PHOTO_FRONT_OLD}
+        photoB={PHOTO_CUSTOM_NO_WEIGHT}
+      />,
+    );
+
+    expect(allText()).toContain(
+      progressPhotosFr['progressPhotos.compare.weightUnavailable'],
+    );
+    expect(allText()).toContain('45 jours d’écart');
+  });
+});

@@ -66,18 +66,20 @@ export function Button({
   onPress,
   secondary = false,
   disabled = false,
+  selected,
 }: {
   title: string;
   onPress(): void;
   secondary?: boolean;
   disabled?: boolean;
+  selected?: boolean;
 }) {
   const c = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, selected }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [

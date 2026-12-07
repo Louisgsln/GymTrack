@@ -5,13 +5,21 @@ import { useAction } from '../src/hooks/useAction';
 import { useTranslation } from '../src/i18n/useTranslation';
 import { ActiveWorkout } from '../src/features/training/ActiveWorkout';
 import { router } from 'expo-router';
+import { PlateCalculator } from '../src/features/calculators/PlateCalculator';
 export default function Train() {
   const t = useTranslation();
   const { data, training, isError, refetch } = useTraining();
   const { run, pending, error } = useAction();
   const [title, setTitle] = useState('');
+  const [plates, setPlates] = useState(false);
   return (
     <Page>
+      <Button
+        title={t('plateCalculator')}
+        secondary
+        onPress={() => setPlates(true)}
+      />
+      {plates && <PlateCalculator onClose={() => setPlates(false)} />}
       {!data ? (
         <>
           <Label>{t(isError ? 'error' : 'loading')}</Label>

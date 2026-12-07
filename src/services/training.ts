@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  ExerciseLibraryService,
+  addExerciseSelection,
+} from './exerciseLibrary';
 import { EntityRepository } from '../repositories/entities';
 import type { SqlConnection } from '../database/connection';
 import {
@@ -14,7 +18,10 @@ import { completedRound } from '../features/training/supersets';
 import { assertPermutation } from '../features/routines/model';
 
 export class TrainingService {
-  constructor(private readonly repo: EntityRepository) {}
+  readonly library: ExerciseLibraryService;
+  constructor(private readonly repo: EntityRepository) {
+    this.library = new ExerciseLibraryService(repo);
+  }
   async state() {
     return this.repo.db.transaction(async (tx) => {
       const workouts = await this.repo.list('workouts', tx);
@@ -27,6 +34,7 @@ export class TrainingService {
         (g) => g.workoutId && !g.deletedAt,
       );
       return {
+        ownerId: this.repo.ownerId,
         active: workouts.find((w) => w.status === 'ACTIVE') ?? null,
         history: workouts
           .filter((w) => w.status === 'FINISHED')
@@ -73,49 +81,81 @@ export class TrainingService {
       );
     });
   }
-  createExercise(input: unknown) {
-    return this.repo.db.transaction((tx) =>
-      this.repo.save(
+  newExerciseId() {
+    return this.repo.runtime.id();
+  }
+  createExercise(input: unknown, id = this.newExerciseId()) {
+    const definitionSchema = exerciseSchema
+      .omit({
+        id: true,
+        ownerId: true,
+        revision: true,
+        createdAt: true,
+        updatedAt: true,
+      })
+      .strict();
+    const definition = definitionSchema.parse(input);
+    z.uuid().parse(id);
+    return this.repo.db.transaction(async (tx) => {
+      const exists = await tx.first('SELECT id FROM exercises WHERE id=?', [
+        id,
+      ]);
+      if (exists) {
+        const exercise = await this.repo.get('exercises', id, tx);
+        if (
+          JSON.stringify(definitionSchema.strip().parse(exercise)) !==
+          JSON.stringify(definition)
+        )
+          throw new DomainError('CONFLICT');
+        return exercise;
+      }
+      return this.repo.save(
         'exercises',
-        exerciseSchema.parse({
-          ...this.repo.base(),
-          ...exerciseSchema
-            .omit({
-              id: true,
-              ownerId: true,
-              revision: true,
-              createdAt: true,
-              updatedAt: true,
-            })
-            .parse(input),
-        }),
+        { ...this.repo.base(), ...definition, id },
         tx,
-      ),
+      );
+    });
+  }
+  addExercises(workoutId: string, exerciseIds: string[], requestId: string) {
+    return addExerciseSelection(
+      this.repo,
+      'workout',
+      workoutId,
+      exerciseIds,
+      requestId,
+      (id, tx) => this.appendExercise(workoutId, id, tx),
     );
   }
   addExercise(workoutId: string, exerciseId: string) {
-    return this.repo.db.transaction(async (tx) => {
-      await this.active(workoutId, tx);
-      await this.repo.get('exercises', exerciseId, tx);
-      const existing = (await this.repo.list('workout_exercises', tx)).filter(
-        (e) => e.workoutId === workoutId,
-      );
-      const item = await this.repo.save(
-        'workout_exercises',
-        {
-          ...this.repo.base(),
-          workoutId,
-          exerciseId,
-          position: existing.length,
-          notes: '',
-          supersetGroupId: null,
-          restSeconds: null,
-        },
-        tx,
-      );
-      await this.newSet(item.id, tx);
-      return item;
-    });
+    return this.repo.db.transaction((tx) =>
+      this.appendExercise(workoutId, exerciseId, tx),
+    );
+  }
+  private async appendExercise(
+    workoutId: string,
+    exerciseId: string,
+    tx: SqlConnection,
+  ) {
+    await this.active(workoutId, tx);
+    await this.repo.get('exercises', exerciseId, tx);
+    const existing = (await this.repo.list('workout_exercises', tx)).filter(
+      (e) => e.workoutId === workoutId,
+    );
+    const item = await this.repo.save(
+      'workout_exercises',
+      {
+        ...this.repo.base(),
+        workoutId,
+        exerciseId,
+        position: existing.length,
+        notes: '',
+        supersetGroupId: null,
+        restSeconds: null,
+      },
+      tx,
+    );
+    await this.newSet(item.id, tx);
+    return item;
   }
   private async newSet(workoutExerciseId: string, tx: SqlConnection) {
     const item = await this.repo.get(
@@ -392,6 +432,16 @@ export class TrainingService {
   finish(id: string, discard = false) {
     return this.repo.db.transaction(async (tx) => {
       const workout = await this.active(id, tx);
+      if (discard) {
+        for (const media of await this.repo.list('workout_media', tx)) {
+          if (media.workoutId === id && !media.deletedAt)
+            await this.repo.save(
+              'workout_media',
+              { ...media, deletedAt: this.repo.runtime.now() },
+              tx,
+            );
+        }
+      }
       return this.repo.save(
         'workouts',
         {
