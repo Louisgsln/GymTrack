@@ -153,7 +153,7 @@ describe('today i18n parity & collision safety', () => {
         exercises: 4,
         sets: 12,
       }),
-    ).toBe('4 exercice(s) · 12 série(s) validée(s)');
+    ).toBe('4 exercices · 12 séries validées');
   });
 });
 
@@ -399,7 +399,7 @@ describe('TodayDashboard UI (§12)', () => {
     expect(text).toContain('In progress');
     expect(text).toContain(todayEn['today.offlineBanner']);
     expect(text).toContain('Upper Body A');
-    expect(text).toContain('5 exercise(s) · 11 completed set(s)');
+    expect(text).toContain('5 exercises · 11 completed sets');
     expect(text).toContain('1650 / 2400 kcal');
     expect(text).toContain('750 kcal remaining');
     expect(text).toContain('130 / 170 g');

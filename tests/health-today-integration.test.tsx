@@ -171,6 +171,7 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
       expect(trainingAgg.userSummary.totalVolumeKg).toBe(640);
 
       // 3. Mount BoundTodayView -> verify live metrics, +250 ml water tap, and Complete Day
+      await s.training.start('Séance suivante');
       const client = createLocalQueryClient();
       await act(async () => {
         root = create(
@@ -196,6 +197,7 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
       );
 
       await tap(todayFr['today.hydration.add250']);
+      expect(allText()).toContain('0 exercice · 0 série validée');
       await waitFor(
         () => allText().includes('750'),
         'water updated to 750 ml after quick add',

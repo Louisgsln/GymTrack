@@ -8,14 +8,9 @@ adb shell am start -n app.gymtrack.mobile/.MainActivity
 export MAESTRO_CLI_NO_ANALYTICS=1
 mkdir -p screenshots
 maestro="$RUNNER_TEMP/gymtrack-maestro/maestro/bin/maestro"
-if ! "$maestro" test .maestro/tabs.yaml --test-output-dir "$RUNNER_TEMP/gymtrack-ui"; then
+if ! bash scripts/check-mobile-ui.sh "$maestro" "$(adb get-serialno)" android; then
   "$maestro" hierarchy || true
   adb exec-out screencap -p > screenshots/verification.png
   adb logcat -d -s ReactNativeJS AndroidRuntime | tail -100
   exit 1
 fi
-for screen in today diary train progress profile today-slate active-workout; do
-  file=$(find "$RUNNER_TEMP/gymtrack-ui" -name "$screen.png" -print -quit)
-  test -n "$file"
-  cp "$file" "screenshots/$screen.png"
-done

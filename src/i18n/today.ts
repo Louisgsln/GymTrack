@@ -16,8 +16,11 @@ export const todayFr = {
   // Training card (§12)
   'today.training.title': 'Entraînement',
   'today.training.activeBadge': 'Séance en cours',
-  'today.training.activeProgress':
-    '{exercises} exercice(s) · {sets} série(s) validée(s)',
+  'today.training.activeProgress': '{exercises} · {sets}',
+  'today.training.exerciseCount': '{count} exercices',
+  'today.training.exerciseCount.one': '{count} exercice',
+  'today.training.setCount': '{count} séries validées',
+  'today.training.setCount.one': '{count} série validée',
   'today.training.resumeCta': 'Reprendre la séance',
   'today.training.startCta': 'Démarrer une séance',
   'today.training.routinesCta': 'Routines',
@@ -131,8 +134,11 @@ export const todayEn: Record<TodayMessageKey, string> = {
   // Training card (§12)
   'today.training.title': 'Training',
   'today.training.activeBadge': 'Active workout',
-  'today.training.activeProgress':
-    '{exercises} exercise(s) · {sets} completed set(s)',
+  'today.training.activeProgress': '{exercises} · {sets}',
+  'today.training.exerciseCount': '{count} exercises',
+  'today.training.exerciseCount.one': '{count} exercise',
+  'today.training.setCount': '{count} completed sets',
+  'today.training.setCount.one': '{count} completed set',
   'today.training.resumeCta': 'Resume workout',
   'today.training.startCta': 'Start workout',
   'today.training.routinesCta': 'Routines',
@@ -229,10 +235,23 @@ export function tToday(
   key: TodayMessageKey,
   params?: Record<string, string | number>,
 ): string {
-  return formatMessage(
-    locale === 'fr' ? todayFr : todayEn,
-    key,
-    locale,
-    params,
-  );
+  const messages = locale === 'fr' ? todayFr : todayEn;
+  if (
+    key === 'today.training.activeProgress' &&
+    typeof params?.exercises === 'number' &&
+    typeof params.sets === 'number'
+  ) {
+    return formatMessage(messages, key, locale, {
+      exercises: formatMessage(
+        messages,
+        'today.training.exerciseCount',
+        locale,
+        { count: params.exercises },
+      ),
+      sets: formatMessage(messages, 'today.training.setCount', locale, {
+        count: params.sets,
+      }),
+    });
+  }
+  return formatMessage(messages, key, locale, params);
 }

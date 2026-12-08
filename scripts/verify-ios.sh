@@ -11,7 +11,7 @@ xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 xcrun simctl launch "$device" app.gymtrack.mobile -AppleLanguages '(fr)' -AppleLocale fr_FR
 export MAESTRO_CLI_NO_ANALYTICS=1
-if ! "$maestro_dir/maestro/bin/maestro" --device "$device" test .maestro/tabs.yaml --test-output-dir "$RUNNER_TEMP/gymtrack-ui"; then
+if ! bash scripts/check-mobile-ui.sh "$maestro_dir/maestro/bin/maestro" "$device" ios; then
   "$maestro_dir/maestro/bin/maestro" --device "$device" hierarchy || true
   xcrun simctl io "$device" screenshot screenshots/verification.png
   # The diagnostic entry runs only inside this clean CI simulator and never enters a distributed bundle.
@@ -31,8 +31,3 @@ if ! "$maestro_dir/maestro/bin/maestro" --device "$device" test .maestro/tabs.ya
   if test -f "$db"; then sqlite3 "$db" '.tables'; fi
   exit 1
 fi
-for screen in today diary train progress profile today-slate active-workout; do
-  file=$(find "$RUNNER_TEMP/gymtrack-ui" -name "$screen.png" -print -quit)
-  test -n "$file"
-  cp "$file" "screenshots/$screen.png"
-done

@@ -1,0 +1,26 @@
+appId: app.gymtrack.mobile
+---
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      text: '^Ardoise$'
+    direction: DOWN
+    timeout: 30000
+- tapOn: '^Ardoise$'
+- tapOn:
+    id: tab-train
+- tapOn:
+    id: workout-start
+- assertVisible:
+    id: active-workout-title
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 45000
+- tapOn:
+    id: tab-index
+- assertVisible:
+    id: today-screen

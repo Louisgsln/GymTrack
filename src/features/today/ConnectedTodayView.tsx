@@ -120,13 +120,21 @@ export function BoundTodayView({
           : Promise.resolve(null),
       ]);
 
+      const activeExerciseIds = new Set(
+        trainingState.workoutExercises
+          .filter((item) => item.workoutId === trainingState.active?.id)
+          .map((item) => item.id),
+      );
       const activeWorkout = trainingState.active
         ? {
             id: trainingState.active.id,
             title: trainingState.active.title,
-            exerciseCount: trainingState.exercises.length,
+            exerciseCount: activeExerciseIds.size,
             completedSets: trainingState.sets.filter(
-              (s) => Boolean(s.completedAt) && !s.deletedAt,
+              (s) =>
+                activeExerciseIds.has(s.workoutExerciseId) &&
+                Boolean(s.completedAt) &&
+                !s.deletedAt,
             ).length,
             startedAt: trainingState.active.startedAt,
           }
