@@ -6,6 +6,7 @@ import {
   Pressable,
   ScrollView,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -132,6 +133,8 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
     l = copy[usePreferences((s) => s.locale)],
     { authSync } = useServices(),
     { enter, reloadAccount } = useAppSession();
+  const { width, height, fontScale } = useWindowDimensions();
+  const compact = width < 360 || height < 710 || fontScale > 1.25;
   const [email, setEmail] = useState(''),
     [password, setPassword] = useState(''),
     [visible, setVisible] = useState(false),
@@ -236,9 +239,9 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
             maxWidth: 550,
             alignSelf: 'center',
             flexGrow: 1,
-            paddingHorizontal: 24,
+            paddingHorizontal: compact ? 18 : 24,
             paddingVertical: 14,
-            gap: 20,
+            gap: compact ? 12 : 20,
           }}
         >
           <View
@@ -266,7 +269,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
               GymTrack
             </AppText>
           </View>
-          <View style={{ marginTop: 30, gap: 10 }}>
+          <View style={{ marginTop: compact ? 10 : 30, gap: 10 }}>
             <Heading
               title={done ? l[done] : l[mode]}
               testID={mode === 'forgot' ? 'auth-forgot-screen' : 'auth-' + mode}

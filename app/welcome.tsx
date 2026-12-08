@@ -8,7 +8,10 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import { AppText } from '../src/components/AppText';
 import { Icon } from '../src/components/Icon';
 import { useAppSession } from '../src/providers/AppProvider';
@@ -20,8 +23,15 @@ export default function Welcome() {
   const c = useTheme(),
     fr = usePreferences((s) => s.locale) === 'fr',
     { enter } = useAppSession();
-  const { height } = useWindowDimensions(),
-    [busy, setBusy] = useState(false),
+  const { height, width, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const usableHeight = height - insets.top - insets.bottom;
+  const compact = width < 360 || usableHeight < 680 || fontScale > 1.25;
+  const photoHeight = Math.min(
+    405,
+    Math.max(96, usableHeight * (compact ? 0.235 : 0.35)),
+  );
+  const [busy, setBusy] = useState(false),
     [error, setError] = useState(false);
   const guest = async () => {
     if (busy) return;
@@ -36,7 +46,13 @@ export default function Welcome() {
   };
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
-      <ScrollView contentContainerStyle={s.page} bounces={false}>
+      <ScrollView
+        contentContainerStyle={[
+          s.page,
+          compact && { gap: 12, paddingHorizontal: 18 },
+        ]}
+        bounces={false}
+      >
         <View style={s.brand}>
           <View style={[s.mark, { backgroundColor: c.accent }]}>
             <Icon name="activity" color={c.accentText} size={22} />
@@ -59,25 +75,31 @@ export default function Welcome() {
             resizeMode="cover"
             style={{
               width: '100%',
-              height: Math.min(405, Math.max(190, height * 0.37)),
+              height: photoHeight,
             }}
           />
         </View>
-        <View style={{ gap: 10 }}>
+        <View style={{ gap: compact ? 6 : 10 }}>
           <AppText
             accessibilityRole="header"
             testID="welcome-screen"
             style={{
-              fontSize: 43,
-              lineHeight: 47,
-              letterSpacing: -1.9,
+              fontSize: compact ? 33 : 43,
+              lineHeight: compact ? 36 : 47,
+              letterSpacing: compact ? -1.2 : -1.8,
               fontWeight: '700',
               color: c.text,
             }}
           >
-            {fr ? 'Votre carnet\nd’entraînement.' : 'Your training\njournal.'}
+            {fr ? 'Votre carnet\nde sport.' : 'Your training\njournal.'}
           </AppText>
-          <AppText style={{ fontSize: 16, lineHeight: 23, color: c.muted }}>
+          <AppText
+            style={{
+              fontSize: compact ? 15 : 16,
+              lineHeight: compact ? 20 : 23,
+              color: c.muted,
+            }}
+          >
             {fr
               ? 'Séances, repas et progrès au même endroit.'
               : 'Workouts, meals and progress in one place.'}
@@ -96,6 +118,7 @@ export default function Welcome() {
                 }
                 style={({ pressed }) => [
                   s.action,
+                  compact && { minHeight: 48 },
                   {
                     backgroundColor: primary ? c.accent : c.surface,
                     borderColor: primary ? c.accent : c.border,

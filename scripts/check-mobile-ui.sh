@@ -11,6 +11,10 @@ mkdir -p screenshots
 run_flow() {
   local flow="$1"
   if ! "$maestro" --device "$device" test ".maestro/$flow.yaml" --test-output-dir "$output/$flow"; then
+    for screen in welcome login register recovery today diary train progress profile; do
+      file=$(find "$output/$flow" -name "$screen.png" -print -quit)
+      if [[ -n "$file" ]]; then cp "$file" "screenshots/$screen.png"; fi
+    done
     find "$output/$flow" -name '*.log' -type f -exec tail -60 {} \;
     return 1
   fi

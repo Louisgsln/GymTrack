@@ -4,4 +4,8 @@ appId: app.gymtrack.mobile
     id: tab-train
 - assertVisible:
     id: active-workout-title
-- assertVisible: '^Barbell Bench Press$'
+- scrollUntilVisible:
+    element:
+      text: '^Barbell Bench Press$'
+    direction: DOWN
+    timeout: 15000

@@ -4,6 +4,10 @@ appId: app.gymtrack.mobile
     visible:
       id: welcome-screen
     timeout: 60000
+- assertVisible:
+    id: welcome-login
+- assertVisible:
+    id: welcome-guest
 - takeScreenshot: welcome
 - tapOn:
     id: welcome-login
