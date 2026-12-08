@@ -1,13 +1,11 @@
 import { useState } from 'react';
-import { Page, Button, Row } from '../src/components/ui';
-import { ConnectedPlanningView } from '../src/features/planning/ConnectedPlanningView';
+import { Page, Button } from '../src/components/ui';
 import { Programs } from '../src/features/programs/Programs';
 import { useTranslation } from '../src/i18n/useTranslation';
 import { RoutineLibrary } from '../src/features/routines/RoutineLibrary';
 import { RoutineEditor } from '../src/features/routines/RoutineEditor';
 import { RoutineImport } from '../src/features/routines/RoutineImport';
 import { RoutineShare } from '../src/features/routines/RoutineShare';
-type PlanMode = 'TRAINING' | 'MEAL_PLAN';
 type Screen =
   | { type: 'library' }
   | { type: 'programs' }
@@ -16,33 +14,13 @@ type Screen =
   | { type: 'import' };
 export default function Plan() {
   const t = useTranslation();
-  const [mode, setMode] = useState<PlanMode>('TRAINING');
   const [screen, setScreen] = useState<Screen>({ type: 'library' });
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const close = () => setScreen({ type: 'library' });
   const edit = (id: string) => setScreen({ type: 'edit', id });
-  const showModeSwitch = mode === 'MEAL_PLAN' || screen.type === 'library';
   return (
-    <Page>
-      {showModeSwitch ? (
-        <Row>
-          <Button
-            title={t('planTabTraining')}
-            selected={mode === 'TRAINING'}
-            secondary={mode !== 'TRAINING'}
-            onPress={() => setMode('TRAINING')}
-          />
-          <Button
-            title={t('planTabMealPlan')}
-            selected={mode === 'MEAL_PLAN'}
-            secondary={mode !== 'MEAL_PLAN'}
-            onPress={() => setMode('MEAL_PLAN')}
-          />
-        </Row>
-      ) : null}
-      {mode === 'MEAL_PLAN' ? (
-        <ConnectedPlanningView />
-      ) : screen.type === 'programs' ? (
+    <Page insetTop={false}>
+      {screen.type === 'programs' ? (
         <Programs onClose={close} />
       ) : screen.type === 'edit' ? (
         <RoutineEditor key={screen.id} id={screen.id} onClose={close} />

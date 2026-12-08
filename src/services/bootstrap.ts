@@ -4,7 +4,7 @@ import {
   createExpoSecureSessionStore,
   createSupabaseAuthTransport,
 } from '../providers/supabaseAuth';
-import { observeDatabase } from '../database/observed';
+import { reportError } from '../utils/errors';
 import { installExerciseCatalog } from './exerciseCatalog';
 import { RestTimerService } from './restTimer';
 import { RestNotifications } from './restNotifications';
@@ -39,7 +39,11 @@ import { RoutineFolderService } from './routineFolders';
 import { ProgramService } from './programs';
 import { WorkoutSharingService } from './workoutSharing';
 import { WorkoutMediaService, ExerciseMediaService } from './workoutMedia';
-import { WriteQueue } from '../database/connection';
+import {
+  WriteQueue,
+  type Database,
+  type SqlConnection,
+} from '../database/connection';
 import {
   eraseOwnerMedia,
   expoMediaFiles,
@@ -53,6 +57,66 @@ import {
 import { PlateCalculatorService } from './plateCalculator';
 import { WarmupCalculatorService } from './warmupCalculator';
 import { WorkoutSummaryService } from './workoutSummary';
+
+const REST_RELEVANT_WRITE_RE =
+  /\b(?:into|update|from)\s+(?:main\.)?["`[]?(workouts|local_settings)["`\]]?\b/i;
+
+export function isRestRelevantSql(sql: string): boolean {
+  return REST_RELEVANT_WRITE_RE.test(sql);
+}
+
+/** Notify rest-notification reconciliation only when committed writes touch workouts or local_settings. */
+export function observeRestRelevantDatabase(source: Database) {
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch (error) {
+        reportError('database-observer', error);
+      }
+    }
+  };
+  const db: Database = {
+    ...source,
+    run: async (sql, params) => {
+      await source.run(sql, params);
+      if (isRestRelevantSql(sql)) notify();
+    },
+    exec: async (sql) => {
+      await source.exec(sql);
+      if (isRestRelevantSql(sql)) notify();
+    },
+    transaction: async (work) => {
+      let relevant = false;
+      const result = await source.transaction((tx) => {
+        const observed: SqlConnection = {
+          ...tx,
+          run: async (sql, params) => {
+            await tx.run(sql, params);
+            if (isRestRelevantSql(sql)) relevant = true;
+          },
+          exec: async (sql) => {
+            await tx.exec(sql);
+            if (isRestRelevantSql(sql)) relevant = true;
+          },
+        };
+        return work(observed);
+      });
+      if (relevant) notify();
+      return result;
+    },
+  };
+  return {
+    db,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
 
 export async function bootstrap() {
   let sqlite = await openDatabaseAsync('gymtrack.db', {
@@ -98,7 +162,7 @@ export async function bootstrap() {
       db = expoDatabase(sqlite, writer);
       await migrate(db);
     }
-    const observed = observeDatabase(db);
+    const observed = observeRestRelevantDatabase(db);
     db = observed.db;
     const repo = new EntityRepository(db, ownerId, {
       id: randomUUID,

@@ -11,6 +11,7 @@ import type { EcosystemPlatformServices } from '../../services/ecosystemPlatform
 import {
   IntegrationsView,
   type ProviderActionOutcome,
+  type ProviderAvailabilityMap,
 } from '../integrations/IntegrationsView';
 import { SubscriptionView } from '../subscriptions/SubscriptionView';
 import { PrivacyCenterView } from '../privacy/PrivacyCenterView';
@@ -101,6 +102,9 @@ export function BoundEcosystemView({
         activeConsents,
         backgroundJobs,
         pendingRow,
+        appleHealthAvailability,
+        healthConnectAvailability,
+        nutritionGoals,
       ] = await Promise.all([
         ecosystemPlatform.integrations.listConnections(),
         ecosystemPlatform.wearablesWidgets.buildWatchSyncSnapshot(todayDate),
@@ -113,7 +117,35 @@ export function BoundEcosystemView({
           "SELECT COUNT(*) AS count FROM sync_queue WHERE owner_id = ? AND status IN ('PENDING','SYNCING','ERROR')",
           [ecosystemPlatform.ownerId],
         ),
+        ecosystemPlatform.integrations.appleHealthAdapter
+          .isAvailable()
+          .catch(() => ({ available: false, status: 'UNAVAILABLE' as const })),
+        ecosystemPlatform.integrations.healthConnectAdapter
+          .isAvailable()
+          .catch(() => ({ available: false, status: 'UNAVAILABLE' as const })),
+        ecosystemPlatform.repo.list('nutrition_goals'),
       ]);
+
+      const availability: ProviderAvailabilityMap = {
+        APPLE_HEALTH: Boolean(appleHealthAvailability?.available),
+        HEALTH_CONNECT: Boolean(healthConnectAvailability?.available),
+        STRAVA:
+          ecosystemPlatform.integrations.partnerAdapters.STRAVA.isConfigured(),
+        GARMIN:
+          ecosystemPlatform.integrations.partnerAdapters.GARMIN.isConfigured(),
+        FITBIT:
+          ecosystemPlatform.integrations.partnerAdapters.FITBIT.isConfigured(),
+        SAMSUNG_HEALTH:
+          ecosystemPlatform.integrations.partnerAdapters.SAMSUNG_HEALTH.isConfigured(),
+        APPLE_WATCH: Boolean(appleHealthAvailability?.available),
+        WEAR_OS: Boolean(healthConnectAvailability?.available),
+      };
+
+      const activeGoal =
+        [...nutritionGoals]
+          .filter((goal) => !goal.deletedAt)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] ?? null;
+
       return {
         connections,
         watchSnapshot,
@@ -123,6 +155,9 @@ export function BoundEcosystemView({
         activeConsents,
         backgroundJobs,
         pendingSyncCount: Number(pendingRow?.count ?? 0),
+        availability,
+        exerciseCalorieMode: activeGoal?.exerciseCalorieMode ?? 'OFF',
+        exerciseCaloriePercent: activeGoal?.exerciseCaloriePercent,
       };
     },
   });
@@ -131,14 +166,14 @@ export function BoundEcosystemView({
     async (
       provider: HealthIntegrationProviderId,
     ): Promise<ProviderActionOutcome> => {
-      if (provider === 'APPLE_HEALTH') {
-        const available =
+      if (provider === 'APPLE_HEALTH' || provider === 'APPLE_WATCH') {
+        const status =
           await ecosystemPlatform.integrations.appleHealthAdapter.isAvailable();
-        if (!available) return 'UNAVAILABLE';
-      } else if (provider === 'HEALTH_CONNECT') {
-        const available =
+        if (!status.available) return 'UNAVAILABLE';
+      } else if (provider === 'HEALTH_CONNECT' || provider === 'WEAR_OS') {
+        const status =
           await ecosystemPlatform.integrations.healthConnectAdapter.isAvailable();
-        if (!available) return 'UNAVAILABLE';
+        if (!status.available) return 'UNAVAILABLE';
       } else if (
         (partnerIntegrationProviders as readonly string[]).includes(provider)
       ) {
@@ -172,11 +207,16 @@ export function BoundEcosystemView({
     async (
       provider: HealthIntegrationProviderId,
     ): Promise<ProviderActionOutcome> => {
+      const exerciseCalorieMode = query.data?.exerciseCalorieMode ?? 'OFF';
+      const exerciseCaloriePercent = query.data?.exerciseCaloriePercent;
       if (provider === 'APPLE_HEALTH') {
         const res = await ecosystemPlatform.integrations.syncHealthPlatform({
           adapter: ecosystemPlatform.integrations.appleHealthAdapter,
           diaryDate: todayDate,
-          exerciseCalorieMode: 'OFF',
+          exerciseCalorieMode,
+          ...(exerciseCaloriePercent !== undefined
+            ? { exerciseCaloriePercent }
+            : {}),
         });
         await invalidateEcosystem();
         return res.status === 'OK' ? 'OK' : 'UNAVAILABLE';
@@ -185,7 +225,10 @@ export function BoundEcosystemView({
         const res = await ecosystemPlatform.integrations.syncHealthPlatform({
           adapter: ecosystemPlatform.integrations.healthConnectAdapter,
           diaryDate: todayDate,
-          exerciseCalorieMode: 'OFF',
+          exerciseCalorieMode,
+          ...(exerciseCaloriePercent !== undefined
+            ? { exerciseCaloriePercent }
+            : {}),
         });
         await invalidateEcosystem();
         return res.status === 'OK' ? 'OK' : 'UNAVAILABLE';
@@ -201,7 +244,13 @@ export function BoundEcosystemView({
       }
       return 'UNAVAILABLE';
     },
-    [ecosystemPlatform, invalidateEcosystem, todayDate],
+    [
+      ecosystemPlatform,
+      invalidateEcosystem,
+      query.data?.exerciseCalorieMode,
+      query.data?.exerciseCaloriePercent,
+      todayDate,
+    ],
   );
 
   const handlePreviewImport = useCallback(
@@ -341,6 +390,7 @@ export function BoundEcosystemView({
         <IntegrationsView
           locale={locale}
           connections={data.connections}
+          availability={data.availability}
           watchSnapshot={data.watchSnapshot}
           widgetSnapshots={data.widgetSnapshots}
           onConnect={handleConnect}

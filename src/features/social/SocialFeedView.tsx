@@ -166,6 +166,15 @@ export function SocialFeedView({
   );
   const [likeBannerError, setLikeBannerError] = useState<string | null>(null);
 
+  // Collapsible composer mode (collapsed by default so the feed stays immediately visible)
+  const [activeComposer, setActiveComposer] = useState<
+    'NONE' | 'WORKOUT' | 'POST'
+  >('NONE');
+
+  // Two-step post deletion confirmation
+  const [pendingDeleteKey, setPendingDeleteKey] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   // Post composer state (§143)
   const [postBody, setPostBody] = useState('');
   const [postVisibility, setPostVisibility] =
@@ -216,6 +225,7 @@ export function SocialFeedView({
     try {
       await onCreatePost({ body: trimmed, visibility: postVisibility });
       setPostBody('');
+      setActiveComposer('NONE');
     } catch {
       setPostError(t('socialFeed.composer.submitError'));
     } finally {
@@ -236,8 +246,26 @@ export function SocialFeedView({
         hideWeights,
       });
       setWorkoutCaption('');
+      setActiveComposer('NONE');
     } catch {
       setWorkoutShareError(t('socialFeed.workoutShare.submitError'));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleConfirmDeletePost = async (item: FeedItem) => {
+    if (!onDeletePost || busy) return;
+    setDeleteError(null);
+    setBusyLocal(true);
+    try {
+      await onDeletePost({
+        postId: item.id,
+        targetType: item.kind === 'POST' ? 'POST' : 'WORKOUT_POST',
+      });
+      setPendingDeleteKey(null);
+    } catch {
+      setDeleteError(t('socialFeed.card.deleteError'));
     } finally {
       setBusyLocal(false);
     }
@@ -401,7 +429,46 @@ export function SocialFeedView({
         </View>
       ) : null}
 
-      {onPublishWorkout && shareableWorkouts.length > 0 ? (
+      {(onPublishWorkout && shareableWorkouts.length > 0) || onCreatePost ? (
+        <Row>
+          {onPublishWorkout && shareableWorkouts.length > 0 ? (
+            <Button
+              testID="toggle-workout-share-form"
+              title={
+                activeComposer === 'WORKOUT'
+                  ? t('socialFeed.workoutShare.closeForm')
+                  : t('socialFeed.workoutShare.openForm')
+              }
+              selected={activeComposer === 'WORKOUT'}
+              secondary={activeComposer !== 'WORKOUT'}
+              onPress={() =>
+                setActiveComposer((prev) =>
+                  prev === 'WORKOUT' ? 'NONE' : 'WORKOUT',
+                )
+              }
+            />
+          ) : null}
+          {onCreatePost ? (
+            <Button
+              testID="toggle-post-composer-form"
+              title={
+                activeComposer === 'POST'
+                  ? t('socialFeed.composer.closeForm')
+                  : t('socialFeed.composer.openForm')
+              }
+              selected={activeComposer === 'POST'}
+              secondary={activeComposer !== 'POST'}
+              onPress={() =>
+                setActiveComposer((prev) => (prev === 'POST' ? 'NONE' : 'POST'))
+              }
+            />
+          ) : null}
+        </Row>
+      ) : null}
+
+      {onPublishWorkout &&
+      shareableWorkouts.length > 0 &&
+      activeComposer === 'WORKOUT' ? (
         <Card>
           <Label large>{t('socialFeed.workoutShare.title')}</Label>
           <Label muted>{t('socialFeed.workoutShare.privacyNotice')}</Label>
@@ -504,7 +571,7 @@ export function SocialFeedView({
         </Card>
       ) : null}
 
-      {onCreatePost ? (
+      {onCreatePost && activeComposer === 'POST' ? (
         <Card>
           <Label large>{t('socialFeed.composer.title')}</Label>
           <Field
@@ -668,17 +735,14 @@ export function SocialFeedView({
                     }))
                   }
                 />
-                {isOwn && onDeletePost ? (
+                {isOwn && onDeletePost && pendingDeleteKey !== targetKey ? (
                   <Button
                     title={t('socialFeed.card.delete')}
                     secondary
                     disabled={busy}
                     onPress={() => {
-                      void onDeletePost({
-                        postId: item.id,
-                        targetType:
-                          item.kind === 'POST' ? 'POST' : 'WORKOUT_POST',
-                      });
+                      setDeleteError(null);
+                      setPendingDeleteKey(targetKey);
                     }}
                   />
                 ) : null}
@@ -697,6 +761,49 @@ export function SocialFeedView({
                   />
                 ) : null}
               </Row>
+
+              {isOwn && onDeletePost && pendingDeleteKey === targetKey ? (
+                <View
+                  style={[
+                    styles.errorBanner,
+                    {
+                      borderColor: theme.danger,
+                      backgroundColor: theme.raised,
+                      gap: spacing.sm,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.errorText, { color: theme.danger }]}>
+                    {t('socialFeed.card.deleteConfirmPrompt')}
+                  </Text>
+                  {deleteError ? (
+                    <Text
+                      accessibilityRole="alert"
+                      style={[styles.errorText, { color: theme.danger }]}
+                    >
+                      {deleteError}
+                    </Text>
+                  ) : null}
+                  <Row>
+                    <Button
+                      title={t('socialFeed.card.deleteConfirm')}
+                      disabled={busy}
+                      onPress={() => {
+                        void handleConfirmDeletePost(item);
+                      }}
+                    />
+                    <Button
+                      title={t('socialFeed.card.deleteCancel')}
+                      secondary
+                      disabled={busy}
+                      onPress={() => {
+                        setDeleteError(null);
+                        setPendingDeleteKey(null);
+                      }}
+                    />
+                  </Row>
+                </View>
+              ) : null}
 
               <Row>
                 {likeReactions.map((reaction) => {

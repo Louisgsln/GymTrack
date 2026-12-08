@@ -15,6 +15,7 @@ import {
   type MeasurementUnit,
   type WeightEntry,
 } from '../../types/healthProgress';
+import { shiftDiaryDate } from '../nutrition/diaryOperations';
 import {
   computeWeightTrend,
   inchesToCm,
@@ -24,6 +25,8 @@ import {
   weightForDisplay,
   type WeightTrendPeriod,
 } from './body';
+
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface BodyMetricsViewProps {
   locale: 'fr' | 'en';
@@ -84,11 +87,19 @@ export function BodyMetricsView({
   onDeleteMeasurement,
 }: BodyMetricsViewProps) {
   const theme = useTheme();
+  const yesterdayDate = useMemo(
+    () => shiftDiaryDate(referenceDate, -1),
+    [referenceDate],
+  );
   const [period, setPeriod] = useState<WeightTrendPeriod>('30D');
+  const [weightDate, setWeightDate] = useState(referenceDate);
   const [weightInput, setWeightInput] = useState('');
   const [bodyFatInput, setBodyFatInput] = useState('');
   const [weightNote, setWeightNote] = useState('');
   const [weightError, setWeightError] = useState<string | null>(null);
+  const [pendingDeleteWeightId, setPendingDeleteWeightId] = useState<
+    string | null
+  >(null);
 
   const activeTypes = useMemo(
     () =>
@@ -108,8 +119,13 @@ export function BodyMetricsView({
 
   const [customTypeLabel, setCustomTypeLabel] = useState('');
   const [customTypeUnit, setCustomTypeUnit] = useState<MeasurementUnit>('cm');
+  const [measurementDate, setMeasurementDate] = useState(referenceDate);
   const [measurementValueInput, setMeasurementValueInput] = useState('');
   const [measurementError, setMeasurementError] = useState<string | null>(null);
+  const [pendingDeleteMeasurementId, setPendingDeleteMeasurementId] = useState<
+    string | null
+  >(null);
+  const [busy, setBusy] = useState(false);
 
   const trend = useMemo(
     () => computeWeightTrend(weightEntries, { period, referenceDate }),
@@ -146,6 +162,13 @@ export function BodyMetricsView({
   }, [measurementEntries, resolvedSelectedType]);
 
   const handleSaveWeight = async () => {
+    if (busy) return;
+    const trimmedDate = weightDate.trim();
+    if (!ISO_DATE_PATTERN.test(trimmedDate)) {
+      setWeightError(tProgress(locale, 'progress.body.invalidDate'));
+      return;
+    }
+
     const parsedDisplay = parseLocaleDecimal(weightInput);
     if (!Number.isFinite(parsedDisplay) || parsedDisplay <= 0) {
       setWeightError(tProgress(locale, 'progress.body.invalidWeight'));
@@ -170,18 +193,39 @@ export function BodyMetricsView({
 
     setWeightError(null);
     const trimmedNote = weightNote.trim();
-    await onLogWeight({
-      diaryDate: referenceDate,
-      weightKg,
-      ...(bodyFatPercent !== undefined ? { bodyFatPercent } : {}),
-      ...(trimmedNote.length > 0 ? { note: trimmedNote } : {}),
-    });
-    setWeightInput('');
-    setBodyFatInput('');
-    setWeightNote('');
+    setBusy(true);
+    try {
+      await onLogWeight({
+        diaryDate: trimmedDate,
+        weightKg,
+        ...(bodyFatPercent !== undefined ? { bodyFatPercent } : {}),
+        ...(trimmedNote.length > 0 ? { note: trimmedNote } : {}),
+      });
+      setWeightInput('');
+      setBodyFatInput('');
+      setWeightNote('');
+    } catch {
+      setWeightError(tProgress(locale, 'progress.body.saveError'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteWeight = async (id: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onDeleteWeight(id);
+      setPendingDeleteWeightId(null);
+    } catch {
+      setWeightError(tProgress(locale, 'progress.body.saveError'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleCreateCustomType = async () => {
+    if (busy) return;
     const label = customTypeLabel.trim();
     if (label.length === 0) {
       setMeasurementError(
@@ -190,12 +234,25 @@ export function BodyMetricsView({
       return;
     }
     setMeasurementError(null);
-    await onCreateMeasurementType({ label, unit: customTypeUnit });
-    setCustomTypeLabel('');
+    setBusy(true);
+    try {
+      await onCreateMeasurementType({ label, unit: customTypeUnit });
+      setCustomTypeLabel('');
+    } catch {
+      setMeasurementError(tProgress(locale, 'progress.body.saveError'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleLogMeasurement = async () => {
-    if (!resolvedSelectedType) return;
+    if (busy || !resolvedSelectedType) return;
+    const trimmedDate = measurementDate.trim();
+    if (!ISO_DATE_PATTERN.test(trimmedDate)) {
+      setMeasurementError(tProgress(locale, 'progress.body.invalidDate'));
+      return;
+    }
+
     const rawValue = parseLocaleDecimal(measurementValueInput);
     if (!Number.isFinite(rawValue) || rawValue <= 0) {
       setMeasurementError(
@@ -220,12 +277,32 @@ export function BodyMetricsView({
     }
 
     setMeasurementError(null);
-    await onLogMeasurement({
-      measurementTypeId: resolvedSelectedType.id,
-      diaryDate: referenceDate,
-      valueCanonical,
-    });
-    setMeasurementValueInput('');
+    setBusy(true);
+    try {
+      await onLogMeasurement({
+        measurementTypeId: resolvedSelectedType.id,
+        diaryDate: trimmedDate,
+        valueCanonical,
+      });
+      setMeasurementValueInput('');
+    } catch {
+      setMeasurementError(tProgress(locale, 'progress.body.saveError'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteMeasurement = async (id: string) => {
+    if (busy || !onDeleteMeasurement) return;
+    setBusy(true);
+    try {
+      await onDeleteMeasurement(id);
+      setPendingDeleteMeasurementId(null);
+    } catch {
+      setMeasurementError(tProgress(locale, 'progress.body.saveError'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const selectedUnitLabel = resolvedSelectedType
@@ -310,6 +387,36 @@ export function BodyMetricsView({
           </>
         )}
 
+        <Row>
+          <Button
+            testID="weight-date-today"
+            title={tProgress(locale, 'progress.common.today')}
+            secondary={weightDate !== referenceDate}
+            selected={weightDate === referenceDate}
+            onPress={() => {
+              setWeightDate(referenceDate);
+              setWeightError(null);
+            }}
+          />
+          <Button
+            testID="weight-date-yesterday"
+            title={tProgress(locale, 'progress.common.yesterday')}
+            secondary={weightDate !== yesterdayDate}
+            selected={weightDate === yesterdayDate}
+            onPress={() => {
+              setWeightDate(yesterdayDate);
+              setWeightError(null);
+            }}
+          />
+        </Row>
+        <Field
+          label={tProgress(locale, 'progress.body.weightDate')}
+          value={weightDate}
+          onChangeText={(value) => {
+            setWeightDate(value);
+            if (weightError) setWeightError(null);
+          }}
+        />
         <Field
           label={tProgress(locale, 'progress.body.weightInput', {
             unit: weightUnit,
@@ -345,39 +452,90 @@ export function BodyMetricsView({
         {sortedWeights.length === 0 ? (
           <Label muted>{tProgress(locale, 'progress.body.weightEmpty')}</Label>
         ) : (
-          sortedWeights.map((entry) => (
-            <View
-              key={entry.id}
-              style={[styles.historyRow, { borderColor: theme.border }]}
-            >
-              <View style={styles.historyInfo}>
-                <Text style={[styles.historyPrimary, { color: theme.text }]}>
-                  {entry.diaryDate} ·{' '}
-                  {formatNumber(weightForDisplay(entry.weightKg, weightUnit))}{' '}
-                  {weightUnit}
-                </Text>
-                {entry.bodyFatPercent !== undefined ? (
-                  <Text style={[styles.historySub, { color: theme.muted }]}>
-                    {formatNumber(entry.bodyFatPercent)}%
-                  </Text>
+          sortedWeights.map((entry) => {
+            const isConfirming = pendingDeleteWeightId === entry.id;
+            return (
+              <View
+                key={entry.id}
+                style={[styles.historyItemWrap, { borderColor: theme.border }]}
+              >
+                <View style={styles.historyRowInner}>
+                  <View style={styles.historyInfo}>
+                    <Text
+                      style={[styles.historyPrimary, { color: theme.text }]}
+                    >
+                      {entry.diaryDate} ·{' '}
+                      {formatNumber(
+                        weightForDisplay(entry.weightKg, weightUnit),
+                      )}{' '}
+                      {weightUnit}
+                    </Text>
+                    {entry.bodyFatPercent !== undefined ? (
+                      <Text style={[styles.historySub, { color: theme.muted }]}>
+                        {formatNumber(entry.bodyFatPercent)}%
+                      </Text>
+                    ) : null}
+                  </View>
+                  {!isConfirming ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={tProgress(
+                        locale,
+                        'progress.body.deleteWeightLabel',
+                        { date: entry.diaryDate },
+                      )}
+                      disabled={busy}
+                      onPress={() => setPendingDeleteWeightId(entry.id)}
+                      style={[
+                        styles.deleteBtn,
+                        { backgroundColor: theme.raised },
+                      ]}
+                    >
+                      <Text style={{ color: theme.danger, fontWeight: '600' }}>
+                        {tProgress(locale, 'progress.common.delete')}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                {isConfirming ? (
+                  <View
+                    style={[
+                      styles.confirmBox,
+                      {
+                        backgroundColor: theme.raised,
+                        borderColor: theme.danger,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.errorText, { color: theme.danger }]}>
+                      {tProgress(
+                        locale,
+                        'progress.body.deleteWeightConfirmPrompt',
+                        { date: entry.diaryDate },
+                      )}
+                    </Text>
+                    <Row>
+                      <Button
+                        testID={`confirm-delete-weight-${entry.id}`}
+                        title={tProgress(locale, 'progress.common.confirm')}
+                        disabled={busy}
+                        onPress={() => {
+                          void handleConfirmDeleteWeight(entry.id);
+                        }}
+                      />
+                      <Button
+                        testID={`cancel-delete-weight-${entry.id}`}
+                        title={tProgress(locale, 'progress.common.cancel')}
+                        secondary
+                        disabled={busy}
+                        onPress={() => setPendingDeleteWeightId(null)}
+                      />
+                    </Row>
+                  </View>
                 ) : null}
               </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={tProgress(
-                  locale,
-                  'progress.body.deleteWeightLabel',
-                  { date: entry.diaryDate },
-                )}
-                onPress={() => onDeleteWeight(entry.id)}
-                style={[styles.deleteBtn, { backgroundColor: theme.raised }]}
-              >
-                <Text style={{ color: theme.danger, fontWeight: '600' }}>
-                  {tProgress(locale, 'progress.common.delete')}
-                </Text>
-              </Pressable>
-            </View>
-          ))
+            );
+          })
         )}
       </Card>
 
@@ -402,6 +560,36 @@ export function BodyMetricsView({
 
         {resolvedSelectedType ? (
           <View style={styles.sectionBlock}>
+            <Row>
+              <Button
+                testID="measurement-date-today"
+                title={tProgress(locale, 'progress.common.today')}
+                secondary={measurementDate !== referenceDate}
+                selected={measurementDate === referenceDate}
+                onPress={() => {
+                  setMeasurementDate(referenceDate);
+                  setMeasurementError(null);
+                }}
+              />
+              <Button
+                testID="measurement-date-yesterday"
+                title={tProgress(locale, 'progress.common.yesterday')}
+                secondary={measurementDate !== yesterdayDate}
+                selected={measurementDate === yesterdayDate}
+                onPress={() => {
+                  setMeasurementDate(yesterdayDate);
+                  setMeasurementError(null);
+                }}
+              />
+            </Row>
+            <Field
+              label={tProgress(locale, 'progress.body.measurementDate')}
+              value={measurementDate}
+              onChangeText={(value) => {
+                setMeasurementDate(value);
+                if (measurementError) setMeasurementError(null);
+              }}
+            />
             <Field
               label={tProgress(locale, 'progress.body.measurementValue', {
                 unit: selectedUnitLabel,
@@ -429,37 +617,84 @@ export function BodyMetricsView({
                   entry.unit,
                   measurementSystem,
                 );
+                const isConfirming = pendingDeleteMeasurementId === entry.id;
                 return (
                   <View
                     key={entry.id}
-                    style={[styles.historyRow, { borderColor: theme.border }]}
+                    style={[
+                      styles.historyItemWrap,
+                      { borderColor: theme.border },
+                    ]}
                   >
-                    <Text
-                      style={[styles.historyPrimary, { color: theme.text }]}
-                    >
-                      {entry.diaryDate} · {formatNumber(display.value)}{' '}
-                      {display.unitLabel}
-                    </Text>
-                    {onDeleteMeasurement ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={tProgress(
-                          locale,
-                          'progress.body.deleteMeasurementLabel',
-                          { date: entry.diaryDate },
-                        )}
-                        onPress={() => onDeleteMeasurement(entry.id)}
+                    <View style={styles.historyRowInner}>
+                      <Text
+                        style={[styles.historyPrimary, { color: theme.text }]}
+                      >
+                        {entry.diaryDate} · {formatNumber(display.value)}{' '}
+                        {display.unitLabel}
+                      </Text>
+                      {onDeleteMeasurement && !isConfirming ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={tProgress(
+                            locale,
+                            'progress.body.deleteMeasurementLabel',
+                            { date: entry.diaryDate },
+                          )}
+                          disabled={busy}
+                          onPress={() =>
+                            setPendingDeleteMeasurementId(entry.id)
+                          }
+                          style={[
+                            styles.deleteBtn,
+                            { backgroundColor: theme.raised },
+                          ]}
+                        >
+                          <Text
+                            style={{ color: theme.danger, fontWeight: '600' }}
+                          >
+                            {tProgress(locale, 'progress.common.delete')}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                    {onDeleteMeasurement && isConfirming ? (
+                      <View
                         style={[
-                          styles.deleteBtn,
-                          { backgroundColor: theme.raised },
+                          styles.confirmBox,
+                          {
+                            backgroundColor: theme.raised,
+                            borderColor: theme.danger,
+                          },
                         ]}
                       >
                         <Text
-                          style={{ color: theme.danger, fontWeight: '600' }}
+                          style={[styles.errorText, { color: theme.danger }]}
                         >
-                          {tProgress(locale, 'progress.common.delete')}
+                          {tProgress(
+                            locale,
+                            'progress.body.deleteMeasurementConfirmPrompt',
+                            { date: entry.diaryDate },
+                          )}
                         </Text>
-                      </Pressable>
+                        <Row>
+                          <Button
+                            testID={`confirm-delete-measurement-${entry.id}`}
+                            title={tProgress(locale, 'progress.common.confirm')}
+                            disabled={busy}
+                            onPress={() => {
+                              void handleConfirmDeleteMeasurement(entry.id);
+                            }}
+                          />
+                          <Button
+                            testID={`cancel-delete-measurement-${entry.id}`}
+                            title={tProgress(locale, 'progress.common.cancel')}
+                            secondary
+                            disabled={busy}
+                            onPress={() => setPendingDeleteMeasurementId(null)}
+                          />
+                        </Row>
+                      </View>
                     ) : null}
                   </View>
                 );
@@ -519,12 +754,21 @@ const styles = StyleSheet.create({
     fontSize: typography.caption,
     fontWeight: '600',
   },
-  historyRow: {
+  historyItemWrap: {
+    borderTopWidth: 1,
+    paddingTop: spacing.sm,
+    gap: spacing.sm,
+  },
+  historyRowInner: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    borderTopWidth: 1,
-    paddingTop: spacing.sm,
+    gap: spacing.sm,
+  },
+  confirmBox: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
     gap: spacing.sm,
   },
   historyInfo: {

@@ -600,10 +600,11 @@ function DefaultExpoBarcodeScannerModal({
   visible: boolean;
   locale: 'fr' | 'en';
 }) {
+  const c = useTheme();
   const [resolved, setResolved] = useState<{
     key: string;
     adapter: BarcodeCameraAdapter;
-  }>(() =>
+  } | null>(() =>
     cachedDefaultAdapter
       ? {
           key:
@@ -612,11 +613,24 @@ function DefaultExpoBarcodeScannerModal({
               : 'expo',
           adapter: cachedDefaultAdapter,
         }
-      : { key: 'unavailable-initial', adapter: UNAVAILABLE_CAMERA_ADAPTER },
+      : null,
   );
 
+  const effectiveResolved =
+    resolved ??
+    (cachedDefaultAdapter
+      ? {
+          key:
+            cachedDefaultAdapter === UNAVAILABLE_CAMERA_ADAPTER
+              ? 'unavailable'
+              : 'expo',
+          adapter: cachedDefaultAdapter,
+        }
+      : null);
+  const hasAdapter = effectiveResolved !== null;
+
   useEffect(() => {
-    if (!visible || cachedDefaultAdapter) return;
+    if (!visible || hasAdapter) return;
     let active = true;
     void resolveDefaultExpoCameraAdapter().then((adapter) => {
       if (!active) return;
@@ -628,12 +642,46 @@ function DefaultExpoBarcodeScannerModal({
     return () => {
       active = false;
     };
-  }, [visible]);
+  }, [visible, hasAdapter]);
+
+  if (!effectiveResolved) {
+    return (
+      <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+        <SafeAreaView
+          edges={['top', 'left', 'right', 'bottom']}
+          style={[styles.safeArea, { backgroundColor: c.background }]}
+        >
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.scrollContent}
+          >
+            <Card>
+              <Row>
+                <View style={styles.flex}>
+                  <Label large>
+                    {tBarcodeCamera(locale, 'barcodeCamera.title')}
+                  </Label>
+                </View>
+                <Button
+                  title={tBarcodeCamera(locale, 'barcodeCamera.close')}
+                  secondary
+                  onPress={onClose}
+                />
+              </Row>
+              <Label muted>
+                {tBarcodeCamera(locale, 'barcodeCamera.permissionRequesting')}
+              </Label>
+            </Card>
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+    );
+  }
 
   return (
     <BarcodeScannerContent
-      key={resolved.key}
-      adapter={resolved.adapter}
+      key={effectiveResolved.key}
+      adapter={effectiveResolved.adapter}
       visible={visible}
       locale={locale}
       onBarcodeScanned={onBarcodeScanned}

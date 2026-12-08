@@ -6,6 +6,7 @@ import {
   MenuRow,
   Sheet,
 } from '../../components/mobile';
+import type { IconName } from '../../theme/icons';
 import { usePreferences } from '../../store/preferences';
 import { Page, Label, Button } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -42,6 +43,15 @@ export function HistoryScreen({
     FASTING: t('progressSubFasting'),
     PHOTOS: t('progressSubPhotos'),
     MEDICATION: t('progressSubMedication'),
+  };
+  const sectionIcons: Record<ProgressSubTab, IconName> = {
+    OVERVIEW: 'activity',
+    BODY: 'scale',
+    WATER: 'droplets',
+    ACTIVITY: 'footprints',
+    FASTING: 'timer',
+    PHOTOS: 'eye',
+    MEDICATION: 'lock',
   };
   const toolTitle = fr ? 'Explorer les progrès' : 'Explore progress';
   function selectView(next: HistoryView) {
@@ -116,6 +126,7 @@ export function HistoryScreen({
             .map((key) => (
               <MenuRow
                 key={key}
+                icon={sectionIcons[key]}
                 label={sections[key]}
                 onPress={() => selectTab(key)}
               />

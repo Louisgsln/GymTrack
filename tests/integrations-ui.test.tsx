@@ -2,7 +2,14 @@ import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { BoundEcosystemView } from '../src/features/platform/ConnectedEcosystemView';
 import { IntegrationsView } from '../src/features/integrations/IntegrationsView';
+import { createLocalQueryClient } from '../src/providers/localQueryClient';
+import { createEcosystemPlatformServices } from '../src/services/ecosystemPlatform';
+import { usePreferences } from '../src/store/preferences';
+import { setup } from './helpers/database';
 import {
   integrationsEn,
   integrationsFr,
@@ -14,6 +21,16 @@ import type {
   WidgetSnapshotsBundle,
 } from '../src/services/wearablesWidgets';
 import type { HealthConnection } from '../src/types/ecosystemPlatform';
+
+vi.mock('expo-router', () => ({
+  router: { navigate: vi.fn() },
+}));
+
+vi.mock('../src/providers/AppProvider', () => ({
+  useServices: () => {
+    throw new Error('USE_BOUND_VIEWS');
+  },
+}));
 
 vi.mock('react-native', () => ({
   Text: 'Text',
@@ -406,5 +423,61 @@ describe('IntegrationsView UI', () => {
     await tap('Déconnecter Strava');
     expect(onDisconnect).toHaveBeenCalledWith('STRAVA');
     expect(allText()).toContain('Strava déconnecté.');
+  });
+
+  it('passes real platform availability from BoundEcosystemView into IntegrationsView', async () => {
+    const s = await setup(':memory:', randomUUID());
+    try {
+      usePreferences.setState({ locale: 'en' });
+      const availableAppleHealth = {
+        provider: 'APPLE_HEALTH' as const,
+        isAvailable: vi.fn(async () => ({
+          available: true,
+          status: 'AVAILABLE' as const,
+        })),
+        requestPermissions: vi.fn(async () => ({
+          status: 'GRANTED' as const,
+          grantedScopes: ['workouts.read'],
+          deniedScopes: [],
+        })),
+        fetchExternalWorkouts: vi.fn(async () => ({
+          status: 'OK' as const,
+          workouts: [],
+        })),
+        fetchDailySteps: vi.fn(async () => ({
+          status: 'OK' as const,
+          steps: null,
+        })),
+      };
+      const ecosystem = createEcosystemPlatformServices(s.repo, {
+        appleHealthAdapter: availableAppleHealth,
+      });
+
+      const client = createLocalQueryClient();
+      await mount(
+        <QueryClientProvider client={client}>
+          <BoundEcosystemView
+            ecosystemPlatform={ecosystem}
+            initialTab="INTEGRATIONS"
+            sectionOnly
+          />
+        </QueryClientProvider>,
+      );
+
+      for (let i = 0; i < 20; i += 1) {
+        if (allText().includes('Apple Health')) break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+
+      const text = allText();
+      expect(text).toContain('Apple Health');
+      // Because Apple Health adapter reports available=true, status is Disconnected (not UNAVAILABLE)
+      expect(text).toContain('Disconnected');
+      expect(availableAppleHealth.isAvailable).toHaveBeenCalled();
+    } finally {
+      s.close();
+    }
   });
 });

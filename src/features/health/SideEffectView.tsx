@@ -38,8 +38,27 @@ const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const HHMM_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const SEVERITY_LEVELS = [1, 2, 3, 4, 5] as const;
 
+function localDateTimeToIso(diaryDate: string, hhmm: string): string {
+  const [year, month, day] = diaryDate.split('-').map(Number);
+  const [hours, minutes] = hhmm.split(':').map(Number);
+  return new Date(
+    year!,
+    month! - 1,
+    day!,
+    hours!,
+    minutes!,
+    0,
+    0,
+  ).toISOString();
+}
+
 function formatLoggedAtLabel(loggedAt: string): string {
-  return loggedAt.slice(0, 16).replace('T', ' ');
+  const parsed = new Date(loggedAt);
+  if (Number.isNaN(parsed.getTime())) {
+    return loggedAt.slice(0, 16).replace('T', ' ');
+  }
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
 }
 
 export function SideEffectView({
@@ -104,7 +123,7 @@ export function SideEffectView({
     try {
       await onLogSideEffect({
         diaryDate: trimmedDate,
-        loggedAt: `${trimmedDate}T${trimmedTime}:00.000Z`,
+        loggedAt: localDateTimeToIso(trimmedDate, trimmedTime),
         symptom,
         customSymptom:
           trimmedCustom && trimmedCustom.length > 0 ? trimmedCustom : undefined,

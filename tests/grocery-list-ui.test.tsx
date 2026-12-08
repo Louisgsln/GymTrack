@@ -224,6 +224,13 @@ describe('GroceryListView UI', () => {
     expect(text).toContain('Protein');
     expect(text).toContain('Grains');
     expect(text).toContain('Chicken Breast — 1.5 kg');
+    // No raw ASCII checkboxes
+    expect(text).not.toContain('[ ] ');
+    expect(text).not.toContain('[x] ');
+    // Retailer provider card placed BELOW categorized items
+    expect(text.indexOf('Chicken Breast — 1.5 kg')).toBeLessThan(
+      text.indexOf('Online Retailer Checkout'),
+    );
     expect(text).toContain('Already in pantry');
     expect(text).toContain(
       'No authorized grocery retailer integration is configured',

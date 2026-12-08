@@ -230,3 +230,37 @@ it('does not deadlock timer controls when a command fails (P0 #3)', async () => 
   await tap(fr.startRest);
   expect((await services.training.state()).active!.restEndsAt).not.toBeNull();
 });
+
+it('persists default rest duration immediately in settings without clicking Play and renders a 1-line compact footer', async () => {
+  await startWithSet(services);
+  await mount();
+
+  // Preset tap immediately persists default duration without starting rest
+  await tap(`120 ${fr.restSecondsShort}`);
+  expect((await services.restTimer.settings()).seconds).toBe(120);
+  expect((await services.training.state()).active!.restEndsAt).toBeNull();
+
+  // Custom seconds + blur persists immediately without starting rest
+  await type(fr.customRestSeconds, '75');
+  await act(async () => field(fr.customRestSeconds).props.onBlur?.());
+  await settle();
+  expect((await services.restTimer.settings()).seconds).toBe(75);
+  expect((await services.training.state()).active!.restEndsAt).toBeNull();
+
+  // Start rest and close settings sheet to verify compact 1-line footer
+  await tap(fr.startRest);
+  await tap('Fermer');
+  expect(text()).toContain(`${fr.rest} · 1:15`);
+  const minusBtn = button(fr.minus15);
+  const plusBtn = button(fr.plus15);
+  const skipBtn = button(fr.skip);
+  expect(
+    minusBtn.props.style({ pressed: false }).minHeight,
+  ).toBeGreaterThanOrEqual(44);
+  expect(
+    plusBtn.props.style({ pressed: false }).minHeight,
+  ).toBeGreaterThanOrEqual(44);
+  expect(
+    skipBtn.props.style({ pressed: false }).minHeight,
+  ).toBeGreaterThanOrEqual(44);
+});

@@ -17,6 +17,7 @@ import { buildPerformance } from '../features/training/performance';
 import { completedRound } from '../features/training/supersets';
 import { assertPermutation } from '../features/routines/model';
 import { SupersetService } from './supersets';
+import { readRestSettings, restSettingsKey } from './restTimer';
 
 export class TrainingService {
   readonly library: ExerciseLibraryService;
@@ -24,33 +25,57 @@ export class TrainingService {
     this.library = new ExerciseLibraryService(repo);
   }
   async state() {
-    return this.repo.db.transaction(async (tx) => {
-      const workouts = await this.repo.list('workouts', tx);
-      const exercises = await this.repo.list('exercises', tx);
-      const workoutExercises = await this.repo.list('workout_exercises', tx);
-      const sets = (await this.repo.list('workout_sets', tx)).filter(
-        (s) => !s.deletedAt,
-      );
-      const groups = (await this.repo.list('superset_groups', tx)).filter(
-        (g) => g.workoutId && !g.deletedAt,
-      );
-      return {
-        ownerId: this.repo.ownerId,
-        active: workouts.find((w) => w.status === 'ACTIVE') ?? null,
-        history: workouts
-          .filter((w) => w.status === 'FINISHED')
-          .sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+    const [workouts, exercises, workoutExercises, allSets, allGroups] =
+      await Promise.all([
+        this.repo.list('workouts'),
+        this.repo.list('exercises'),
+        this.repo.list('workout_exercises'),
+        this.repo.list('workout_sets'),
+        this.repo.list('superset_groups'),
+      ]);
+    const sets = allSets.filter((s) => !s.deletedAt);
+    const groups = allGroups.filter((g) => g.workoutId && !g.deletedAt);
+    return {
+      ownerId: this.repo.ownerId,
+      active: workouts.find((w) => w.status === 'ACTIVE') ?? null,
+      history: workouts
+        .filter((w) => w.status === 'FINISHED')
+        .sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+      exercises,
+      workoutExercises,
+      sets,
+      groups,
+      performance: buildPerformance({
+        workouts,
         exercises,
         workoutExercises,
         sets,
-        groups,
-        performance: buildPerformance({
-          workouts,
-          exercises,
-          workoutExercises,
-          sets,
-        }),
-      };
+      }),
+    };
+  }
+  async exerciseIdsWithImages(exerciseIds: string[]): Promise<string[]> {
+    const unique = [...new Set(exerciseIds)];
+    if (!unique.length) return [];
+    const placeholders = unique.map(() => '?').join(',');
+    const rows = await this.repo.db.all<{ exercise_id: string }>(
+      `SELECT DISTINCT exercise_id FROM exercise_media
+       WHERE owner_id = ? AND deleted_at IS NULL
+         AND json_extract(payload, '$.kind') = 'IMAGE'
+         AND exercise_id IN (${placeholders})`,
+      [this.repo.ownerId, ...unique],
+    );
+    return rows.map((row) => row.exercise_id);
+  }
+  saveDefaultRestSeconds(seconds: number) {
+    const validSeconds = z.number().int().min(1).max(3600).parse(seconds);
+    return this.repo.db.transaction(async (tx) => {
+      const settings = await readRestSettings(this.repo, tx);
+      const next = { ...settings, seconds: validSeconds };
+      await tx.run(
+        'INSERT INTO local_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+        [restSettingsKey(this.repo.ownerId), JSON.stringify(next)],
+      );
+      return next;
     });
   }
   private async active(id: string, tx: SqlConnection): Promise<Workout> {

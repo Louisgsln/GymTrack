@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
-import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { Sheet } from '../../components/mobile';
+import { Button, Field, Label, Row } from '../../components/ui';
 import { tSocialFeed, type SocialFeedMessageKey } from '../../i18n/socialFeed';
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
@@ -119,13 +120,16 @@ export function ReportModal({
   };
 
   return (
-    <View
-      accessibilityRole="none"
-      accessibilityLabel={t('socialFeed.report.title')}
-      style={styles.container}
+    <Sheet
+      title={t('socialFeed.report.title')}
+      visible={visible}
+      onClose={handleClose}
     >
-      <Card>
-        <Label large>{t('socialFeed.report.title')}</Label>
+      <View
+        accessibilityRole="none"
+        accessibilityLabel={t('socialFeed.report.title')}
+        style={styles.container}
+      >
         <Label muted>{t('socialFeed.report.subtitle')}</Label>
         <Text style={[styles.metaText, { color: theme.muted }]}>
           {t('socialFeed.report.targetLabel', {
@@ -228,8 +232,8 @@ export function ReportModal({
             </Row>
           </View>
         )}
-      </Card>
-    </View>
+      </View>
+    </Sheet>
   );
 }
 

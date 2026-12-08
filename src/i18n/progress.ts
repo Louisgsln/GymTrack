@@ -4,6 +4,10 @@ export const progressFr = {
   'progress.common.dash': '—',
   'progress.common.save': 'Enregistrer',
   'progress.common.delete': 'Supprimer',
+  'progress.common.confirm': 'Confirmer',
+  'progress.common.cancel': 'Annuler',
+  'progress.common.today': 'Aujourd’hui',
+  'progress.common.yesterday': 'Hier',
   'progress.common.close': 'Fermer',
   'progress.common.noteOptional': 'Note (facultatif)',
   'progress.common.daysCount': '{count} j',
@@ -17,10 +21,13 @@ export const progressFr = {
   'progress.body.title': 'Poids & mensurations',
   'progress.body.weightSection': 'Suivi du poids',
   'progress.body.weightInput': 'Poids ({unit})',
+  'progress.body.weightDate': 'Date de la pesée (AAAA-MM-JJ)',
   'progress.body.bodyFatInput': 'Masse grasse % (facultatif)',
   'progress.body.logWeight': 'Enregistrer le poids',
   'progress.body.invalidWeight':
     'Saisissez un poids valide (10 à 500 kg) et une masse grasse entre 1 et 75 %.',
+  'progress.body.invalidDate': 'Format de date invalide (AAAA-MM-JJ).',
+  'progress.body.saveError': 'Impossible d’enregistrer cette entrée.',
   'progress.body.latestWeight': 'Dernier poids',
   'progress.body.movingAvg7d': 'Moyenne mobile 7 jours',
   'progress.body.periodDelta': 'Variation sur la période',
@@ -28,6 +35,8 @@ export const progressFr = {
   'progress.body.weightEmpty': 'Aucune pesée enregistrée sur cette période.',
   'progress.body.weightHistory': 'Historique du poids',
   'progress.body.deleteWeightLabel': 'Supprimer la pesée du {date}',
+  'progress.body.deleteWeightConfirmPrompt':
+    'Confirmer la suppression de la pesée du {date} ?',
   'progress.body.measurementsSection': 'Mensurations',
   'progress.body.selectType': 'Type de mesure',
   'progress.body.customTypeTitle': 'Ajouter une mesure personnalisée',
@@ -35,12 +44,15 @@ export const progressFr = {
   'progress.body.customTypeUnit': 'Unité',
   'progress.body.createType': 'Créer le type',
   'progress.body.measurementValue': 'Valeur ({unit})',
+  'progress.body.measurementDate': 'Date de la mesure (AAAA-MM-JJ)',
   'progress.body.logMeasurement': 'Enregistrer la mesure',
   'progress.body.invalidMeasurement':
     'Saisissez un nom ou une valeur numérique positive valide.',
   'progress.body.measurementHistory': 'Historique de la mesure',
   'progress.body.measurementEmpty': 'Aucune mesure enregistrée pour ce type.',
   'progress.body.deleteMeasurementLabel': 'Supprimer la mesure du {date}',
+  'progress.body.deleteMeasurementConfirmPrompt':
+    'Confirmer la suppression de la mesure du {date} ?',
   'progress.body.unit.cm': 'cm',
   'progress.body.unit.mm': 'mm',
   'progress.body.unit.percent': '%',
@@ -59,6 +71,10 @@ export const progressFr = {
   'progress.overview.adherence': '{percent} % de l’objectif',
   'progress.overview.waterAvg': 'Hydratation moyenne : {ml} ml / j',
   'progress.overview.noData': 'Aucune donnée sur cette période.',
+  'progress.overview.menu.activity': 'Activité & cardio',
+  'progress.overview.menu.fasting': 'Jeûne intermittent',
+  'progress.overview.menu.photos': 'Photos privées',
+  'progress.overview.menu.medication': 'Suivi GLP-1 & traitement',
 
   // Streaks (§111)
   'progress.streaks.title': 'Séries de régularité',
@@ -124,6 +140,7 @@ export const progressFr = {
   'progress.reminders.quietStart': 'Heures calmes — début (HH:MM)',
   'progress.reminders.quietEnd': 'Heures calmes — fin (HH:MM)',
   'progress.reminders.save': 'Enregistrer les rappels',
+  'progress.reminders.saved': 'Rappels enregistrés.',
   'progress.reminders.invalidTime':
     'Utilisez le format 24h HH:MM (ex. 08:30) pour chaque horaire renseigné.',
   'progress.reminders.status.off': 'Rappels désactivés.',
@@ -158,6 +175,10 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.common.dash': '—',
   'progress.common.save': 'Save',
   'progress.common.delete': 'Delete',
+  'progress.common.confirm': 'Confirm',
+  'progress.common.cancel': 'Cancel',
+  'progress.common.today': 'Today',
+  'progress.common.yesterday': 'Yesterday',
   'progress.common.close': 'Close',
   'progress.common.noteOptional': 'Note (optional)',
   'progress.common.daysCount': '{count}d',
@@ -171,10 +192,13 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.body.title': 'Weight & measurements',
   'progress.body.weightSection': 'Weight tracking',
   'progress.body.weightInput': 'Weight ({unit})',
+  'progress.body.weightDate': 'Weigh-in date (YYYY-MM-DD)',
   'progress.body.bodyFatInput': 'Body fat % (optional)',
   'progress.body.logWeight': 'Log weight',
   'progress.body.invalidWeight':
     'Enter a valid weight (10 to 500 kg) and optional body fat between 1 and 75%.',
+  'progress.body.invalidDate': 'Invalid date format (YYYY-MM-DD).',
+  'progress.body.saveError': 'Unable to save this entry.',
   'progress.body.latestWeight': 'Latest weight',
   'progress.body.movingAvg7d': '7-day moving average',
   'progress.body.periodDelta': 'Period change',
@@ -182,6 +206,8 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.body.weightEmpty': 'No weigh-ins logged in this period.',
   'progress.body.weightHistory': 'Weight history',
   'progress.body.deleteWeightLabel': 'Delete weight entry from {date}',
+  'progress.body.deleteWeightConfirmPrompt':
+    'Confirm deleting weight entry from {date}?',
   'progress.body.measurementsSection': 'Body measurements',
   'progress.body.selectType': 'Measurement type',
   'progress.body.customTypeTitle': 'Create custom measurement',
@@ -189,6 +215,7 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.body.customTypeUnit': 'Unit',
   'progress.body.createType': 'Create type',
   'progress.body.measurementValue': 'Value ({unit})',
+  'progress.body.measurementDate': 'Measurement date (YYYY-MM-DD)',
   'progress.body.logMeasurement': 'Log measurement',
   'progress.body.invalidMeasurement':
     'Enter a valid name or positive numeric value.',
@@ -196,6 +223,8 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.body.measurementEmpty': 'No entries logged for this measurement.',
   'progress.body.deleteMeasurementLabel':
     'Delete measurement entry from {date}',
+  'progress.body.deleteMeasurementConfirmPrompt':
+    'Confirm deleting measurement entry from {date}?',
   'progress.body.unit.cm': 'cm',
   'progress.body.unit.mm': 'mm',
   'progress.body.unit.percent': '%',
@@ -214,6 +243,10 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.overview.adherence': '{percent}% of goal',
   'progress.overview.waterAvg': 'Average hydration: {ml} ml / day',
   'progress.overview.noData': 'No data recorded for this period.',
+  'progress.overview.menu.activity': 'Activity & cardio',
+  'progress.overview.menu.fasting': 'Intermittent fasting',
+  'progress.overview.menu.photos': 'Private photos',
+  'progress.overview.menu.medication': 'GLP-1 & medication tracking',
 
   // Streaks (§111)
   'progress.streaks.title': 'Consistency streaks',
@@ -274,6 +307,7 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.reminders.quietStart': 'Quiet hours start (HH:MM)',
   'progress.reminders.quietEnd': 'Quiet hours end (HH:MM)',
   'progress.reminders.save': 'Save reminders',
+  'progress.reminders.saved': 'Reminders saved.',
   'progress.reminders.invalidTime':
     'Use 24-hour HH:MM format (e.g. 08:30) for each filled time.',
   'progress.reminders.status.off': 'Reminders are off.',

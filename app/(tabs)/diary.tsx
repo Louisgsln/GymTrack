@@ -10,7 +10,9 @@ export default function Diary() {
     date?: string;
   }>();
   const initialAction =
-    action === 'quick-add' || action === 'barcode' ? action : undefined;
+    action === 'quick-add' || action === 'barcode' || action === 'search'
+      ? action
+      : undefined;
   const initialDate = date && isValidDiaryDate(date) ? date : undefined;
   const initialSection = section === 'analytics' ? 'ANALYTICS' : 'DIARY';
   return (

@@ -283,6 +283,11 @@ describe('ActivityView UI (§98–§101)', () => {
     expect(rendered).toContain(
       healthActivityEn['healthActivity.activity.stepsManualNotice'],
     );
+    // Activity sources are localized rather than exposing raw enum identifiers
+    expect(rendered).not.toContain('MANUAL_CARDIO');
+    expect(rendered).not.toContain('WATCH');
+    expect(rendered).toContain('Manual entry');
+    expect(rendered).toContain('Smartwatch');
 
     // Select Cycling, enter label & duration, apply MET estimate, submit
     await tap('Cycling');
@@ -357,9 +362,12 @@ describe('FastingCard UI (§102, optional, non-medical)', () => {
       healthActivityEn['healthActivity.fasting.acknowledgeRequired'],
     );
 
-    // Acknowledge, enable, choose 18:6, save plan, start fast
+    // Acknowledge & enable in memory: Start fast stays locked until protocol is saved
     await tap('I understand this timer is non-medical');
     await tap('Enable fasting tracker');
+    expect(findButton('Start fast')?.props.disabled).toBe(true);
+
+    // Choose 18:6, save plan -> Start fast unlocks
     await tap('18:6');
     await tap('Save protocol');
     expect(onSavePlan).toHaveBeenCalledWith({
@@ -369,6 +377,7 @@ describe('FastingCard UI (§102, optional, non-medical)', () => {
       enabled: true,
       nonMedicalAcknowledged: true,
     });
+    expect(findButton('Start fast')?.props.disabled).toBe(false);
 
     await tap('Start fast');
     expect(onStartFast).toHaveBeenCalledWith({
@@ -435,5 +444,63 @@ describe('FastingCard UI (§102, optional, non-medical)', () => {
     expect(onEndFast).toHaveBeenCalledWith(activeFast.id);
     await tap('Cancel fast');
     expect(onCancelFast).toHaveBeenCalledWith(activeFast.id);
+  });
+
+  it('refreshes active fast elapsed and remaining duration live via setInterval', async () => {
+    vi.useFakeTimers();
+    try {
+      const activePlan: FastingPlan = {
+        id: '77777777-7777-4777-8777-777777777777',
+        ownerId: '22222222-2222-4222-8222-222222222222',
+        revision: 1,
+        createdAt: '2026-09-05T10:00:00.000Z',
+        updatedAt: '2026-09-05T10:00:00.000Z',
+        protocol: '16_8',
+        fastingHours: 16,
+        eatingHours: 8,
+        enabled: true,
+        nonMedicalAcknowledged: true,
+        deletedAt: null,
+      };
+      const activeFast: FastingLog = {
+        id: '88888888-8888-4888-8888-888888888888',
+        ownerId: '22222222-2222-4222-8222-222222222222',
+        revision: 1,
+        createdAt: '2026-09-05T12:00:00.000Z',
+        updatedAt: '2026-09-05T12:00:00.000Z',
+        planId: activePlan.id,
+        startedAt: '2026-09-05T12:00:00.000Z',
+        targetEndAt: '2026-09-06T04:00:00.000Z',
+        endedAt: null,
+        status: 'ACTIVE',
+        deletedAt: null,
+      };
+
+      await mount(
+        <FastingCard
+          locale="en"
+          plan={activePlan}
+          activeFast={activeFast}
+          history={[activeFast]}
+          nowIso="2026-09-05T20:00:00.000Z"
+          onSavePlan={vi.fn()}
+          onStartFast={vi.fn()}
+          onEndFast={vi.fn()}
+          onCancelFast={vi.fn()}
+        />,
+      );
+
+      expect(allText()).toContain('Elapsed: 8h 00m');
+      expect(allText()).toContain('Remaining: 8h 00m');
+
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+      });
+
+      expect(allText()).toContain('Elapsed: 8h 01m');
+      expect(allText()).toContain('Remaining: 7h 59m');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

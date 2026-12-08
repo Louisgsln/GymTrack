@@ -398,7 +398,21 @@ describe('FoodDetails UI', () => {
     expect(allText()).toContain('Vérifiez le poids cuit vs cru');
     expect(allText()).toContain('190 kcal');
     expect(allText()).toContain('7 g');
-    // Unknown micronutrient (vitamin D) must show dash/not provided, never 0
+    // Micronutrients accordion is collapsed by default so CTA is immediately accessible
+    const initialText = allText();
+    expect(
+      initialText.indexOf(nutritionCoreFr['nutrition.details.log']),
+    ).toBeLessThan(
+      initialText.indexOf(nutritionCoreFr['nutrition.details.micros']),
+    );
+    expect(initialText).not.toContain(
+      `${nutritionCoreFr['nutrition.dash']} (${nutritionCoreFr['nutrition.unknownValue']})`,
+    );
+
+    // Expand micronutrients accordion -> unknown micronutrient (vitamin D) shows dash/not provided, never 0
+    await tap(
+      tNutrition('fr', 'nutrition.details.microsToggleShow', { count: 11 }),
+    );
     expect(allText()).toContain(
       `${nutritionCoreFr['nutrition.dash']} (${nutritionCoreFr['nutrition.unknownValue']})`,
     );
@@ -461,6 +475,39 @@ describe('FoodDetails UI', () => {
     expect(allText()).toContain(
       nutritionCoreFr['nutrition.details.reportSent'],
     );
+  });
+
+  it('translates all extra micronutrients via nutrientLabelKey (no raw snake_case)', async () => {
+    const richFood: CanonicalFoodItem = {
+      ...SAMPLE_FOOD,
+      nutrients: {
+        ...SAMPLE_FOOD.nutrients,
+        vitamin_b12: { value: 2.4, unit: 'µg' },
+        monounsaturated_fat: { value: 3.1, unit: 'g' },
+        cholesterol: { value: 45, unit: 'mg' },
+      },
+    };
+
+    await mount(
+      <FoodDetails
+        food={richFood}
+        diaryDate="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        locale="fr"
+        onLog={vi.fn()}
+      />,
+    );
+
+    await tap(
+      tNutrition('fr', 'nutrition.details.microsToggleShow', { count: 14 }),
+    );
+    const text = allText();
+    expect(text).toContain('Vitamine B12');
+    expect(text).toContain('Acides gras mono-insaturés');
+    expect(text).toContain('Cholestérol');
+    expect(text).not.toContain('vitamin_b12');
+    expect(text).not.toContain('monounsaturated_fat');
+    expect(text).not.toContain('cholesterol');
   });
 });
 
@@ -573,7 +620,11 @@ describe('FoodSearch UI', () => {
       nutritionCoreFr['nutrition.search.providerOffline'],
     );
 
-    // Search input triggers search and clear resets
+    // Search input has autoFocus, triggers search and clear resets
+    expect(
+      findField(nutritionCoreFr['nutrition.search.placeholder'])?.props
+        .autoFocus,
+    ).toBe(true);
     await typeText(nutritionCoreFr['nutrition.search.placeholder'], 'avoine');
     expect(onSearch).toHaveBeenCalledWith('avoine');
     await tap(nutritionCoreFr['nutrition.search.clear']);
@@ -850,5 +901,56 @@ describe('DiaryView UI', () => {
     );
     await tap(nutritionCoreEn['nutrition.diary.bulkDuplicate']);
     expect(onBulkDuplicate).toHaveBeenCalledWith([SAMPLE_ENTRIES[1]!.id]);
+  });
+
+  it('lets users choose target meal slot in bulk copy and save a filled slot directly as a saved meal', async () => {
+    const onBulkCopy = vi.fn();
+    const onSaveSlotAsSavedMeal = vi.fn();
+
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        todayDate="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={SAMPLE_ENTRIES}
+        locale="fr"
+        onChangeDate={vi.fn()}
+        onBulkCopy={onBulkCopy}
+        onSaveSlotAsSavedMeal={onSaveSlotAsSavedMeal}
+      />,
+    );
+
+    // Direct "Enregistrer ce repas" action on filled slot
+    await tap(
+      `${nutritionCoreFr['nutrition.diary.saveAsMeal']} · ${MEAL_SLOTS[0]!.label}`,
+    );
+    await typeText(
+      nutritionCoreFr['nutrition.diary.saveAsMealName'],
+      'Mon petit-déj protéiné',
+    );
+    await tap(nutritionCoreFr['nutrition.diary.saveAsMealConfirm']);
+    expect(onSaveSlotAsSavedMeal).toHaveBeenCalledWith(
+      MEAL_SLOTS[0],
+      [SAMPLE_ENTRIES[0]],
+      'Mon petit-déj protéiné',
+    );
+    expect(allText()).toContain('Mon petit-déj protéiné');
+
+    // Bulk copy to chosen target slot (Dîner)
+    await tap('Options du jour');
+    await tap(nutritionCoreFr['nutrition.diary.bulkSelect']);
+    await tap(
+      `${nutritionCoreFr['nutrition.diary.entrySelect']} · ${SAMPLE_ENTRIES[0]!.name}`,
+    );
+    await tap(nutritionCoreFr['nutrition.diary.bulkCopy']);
+    await tap(
+      `${nutritionCoreFr['nutrition.diary.bulkTargetSlot']} · ${MEAL_SLOTS[2]!.label}`,
+    );
+    await tap(nutritionCoreFr['nutrition.diary.confirmCopy']);
+    expect(onBulkCopy).toHaveBeenCalledWith(
+      [SAMPLE_ENTRIES[0]!.id],
+      '2026-09-15',
+      MEAL_SLOTS[2]!.id,
+    );
   });
 });

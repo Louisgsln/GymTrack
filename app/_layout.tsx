@@ -41,12 +41,12 @@ function Navigation() {
         />
         <Stack.Screen name="account/[mode]" options={{ headerShown: false }} />
         <Stack.Screen name="preferences" options={{ headerShown: false }} />
-        <Stack.Screen name="plan" options={{ title: t('routines') }} />
+        <Stack.Screen name="plan" options={{ title: '' }} />
         <Stack.Screen
           name="meal-plan"
           options={{ title: t('planTabMealPlan') }}
         />
-        <Stack.Screen name="history" options={{ title: t('history') }} />
+        <Stack.Screen name="history" options={{ title: '' }} />
         <Stack.Screen
           name="notifications"
           options={{ title: t('todayNotificationsBadge') }}

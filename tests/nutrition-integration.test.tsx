@@ -521,4 +521,181 @@ describe('Nutrition Core end-to-end offline integration', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('supports editing an existing entry, creating/editing saved meals, and logging to chosen non-default meal slots', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gymtrack-s1-p1-e2e-'));
+    const dbPath = join(dir, 's1-p1.db');
+    const ownerId = randomUUID();
+    const s = await setup(dbPath, ownerId);
+
+    try {
+      const slots = await s.nutritionCore.ensureDefaultMealSlots('fr');
+      const breakfast = slots[0]!;
+      const lunch = slots[1]!;
+      const dinner = slots[2]!;
+
+      // Seed an entry in Petit-déjeuner (100g chicken = 165 kcal)
+      await s.nutritionCore.quickAddNutrition({
+        diaryDate: '2026-09-05',
+        mealSlotId: breakfast.id,
+        mealName: breakfast.label,
+        label: 'Poulet grillé',
+        calories: 165,
+        protein: 31,
+        carbs: 0,
+        fat: 3.6,
+      });
+
+      const client = createLocalQueryClient();
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={client}>
+            <BoundDiaryView
+              nutritionCore={s.nutritionCore}
+              nutritionAdvanced={s.nutritionAdvanced}
+              initialDate="2026-09-05"
+              todayDate="2026-09-05"
+              searchDebounceMs={0}
+            />
+          </QueryClientProvider>,
+        );
+      });
+
+      await waitFor(
+        () => allText().includes('Poulet grillé'),
+        'seeded entry visible',
+      );
+
+      // 1. P1 #6: Edit existing entry (2x quantity + move to Déjeuner)
+      await tap('Options · Poulet grillé');
+      await tap(nutritionCoreFr['nutrition.diary.entryEdit']);
+      await typeText(nutritionCoreFr['nutrition.diary.editQuantity'], '2');
+      await tap('Déjeuner');
+      await tap(nutritionCoreFr['nutrition.diary.editSave']);
+
+      await waitFor(
+        () => allText().includes(nutritionCoreFr['nutrition.diary.editSaved']),
+        'entry updated confirmation shown',
+      );
+      const dayAfterEdit = await s.nutritionCore.getDayDiary('2026-09-05');
+      expect(dayAfterEdit.entriesBySlot[lunch.id]?.length).toBe(1);
+      expect(
+        dayAfterEdit.entriesBySlot[lunch.id]?.[0]?.nutrients.energy_kcal?.value,
+      ).toBeCloseTo(330, 1);
+
+      // 2. P1 #7: Save filled Déjeuner slot directly as a Saved Meal
+      await tap(`${nutritionCoreFr['nutrition.diary.saveAsMeal']} · Déjeuner`);
+      await typeText(
+        nutritionCoreFr['nutrition.diary.saveAsMealName'],
+        'Déjeuner Poulet',
+      );
+      await tap(nutritionCoreFr['nutrition.diary.saveAsMealConfirm']);
+
+      await waitFor(
+        () => allText().includes('Repas enregistré : Déjeuner Poulet.'),
+        'slot saved as meal confirmation shown',
+      );
+      const savedMealsAfterSlot = await s.nutritionAdvanced.listSavedMeals();
+      expect(savedMealsAfterSlot.map((m) => m.meal.name)).toContain(
+        'Déjeuner Poulet',
+      );
+
+      // 3. P1 #7 & #8: Open Meals & Recipes -> edit saved meal + log to Dîner (not slot 0)
+      await tap('Outils du journal');
+      await tap(fr.nutritionTabMeals);
+      await waitFor(
+        () => allText().includes('Déjeuner Poulet'),
+        'saved meal listed',
+      );
+      await tap(
+        `${mealsRecipesFr['mealsRecipes.savedMeals.edit']} — Déjeuner Poulet`,
+      );
+      await typeText(
+        nutritionCoreFr['nutrition.savedMealEditor.name'],
+        'Assiette Poulet',
+      );
+      await tap(nutritionCoreFr['nutrition.save']);
+
+      await waitFor(
+        () => allText().includes('Assiette Poulet'),
+        'edited saved meal listed',
+      );
+
+      // Choose Dîner slot and log saved meal
+      await tap('Dîner (Assiette Poulet)');
+      await tap(
+        `${mealsRecipesFr['mealsRecipes.savedMeals.log']} — Assiette Poulet`,
+      );
+      await waitFor(
+        () => allText().includes('Assiette Poulet ajouté à Dîner.'),
+        'saved meal logged to Dîner toast shown',
+      );
+
+      const dayAfterSavedMeal = await s.nutritionCore.getDayDiary('2026-09-05');
+      expect(dayAfterSavedMeal.entriesBySlot[dinner.id]?.length).toBe(1);
+    } finally {
+      s.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('opens FoodSearch directly on the current meal slot when initialAction="search"', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gymtrack-diary-action-search-'));
+    const dbPath = join(dir, 'diary-action-search.db');
+    const ownerId = randomUUID();
+    const s = await setup(dbPath, ownerId);
+
+    try {
+      await s.nutritionCore.ensureDefaultMealSlots('fr');
+      const client = createLocalQueryClient();
+
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={client}>
+            <BoundDiaryView
+              nutritionCore={s.nutritionCore}
+              initialAction="search"
+              initialDate="2026-09-05"
+              todayDate="2026-09-05"
+              searchDebounceMs={0}
+            />
+          </QueryClientProvider>,
+        );
+      });
+
+      await waitFor(
+        () =>
+          Boolean(findField(nutritionCoreFr['nutrition.search.placeholder'])),
+        'FoodSearch input immediately rendered for initialAction="search"',
+      );
+
+      await typeText(nutritionCoreFr['nutrition.search.placeholder'], 'poulet');
+      await waitFor(
+        () => allText().toLowerCase().includes('blanc de poulet'),
+        'search result rendered',
+      );
+      const quickLogBtn = nodes('Pressable').find((n) =>
+        String(n.props.accessibilityLabel ?? '')
+          .toLowerCase()
+          .includes(
+            `${nutritionCoreFr['nutrition.search.quickLogLabel'].toLowerCase()} · blanc de poulet`,
+          ),
+      );
+      expect(quickLogBtn).toBeDefined();
+      await act(async () => {
+        await quickLogBtn!.props.onPress();
+      });
+      await flush(3);
+
+      const day = await s.nutritionCore.getDayDiary('2026-09-05');
+      const totalLogged = Object.values(day.entriesBySlot).reduce(
+        (sum, list) => sum + list.length,
+        0,
+      );
+      expect(totalLogged).toBe(1);
+    } finally {
+      s.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

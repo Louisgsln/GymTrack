@@ -192,11 +192,6 @@ export function AuthScreen({
           <Text style={[styles.statusText, { color: c.text }]}>
             {tAuth(locale, STATUS_KEYS[authState.status])}
           </Text>
-          <Text style={[styles.metaText, { color: c.muted }]}>
-            {tAuth(locale, 'auth.databaseLabel', {
-              name: authState.databaseName,
-            })}
-          </Text>
         </View>
 
         {isAuthenticated && authState.session ? (

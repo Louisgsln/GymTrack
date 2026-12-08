@@ -191,12 +191,18 @@ describe('SubscriptionView UI (§158–§160)', () => {
 
     const text = allText();
     expect(text).toContain('Subscription & Features');
-    expect(text).toContain('FREE · Free');
-    expect(text).toContain('Status: Active (ACTIVE)');
+    expect(text).toContain('Plan: Free');
+    expect(text).toContain('Status: Active');
     expect(text).toContain('Server Verification Required');
-    expect(text).toContain('CONFIG_REQUIRED');
+    expect(text).toContain('Not configured');
     expect(text).toContain('Store Billing Not Configured');
     expect(text).toContain('3 / 10 active');
+    // Raw technical enums must never leak to end-users
+    expect(text).not.toContain('FREE · Free');
+    expect(text).not.toContain('(ACTIVE)');
+    expect(text).not.toContain('CONFIG_REQUIRED');
+    expect(text).not.toContain('TIER_DEFAULT_FREE');
+    expect(text).not.toContain('KILL_SWITCH');
 
     // All 10 contractual feature flags are displayed
     expect(text).toContain('Photo Meal Scan');
@@ -269,12 +275,16 @@ describe('SubscriptionView UI (§158–§160)', () => {
 
     const text = allText();
     expect(text).toContain('Abonnement & Fonctionnalités');
-    expect(text).toContain('PRO_PLUS · Pro+');
+    expect(text).toContain('Formule : Pro+');
+    expect(text).toContain('Statut : Actif');
     expect(text).toContain('App Store');
     expect(text).toContain('2026-10-01T00:00:00.000Z');
     expect(text).toContain('Renouvellement désactivé');
     expect(text).toContain('9 / 10 actives');
-    expect(text).toContain('Désactivé temporairement (kill-switch)');
+    expect(text).toContain('Temporairement indisponible');
+    expect(text).not.toContain('PRO_PLUS · Pro+');
+    expect(text).not.toContain('(ACTIVE)');
+    expect(text).not.toContain('kill-switch');
     expect(text).not.toContain('CONFIG_REQUIRED');
 
     await tap('Choisir Pro+ (89.99 EUR)');

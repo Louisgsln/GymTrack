@@ -118,45 +118,68 @@ export function DailyNutrientView({
     return (
       <View
         key={row.key}
-        style={[styles.tableRow, { borderTopColor: c.border }]}
+        style={[
+          styles.nutrientCard,
+          { backgroundColor: c.surface, borderColor: c.border },
+        ]}
       >
-        <View style={styles.nameCell}>
-          <Text
-            style={[
-              styles.cellText,
-              { color: row.isUnknown ? c.muted : c.text },
-            ]}
-          >
-            {labelForNutrient(locale, row.key)}
-          </Text>
-          {row.isPartial ? (
-            <Text style={[styles.partialBadge, { color: c.muted }]}>
-              {tNutrientAnalytics(
-                locale,
-                'nutrientAnalytics.common.partialCoverage',
-                {
-                  known: row.knownEntryCount,
-                  total: row.totalEntryCount,
-                },
-              )}
+        <View style={styles.cardTopRow}>
+          <View style={styles.cardTitleGroup}>
+            <Text
+              style={[
+                styles.nutrientTitle,
+                { color: row.isUnknown ? c.muted : c.text },
+              ]}
+            >
+              {labelForNutrient(locale, row.key)}
             </Text>
-          ) : null}
+            {row.isPartial ? (
+              <Text style={[styles.partialBadge, { color: c.muted }]}>
+                {tNutrientAnalytics(
+                  locale,
+                  'nutrientAnalytics.common.partialCoverage',
+                  {
+                    known: row.knownEntryCount,
+                    total: row.totalEntryCount,
+                  },
+                )}
+              </Text>
+            ) : null}
+          </View>
+          <View style={styles.cardPrimaryRight}>
+            <Text
+              style={[
+                styles.consumedValue,
+                { color: row.isUnknown ? c.muted : c.text },
+              ]}
+            >
+              {consumedText}
+            </Text>
+            {row.percent !== undefined ? (
+              <View
+                style={[
+                  styles.percentPill,
+                  { backgroundColor: c.soft, borderColor: c.border },
+                ]}
+              >
+                <Text style={[styles.percentPillText, { color: c.accent }]}>
+                  {percentText}
+                </Text>
+              </View>
+            ) : null}
+          </View>
         </View>
-        <Text
-          style={[
-            styles.valueCell,
-            { color: row.isUnknown ? c.muted : c.text },
-          ]}
-        >
-          {consumedText}
-        </Text>
-        <Text style={[styles.valueCell, { color: c.muted }]}>{goalText}</Text>
-        <Text style={[styles.valueCell, { color: c.muted }]}>
-          {remainingText}
-        </Text>
-        <Text style={[styles.percentCell, { color: c.text }]}>
-          {percentText}
-        </Text>
+
+        <View style={styles.cardBottomRow}>
+          <Text style={[styles.secondaryMeta, { color: c.muted }]}>
+            {tNutrientAnalytics(locale, 'nutrientAnalytics.daily.colGoal')}:{' '}
+            {goalText}
+          </Text>
+          <Text style={[styles.secondaryMeta, { color: c.muted }]}>
+            {tNutrientAnalytics(locale, 'nutrientAnalytics.daily.colRemaining')}
+            : {remainingText}
+          </Text>
+        </View>
       </View>
     );
   };
@@ -256,62 +279,6 @@ export function DailyNutrientView({
               </Text>
             </View>
 
-            <View style={styles.tableHeader}>
-              <Text
-                style={[styles.nameCell, styles.headerCell, { color: c.muted }]}
-              >
-                {tNutrientAnalytics(
-                  locale,
-                  'nutrientAnalytics.daily.colNutrient',
-                )}
-              </Text>
-              <Text
-                style={[
-                  styles.valueCell,
-                  styles.headerCell,
-                  { color: c.muted },
-                ]}
-              >
-                {tNutrientAnalytics(
-                  locale,
-                  'nutrientAnalytics.daily.colConsumed',
-                )}
-              </Text>
-              <Text
-                style={[
-                  styles.valueCell,
-                  styles.headerCell,
-                  { color: c.muted },
-                ]}
-              >
-                {tNutrientAnalytics(locale, 'nutrientAnalytics.daily.colGoal')}
-              </Text>
-              <Text
-                style={[
-                  styles.valueCell,
-                  styles.headerCell,
-                  { color: c.muted },
-                ]}
-              >
-                {tNutrientAnalytics(
-                  locale,
-                  'nutrientAnalytics.daily.colRemaining',
-                )}
-              </Text>
-              <Text
-                style={[
-                  styles.percentCell,
-                  styles.headerCell,
-                  { color: c.muted },
-                ]}
-              >
-                {tNutrientAnalytics(
-                  locale,
-                  'nutrientAnalytics.daily.colPercent',
-                )}
-              </Text>
-            </View>
-
             {group.nutrients.map(renderRow)}
           </View>
         ))}
@@ -364,40 +331,56 @@ const styles = StyleSheet.create({
     fontSize: typography.body,
     fontWeight: '700',
   },
-  tableHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: spacing.xs,
+  nutrientCard: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
     gap: spacing.xs,
   },
-  tableRow: {
+  cardTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: spacing.xs,
-    borderTopWidth: 1,
-    gap: spacing.xs,
+    justifyContent: 'space-between',
+    gap: spacing.sm,
   },
-  headerCell: {
-    fontSize: typography.caption,
-    fontWeight: '600',
-  },
-  nameCell: {
-    flex: 2,
-  },
-  valueCell: {
+  cardTitleGroup: {
     flex: 1,
-    fontSize: typography.caption,
-    textAlign: 'right',
+    minWidth: 0,
+    gap: 2,
   },
-  percentCell: {
-    width: 44,
-    fontSize: typography.caption,
+  nutrientTitle: {
+    fontSize: typography.body,
     fontWeight: '600',
-    textAlign: 'right',
   },
-  cellText: {
+  cardPrimaryRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    flexShrink: 0,
+  },
+  consumedValue: {
+    fontSize: typography.body,
+    fontWeight: '700',
+  },
+  percentPill: {
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+  },
+  percentPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  cardBottomRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  secondaryMeta: {
     fontSize: typography.caption,
-    fontWeight: '500',
   },
   partialBadge: {
     fontSize: 11,

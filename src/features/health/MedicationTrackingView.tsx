@@ -56,8 +56,27 @@ function parseDecimal(raw: string): number {
   return Number(raw.trim().replace(',', '.'));
 }
 
+function localDateTimeToIso(diaryDate: string, hhmm: string): string {
+  const [year, month, day] = diaryDate.split('-').map(Number);
+  const [hours, minutes] = hhmm.split(':').map(Number);
+  return new Date(
+    year!,
+    month! - 1,
+    day!,
+    hours!,
+    minutes!,
+    0,
+    0,
+  ).toISOString();
+}
+
 function formatTakenAtLabel(takenAt: string): string {
-  return takenAt.slice(0, 16).replace('T', ' ');
+  const parsed = new Date(takenAt);
+  if (Number.isNaN(parsed.getTime())) {
+    return takenAt.slice(0, 16).replace('T', ' ');
+  }
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
 }
 
 export function MedicationTrackingView({
@@ -253,7 +272,7 @@ export function MedicationTrackingView({
         doseValue: parsedDose,
         doseUnit,
         diaryDate: trimmedDate,
-        takenAt: `${trimmedDate}T${trimmedTime}:00.000Z`,
+        takenAt: localDateTimeToIso(trimmedDate, trimmedTime),
         injectionSite: trimmedSite.length > 0 ? trimmedSite : undefined,
         note: trimmedNote.length > 0 ? trimmedNote : undefined,
       });

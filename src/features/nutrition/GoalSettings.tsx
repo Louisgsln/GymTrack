@@ -6,6 +6,7 @@ import {
   tNutritionGoals,
   type NutritionGoalsKey,
 } from '../../i18n/nutritionGoals';
+import { tNutrition } from '../../i18n/nutritionCore';
 import type { SaveNutritionGoalInput } from '../../services/nutritionGoals';
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
@@ -241,6 +242,7 @@ export function GoalSettings({
 
   const [validationError, setValidationError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [saveSuccess, setSaveSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
 
@@ -368,6 +370,7 @@ export function GoalSettings({
   const handleModeChange = (nextMode: NutritionGoalMode) => {
     if (nextMode === mode) return;
     setValidationError(null);
+    setSaveSuccess(false);
     if (nextMode === 'PERCENTAGE') {
       const p = parseNonNegative(proteinG);
       const cVal = parseNonNegative(carbsG);
@@ -401,37 +404,35 @@ export function GoalSettings({
 
   const handleApplyRecommended = () => {
     if (!energyPreview || !currentCalculatorProfile) return;
-    const nextCalories = String(Math.round(energyPreview.recommendedCalories));
-    setTargetCalories(nextCalories);
+    const recommendedKcal = Math.round(energyPreview.recommendedCalories);
+    setTargetCalories(String(recommendedKcal));
     setAppliedEnergyProfile(currentCalculatorProfile);
-    if (mode === 'GRAMS' && livePercentageState.valid) {
-      const p = parseNonNegative(proteinPct);
-      const cVal = parseNonNegative(carbsPct);
-      const f = parseNonNegative(fatPct);
-      if (
-        p.value !== undefined &&
-        cVal.value !== undefined &&
-        f.value !== undefined
-      ) {
-        const grams = macrosFromPercentages(
-          Math.round(energyPreview.recommendedCalories),
-          {
-            proteinPct: p.value,
-            carbsPct: cVal.value,
-            fatPct: f.value,
-          },
-        );
-        setProteinG(String(grams.proteinG));
-        setCarbsG(String(grams.carbsG));
-        setFatG(String(grams.fatG));
-      }
+    if (mode === 'GRAMS') {
+      // Derive ratio from the current GRAMS inputs (never stale percentage state)
+      const split =
+        liveGramsPreview && liveGramsPreview.kcal > 0
+          ? {
+              proteinPct: liveGramsPreview.proteinPct,
+              carbsPct: liveGramsPreview.carbsPct,
+              fatPct: liveGramsPreview.fatPct,
+            }
+          : { proteinPct: 30, carbsPct: 40, fatPct: 30 };
+      const grams = macrosFromPercentages(recommendedKcal, split);
+      setProteinG(String(grams.proteinG));
+      setCarbsG(String(grams.carbsG));
+      setFatG(String(grams.fatG));
+      setProteinPct(String(split.proteinPct));
+      setCarbsPct(String(split.carbsPct));
+      setFatPct(String(split.fatPct));
     }
     setValidationError(null);
+    setSaveSuccess(false);
   };
 
   const handleSave = async () => {
     if (submittingRef.current) return;
     setSubmitError(null);
+    setSaveSuccess(false);
 
     const parsedCalories = parsePositive(targetCalories);
     if (!parsedCalories.valid || parsedCalories.value === undefined) {
@@ -588,6 +589,7 @@ export function GoalSettings({
     setSubmitting(true);
     try {
       await onSave(payload);
+      setSaveSuccess(true);
     } catch {
       setSubmitError(t('nutritionGoals.errorGeneric'));
     } finally {
@@ -1100,6 +1102,20 @@ export function GoalSettings({
         >
           <Text style={[styles.bannerText, { color: c.danger }]}>
             {submitError}
+          </Text>
+        </View>
+      )}
+
+      {saveSuccess && (
+        <View
+          accessibilityRole="alert"
+          style={[
+            styles.banner,
+            { borderColor: c.accent, backgroundColor: c.raised },
+          ]}
+        >
+          <Text style={[styles.bannerText, { color: c.accent }]}>
+            {tNutrition(locale, 'nutrition.goals.savedSuccess')}
           </Text>
         </View>
       )}

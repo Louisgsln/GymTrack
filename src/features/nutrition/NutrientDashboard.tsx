@@ -7,6 +7,7 @@ import {
   tNutrientAnalytics,
   type NutrientAnalyticsKey,
 } from '../../i18n/nutrientAnalytics';
+import { tNutrition } from '../../i18n/nutritionCore';
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
@@ -37,7 +38,40 @@ export interface NutrientDashboardProps {
   diaryDate?: string;
   locale?: 'fr' | 'en';
   onModeChange?: (mode: NutritionDashboardMode) => void;
+  onCustomNutrientsChange?: (nutrients: AnalyticsNutrientKey[]) => void;
 }
+
+const DEFAULT_CUSTOM_NUTRIENTS: readonly AnalyticsNutrientKey[] = [
+  'energy_kcal',
+  'protein',
+  'carbohydrates',
+  'fat',
+  'fiber',
+];
+
+const SELECTABLE_CUSTOM_NUTRIENTS: readonly AnalyticsNutrientKey[] = [
+  'energy_kcal',
+  'protein',
+  'carbohydrates',
+  'net_carbs',
+  'fat',
+  'fiber',
+  'sugars',
+  'saturated_fat',
+  'cholesterol',
+  'sodium',
+  'potassium',
+  'calcium',
+  'iron',
+  'magnesium',
+  'zinc',
+  'vitamin_a',
+  'vitamin_b12',
+  'vitamin_c',
+  'vitamin_d',
+  'vitamin_e',
+  'vitamin_k',
+];
 
 const MODE_LABEL_KEYS: Record<NutritionDashboardMode, NutrientAnalyticsKey> = {
   MACROS: 'nutrientAnalytics.mode.MACROS',
@@ -66,13 +100,36 @@ export function NutrientDashboard({
   diaryDate,
   locale = 'fr',
   onModeChange,
+  onCustomNutrientsChange,
 }: NutrientDashboardProps) {
   const c = useTheme();
   const [internalMode, setInternalMode] = useState<NutritionDashboardMode>(
     initialMode ?? goal?.dashboardMode ?? 'MACROS',
   );
+  const [internalCustomNutrients, setInternalCustomNutrients] = useState<
+    AnalyticsNutrientKey[]
+  >(() =>
+    goal?.customDashboardNutrients && goal.customDashboardNutrients.length > 0
+      ? [...goal.customDashboardNutrients]
+      : [...DEFAULT_CUSTOM_NUTRIENTS],
+  );
 
   const activeMode = mode ?? internalMode;
+  const effectiveCustomNutrients = customNutrients ?? internalCustomNutrients;
+
+  const handleToggleCustomNutrient = (key: AnalyticsNutrientKey) => {
+    const exists = effectiveCustomNutrients.includes(key);
+    if (exists && effectiveCustomNutrients.length <= 1) {
+      return;
+    }
+    const next: AnalyticsNutrientKey[] = exists
+      ? effectiveCustomNutrients.filter((item) => item !== key)
+      : [...effectiveCustomNutrients, key];
+    if (customNutrients === undefined) {
+      setInternalCustomNutrients(next);
+    }
+    onCustomNutrientsChange?.(next);
+  };
 
   const summary = useMemo(
     () =>
@@ -80,7 +137,7 @@ export function NutrientDashboard({
         goal,
         computedGoal,
         mode: activeMode,
-        customNutrients,
+        customNutrients: effectiveCustomNutrients,
         nutrientTargets,
         diaryDate,
       }),
@@ -89,7 +146,7 @@ export function NutrientDashboard({
       goal,
       computedGoal,
       activeMode,
-      customNutrients,
+      effectiveCustomNutrients,
       nutrientTargets,
       diaryDate,
     ],
@@ -275,6 +332,53 @@ export function NutrientDashboard({
         })}
       </Row>
 
+      {activeMode === 'CUSTOM' ? (
+        <View
+          style={[
+            styles.customPickerBox,
+            { backgroundColor: c.raised, borderColor: c.border },
+          ]}
+        >
+          <Label>
+            {tNutrition(locale, 'nutrition.analytics.customPickerTitle')}
+          </Label>
+          <Label muted>
+            {tNutrition(locale, 'nutrition.analytics.customPickerHelp')}
+          </Label>
+          <Row>
+            {SELECTABLE_CUSTOM_NUTRIENTS.map((nutrientKey) => {
+              const selected = effectiveCustomNutrients.includes(nutrientKey);
+              const chipLabel = labelForNutrient(locale, nutrientKey);
+              return (
+                <Pressable
+                  key={nutrientKey}
+                  accessibilityRole="button"
+                  accessibilityLabel={chipLabel}
+                  accessibilityState={{ selected }}
+                  onPress={() => handleToggleCustomNutrient(nutrientKey)}
+                  style={[
+                    styles.modeChip,
+                    {
+                      backgroundColor: selected ? c.accent : c.surface,
+                      borderColor: selected ? c.accent : c.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.modeChipText,
+                      { color: selected ? c.accentText : c.text },
+                    ]}
+                  >
+                    {chipLabel}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </Row>
+        </View>
+      ) : null}
+
       {summary.entryCount === 0 ? (
         <Text style={[styles.noticeText, { color: c.muted }]}>
           {tNutrientAnalytics(locale, 'nutrientAnalytics.dashboard.emptyDay')}
@@ -376,5 +480,11 @@ const styles = StyleSheet.create({
   },
   noticeText: {
     fontSize: typography.caption,
+  },
+  customPickerBox: {
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    padding: spacing.md,
+    gap: spacing.sm,
   },
 });

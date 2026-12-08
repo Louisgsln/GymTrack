@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
-import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { Sheet } from '../../components/mobile';
+import { Button, Field, Label, Row } from '../../components/ui';
 import { tProgress } from '../../i18n/progress';
 import { LOW_INTAKE_WARNING_THRESHOLD_KCAL } from '../../services/dailyCompletion';
 import { radius } from '../../theme/radius';
@@ -86,9 +87,12 @@ export function CompleteDayModal({
   };
 
   return (
-    <View style={styles.container}>
-      <Card>
-        <Label large>{tProgress(locale, 'progress.completeDay.title')}</Label>
+    <Sheet
+      title={tProgress(locale, 'progress.completeDay.title')}
+      visible={visible}
+      onClose={onClose}
+    >
+      <View style={styles.container}>
         <Label muted>
           {tProgress(locale, 'progress.completeDay.dateLabel', {
             date: diaryDate,
@@ -162,8 +166,8 @@ export function CompleteDayModal({
             disabled={submitting}
           />
         </Row>
-      </Card>
-    </View>
+      </View>
+    </Sheet>
   );
 }
 

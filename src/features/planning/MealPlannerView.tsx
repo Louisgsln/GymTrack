@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { localDiaryDate } from '../nutrition/calculations';
 import {
   RECIPE_LIBRARY_ALLERGENS,
   RECIPE_LIBRARY_DIETARY_TAGS,
@@ -67,6 +68,63 @@ function toggleListValue(list: readonly string[], value: string): string[] {
   return list.includes(value)
     ? list.filter((item) => item !== value)
     : [...list, value];
+}
+
+const ALLERGEN_ALIAS_MAP: Record<string, RecipeLibraryAllergen> = {
+  gluten: 'gluten',
+  wheat: 'gluten',
+  ble: 'gluten',
+  blé: 'gluten',
+  dairy: 'dairy',
+  milk: 'dairy',
+  lait: 'dairy',
+  lactose: 'dairy',
+  'produits laitiers': 'dairy',
+  egg: 'eggs',
+  eggs: 'eggs',
+  oeuf: 'eggs',
+  oeufs: 'eggs',
+  œuf: 'eggs',
+  œufs: 'eggs',
+  fish: 'fish',
+  poisson: 'fish',
+  shellfish: 'shellfish',
+  crustaces: 'shellfish',
+  crustacés: 'shellfish',
+  soy: 'soy',
+  soya: 'soy',
+  soja: 'soy',
+  tree_nuts: 'tree_nuts',
+  'tree nuts': 'tree_nuts',
+  nuts: 'tree_nuts',
+  noix: 'tree_nuts',
+  'fruits a coque': 'tree_nuts',
+  'fruits à coque': 'tree_nuts',
+  peanut: 'peanuts',
+  peanuts: 'peanuts',
+  arachide: 'peanuts',
+  arachides: 'peanuts',
+  sesame: 'sesame',
+  sésame: 'sesame',
+};
+
+function normalizeUserAllergens(
+  raw?: readonly string[],
+): RecipeLibraryAllergen[] {
+  if (!raw || raw.length === 0) return [];
+  const resolved = new Set<RecipeLibraryAllergen>();
+  for (const tag of raw) {
+    const normalized = tag.trim().toLowerCase();
+    const mapped = ALLERGEN_ALIAS_MAP[normalized];
+    if (mapped) {
+      resolved.add(mapped);
+    } else if (
+      (RECIPE_LIBRARY_ALLERGENS as readonly string[]).includes(normalized)
+    ) {
+      resolved.add(normalized as RecipeLibraryAllergen);
+    }
+  }
+  return [...resolved];
 }
 
 const RECIPE_ALLERGENS_BY_ID = new Map<string, readonly string[]>(
@@ -139,7 +197,7 @@ export function MealPlannerView({
   plans = [],
   locale = 'fr',
   userAllergens,
-  defaultStartDate = '2026-09-15',
+  defaultStartDate,
   initialTargets,
   onGeneratePlan,
   onSelectPlan,
@@ -151,29 +209,41 @@ export function MealPlannerView({
   const t = (key: MealPlannerKey, params?: Record<string, string | number>) =>
     tMealPlanner(locale, key, params);
 
+  const resolvedStartDate = defaultStartDate ?? localDiaryDate(new Date());
+  const [formExpanded, setFormExpanded] = useState(!plan);
   const [name, setName] = useState(t('mealPlanner.form.defaultName'));
-  const [startDate, setStartDate] = useState(defaultStartDate);
+  const [startDate, setStartDate] = useState(resolvedStartDate);
   const [daysCountText, setDaysCountText] = useState('7');
   const [mealsPerDay, setMealsPerDay] = useState<number>(4);
-  const [caloriesText, setCaloriesText] = useState(
-    String(initialTargets?.targetCalories ?? 2200),
-  );
-  const [proteinText, setProteinText] = useState(
-    String(initialTargets?.targetProteinG ?? 150),
-  );
-  const [carbsText, setCarbsText] = useState(
-    String(initialTargets?.targetCarbsG ?? 230),
-  );
-  const [fatText, setFatText] = useState(
-    String(initialTargets?.targetFatG ?? 70),
-  );
+  const [caloriesOverride, setCaloriesOverride] = useState<string | null>(null);
+  const [proteinOverride, setProteinOverride] = useState<string | null>(null);
+  const [carbsOverride, setCarbsOverride] = useState<string | null>(null);
+  const [fatOverride, setFatOverride] = useState<string | null>(null);
   const [budgetLevel, setBudgetLevel] = useState<MealPlanBudgetLevel>('MEDIUM');
   const [maxPrepText, setMaxPrepText] = useState('');
   const [dietaryPreferences, setDietaryPreferences] = useState<string[]>([]);
-  const [allergensExcluded, setAllergensExcluded] = useState<string[]>([]);
+  const [allergensOverride, setAllergensOverride] = useState<string[] | null>(
+    null,
+  );
+  const [confirmDeletePlanId, setConfirmDeletePlanId] = useState<string | null>(
+    null,
+  );
   const [selectedDayIndex, setSelectedDayIndex] = useState<number | 'ALL'>(
     'ALL',
   );
+
+  const caloriesText =
+    caloriesOverride ?? String(initialTargets?.targetCalories ?? 2200);
+  const proteinText =
+    proteinOverride ?? String(initialTargets?.targetProteinG ?? 150);
+  const carbsText =
+    carbsOverride ?? String(initialTargets?.targetCarbsG ?? 230);
+  const fatText = fatOverride ?? String(initialTargets?.targetFatG ?? 70);
+  const defaultAllergens = useMemo(
+    () => normalizeUserAllergens(userAllergens),
+    [userAllergens],
+  );
+  const allergensExcluded = allergensOverride ?? defaultAllergens;
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -245,6 +315,7 @@ export function MealPlannerView({
         locale,
       });
       setSelectedDayIndex('ALL');
+      setFormExpanded(false);
       setFeedback(t('mealPlanner.form.generated'));
     } catch (error) {
       if (
@@ -312,6 +383,7 @@ export function MealPlannerView({
     setFeedback(null);
     try {
       await onDeletePlan(planId);
+      setConfirmDeletePlanId(null);
     } catch {
       setErrorMessage(t('mealPlanner.errorGeneric'));
     } finally {
@@ -344,158 +416,183 @@ export function MealPlannerView({
       ) : null}
 
       <Card>
-        <Label large>{t('mealPlanner.form.title')}</Label>
-
-        <Field
-          label={t('mealPlanner.form.name')}
-          value={name}
-          onChangeText={setName}
-        />
-
         <Row>
-          <Field
-            label={t('mealPlanner.form.startDate')}
-            value={startDate}
-            onChangeText={setStartDate}
-          />
-          <Field
-            label={t('mealPlanner.form.daysCount')}
-            keyboardType="numeric"
-            value={daysCountText}
-            onChangeText={setDaysCountText}
+          <View style={styles.formHeaderText}>
+            <Label large>{t('mealPlanner.form.title')}</Label>
+          </View>
+          <Button
+            title={
+              formExpanded
+                ? t('mealPlanner.form.toggleHide')
+                : t('mealPlanner.form.toggleShow')
+            }
+            secondary
+            onPress={() => setFormExpanded((prev) => !prev)}
           />
         </Row>
 
-        <Row>
-          <Field
-            label={t('mealPlanner.form.targetCalories')}
-            keyboardType="numeric"
-            value={caloriesText}
-            onChangeText={setCaloriesText}
-          />
-          <Field
-            label={t('mealPlanner.form.targetProtein')}
-            keyboardType="numeric"
-            value={proteinText}
-            onChangeText={setProteinText}
-          />
-        </Row>
+        {formExpanded ? (
+          <>
+            <Field
+              label={t('mealPlanner.form.name')}
+              value={name}
+              onChangeText={setName}
+            />
 
-        <Row>
-          <Field
-            label={t('mealPlanner.form.targetCarbs')}
-            keyboardType="numeric"
-            value={carbsText}
-            onChangeText={setCarbsText}
-          />
-          <Field
-            label={t('mealPlanner.form.targetFat')}
-            keyboardType="numeric"
-            value={fatText}
-            onChangeText={setFatText}
-          />
-        </Row>
+            <Row>
+              <Field
+                label={t('mealPlanner.form.startDate')}
+                value={startDate}
+                onChangeText={setStartDate}
+              />
+              <Field
+                label={t('mealPlanner.form.daysCount')}
+                keyboardType="numeric"
+                value={daysCountText}
+                onChangeText={setDaysCountText}
+              />
+            </Row>
 
-        <Field
-          label={t('mealPlanner.form.maxPrep')}
-          keyboardType="numeric"
-          value={maxPrepText}
-          onChangeText={setMaxPrepText}
-        />
+            <Row>
+              <Field
+                label={t('mealPlanner.form.targetCalories')}
+                keyboardType="numeric"
+                value={caloriesText}
+                onChangeText={setCaloriesOverride}
+              />
+              <Field
+                label={t('mealPlanner.form.targetProtein')}
+                keyboardType="numeric"
+                value={proteinText}
+                onChangeText={setProteinOverride}
+              />
+            </Row>
 
-        <View style={styles.section}>
-          <Label muted>{t('mealPlanner.form.mealsPerDay')}</Label>
-          <Row>
-            {MEALS_PER_DAY_OPTIONS.map((count) => {
-              const selected = mealsPerDay === count;
-              return (
-                <Button
-                  key={count}
-                  title={`${count}`}
-                  secondary={!selected}
-                  selected={selected}
-                  disabled={busyKey !== null}
-                  onPress={() => setMealsPerDay(count)}
-                />
-              );
-            })}
-          </Row>
-        </View>
+            <Row>
+              <Field
+                label={t('mealPlanner.form.targetCarbs')}
+                keyboardType="numeric"
+                value={carbsText}
+                onChangeText={setCarbsOverride}
+              />
+              <Field
+                label={t('mealPlanner.form.targetFat')}
+                keyboardType="numeric"
+                value={fatText}
+                onChangeText={setFatOverride}
+              />
+            </Row>
 
-        <View style={styles.section}>
-          <Label muted>{t('mealPlanner.form.budget')}</Label>
-          <Row>
-            {BUDGET_OPTIONS.map((budget) => {
-              const selected = budgetLevel === budget;
-              return (
-                <Button
-                  key={budget}
-                  title={t(`mealPlanner.budget.${budget}` as MealPlannerKey)}
-                  secondary={!selected}
-                  selected={selected}
-                  disabled={busyKey !== null}
-                  onPress={() => setBudgetLevel(budget)}
-                />
-              );
-            })}
-          </Row>
-        </View>
+            <Field
+              label={t('mealPlanner.form.maxPrep')}
+              keyboardType="numeric"
+              value={maxPrepText}
+              onChangeText={setMaxPrepText}
+            />
 
-        <View style={styles.section}>
-          <Label muted>{t('mealPlanner.form.dietaryPreferences')}</Label>
-          <Row>
-            {RECIPE_LIBRARY_DIETARY_TAGS.map((tag: RecipeLibraryDietaryTag) => {
-              const selected = dietaryPreferences.includes(tag);
-              return (
-                <Button
-                  key={tag}
-                  title={t(`mealPlanner.diet.${tag}` as MealPlannerKey)}
-                  secondary={!selected}
-                  selected={selected}
-                  disabled={busyKey !== null}
-                  onPress={() =>
-                    setDietaryPreferences((prev) => toggleListValue(prev, tag))
-                  }
-                />
-              );
-            })}
-          </Row>
-        </View>
+            <View style={styles.section}>
+              <Label muted>{t('mealPlanner.form.mealsPerDay')}</Label>
+              <Row>
+                {MEALS_PER_DAY_OPTIONS.map((count) => {
+                  const selected = mealsPerDay === count;
+                  return (
+                    <Button
+                      key={count}
+                      title={`${count}`}
+                      secondary={!selected}
+                      selected={selected}
+                      disabled={busyKey !== null}
+                      onPress={() => setMealsPerDay(count)}
+                    />
+                  );
+                })}
+              </Row>
+            </View>
 
-        <View style={styles.section}>
-          <Label muted>{t('mealPlanner.form.allergensExcluded')}</Label>
-          <Row>
-            {RECIPE_LIBRARY_ALLERGENS.map((allergen: RecipeLibraryAllergen) => {
-              const selected = allergensExcluded.includes(allergen);
-              return (
-                <Button
-                  key={allergen}
-                  title={t(
-                    `mealPlanner.allergen.${allergen}` as MealPlannerKey,
-                  )}
-                  secondary={!selected}
-                  selected={selected}
-                  disabled={busyKey !== null}
-                  onPress={() =>
-                    setAllergensExcluded((prev) =>
-                      toggleListValue(prev, allergen),
-                    )
-                  }
-                />
-              );
-            })}
-          </Row>
-        </View>
+            <View style={styles.section}>
+              <Label muted>{t('mealPlanner.form.budget')}</Label>
+              <Row>
+                {BUDGET_OPTIONS.map((budget) => {
+                  const selected = budgetLevel === budget;
+                  return (
+                    <Button
+                      key={budget}
+                      title={t(
+                        `mealPlanner.budget.${budget}` as MealPlannerKey,
+                      )}
+                      secondary={!selected}
+                      selected={selected}
+                      disabled={busyKey !== null}
+                      onPress={() => setBudgetLevel(budget)}
+                    />
+                  );
+                })}
+              </Row>
+            </View>
 
-        <Button
-          title={
-            busyKey === 'generate'
-              ? t('mealPlanner.form.generating')
-              : t('mealPlanner.form.generate')
-          }
-          disabled={busyKey !== null || !onGeneratePlan}
-          onPress={() => void handleGenerate()}
-        />
+            <View style={styles.section}>
+              <Label muted>{t('mealPlanner.form.dietaryPreferences')}</Label>
+              <Row>
+                {RECIPE_LIBRARY_DIETARY_TAGS.map(
+                  (tag: RecipeLibraryDietaryTag) => {
+                    const selected = dietaryPreferences.includes(tag);
+                    return (
+                      <Button
+                        key={tag}
+                        title={t(`mealPlanner.diet.${tag}` as MealPlannerKey)}
+                        secondary={!selected}
+                        selected={selected}
+                        disabled={busyKey !== null}
+                        onPress={() =>
+                          setDietaryPreferences((prev) =>
+                            toggleListValue(prev, tag),
+                          )
+                        }
+                      />
+                    );
+                  },
+                )}
+              </Row>
+            </View>
+
+            <View style={styles.section}>
+              <Label muted>{t('mealPlanner.form.allergensExcluded')}</Label>
+              <Row>
+                {RECIPE_LIBRARY_ALLERGENS.map(
+                  (allergen: RecipeLibraryAllergen) => {
+                    const selected = allergensExcluded.includes(allergen);
+                    return (
+                      <Button
+                        key={allergen}
+                        title={t(
+                          `mealPlanner.allergen.${allergen}` as MealPlannerKey,
+                        )}
+                        secondary={!selected}
+                        selected={selected}
+                        disabled={busyKey !== null}
+                        onPress={() =>
+                          setAllergensOverride((prev) =>
+                            toggleListValue(prev ?? defaultAllergens, allergen),
+                          )
+                        }
+                      />
+                    );
+                  },
+                )}
+              </Row>
+            </View>
+
+            <Button
+              title={
+                busyKey === 'generate'
+                  ? t('mealPlanner.form.generating')
+                  : t('mealPlanner.form.generate')
+              }
+              disabled={busyKey !== null || !onGeneratePlan}
+              onPress={() => void handleGenerate()}
+            />
+          </>
+        ) : null}
       </Card>
 
       {plans.length > 0 ? (
@@ -567,15 +664,39 @@ export function MealPlannerView({
                   />
                 );
               })}
-              {onDeletePlan ? (
+              {onDeletePlan && confirmDeletePlanId !== plan.plan.id ? (
                 <Button
                   title={t('mealPlanner.savedPlans.delete')}
                   secondary
                   disabled={busyKey !== null}
-                  onPress={() => void handleDeletePlan(plan.plan.id)}
+                  onPress={() => setConfirmDeletePlanId(plan.plan.id)}
                 />
               ) : null}
             </Row>
+
+            {onDeletePlan && confirmDeletePlanId === plan.plan.id ? (
+              <View
+                style={[
+                  styles.allergenWarningBox,
+                  { backgroundColor: c.background, borderColor: c.danger },
+                ]}
+              >
+                <Label>{t('mealPlanner.savedPlans.deletePrompt')}</Label>
+                <Row>
+                  <Button
+                    title={t('mealPlanner.savedPlans.deleteConfirm')}
+                    disabled={busyKey !== null}
+                    onPress={() => void handleDeletePlan(plan.plan.id)}
+                  />
+                  <Button
+                    title={t('mealPlanner.savedPlans.deleteCancel')}
+                    secondary
+                    disabled={busyKey !== null}
+                    onPress={() => setConfirmDeletePlanId(null)}
+                  />
+                </Row>
+              </View>
+            ) : null}
           </Card>
 
           {visibleDays.map((dayEntry) => (
@@ -748,6 +869,9 @@ const styles = StyleSheet.create({
   },
   headerBlock: {
     gap: spacing.xs,
+  },
+  formHeaderText: {
+    flex: 1,
   },
   section: {
     gap: spacing.xs,

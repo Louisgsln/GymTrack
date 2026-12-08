@@ -2,9 +2,17 @@ import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { MedicalDisclaimerBanner } from '../src/features/health/MedicalDisclaimerBanner';
 import { MedicationTrackingView } from '../src/features/health/MedicationTrackingView';
 import { SideEffectView } from '../src/features/health/SideEffectView';
+import { BoundProgressView } from '../src/features/progress/ConnectedProgressView';
+import { createLocalQueryClient } from '../src/providers/localQueryClient';
+import { createAiSmartHealthServices } from '../src/services/aiSmartHealth';
+import type { ReminderNotificationAdapter } from '../src/services/loggingReminders';
+import { usePreferences } from '../src/store/preferences';
+import { setup } from './helpers/database';
 import {
   medicationEn,
   medicationFr,
@@ -21,7 +29,15 @@ import type {
   OptionalSideEffectLog,
 } from '../src/types/aiSmartHealth';
 
+vi.mock('../src/providers/AppProvider', () => ({
+  useServices: () => {
+    throw new Error('USE_BOUND_VIEWS');
+  },
+}));
+
 vi.mock('react-native', () => ({
+  Modal: 'Modal',
+  Image: 'Image',
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
@@ -272,7 +288,7 @@ describe('MedicationTrackingView', () => {
       doseValue: 0.75,
       doseUnit: 'mg',
       diaryDate: '2026-09-05',
-      takenAt: '2026-09-05T08:15:00.000Z',
+      takenAt: new Date(2026, 8, 5, 8, 15, 0, 0).toISOString(),
       injectionSite: 'Right abdomen',
       note: 'No issues',
     });
@@ -345,7 +361,7 @@ describe('SideEffectView', () => {
 
     expect(onLogSideEffect).toHaveBeenCalledWith({
       diaryDate: '2026-09-05',
-      loggedAt: '2026-09-05T14:30:00.000Z',
+      loggedAt: new Date(2026, 8, 5, 14, 30, 0, 0).toISOString(),
       symptom: 'OTHER',
       customSymptom: 'Mild reflux',
       severity: 4,
@@ -357,5 +373,61 @@ describe('SideEffectView', () => {
     expect(onDeleteSideEffect).not.toHaveBeenCalled();
     await tap(tMedication('en', 'medication.delete.confirm'));
     expect(onDeleteSideEffect).toHaveBeenCalledWith(SAMPLE_SIDE_EFFECT.id);
+  });
+});
+
+describe('BoundProgressView medication wiring', () => {
+  it('shows loading state instead of blank screen and passes real reminderStatus', async () => {
+    const s = await setup(':memory:', randomUUID());
+    try {
+      usePreferences.setState({ locale: 'en' });
+      const adapter: ReminderNotificationAdapter = {
+        getPermissionStatus: vi.fn().mockResolvedValue('granted'),
+        scheduleDailyReminder: vi.fn().mockResolvedValue(undefined),
+        cancelAllReminders: vi.fn().mockResolvedValue(undefined),
+      };
+      const aiSmartHealth = createAiSmartHealthServices(
+        s.repo,
+        s.nutritionCore.catalog,
+        { medicationReminderAdapter: adapter },
+      );
+      await aiSmartHealth.medication.savePrefs({
+        enabled: true,
+        nonMedicalAcknowledged: true,
+        reminderDaysOfWeek: ['MON'],
+        reminderTime: '08:00',
+      });
+
+      const client = createLocalQueryClient();
+      await mount(
+        <QueryClientProvider client={client}>
+          <BoundProgressView
+            referenceDate="2026-09-05"
+            initialTab="MEDICATION"
+            healthProgress={s.healthProgress}
+            aiSmartHealth={aiSmartHealth}
+          />
+        </QueryClientProvider>,
+      );
+
+      for (let i = 0; i < 30; i += 1) {
+        if (
+          allText().includes(
+            tMedication('en', 'medication.reminders.status.scheduled'),
+          )
+        ) {
+          break;
+        }
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+
+      expect(allText()).toContain(
+        tMedication('en', 'medication.reminders.status.scheduled'),
+      );
+    } finally {
+      s.close();
+    }
   });
 });

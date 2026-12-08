@@ -2,7 +2,7 @@ import { Page } from '../src/components/ui';
 import { ConnectedSocialView } from '../src/features/social/ConnectedSocialView';
 export default function Notifications() {
   return (
-    <Page>
+    <Page insetTop={false}>
       <ConnectedSocialView initialSubTab="NOTIFICATIONS" />
     </Page>
   );

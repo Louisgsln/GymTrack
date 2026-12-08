@@ -2,7 +2,13 @@ import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { BoundSocialView } from '../src/features/social/ConnectedSocialView';
 import { DiarySharingView } from '../src/features/social/DiarySharingView';
+import { createLocalQueryClient } from '../src/providers/localQueryClient';
+import { usePreferences } from '../src/store/preferences';
+import { setup } from './helpers/database';
 import { FriendDiaryViewer } from '../src/features/social/FriendDiaryViewer';
 import { LeaderboardsView } from '../src/features/social/LeaderboardsView';
 import { UserComparisonView } from '../src/features/social/UserComparisonView';
@@ -19,13 +25,23 @@ import {
 } from '../src/services/leaderboards';
 import type { DiarySharePermission, ShareLink } from '../src/types/social';
 
+const nativeShare = vi.hoisted(() => vi.fn());
+
+vi.mock('../src/providers/AppProvider', () => ({
+  useServices: () => {
+    throw new Error('USE_BOUND_VIEWS');
+  },
+}));
+
 vi.mock('react-native', () => ({
+  Modal: 'Modal',
   Text: 'Text',
   Image: 'Image',
   View: 'View',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
   Pressable: 'Pressable',
+  Share: { share: nativeShare },
   StyleSheet: { create: (value: unknown) => value },
   useColorScheme: () => 'dark',
 }));
@@ -296,11 +312,26 @@ describe('Wave 7 diary sharing, leaderboards & user comparison UI + i18n', () =>
       expiresAt: null,
     });
 
-    // Revoke permission & link
-    await tap(`Revoke ${PERM_ID.slice(0, 6)}`);
+    // Copy / Share link button on active token banner invokes native Share
+    nativeShare.mockResolvedValueOnce({ action: 'sharedAction' });
+    const shareTokenBtn = nodes('Pressable').find(
+      (n) => n.props.testID === 'share-last-created-token',
+    );
+    expect(shareTokenBtn).toBeDefined();
+    await act(async () => {
+      await shareTokenBtn!.props.onPress();
+    });
+    expect(nativeShare).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'gt_share_onetime_xyz' }),
+    );
+
+    // Revoke permission & link (clean button titles without raw UUIDs)
+    expect(allText()).not.toContain(`Revoke ${PERM_ID.slice(0, 6)}`);
+    expect(allText()).not.toContain(`Revoke link ${LINK_ID.slice(0, 6)}`);
+    await tap('Revoke');
     expect(onRevokePermission).toHaveBeenCalledWith(PERM_ID);
 
-    await tap(`Revoke link ${LINK_ID.slice(0, 6)}`);
+    await tap('Revoke link');
     expect(onRevokeLink).toHaveBeenCalledWith(LINK_ID);
   });
 
@@ -443,5 +474,38 @@ describe('Wave 7 diary sharing, leaderboards & user comparison UI + i18n', () =>
       />,
     );
     expect(allText()).toContain('n’a pas activé le partage de comparaison');
+  });
+
+  it('does not render private/access-denied error in BoundSocialView before submitting a share token', async () => {
+    const s = await setup(':memory:', randomUUID());
+    try {
+      usePreferences.setState({ locale: 'fr' });
+      const client = createLocalQueryClient();
+      await mount(
+        <QueryClientProvider client={client}>
+          <BoundSocialView
+            social={s.social}
+            initialSubTab="SHARING"
+            referenceDate="2026-09-05"
+          />
+        </QueryClientProvider>,
+      );
+
+      for (let i = 0; i < 20; i += 1) {
+        if (allText().includes(socialSharingFr['socialSharing.diary.title']))
+          break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+
+      const text = allText();
+      expect(text).toContain(socialSharingFr['socialSharing.diary.title']);
+      expect(text).not.toContain(
+        socialSharingFr['socialSharing.viewer.error.SOCIAL_PRIVACY_DENIED'],
+      );
+    } finally {
+      s.close();
+    }
   });
 });

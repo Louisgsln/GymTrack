@@ -1,8 +1,9 @@
 import { TaxonomyPicker } from './TaxonomyPicker';
 import { muscles, equipment, taxonomyLabel } from './taxonomy';
 import { usePreferences } from '../../store/preferences';
-import { useEffect, useRef, useState } from 'react';
-import { Image, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as RN from 'react-native';
+import { Image, Pressable, View } from 'react-native';
 import { CircleAction } from '../../components/mobile';
 import { AppText } from '../../components/AppText';
 import { useTheme } from '../../theme/useTheme';
@@ -29,6 +30,7 @@ export type ExerciseLibraryProps = {
   exercises: Exercise[];
   training: TrainingService;
   onAddMany(ids: string[], requestId: string): Promise<unknown>;
+  onAddedSingle?(): void;
   run(action: () => Promise<unknown>, key?: string): Promise<boolean>;
   pending: boolean;
   onOpenDetails?(exercise: Exercise): void;
@@ -36,49 +38,11 @@ export type ExerciseLibraryProps = {
   onFiltersChange?(next: ExerciseFilters): void;
 };
 
-function ExerciseThumbnail({ exercise }: { exercise: Exercise }) {
-  const t = useTranslation();
-  const { exerciseMedia } = useServices();
-  const [failed, setFailed] = useState<string | null>(null);
-  const query = useQuery({
-    queryKey: ['exerciseMedia', exercise.id],
-    queryFn: () => exerciseMedia.list(exercise.id),
-  });
-  const photo = query.data?.items.find(
-    (item) => item.media.kind === 'IMAGE' && item.uri,
-  );
-  const uri = photo?.uri;
-  return (
-    <>
-      {uri && failed !== uri ? (
-        <Image
-          source={{ uri }}
-          style={{ width: 72, height: 72, borderRadius: 8 }}
-          resizeMode="cover"
-          accessibilityLabel={`${t('exerciseThumbnail')} · ${exercise.name}`}
-          onError={() => setFailed(uri)}
-        />
-      ) : query.isError || (failed && uri === failed) ? (
-        <Label muted>{t('thumbnailUnavailable')}</Label>
-      ) : null}
-      {(query.isError || (uri && failed === uri)) && (
-        <Button
-          title={`${t('retryThumbnail')} · ${exercise.name}`}
-          secondary
-          onPress={() => {
-            setFailed(null);
-            void query.refetch();
-          }}
-        />
-      )}
-    </>
-  );
-}
-
 export function ExerciseLibrary({
   exercises,
   training,
   onAddMany,
+  onAddedSingle,
   run,
   pending,
   onOpenDetails,
@@ -88,6 +52,7 @@ export function ExerciseLibrary({
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
   const c = useTheme();
+  const { exerciseMedia } = useServices();
   const [internalFilters, setInternalFilters] = useState(emptyExerciseFilters);
   const filters = controlledFilters ?? internalFilters;
   const setFilters = (
@@ -104,6 +69,9 @@ export function ExerciseLibrary({
   const [lastAdded, setLastAdded] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const [failedSubmit, setFailedSubmit] = useState(false);
+  const [failedThumbnails, setFailedThumbnails] = useState<
+    Record<string, string>
+  >({});
   const [wgerLoading, setWgerLoading] = useState(false);
   const [wgerStatus, setWgerStatus] = useState<WgerSearchStatus | null>(null);
   const [wgerResults, setWgerResults] = useState<WgerExerciseResult[]>([]);
@@ -122,12 +90,46 @@ export function ExerciseLibrary({
     queryFn: () => training.library.state(),
   });
   const locked = pending || submitted;
-  const state = query.data ?? { favorites: [], recent: {} };
-  const results = filterExercises(exercises, filters, state);
+  const state = useMemo(
+    () => query.data ?? { favorites: [], recent: {} },
+    [query.data],
+  );
+  const results = useMemo(
+    () => filterExercises(exercises, filters, state),
+    [exercises, filters, state],
+  );
   const lastPage = Math.max(0, Math.ceil(results.length / 30) - 1);
   const visiblePage = Math.min(page, lastPage);
-  const localNormalizedNames = new Set(
-    exercises.map((e) => normalizeExerciseSearch(e.name)),
+  const visibleExercises = useMemo(
+    () => results.slice(visiblePage * 30, (visiblePage + 1) * 30),
+    [results, visiblePage],
+  );
+  const visibleIds = useMemo(
+    () => visibleExercises.map((e) => e.id),
+    [visibleExercises],
+  );
+  const thumbnailsQuery = useQuery({
+    queryKey: ['exerciseMediaBatch', training.library.ownerId, visibleIds],
+    enabled: visibleIds.length > 0,
+    queryFn: async (): Promise<Record<string, string | null>> => {
+      const idsWithImages = await training.exerciseIdsWithImages(visibleIds);
+      if (!idsWithImages.length) return {};
+      const entries = await Promise.all(
+        idsWithImages.map(async (id) => {
+          const listed = await exerciseMedia.list(id);
+          const photo = listed.items.find(
+            (item) => item.media.kind === 'IMAGE' && item.uri,
+          );
+          return [id, photo?.uri ?? null] as const;
+        }),
+      );
+      return Object.fromEntries(entries);
+    },
+  });
+  const thumbnails = thumbnailsQuery.data ?? {};
+  const localNormalizedNames = useMemo(
+    () => new Set(exercises.map((e) => normalizeExerciseSearch(e.name))),
+    [exercises],
   );
   const filter = (patch: Partial<ExerciseFilters>) => {
     setFilters((value) => ({ ...value, ...patch }));
@@ -137,30 +139,50 @@ export function ExerciseLibrary({
       setWgerResults([]);
     }
   };
-  const submit = (ids: string[]) => {
-    if (busy.current || locked || !ids.length) return;
-    const requestId = training.newExerciseId();
-    setSubmitted(true);
-    setFailedSubmit(false);
-    void run(async () => {
-      if (busy.current) return;
-      busy.current = true;
-      try {
-        await onAddMany(ids, requestId);
-        if (mounted.current) {
-          setLastAdded(ids);
-          setSelected([]);
-          setFailedSubmit(false);
+  const submit = useCallback(
+    (ids: string[], isSingle: boolean) => {
+      if (busy.current || locked || !ids.length) return;
+      const requestId = training.newExerciseId();
+      setSubmitted(true);
+      setFailedSubmit(false);
+      void run(async () => {
+        if (busy.current) return;
+        busy.current = true;
+        try {
+          await onAddMany(ids, requestId);
+          if (mounted.current) {
+            setLastAdded(ids);
+            setSelected([]);
+            setFailedSubmit(false);
+            if (isSingle) onAddedSingle?.();
+          }
+        } catch (cause) {
+          if (mounted.current) setFailedSubmit(true);
+          throw cause;
+        } finally {
+          busy.current = false;
+          if (mounted.current) setSubmitted(false);
         }
-      } catch (cause) {
-        if (mounted.current) setFailedSubmit(true);
-        throw cause;
-      } finally {
-        busy.current = false;
-        if (mounted.current) setSubmitted(false);
+      });
+    },
+    [locked, training, run, onAddMany, onAddedSingle],
+  );
+  const handleExerciseAction = useCallback(
+    (exercise: Exercise) => {
+      if (multiple) {
+        if (selected.length >= 100 && !selected.includes(exercise.id)) return;
+        setSelected((ids) =>
+          ids.includes(exercise.id)
+            ? ids.filter((id) => id !== exercise.id)
+            : [...ids, exercise.id],
+        );
+        setFailedSubmit(false);
+      } else {
+        submit([exercise.id], true);
       }
-    });
-  };
+    },
+    [multiple, selected, submit],
+  );
   const runWgerSearch = async () => {
     const term = filters.search.trim();
     if (term.length < 2 || wgerLoading) return;
@@ -194,6 +216,123 @@ export function ExerciseLibrary({
       }
     });
   };
+
+  const renderExerciseRow = (exercise: Exercise) => {
+    const isFavorite = state.favorites.includes(exercise.id);
+    const isPicked = (multiple ? selected : lastAdded).includes(exercise.id);
+    const actionDisabled =
+      locked ||
+      (multiple && selected.length >= 100 && !selected.includes(exercise.id));
+    const uri = thumbnails[exercise.id] ?? null;
+    const failedUri = failedThumbnails[exercise.id];
+    const imageFailed = Boolean(uri && failedUri === uri);
+    return (
+      <View
+        key={exercise.id}
+        style={{
+          paddingVertical: 8,
+          gap: 5,
+          borderBottomWidth: 1,
+          borderColor: c.border,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={exercise.name}
+            accessibilityState={{ disabled: actionDisabled }}
+            disabled={actionDisabled}
+            onPress={() => handleExerciseAction(exercise)}
+            style={({ pressed }) => ({
+              flex: 1,
+              minWidth: 0,
+              minHeight: 44,
+              justifyContent: 'center',
+              gap: 3,
+              paddingRight: 4,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <AppText
+              numberOfLines={2}
+              style={{ fontWeight: '600', color: c.text, fontSize: 15 }}
+            >
+              {exercise.name}
+            </AppText>
+            <AppText numberOfLines={1} style={{ color: c.muted, fontSize: 12 }}>
+              {taxonomyLabel(muscles, exercise.primaryMuscle, locale)} ·{' '}
+              {taxonomyLabel(equipment, exercise.equipment, locale)}
+            </AppText>
+          </Pressable>
+          <CircleAction
+            icon="star"
+            primary={isFavorite}
+            selected={isFavorite}
+            label={`${t(isFavorite ? 'removeExerciseFavorite' : 'addExerciseFavorite')} · ${exercise.name}`}
+            disabled={locked || !query.data || query.isError}
+            onPress={() => {
+              const enabled = !isFavorite;
+              void run(() =>
+                training.library.setFavorite(exercise.id, enabled),
+              );
+            }}
+          />
+          <ExerciseDetailsButton
+            compact
+            exercise={exercise}
+            disabled={locked}
+            onOpen={onOpenDetails}
+          />
+          <CircleAction
+            icon={isPicked ? 'check' : 'plus'}
+            primary={isPicked}
+            label={`${t(multiple ? 'selectExercise' : 'addExercise')} · ${exercise.name}`}
+            selected={multiple ? selected.includes(exercise.id) : undefined}
+            disabled={actionDisabled}
+            onPress={() => handleExerciseAction(exercise)}
+          />
+        </View>
+        {lastAdded.includes(exercise.id) && (
+          <AppText
+            accessibilityLiveRegion="polite"
+            style={{ color: c.accent, fontSize: 13 }}
+          >
+            {locale === 'fr' ? 'Exercice ajouté' : 'Exercise added'}
+          </AppText>
+        )}
+        {uri && !imageFailed ? (
+          <Image
+            source={{ uri }}
+            style={{ width: 72, height: 72, borderRadius: 8 }}
+            resizeMode="cover"
+            accessibilityLabel={`${t('exerciseThumbnail')} · ${exercise.name}`}
+            onError={() =>
+              setFailedThumbnails((prev) => ({ ...prev, [exercise.id]: uri }))
+            }
+          />
+        ) : thumbnailsQuery.isError || imageFailed ? (
+          <>
+            <Label muted>{t('thumbnailUnavailable')}</Label>
+            <Button
+              title={`${t('retryThumbnail')} · ${exercise.name}`}
+              secondary
+              onPress={() => {
+                setFailedThumbnails((prev) => {
+                  const next = { ...prev };
+                  delete next[exercise.id];
+                  return next;
+                });
+                void thumbnailsQuery.refetch();
+              }}
+            />
+          </>
+        ) : null}
+      </View>
+    );
+  };
+
+  const FlatListComponent = 'FlatList' in RN ? RN.FlatList : undefined;
+
   return (
     <>
       <Label>{t('library')}</Label>
@@ -340,7 +479,7 @@ export function ExerciseLibrary({
           <Button
             title={`${t('addSelectedExercises')} · ${selected.length}`}
             disabled={locked || !selected.length}
-            onPress={() => submit([...selected])}
+            onPress={() => submit([...selected], false)}
           />
         </Card>
       )}
@@ -348,96 +487,24 @@ export function ExerciseLibrary({
         <Label>{pending ? t('saving') : t('exerciseSelectionRetry')}</Label>
       )}
       <Label muted>{`${t('exerciseResults')} · ${results.length}`}</Label>
-      {!results.length && (
+      {!results.length ? (
         <Label muted>
           {t(exercises.length ? 'noMatchingExercises' : 'noExercises')}
         </Label>
+      ) : FlatListComponent ? (
+        <FlatListComponent
+          data={visibleExercises}
+          keyExtractor={(item: Exercise) => item.id}
+          renderItem={({ item }: { item: Exercise }) => renderExerciseRow(item)}
+          scrollEnabled={false}
+          removeClippedSubviews={false}
+          initialNumToRender={15}
+          maxToRenderPerBatch={15}
+          windowSize={5}
+        />
+      ) : (
+        visibleExercises.map((exercise) => renderExerciseRow(exercise))
       )}
-      {results
-        .slice(visiblePage * 30, (visiblePage + 1) * 30)
-        .map((exercise) => (
-          <View
-            key={exercise.id}
-            style={{
-              paddingVertical: 8,
-              gap: 5,
-              borderBottomWidth: 1,
-              borderColor: c.border,
-            }}
-          >
-            <View
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
-            >
-              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-                <AppText
-                  style={{ fontWeight: '600', color: c.text, fontSize: 16 }}
-                >
-                  {exercise.name}
-                </AppText>
-                <AppText style={{ color: c.muted, fontSize: 13 }}>
-                  {taxonomyLabel(muscles, exercise.primaryMuscle, locale)} ·{' '}
-                  {taxonomyLabel(equipment, exercise.equipment, locale)}
-                </AppText>
-              </View>
-              <CircleAction
-                icon="star"
-                primary={state.favorites.includes(exercise.id)}
-                selected={state.favorites.includes(exercise.id)}
-                label={`${t(state.favorites.includes(exercise.id) ? 'removeExerciseFavorite' : 'addExerciseFavorite')} · ${exercise.name}`}
-                disabled={locked || !query.data || query.isError}
-                onPress={() => {
-                  const enabled = !state.favorites.includes(exercise.id);
-                  void run(() =>
-                    training.library.setFavorite(exercise.id, enabled),
-                  );
-                }}
-              />
-              <ExerciseDetailsButton
-                compact
-                exercise={exercise}
-                disabled={locked}
-                onOpen={onOpenDetails}
-              />
-              <CircleAction
-                icon={
-                  (multiple ? selected : lastAdded).includes(exercise.id)
-                    ? 'check'
-                    : 'plus'
-                }
-                primary={(multiple ? selected : lastAdded).includes(
-                  exercise.id,
-                )}
-                label={`${t(multiple ? 'selectExercise' : 'addExercise')} · ${exercise.name}`}
-                selected={multiple ? selected.includes(exercise.id) : undefined}
-                disabled={
-                  locked ||
-                  (multiple &&
-                    selected.length >= 100 &&
-                    !selected.includes(exercise.id))
-                }
-                onPress={() => {
-                  if (multiple) {
-                    setSelected((ids) =>
-                      ids.includes(exercise.id)
-                        ? ids.filter((id) => id !== exercise.id)
-                        : [...ids, exercise.id],
-                    );
-                    setFailedSubmit(false);
-                  } else submit([exercise.id]);
-                }}
-              />
-            </View>
-            {lastAdded.includes(exercise.id) && (
-              <AppText
-                accessibilityLiveRegion="polite"
-                style={{ color: c.accent, fontSize: 13 }}
-              >
-                {locale === 'fr' ? 'Exercice ajouté' : 'Exercise added'}
-              </AppText>
-            )}
-            <ExerciseThumbnail exercise={exercise} />
-          </View>
-        ))}
       {results.length > 30 && (
         <Row>
           <Button

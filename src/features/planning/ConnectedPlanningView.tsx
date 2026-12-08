@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Share, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -10,6 +10,7 @@ import type {
 } from '../../services/groceryList';
 import type { AuthSyncServices } from '../../services/authSync';
 import type { GenerateMealPlanInput } from '../../services/mealPlanner';
+import { getActiveNutritionGoal } from '../../services/nutritionGoals';
 import type { PlanningPhotosServices } from '../../services/planningPhotos';
 import { createRecipe } from '../../services/recipes';
 import {
@@ -88,6 +89,23 @@ export function BoundPlanningView({
   });
   const resolvedUserAllergens =
     explicitUserAllergens ?? profileQuery.data?.allergens ?? undefined;
+
+  const goalQuery = useQuery({
+    queryKey: ['planning', 'activeGoal', planningPhotos.ownerId],
+    queryFn: () =>
+      getActiveNutritionGoal(planningPhotos.repo, planningPhotos.ownerId),
+  });
+
+  const initialTargets = useMemo(() => {
+    const goal = goalQuery.data;
+    if (!goal) return undefined;
+    return {
+      targetCalories: Math.round(goal.targetCalories),
+      targetProteinG: Math.round(goal.proteinG),
+      targetCarbsG: Math.round(goal.carbsG),
+      targetFatG: Math.round(goal.fatG),
+    };
+  }, [goalQuery.data]);
 
   const planningQuery = useQuery({
     queryKey: [
@@ -230,6 +248,48 @@ export function BoundPlanningView({
       await invalidatePlanning();
     },
     [invalidatePlanning, planningPhotos],
+  );
+
+  const handleShareChecklist = useCallback(
+    async (text: string, _portableJson: string) => {
+      try {
+        const Sharing = await import('expo-sharing');
+        const fs = await import('expo-file-system');
+        if (
+          typeof Sharing.isAvailableAsync === 'function' &&
+          (await Sharing.isAvailableAsync())
+        ) {
+          const tempFile = new fs.File(
+            fs.Paths.cache,
+            `gymtrack-grocery-${todayDate}.txt`,
+          );
+          tempFile.write(text);
+          await Sharing.shareAsync(tempFile.uri, {
+            mimeType: 'text/plain',
+            dialogTitle: t('planningSubGrocery'),
+          });
+          return;
+        }
+      } catch {
+        // Fallback to native Share sheet or inline preview
+      }
+
+      try {
+        if (Share && typeof Share.share === 'function') {
+          await Share.share({ message: text });
+          return;
+        }
+      } catch {
+        // Fallback to inline shareable preview already shown by GroceryListView
+      }
+
+      setBannerMessage(
+        locale === 'fr'
+          ? 'Liste de courses prête à copier ci-dessous.'
+          : 'Grocery checklist ready to copy below.',
+      );
+    },
+    [locale, t, todayDate],
   );
 
   const handleUpsertPantryItem = useCallback(
@@ -376,6 +436,7 @@ export function BoundPlanningView({
             plan={data.activePlanDetails}
             plans={data.plans}
             userAllergens={resolvedUserAllergens}
+            initialTargets={initialTargets}
             locale={locale}
             defaultStartDate={todayDate}
             onGeneratePlan={handleGeneratePlan}
@@ -448,6 +509,7 @@ export function BoundPlanningView({
                 : undefined
             }
             onDeleteItem={handleDeleteGroceryItem}
+            onShareChecklist={handleShareChecklist}
           />
         </View>
       )}

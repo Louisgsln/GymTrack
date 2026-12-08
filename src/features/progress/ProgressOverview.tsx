@@ -27,6 +27,10 @@ const OVERVIEW_PERIODS: readonly OverviewPeriodOption[] = ['7D', '30D', '90D'];
 export interface ProgressOverviewProps {
   onOpenBody?: () => void;
   onOpenWater?: () => void;
+  onOpenActivity?: () => void;
+  onOpenFasting?: () => void;
+  onOpenPhotos?: () => void;
+  onOpenMedication?: () => void;
   locale: 'fr' | 'en';
   weightUnit?: 'kg' | 'lb';
   period?: OverviewPeriodOption;
@@ -53,6 +57,10 @@ export function ProgressOverview({
   locale,
   onOpenBody,
   onOpenWater,
+  onOpenActivity,
+  onOpenFasting,
+  onOpenPhotos,
+  onOpenMedication,
   weightUnit = 'kg',
   period: controlledPeriod,
   onPeriodChange,
@@ -87,6 +95,9 @@ export function ProgressOverview({
     quietEnd: string;
   } | null>(null);
   const [reminderError, setReminderError] = useState<string | null>(null);
+  const [reminderSavedNotice, setReminderSavedNotice] = useState<string | null>(
+    null,
+  );
 
   const form =
     reminderDraft && reminderDraft.base === reminderPrefs
@@ -153,6 +164,8 @@ export function ProgressOverview({
       const validated = validateLoggingReminderPrefs(candidate);
       setReminderError(null);
       await onSaveReminders?.(validated);
+      setReminderSavedNotice(tProgress(locale, 'progress.reminders.saved'));
+      setDetail(null);
     } catch {
       setReminderError(tProgress(locale, 'progress.reminders.invalidTime'));
     }
@@ -398,6 +411,20 @@ export function ProgressOverview({
 
       {/* Weekly Digest Card (§108) */}
       <SectionTitle>{fr ? 'Suivi' : 'Tracking'}</SectionTitle>
+      {reminderSavedNotice ? (
+        <View
+          testID="reminders-saved-notice"
+          accessibilityRole="alert"
+          style={[
+            styles.savedNotice,
+            { backgroundColor: theme.soft, borderColor: theme.accent },
+          ]}
+        >
+          <Text style={[styles.savedNoticeText, { color: theme.accent }]}>
+            {reminderSavedNotice}
+          </Text>
+        </View>
+      ) : null}
       <Group>
         {onOpenBody && (
           <MenuRow
@@ -413,6 +440,34 @@ export function ProgressOverview({
             onPress={onOpenWater}
           />
         )}
+        {onOpenActivity && (
+          <MenuRow
+            icon="footprints"
+            label={tProgress(locale, 'progress.overview.menu.activity')}
+            onPress={onOpenActivity}
+          />
+        )}
+        {onOpenFasting && (
+          <MenuRow
+            icon="timer"
+            label={tProgress(locale, 'progress.overview.menu.fasting')}
+            onPress={onOpenFasting}
+          />
+        )}
+        {onOpenPhotos && (
+          <MenuRow
+            icon="eye"
+            label={tProgress(locale, 'progress.overview.menu.photos')}
+            onPress={onOpenPhotos}
+          />
+        )}
+        {onOpenMedication && (
+          <MenuRow
+            icon="lock"
+            label={tProgress(locale, 'progress.overview.menu.medication')}
+            onPress={onOpenMedication}
+          />
+        )}
         <MenuRow
           icon="calendar-days"
           label={tProgress(locale, 'progress.digest.title')}
@@ -421,7 +476,11 @@ export function ProgressOverview({
         <MenuRow
           icon="bell"
           label={tProgress(locale, 'progress.reminders.title')}
-          onPress={() => setDetail('reminders')}
+          onPress={() => {
+            setReminderSavedNotice(null);
+            setReminderError(null);
+            setDetail('reminders');
+          }}
         />
       </Group>
       <Sheet
@@ -677,6 +736,16 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   errorText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+  },
+  savedNotice: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  savedNoticeText: {
     fontSize: typography.caption,
     fontWeight: '600',
   },

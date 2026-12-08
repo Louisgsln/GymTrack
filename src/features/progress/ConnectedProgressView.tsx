@@ -105,6 +105,8 @@ export function BoundProgressView({
   const [period, setPeriod] = useState<OverviewPeriodOption>('30D');
   const [savedReminderStatus, setSavedReminderStatus] =
     useState<ReminderSyncStatus | null>(null);
+  const [savedMedicationReminderStatus, setSavedMedicationReminderStatus] =
+    useState<ReminderSyncStatus | null>(null);
 
   const progressQuery = useQuery({
     queryKey: ['progress', healthProgress.ownerId, diaryDate, period, locale],
@@ -176,20 +178,29 @@ export function BoundProgressView({
   });
 
   const medicationQuery = useQuery({
-    queryKey: ['medication-tracking', aiSmartHealth?.ownerId ?? 'none'],
+    queryKey: ['medication-tracking', aiSmartHealth?.ownerId ?? 'none', locale],
     enabled: Boolean(aiSmartHealth),
     queryFn: async () => {
       if (!aiSmartHealth) return null;
-      const [prefs, logs, sideEffects] = await Promise.all([
+      const [prefs, logs, sideEffects, reminderSyncResult] = await Promise.all([
         aiSmartHealth.medication.getPrefs(),
         aiSmartHealth.medication.listLogs(),
         aiSmartHealth.medication.listSideEffects(),
+        aiSmartHealth.medication
+          .syncReminders({ locale, requestPermission: false })
+          .catch(() => ({ status: 'error' as ReminderSyncStatus })),
       ]);
       const summary = aiSmartHealth.medication.summarizeHistory(
         logs,
         sideEffects,
       );
-      return { prefs, logs, sideEffects, summary };
+      return {
+        prefs,
+        logs,
+        sideEffects,
+        summary,
+        reminderStatus: reminderSyncResult.status,
+      };
     },
   });
 
@@ -204,7 +215,16 @@ export function BoundProgressView({
     async (patch: MedicationPrefsPatch) => {
       if (!aiSmartHealth) return;
       await aiSmartHealth.medication.savePrefs(patch);
-      await aiSmartHealth.medication.syncReminders({ locale });
+      const result = await aiSmartHealth.medication
+        .syncReminders({
+          locale,
+          requestPermission: Boolean(
+            patch.reminderTime ||
+            (patch.reminderDaysOfWeek && patch.reminderDaysOfWeek.length > 0),
+          ),
+        })
+        .catch(() => ({ status: 'error' as ReminderSyncStatus }));
+      setSavedMedicationReminderStatus(result.status);
       await invalidateAll();
     },
     [aiSmartHealth, invalidateAll, locale],
@@ -478,6 +498,18 @@ export function BoundProgressView({
         <ProgressOverview
           onOpenBody={() => (onSelectTab ?? setSubTab)('BODY')}
           onOpenWater={() => (onSelectTab ?? setSubTab)('WATER')}
+          onOpenActivity={() => (onSelectTab ?? setSubTab)('ACTIVITY')}
+          onOpenFasting={() => (onSelectTab ?? setSubTab)('FASTING')}
+          onOpenPhotos={
+            planningPhotos
+              ? () => (onSelectTab ?? setSubTab)('PHOTOS')
+              : undefined
+          }
+          onOpenMedication={
+            aiSmartHealth
+              ? () => (onSelectTab ?? setSubTab)('MEDICATION')
+              : undefined
+          }
           locale={locale}
           weightUnit={weightUnit}
           period={period}
@@ -547,56 +579,70 @@ export function BoundProgressView({
         />
       )}
 
-      {subTab === 'PHOTOS' && planningPhotos && (
-        <ProgressPhotosView
-          locale={locale}
-          weightUnit={weightUnit}
-          defaultDate={diaryDate}
-          items={photosQuery.data ?? []}
-          onAddPhoto={handleAddProgressPhoto}
-          onDeletePhoto={handleDeleteProgressPhoto}
-        />
-      )}
+      {subTab === 'PHOTOS' &&
+        planningPhotos &&
+        (photosQuery.isPending && !photosQuery.data ? (
+          <Label>{t('loading')}</Label>
+        ) : (
+          <ProgressPhotosView
+            locale={locale}
+            weightUnit={weightUnit}
+            defaultDate={diaryDate}
+            items={photosQuery.data ?? []}
+            onAddPhoto={handleAddProgressPhoto}
+            onDeletePhoto={handleDeleteProgressPhoto}
+          />
+        ))}
 
-      {subTab === 'MEDICATION' && aiSmartHealth && medicationQuery.data && (
-        <View style={{ gap: 12 }}>
-          <Row>
-            <Button
-              title={t('medicationSubDoses')}
-              selected={medicationSubView === 'DOSES'}
-              secondary={medicationSubView !== 'DOSES'}
-              onPress={() => setMedicationSubView('DOSES')}
-            />
-            <Button
-              title={t('medicationSubSideEffects')}
-              selected={medicationSubView === 'SIDE_EFFECTS'}
-              secondary={medicationSubView !== 'SIDE_EFFECTS'}
-              onPress={() => setMedicationSubView('SIDE_EFFECTS')}
-            />
-          </Row>
-          {medicationSubView === 'DOSES' ? (
-            <MedicationTrackingView
-              locale={locale}
-              defaultDate={diaryDate}
-              prefs={medicationQuery.data.prefs}
-              logs={medicationQuery.data.logs}
-              summary={medicationQuery.data.summary}
-              onSavePrefs={handleSaveMedicationPrefs}
-              onLogDose={handleLogMedicationDose}
-              onDeleteDose={handleDeleteMedicationDose}
-            />
-          ) : (
-            <SideEffectView
-              locale={locale}
-              defaultDate={diaryDate}
-              enabled={medicationQuery.data.prefs.enabled}
-              logs={medicationQuery.data.sideEffects}
-              onLogSideEffect={handleLogSideEffect}
-              onDeleteSideEffect={handleDeleteSideEffect}
-            />
-          )}
-        </View>
-      )}
+      {subTab === 'MEDICATION' &&
+        aiSmartHealth &&
+        (medicationQuery.isPending && !medicationQuery.data ? (
+          <Label>{t('loading')}</Label>
+        ) : !medicationQuery.data ? (
+          <Label>{t('error')}</Label>
+        ) : (
+          <View style={{ gap: 12 }}>
+            <Row>
+              <Button
+                title={t('medicationSubDoses')}
+                selected={medicationSubView === 'DOSES'}
+                secondary={medicationSubView !== 'DOSES'}
+                onPress={() => setMedicationSubView('DOSES')}
+              />
+              <Button
+                title={t('medicationSubSideEffects')}
+                selected={medicationSubView === 'SIDE_EFFECTS'}
+                secondary={medicationSubView !== 'SIDE_EFFECTS'}
+                onPress={() => setMedicationSubView('SIDE_EFFECTS')}
+              />
+            </Row>
+            {medicationSubView === 'DOSES' ? (
+              <MedicationTrackingView
+                locale={locale}
+                defaultDate={diaryDate}
+                prefs={medicationQuery.data.prefs}
+                logs={medicationQuery.data.logs}
+                summary={medicationQuery.data.summary}
+                reminderStatus={
+                  savedMedicationReminderStatus ??
+                  medicationQuery.data.reminderStatus
+                }
+                onSavePrefs={handleSaveMedicationPrefs}
+                onLogDose={handleLogMedicationDose}
+                onDeleteDose={handleDeleteMedicationDose}
+              />
+            ) : (
+              <SideEffectView
+                locale={locale}
+                defaultDate={diaryDate}
+                enabled={medicationQuery.data.prefs.enabled}
+                logs={medicationQuery.data.sideEffects}
+                onLogSideEffect={handleLogSideEffect}
+                onDeleteSideEffect={handleDeleteSideEffect}
+              />
+            )}
+          </View>
+        ))}
     </View>
   );
 }

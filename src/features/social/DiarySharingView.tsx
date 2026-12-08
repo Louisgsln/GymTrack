@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, Share, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import {
@@ -43,6 +43,10 @@ export interface DiarySharingViewProps {
   onRevokePermission(permissionId: string): Promise<void> | void;
   onCreateLink(input: DiaryShareLinkFormPayload): Promise<void> | void;
   onRevokeLink(linkId: string): Promise<void> | void;
+  onShareToken?(input: {
+    token: string;
+    label?: string | null;
+  }): Promise<void> | void;
 }
 
 const SCOPE_KEY_MAP: Record<DiaryShareScope, SocialSharingMessageKey> = {
@@ -62,6 +66,7 @@ export function DiarySharingView({
   onRevokePermission,
   onCreateLink,
   onRevokeLink,
+  onShareToken,
 }: DiarySharingViewProps) {
   const theme = useTheme();
   const t = (
@@ -77,6 +82,8 @@ export function DiarySharingView({
   const [linkLabel, setLinkLabel] = useState<string>('');
   const [linkExpiresAt, setLinkExpiresAt] = useState<string>('');
   const [busyLocal, setBusyLocal] = useState<boolean>(false);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const busy = isSubmitting || busyLocal;
 
@@ -92,6 +99,7 @@ export function DiarySharingView({
 
   const handleSavePermission = async () => {
     if (busy) return;
+    setActionError(null);
     setBusyLocal(true);
     try {
       const isPrivate = scope === 'PRIVATE';
@@ -102,6 +110,12 @@ export function DiarySharingView({
         shareFoods: isPrivate ? false : shareFoods,
         shareWater: isPrivate ? false : shareWater,
       });
+    } catch {
+      setActionError(
+        locale === 'fr'
+          ? 'Impossible d’enregistrer cette autorisation.'
+          : 'Unable to save this permission.',
+      );
     } finally {
       setBusyLocal(false);
     }
@@ -109,6 +123,8 @@ export function DiarySharingView({
 
   const handleCreateLink = async () => {
     if (busy || !defaultLinkPermission) return;
+    setActionError(null);
+    setShareFeedback(null);
     setBusyLocal(true);
     try {
       const trimmedLabel = linkLabel.trim();
@@ -120,10 +136,49 @@ export function DiarySharingView({
       });
       setLinkLabel('');
       setLinkExpiresAt('');
+    } catch {
+      setActionError(
+        locale === 'fr'
+          ? 'Impossible de créer le lien de partage.'
+          : 'Unable to create share link.',
+      );
     } finally {
       setBusyLocal(false);
     }
   };
+
+  const handleShareToken = async (token: string, label?: string | null) => {
+    setActionError(null);
+    setShareFeedback(null);
+    try {
+      if (onShareToken) {
+        await onShareToken({ token, label });
+      } else if (typeof Share?.share === 'function') {
+        await Share.share({
+          title:
+            label ??
+            (locale === 'fr'
+              ? 'Lien de partage GymTrack'
+              : 'GymTrack diary share link'),
+          message: token,
+        });
+      }
+      setShareFeedback(
+        locale === 'fr'
+          ? 'Lien de partage prêt à être envoyé.'
+          : 'Share link ready to send.',
+      );
+    } catch {
+      setActionError(
+        locale === 'fr'
+          ? 'Impossible de partager ce lien pour le moment.'
+          : 'Unable to share this link right now.',
+      );
+    }
+  };
+
+  const shareActionTitle =
+    locale === 'fr' ? 'Copier / Partager le lien' : 'Copy / Share link';
 
   const renderToggle = (
     label: string,
@@ -359,9 +414,10 @@ export function DiarySharingView({
                 </View>
                 {!isRevoked ? (
                   <Button
+                    testID={`revoke-permission-${permission.id}`}
                     secondary
                     disabled={busy}
-                    title={`${t('socialSharing.diary.revokePermission')} ${permission.id.slice(0, 6)}`}
+                    title={t('socialSharing.diary.revokePermission')}
                     onPress={() => {
                       void onRevokePermission(permission.id);
                     }}
@@ -396,7 +452,43 @@ export function DiarySharingView({
             <Text style={{ color: theme.text, fontSize: typography.caption }}>
               {lastCreatedToken.rawToken}
             </Text>
+            <Row>
+              <Button
+                testID="share-last-created-token"
+                title={shareActionTitle}
+                disabled={busy}
+                onPress={() => {
+                  void handleShareToken(lastCreatedToken.rawToken);
+                }}
+              />
+            </Row>
           </View>
+        ) : null}
+
+        {shareFeedback ? (
+          <Text
+            accessibilityRole="alert"
+            style={{
+              color: theme.accent,
+              fontSize: typography.caption,
+              fontWeight: '600',
+            }}
+          >
+            {shareFeedback}
+          </Text>
+        ) : null}
+
+        {actionError ? (
+          <Text
+            accessibilityRole="alert"
+            style={{
+              color: theme.danger,
+              fontSize: typography.caption,
+              fontWeight: '600',
+            }}
+          >
+            {actionError}
+          </Text>
         ) : null}
 
         {defaultLinkPermission ? (
@@ -449,7 +541,7 @@ export function DiarySharingView({
                       fontWeight: '600',
                     }}
                   >
-                    {`${link.label ?? link.id.slice(0, 8)} — ${
+                    {`${link.label ?? (locale === 'fr' ? 'Lien de partage' : 'Share link')} — ${
                       isRevoked
                         ? t('socialSharing.diary.statusRevoked')
                         : t('socialSharing.diary.statusActive')
@@ -470,14 +562,30 @@ export function DiarySharingView({
                   </Text>
                 </View>
                 {!isRevoked ? (
-                  <Button
-                    secondary
-                    disabled={busy}
-                    title={`${t('socialSharing.links.revoke')} ${link.id.slice(0, 6)}`}
-                    onPress={() => {
-                      void onRevokeLink(link.id);
-                    }}
-                  />
+                  <Row>
+                    {lastCreatedToken && lastCreatedToken.linkId === link.id ? (
+                      <Button
+                        testID={`share-link-${link.id}`}
+                        disabled={busy}
+                        title={shareActionTitle}
+                        onPress={() => {
+                          void handleShareToken(
+                            lastCreatedToken.rawToken,
+                            link.label,
+                          );
+                        }}
+                      />
+                    ) : null}
+                    <Button
+                      testID={`revoke-link-${link.id}`}
+                      secondary
+                      disabled={busy}
+                      title={t('socialSharing.links.revoke')}
+                      onPress={() => {
+                        void onRevokeLink(link.id);
+                      }}
+                    />
+                  </Row>
                 ) : null}
               </View>
             );
@@ -504,7 +612,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: 'center',
   },
   lockedBox: {

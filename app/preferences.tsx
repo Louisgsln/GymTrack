@@ -22,11 +22,21 @@ import {
 import { PlateCalculator } from '../src/features/calculators/PlateCalculator';
 
 export default function PreferencesScreen() {
-  const { section = 'settings' } = useLocalSearchParams<{ section?: string }>();
+  const {
+    section = 'settings',
+    firstRun,
+    promptMigration,
+    nextOnboarding,
+  } = useLocalSearchParams<{
+    section?: string;
+    firstRun?: string;
+    promptMigration?: string;
+    nextOnboarding?: string;
+  }>();
   const prefs = usePreferences(),
     fr = prefs.locale === 'fr',
     t = useTranslation(),
-    { settings } = useServices();
+    { authSync, settings } = useServices();
   const { run, retry, error, pending } = useAction();
   type Choice = 'theme' | 'locale' | 'weightUnit' | 'effort';
   const [choice, choose] = useState<Choice | null>(null);
@@ -70,6 +80,7 @@ export default function PreferencesScreen() {
   }
   const titles = {
     settings: fr ? 'Préférences' : 'Preferences',
+    account: fr ? 'Compte et migration' : 'Account and migration',
     training: fr ? 'Mon profil sportif' : 'Training profile',
     sync: fr ? 'Synchronisation' : 'Sync',
     social: fr ? 'Communauté' : 'Community',
@@ -83,8 +94,36 @@ export default function PreferencesScreen() {
   };
   const go = (next: string) =>
     router.push({ pathname: '/preferences', params: { section: next } });
+  const isFirstRun = firstRun === '1';
   const back = () =>
-    router.canGoBack() ? router.back() : router.replace('/profile');
+    isFirstRun
+      ? router.replace('/')
+      : router.canGoBack()
+        ? router.back()
+        : router.replace('/profile');
+  const handleMigrationFinished = () => {
+    if (nextOnboarding === '1') {
+      void authSync
+        .getUserProfile()
+        .then((profile) => {
+          if (!profile?.onboardingCompleted) {
+            router.replace({
+              pathname: '/preferences',
+              params: { section: 'training', firstRun: '1' },
+            });
+          } else {
+            router.replace('/');
+          }
+        })
+        .catch(() => {
+          router.replace('/');
+        });
+      return;
+    }
+    if (promptMigration === '1') {
+      router.replace('/');
+    }
+  };
   const ecos: Record<string, EcosystemSubTab> = {
     integrations: 'INTEGRATIONS',
     subscription: 'SUBSCRIPTION',
@@ -124,8 +163,22 @@ export default function PreferencesScreen() {
           </Group>
         </>
       )}
+      {section === 'account' && (
+        <ConnectedAccountView
+          initialSection="account"
+          sectionOnly
+          autoPromptMigration={promptMigration === '1'}
+          onMigrationFinished={handleMigrationFinished}
+        />
+      )}
       {section === 'training' && (
-        <ConnectedAccountView initialSection="onboarding" sectionOnly />
+        <ConnectedAccountView
+          initialSection="onboarding"
+          sectionOnly
+          onOnboardingFinished={
+            isFirstRun ? () => router.replace('/') : undefined
+          }
+        />
       )}
       {section === 'sync' && (
         <ConnectedAccountView initialSection="sync" sectionOnly />

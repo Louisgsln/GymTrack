@@ -49,6 +49,8 @@ export interface TodayDashboardProps {
   onQuickAction?: (actionId: TodayQuickActionId) => void;
   onResumeWorkout?: () => void;
   headerActions?: ReactNode;
+  unreadCount?: number;
+  onOpenNotifications?: () => void;
   startingWorkout?: boolean;
   onStartWorkout?: () => void;
   onOpenRoutines?: () => void;
@@ -96,8 +98,11 @@ export function TodayDashboard({
   onQuickAction,
   onResumeWorkout,
   headerActions,
+  unreadCount = 0,
+  onOpenNotifications,
   startingWorkout,
   onStartWorkout,
+  onOpenRoutines,
   onOpenDiary,
   onLogFood,
   onOpenGoalsAnalytics,
@@ -274,19 +279,29 @@ export function TodayDashboard({
               })}
         </Label>
       )}
-      <Button
-        testID="today-training-action"
-        disabled={startingWorkout}
-        title={tToday(
-          locale,
-          summary.activeWorkout
-            ? 'today.training.resumeCta'
-            : 'today.training.startCta',
-        )}
-        onPress={() =>
-          summary.activeWorkout ? onResumeWorkout?.() : onStartWorkout?.()
-        }
-      />
+      <Row>
+        <Button
+          testID="today-training-action"
+          disabled={startingWorkout}
+          title={tToday(
+            locale,
+            summary.activeWorkout
+              ? 'today.training.resumeCta'
+              : 'today.training.startCta',
+          )}
+          onPress={() =>
+            summary.activeWorkout ? onResumeWorkout?.() : onStartWorkout?.()
+          }
+        />
+        {onOpenRoutines ? (
+          <Button
+            testID="today-training-routines"
+            secondary
+            title={tToday(locale, 'today.training.routinesCta')}
+            onPress={onOpenRoutines}
+          />
+        ) : null}
+      </Row>
     </WorkoutHero>
   );
 
@@ -729,6 +744,35 @@ export function TodayDashboard({
           >
             {formattedDate}
           </Text>
+          {onOpenNotifications ? (
+            <View style={styles.notificationActionWrap}>
+              <CircleAction
+                testID="today-notifications-action"
+                icon="bell"
+                label={
+                  unreadCount > 0
+                    ? tToday(locale, 'today.header.notificationsUnread', {
+                        count: unreadCount,
+                      })
+                    : tToday(locale, 'today.header.notifications')
+                }
+                onPress={onOpenNotifications}
+              />
+              {unreadCount > 0 ? (
+                <View
+                  testID="today-notifications-unread-badge"
+                  pointerEvents="none"
+                  style={[styles.unreadBadge, { backgroundColor: c.danger }]}
+                >
+                  <Text
+                    style={[styles.unreadBadgeText, { color: c.accentText }]}
+                  >
+                    {unreadCount > 99 ? '99+' : String(unreadCount)}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
           {headerActions}
           <CircleAction
             icon="plus"
@@ -846,7 +890,25 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   metricHeadlineCompact: {
-    fontSize: typography.title,
+    fontSize: 18,
+  },
+  notificationActionWrap: {
+    position: 'relative',
+  },
+  unreadBadge: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unreadBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   streakTileCompact: {
     padding: spacing.sm,

@@ -27,32 +27,46 @@ export function IconButton({
   onPress,
   badge,
   disabled = false,
+  color,
+  backgroundColor,
+  borderColor,
+  size = 21,
+  selected,
+  testID,
 }: {
   name: IconName;
   label: string;
   onPress: () => void;
   badge?: number;
   disabled?: boolean;
+  color?: string;
+  backgroundColor?: string;
+  borderColor?: string;
+  size?: number;
+  selected?: boolean;
+  testID?: string;
 }) {
   const c = useTheme();
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, selected }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
-        opacity: disabled ? 0.45 : 1,
+        opacity: disabled ? 0.45 : pressed && backgroundColor ? 0.8 : 1,
         minWidth: 44,
         minHeight: 44,
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: 10,
-        backgroundColor: pressed ? c.soft : 'transparent',
+        backgroundColor: backgroundColor ?? (pressed ? c.soft : 'transparent'),
+        ...(borderColor ? { borderWidth: 1, borderColor } : {}),
       })}
     >
-      <Icon name={name} color={c.text} />
+      <Icon name={name} color={color ?? c.text} size={size} />
       {badge !== undefined && badge > 0 && (
         <View
           style={{

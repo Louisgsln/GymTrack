@@ -35,7 +35,7 @@ export const subscriptionsFr = {
 
   // Honest CONFIG_REQUIRED banner (§160, §248)
   'subscriptions.configRequiredTitle': 'Facturation boutique non configurée',
-  'subscriptions.configRequiredBadge': 'CONFIG_REQUIRED',
+  'subscriptions.configRequiredBadge': 'Non configuré',
   'subscriptions.configRequiredBody':
     'L’intégration de facturation vérifiée côté serveur (RevenueCat / App Store / Play Billing) n’est pas encore configurée dans cet environnement. Aucun achat payant en direct ne peut être finalisé pour le moment.',
 
@@ -104,11 +104,11 @@ export const subscriptionsFr = {
     'Accès synchronisé depuis navigateur pour journal, progrès et rapports.',
 
   // Evaluation reasons (§159)
-  'subscriptions.reason.KILL_SWITCH': 'Désactivé temporairement (kill-switch)',
-  'subscriptions.reason.SERVER_ENTITLEMENT': 'Activé par droit serveur',
+  'subscriptions.reason.KILL_SWITCH': 'Temporairement indisponible',
+  'subscriptions.reason.SERVER_ENTITLEMENT': 'Inclus sur votre compte',
   'subscriptions.reason.SERVER_ENTITLEMENT_DISABLED':
-    'Désactivé par droit serveur',
-  'subscriptions.reason.ENTITLEMENT_EXPIRED': 'Droit serveur expiré',
+    'Non disponible sur votre compte',
+  'subscriptions.reason.ENTITLEMENT_EXPIRED': 'Accès expiré',
   'subscriptions.reason.SUBSCRIPTION_PRO': 'Inclus avec Pro',
   'subscriptions.reason.SUBSCRIPTION_PRO_PLUS': 'Inclus avec Pro+',
   'subscriptions.reason.TIER_DEFAULT_FREE': 'Inclus en Gratuit',
@@ -156,7 +156,7 @@ export const subscriptionsEn: Record<SubscriptionMessageKey, string> = {
 
   // Honest CONFIG_REQUIRED banner (§160, §248)
   'subscriptions.configRequiredTitle': 'Store Billing Not Configured',
-  'subscriptions.configRequiredBadge': 'CONFIG_REQUIRED',
+  'subscriptions.configRequiredBadge': 'Not configured',
   'subscriptions.configRequiredBody':
     'Server-verified store billing (RevenueCat / App Store / Play Billing) is not yet configured in this environment. Live paid purchases cannot be completed yet.',
 
@@ -224,11 +224,11 @@ export const subscriptionsEn: Record<SubscriptionMessageKey, string> = {
     'Synced desktop browser access for diary, progress, and reports.',
 
   // Evaluation reasons (§159)
-  'subscriptions.reason.KILL_SWITCH': 'Temporarily disabled (kill-switch)',
-  'subscriptions.reason.SERVER_ENTITLEMENT': 'Enabled by server entitlement',
+  'subscriptions.reason.KILL_SWITCH': 'Temporarily unavailable',
+  'subscriptions.reason.SERVER_ENTITLEMENT': 'Included on your account',
   'subscriptions.reason.SERVER_ENTITLEMENT_DISABLED':
-    'Disabled by server entitlement',
-  'subscriptions.reason.ENTITLEMENT_EXPIRED': 'Server entitlement expired',
+    'Not available on your account',
+  'subscriptions.reason.ENTITLEMENT_EXPIRED': 'Access expired',
   'subscriptions.reason.SUBSCRIPTION_PRO': 'Included with Pro',
   'subscriptions.reason.SUBSCRIPTION_PRO_PLUS': 'Included with Pro+',
   'subscriptions.reason.TIER_DEFAULT_FREE': 'Included in Free',

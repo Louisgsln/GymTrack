@@ -14,6 +14,9 @@ import type { ProgressPhotoItem } from '../src/services/progressPhotos';
 
 vi.mock('react-native', () => ({
   Image: 'Image',
+  PanResponder: {
+    create: (handlers: Record<string, unknown>) => ({ panHandlers: handlers }),
+  },
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
@@ -387,6 +390,38 @@ describe('PhotoComparisonView UI', () => {
     };
 
     expect(getOverlayWidth()).toBe('50%');
+
+    // Measuring stage sets fixed parent width on Before image to clip without squashing
+    const stage = root!.root.find(
+      (node) => node.props.testID === 'photo-comparison-slider-stage',
+    );
+    await act(async () => {
+      stage.props.onLayout({ nativeEvent: { layout: { width: 320 } } });
+    });
+    const beforeImg = root!.root.find(
+      (node) => node.props.testID === 'photo-comparison-before-image',
+    );
+    const beforeStyleArray = Array.isArray(beforeImg.props.style)
+      ? beforeImg.props.style
+      : [beforeImg.props.style];
+    expect(beforeStyleArray).toEqual(
+      expect.arrayContaining([expect.objectContaining({ width: 320 })]),
+    );
+
+    // Dragging via PanResponder smoothly updates sliderPercent
+    await act(async () => {
+      stage.props.onPanResponderGrant({ nativeEvent: { locationX: 160 } });
+      stage.props.onPanResponderMove({}, { dx: 64 });
+    });
+    expect(allText()).toContain('Slider split: 70%');
+    expect(getOverlayWidth()).toBe('70%');
+
+    // Reset to 50% and test step +10% / -10%
+    await tap(
+      tProgressPhotos('en', 'progressPhotos.compare.sliderPreset', {
+        percent: 50,
+      }),
+    );
 
     // Step +10% and -10%
     await tap(progressPhotosEn['progressPhotos.compare.sliderIncrease']);

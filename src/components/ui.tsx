@@ -1,4 +1,9 @@
-import type { PropsWithChildren, ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  type PropsWithChildren,
+  type ReactNode,
+} from 'react';
 import {
   Pressable,
   ScrollView,
@@ -13,14 +18,30 @@ import { spacing } from '../theme/spacing';
 import { AppText as Text } from './AppText';
 import { fontFace, typography } from '../theme/typography';
 
+const PageInsetContext = createContext(true);
+
+export function PageInsetProvider({
+  insetTop,
+  children,
+}: PropsWithChildren<{ insetTop: boolean }>) {
+  return (
+    <PageInsetContext.Provider value={insetTop}>
+      {children}
+    </PageInsetContext.Provider>
+  );
+}
+
 export function Page({
   children,
   footer,
-}: PropsWithChildren<{ footer?: ReactNode }>) {
+  insetTop,
+}: PropsWithChildren<{ footer?: ReactNode; insetTop?: boolean }>) {
   const c = useTheme();
+  const inheritedInsetTop = useContext(PageInsetContext);
+  const includeTop = insetTop ?? inheritedInsetTop;
   return (
     <SafeAreaView
-      edges={['top', 'left', 'right']}
+      edges={includeTop ? ['top', 'left', 'right'] : ['left', 'right']}
       style={{ flex: 1, backgroundColor: c.background }}
     >
       <ScrollView

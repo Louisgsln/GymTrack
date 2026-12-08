@@ -32,6 +32,26 @@ vi.mock('react-native', () => ({
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
+  FlatList: ({
+    data,
+    renderItem,
+    keyExtractor,
+  }: {
+    data: unknown[];
+    renderItem: (info: { item: unknown; index: number }) => React.ReactNode;
+    keyExtractor?: (item: unknown, index: number) => string;
+  }) =>
+    React.createElement(
+      'FlatList',
+      null,
+      data.map((item, index) =>
+        React.createElement(
+          React.Fragment,
+          { key: keyExtractor ? keyExtractor(item, index) : String(index) },
+          renderItem({ item, index }),
+        ),
+      ),
+    ),
   TextInput: 'TextInput',
   Pressable: 'Pressable',
   Modal: 'Modal',
@@ -114,6 +134,8 @@ it('finds a seeded exercise by French alias, shows provenance and adds it offlin
   await tap(en.closeExerciseDetails);
   expect(nodes('Modal')).toHaveLength(1);
   await tap(`${en.addExercise} · Barbell Bench Press`);
+  // Single-mode add auto-closes the Sheet
+  expect(nodes('Modal')).toHaveLength(0);
   expect((await services.training.state()).workoutExercises).toHaveLength(1);
   expect((await services.training.state()).sets).toHaveLength(1);
 });

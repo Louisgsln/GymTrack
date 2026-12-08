@@ -13,6 +13,7 @@ import {
 } from '../src/features/today/model';
 import { QuickActionSheet } from '../src/features/today/QuickActionSheet';
 import { TodayDashboard } from '../src/features/today/TodayDashboard';
+import { Page, PageInsetProvider } from '../src/components/ui';
 import type {
   DailyAggregatePayload,
   StreakSummary,
@@ -496,7 +497,8 @@ describe('TodayDashboard UI (§12)', () => {
     await tap(todayEn['today.training.startCta']);
     expect(onStartWorkout).toHaveBeenCalledTimes(1);
 
-    expect(text).not.toContain(todayEn['today.training.routinesCta']);
+    await tap(todayEn['today.training.routinesCta']);
+    expect(onOpenRoutines).toHaveBeenCalledTimes(1);
 
     await tap(todayEn['today.streaks.reopenDayCta']);
     expect(onReopenDay).toHaveBeenCalledTimes(1);
@@ -505,6 +507,75 @@ describe('TodayDashboard UI (§12)', () => {
     await tap(todayEn['today.quickAddButton']);
     await tap(todayEn['today.quickAction.REOPEN_DAY.label']);
     expect(onReopenDay).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses compact 18px streak headline in compactMode and renders visible unread notification badge in header', async () => {
+    const summary = buildTodayDashboardSummary({
+      diaryDate: '2026-09-15',
+      dailyAggregate: SAMPLE_AGGREGATE,
+      computedGoal: SAMPLE_GOAL,
+      streaks: SAMPLE_STREAKS,
+    });
+    const onOpenNotifications = vi.fn();
+
+    await mount(
+      <TodayDashboard
+        summary={summary}
+        locale="en"
+        unreadCount={7}
+        onOpenNotifications={onOpenNotifications}
+        homePreferences={{
+          cardOrder: ['STREAKS', 'TRAINING'],
+          hiddenCards: [],
+          compactMode: true,
+        }}
+      />,
+    );
+
+    const badge = root!.root.find(
+      (n) => n.props.testID === 'today-notifications-unread-badge',
+    );
+    expect(renderedText(badge)).toBe('7');
+
+    await tap(tToday('en', 'today.header.notificationsUnread', { count: 7 }));
+    expect(onOpenNotifications).toHaveBeenCalledTimes(1);
+
+    const streakTextNode = nodes('Text').find((n) => renderedText(n) === '7d');
+    expect(streakTextNode).toBeDefined();
+    const flattenStyle = (input: unknown): Record<string, unknown> => {
+      if (!input) return {};
+      if (Array.isArray(input)) {
+        return input.reduce<Record<string, unknown>>(
+          (acc, entry) => ({ ...acc, ...flattenStyle(entry) }),
+          {},
+        );
+      }
+      return typeof input === 'object'
+        ? (input as Record<string, unknown>)
+        : {};
+    };
+    expect(flattenStyle(streakTextNode!.props.style).fontSize).toBe(18);
+  });
+});
+
+describe('Page SafeAreaView insetTop handling', () => {
+  it('defaults to top inset, respects insetTop={false}, and inherits PageInsetProvider', async () => {
+    await mount(<Page />);
+    expect(nodes('SafeAreaView')[0]!.props.edges).toEqual([
+      'top',
+      'left',
+      'right',
+    ]);
+
+    await mount(<Page insetTop={false} />);
+    expect(nodes('SafeAreaView')[0]!.props.edges).toEqual(['left', 'right']);
+
+    await mount(
+      <PageInsetProvider insetTop={false}>
+        <Page />
+      </PageInsetProvider>,
+    );
+    expect(nodes('SafeAreaView')[0]!.props.edges).toEqual(['left', 'right']);
   });
 });
 

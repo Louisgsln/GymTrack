@@ -158,7 +158,7 @@ describe('AuthScreen UI (§10)', () => {
     expect(text).toContain(authEn['auth.status.UNCONFIGURED']);
     expect(text).toContain(authEn['auth.unconfiguredTitle']);
     expect(text).toContain(authEn['auth.unconfiguredBody']);
-    expect(text).toContain('Active database: gymtrack.db');
+    expect(text).not.toContain('gymtrack.db');
 
     const submitButtons = nodes('Pressable').filter(
       (n) => n.props.accessibilityLabel === authEn['auth.action.signIn'],
@@ -285,7 +285,7 @@ describe('AuthScreen UI (§10)', () => {
 
     const text = allText();
     expect(text).toContain(authFr['auth.status.AUTHENTICATED']);
-    expect(text).toContain(`gymtrack-${accountId}.db`);
+    expect(text).not.toContain(`gymtrack-${accountId}.db`);
     expect(text).toContain('alex@example.com');
     expect(text).toContain(authFr['auth.unmigratedBanner']);
 

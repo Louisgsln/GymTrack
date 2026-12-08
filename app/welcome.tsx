@@ -13,7 +13,7 @@ import {
 } from 'react-native-safe-area-context';
 import { AppText } from '../src/components/AppText';
 import { Icon } from '../src/components/Icon';
-import { useAppSession } from '../src/providers/AppProvider';
+import { useAppSession, useServices } from '../src/providers/AppProvider';
 import { usePreferences } from '../src/store/preferences';
 import { useTheme } from '../src/theme/useTheme';
 import { TrainingPhoto } from '../src/components/WorkoutHero';
@@ -21,6 +21,7 @@ import { TrainingPhoto } from '../src/components/WorkoutHero';
 export default function Welcome() {
   const c = useTheme(),
     fr = usePreferences((s) => s.locale) === 'fr',
+    { authSync } = useServices(),
     { enter } = useAppSession();
   const { height, width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -37,7 +38,21 @@ export default function Welcome() {
     setBusy(true);
     try {
       await enter();
-      router.replace('/');
+      let onboardingCompleted = false;
+      try {
+        const profile = await authSync.getUserProfile();
+        onboardingCompleted = Boolean(profile?.onboardingCompleted);
+      } catch {
+        onboardingCompleted = false;
+      }
+      if (!onboardingCompleted) {
+        router.replace({
+          pathname: '/preferences',
+          params: { section: 'training', firstRun: '1' },
+        });
+      } else {
+        router.replace('/');
+      }
     } catch {
       setError(true);
       setBusy(false);

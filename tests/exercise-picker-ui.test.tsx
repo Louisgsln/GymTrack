@@ -30,6 +30,26 @@ vi.mock('react-native', () => ({
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
+  FlatList: ({
+    data,
+    renderItem,
+    keyExtractor,
+  }: {
+    data: unknown[];
+    renderItem: (info: { item: unknown; index: number }) => React.ReactNode;
+    keyExtractor?: (item: unknown, index: number) => string;
+  }) =>
+    React.createElement(
+      'FlatList',
+      null,
+      data.map((item, index) =>
+        React.createElement(
+          React.Fragment,
+          { key: keyExtractor ? keyExtractor(item, index) : String(index) },
+          renderItem({ item, index }),
+        ),
+      ),
+    ),
   TextInput: 'TextInput',
   Pressable: 'Pressable',
   Modal: 'Modal',
@@ -126,7 +146,13 @@ it('filters instantly by accent-insensitive name, secondary muscle, equipment an
   expect(text()).toContain(fr.noMatchingExercises);
   await tap(fr.filterRecent);
   await tap(`${fr.addExercise} · ${a.name}`);
+  // Single-mode add auto-closes the picker Sheet
+  expect(nodes('Modal')).toHaveLength(0);
+  // Reopen picker to verify Recent & Favorite filtering
+  await tap(fr.addExercise);
+  await tap(fr.exerciseFilters);
   await tap(fr.filterRecent);
+  await tap(fr.filterFavorites);
   expect(button(`${fr.addExercise} · ${a.name}`)).toBeDefined();
   await tap(`${fr.removeExerciseFavorite} · ${a.name}`);
   expect(text()).toContain(fr.noMatchingExercises);
@@ -353,4 +379,37 @@ it('searches Wger online catalog and imports an exercise to local SQLite in 1 ta
     primaryMuscle: 'quadriceps',
     equipment: 'barbell',
   });
+});
+
+it('uses FlatList, omits Card wrapper in Sheet modal, and batches exercise thumbnails instead of N+1 queries', async () => {
+  const withPhoto = await services.training.createExercise({
+    ...exerciseInput,
+    name: 'Photo Lift',
+  });
+  for (let i = 0; i < 9; i++) {
+    await services.training.createExercise({
+      ...exerciseInput,
+      name: `Plain Lift ${i}`,
+    });
+  }
+  services.exerciseFiles.objects.set(photoSource.uri, {
+    size: 100,
+    header: pngHeader,
+  });
+  await services.exerciseMedia.add(withPhoto.id, photoSource);
+
+  const listSpy = vi.spyOn(services.exerciseMedia, 'list');
+  await openForm();
+
+  // Renders inside FlatList without outer Card wrapper in modal Sheet
+  expect(nodes('FlatList')).toHaveLength(1);
+  expect(
+    root!.root.findAll(
+      (n) => n.props.testID === 'exercise-picker-modal-content',
+    ),
+  ).toHaveLength(1);
+  // Only the 1 exercise that actually has an image triggers exerciseMedia.list (not 10 N+1 calls)
+  expect(listSpy).toHaveBeenCalledTimes(1);
+  expect(listSpy).toHaveBeenCalledWith(withPhoto.id);
+  expect(nodes('Image')).toHaveLength(1);
 });

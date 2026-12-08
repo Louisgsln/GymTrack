@@ -12,6 +12,7 @@ import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
 import { activityTypes, type ActivityType } from '../../types/healthProgress';
+import type { ActivitySource } from '../../types/nutritionAdvanced';
 import {
   estimateCardioCalories,
   MAX_ACTIVITY_CALORIES,
@@ -31,6 +32,39 @@ export interface ActivityViewProps {
   onDeleteActivity?: (activityId: string) => Promise<void> | void;
   onLogSteps: (steps: number) => Promise<void> | void;
   onDeleteStepEntry?: (stepEntryId: string) => Promise<void> | void;
+}
+
+const ACTIVITY_SOURCE_LABELS: Record<
+  'fr' | 'en',
+  Record<ActivitySource, string>
+> = {
+  fr: {
+    WORKOUT_LOG: 'Séance enregistrée',
+    MANUAL_CARDIO: 'Saisie manuelle',
+    APPLE_HEALTH: 'Apple Santé',
+    HEALTH_CONNECT: 'Health Connect',
+    STRAVA: 'Strava',
+    GARMIN: 'Garmin',
+    FITBIT: 'Fitbit',
+    WATCH: 'Montre connectée',
+  },
+  en: {
+    WORKOUT_LOG: 'Workout log',
+    MANUAL_CARDIO: 'Manual entry',
+    APPLE_HEALTH: 'Apple Health',
+    HEALTH_CONNECT: 'Health Connect',
+    STRAVA: 'Strava',
+    GARMIN: 'Garmin',
+    FITBIT: 'Fitbit',
+    WATCH: 'Smartwatch',
+  },
+};
+
+function formatActivitySource(
+  source: ActivitySource,
+  locale: 'fr' | 'en',
+): string {
+  return ACTIVITY_SOURCE_LABELS[locale][source] ?? source;
 }
 
 function parseNonNegativeNumber(raw: string): number | null {
@@ -149,6 +183,8 @@ export function ActivityView({
       setLabel('');
       setDistanceText('');
       setCaloriesText('');
+    } catch {
+      setActivityError(t('healthActivity.activity.invalidActivity'));
     } finally {
       setBusy(false);
     }
@@ -166,6 +202,8 @@ export function ActivityView({
     try {
       await onLogSteps(parsedSteps);
       setStepsText('');
+    } catch {
+      setStepsError(t('healthActivity.activity.invalidSteps'));
     } finally {
       setBusy(false);
     }
@@ -218,7 +256,7 @@ export function ActivityView({
             </Label>
             {summary.deduplicatedEntries.map((entry) => (
               <Label key={`${entry.id}-${entry.keptEntryId}`} muted>
-                {`${entry.label ?? entry.source} (${entry.calories} kcal) · ${t(
+                {`${entry.label ?? formatActivitySource(entry.source, locale)} (${entry.calories} kcal) · ${t(
                   `healthActivity.activity.dedupReason.${entry.reason}`,
                 )}`}
               </Label>
@@ -362,7 +400,7 @@ export function ActivityView({
             ]}
           >
             <View style={styles.entryMeta}>
-              <Label>{`${entry.steps} · ${entry.source}`}</Label>
+              <Label>{`${entry.steps} · ${formatActivitySource(entry.source, locale)}`}</Label>
             </View>
             {onDeleteStepEntry ? (
               <Button
@@ -396,7 +434,7 @@ export function ActivityView({
               <View style={styles.entryMeta}>
                 <Label>{entry.label}</Label>
                 <Label muted>
-                  {`${t(`healthActivity.activity.type.${entry.activityType}`)} · ${entry.durationMinutes} min · ${entry.caloriesEstimated} kcal · ${entry.source}`}
+                  {`${t(`healthActivity.activity.type.${entry.activityType}`)} · ${entry.durationMinutes} min · ${entry.caloriesEstimated} kcal · ${formatActivitySource(entry.source, locale)}`}
                 </Label>
               </View>
               {onDeleteActivity ? (

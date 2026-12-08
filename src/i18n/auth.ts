@@ -83,6 +83,18 @@ export const authFr = {
   'auth.migration.confirmCta': 'Migrer mes données locales',
   'auth.migration.keepSeparateCta': 'Garder séparé',
   'auth.migration.migrating': 'Migration en cours…',
+
+  // Unified explicit account deletion confirmation (FR/EN)
+  'auth.deletion.warning':
+    'Votre compte et toutes les données associées seront définitivement supprimés. Cette action est irréversible.',
+  'auth.deletion.checkboxLabel':
+    'Je comprends que cette suppression est définitive et irréversible.',
+  'auth.deletion.phraseLabel': 'Tapez {phrase} pour confirmer',
+  'auth.deletion.phrasePlaceholder': 'SUPPRIMER',
+  'auth.deletion.phraseExpected': 'SUPPRIMER',
+  'auth.deletion.errorRequired':
+    'Cochez la confirmation et saisissez {phrase} pour supprimer votre compte.',
+  'auth.deletion.confirmCta': 'Supprimer définitivement mon compte',
 } as const;
 
 export type AuthMessageKey = keyof typeof authFr;
@@ -171,6 +183,18 @@ export const authEn: Record<AuthMessageKey, string> = {
   'auth.migration.confirmCta': 'Migrate my local data',
   'auth.migration.keepSeparateCta': 'Keep separate',
   'auth.migration.migrating': 'Migrating…',
+
+  // Unified explicit account deletion confirmation (FR/EN)
+  'auth.deletion.warning':
+    'Your account and all associated data will be permanently deleted. This action cannot be undone.',
+  'auth.deletion.checkboxLabel':
+    'I understand that this deletion is permanent and irreversible.',
+  'auth.deletion.phraseLabel': 'Type {phrase} to confirm',
+  'auth.deletion.phrasePlaceholder': 'DELETE',
+  'auth.deletion.phraseExpected': 'DELETE',
+  'auth.deletion.errorRequired':
+    'Check the confirmation box and type {phrase} to delete your account.',
+  'auth.deletion.confirmCta': 'Permanently delete my account',
 };
 
 export function tAuth(

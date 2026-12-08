@@ -200,6 +200,11 @@ export function SubscriptionView({
       });
       onRestoreResult?.(result);
       await onRefresh?.();
+    } catch {
+      setFeedback({
+        kind: 'warning',
+        message: t('subscriptions.restoreResult.UNAVAILABLE'),
+      });
     } finally {
       setPendingAction(null);
     }
@@ -219,6 +224,11 @@ export function SubscriptionView({
       });
       onPurchaseResult?.(result, pkg.packageId);
       await onRefresh?.();
+    } catch {
+      setFeedback({
+        kind: 'warning',
+        message: t('subscriptions.purchaseResult.UNAVAILABLE'),
+      });
     } finally {
       setPendingAction(null);
     }
@@ -249,7 +259,7 @@ export function SubscriptionView({
             ]}
           >
             <Text style={[styles.badgeText, { color: theme.accentText }]}>
-              {subscription.tier} · {tierLabel}
+              {tierLabel}
             </Text>
           </View>
         </Row>
@@ -266,8 +276,7 @@ export function SubscriptionView({
             </Text>
           ) : null}
           <Text style={[styles.metaText, { color: theme.text }]}>
-            {t('subscriptions.statusLabel', { status: statusLabel })} (
-            {subscription.status})
+            {t('subscriptions.statusLabel', { status: statusLabel })}
           </Text>
           <Text style={[styles.metaText, { color: theme.muted }]}>
             {t('subscriptions.providerLabel', { provider: providerLabel })}

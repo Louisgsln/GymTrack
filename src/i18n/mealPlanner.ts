@@ -15,6 +15,8 @@ export const mealPlannerFr = {
   'mealPlanner.subtitle':
     'Générez un plan équilibré hors ligne adapté à vos calories, macros, budget et allergènes.',
   'mealPlanner.form.title': 'Paramètres du plan',
+  'mealPlanner.form.toggleShow': 'Configurer un nouveau plan',
+  'mealPlanner.form.toggleHide': 'Masquer les paramètres',
   'mealPlanner.form.name': 'Nom du plan',
   'mealPlanner.form.defaultName': 'Plan nutritionnel',
   'mealPlanner.form.startDate': 'Date de début (AAAA-MM-JJ)',
@@ -69,6 +71,10 @@ export const mealPlannerFr = {
 
   'mealPlanner.savedPlans.title': 'Plans enregistrés',
   'mealPlanner.savedPlans.delete': 'Supprimer le plan',
+  'mealPlanner.savedPlans.deletePrompt':
+    'Supprimer ce plan de repas ? Les entrées déjà ajoutées au journal sont conservées.',
+  'mealPlanner.savedPlans.deleteConfirm': 'Confirmer la suppression',
+  'mealPlanner.savedPlans.deleteCancel': 'Annuler',
 
   'mealPlanner.plan.empty':
     'Aucun plan actif. Configurez vos préférences ci-dessus pour en générer un.',
@@ -90,6 +96,17 @@ export const mealPlannerFr = {
     'Recettes originales bilingues avec macros recalculées à partir des ingrédients.',
   'mealPlanner.library.search': 'Rechercher une recette ou un ingrédient',
   'mealPlanner.library.searchPlaceholder': 'Ex. poulet, quinoa, avocat…',
+  'mealPlanner.library.slotFilterLabel': 'Créneau repas',
+  'mealPlanner.library.category.PRODUCE': 'Fruits & légumes',
+  'mealPlanner.library.category.PROTEIN': 'Protéines',
+  'mealPlanner.library.category.MEAT_FISH': 'Viandes & poissons',
+  'mealPlanner.library.category.DAIRY': 'Produits laitiers',
+  'mealPlanner.library.category.GRAINS': 'Céréales & féculents',
+  'mealPlanner.library.category.PANTRY_STAPLES': 'Épicerie & base',
+  'mealPlanner.library.category.FROZEN': 'Surgelés',
+  'mealPlanner.library.category.BEVERAGES': 'Boissons',
+  'mealPlanner.library.category.SPICES_CONDIMENTS': 'Épices & condiments',
+  'mealPlanner.library.category.OTHER': 'Autres',
   'mealPlanner.library.resultsCount': '{count} recette(s)',
   'mealPlanner.library.empty':
     'Aucune recette ne correspond à vos critères actuels.',
@@ -140,6 +157,8 @@ export const mealPlannerEn: Record<MealPlannerKey, string> = {
   'mealPlanner.subtitle':
     'Generate a balanced offline meal plan tailored to your calories, macros, budget, and allergens.',
   'mealPlanner.form.title': 'Plan configuration',
+  'mealPlanner.form.toggleShow': 'Configure a new plan',
+  'mealPlanner.form.toggleHide': 'Hide configuration',
   'mealPlanner.form.name': 'Plan name',
   'mealPlanner.form.defaultName': 'Weekly nutrition plan',
   'mealPlanner.form.startDate': 'Start date (YYYY-MM-DD)',
@@ -193,6 +212,10 @@ export const mealPlannerEn: Record<MealPlannerKey, string> = {
 
   'mealPlanner.savedPlans.title': 'Saved plans',
   'mealPlanner.savedPlans.delete': 'Delete plan',
+  'mealPlanner.savedPlans.deletePrompt':
+    'Delete this meal plan? Already logged diary entries remain intact.',
+  'mealPlanner.savedPlans.deleteConfirm': 'Confirm delete',
+  'mealPlanner.savedPlans.deleteCancel': 'Cancel',
 
   'mealPlanner.plan.empty':
     'No active plan yet. Configure your inputs above to generate one.',
@@ -214,6 +237,17 @@ export const mealPlannerEn: Record<MealPlannerKey, string> = {
     'Original bilingual recipes with per-serving macros recalculated from ingredients.',
   'mealPlanner.library.search': 'Search recipes or ingredients',
   'mealPlanner.library.searchPlaceholder': 'e.g. chicken, quinoa, avocado…',
+  'mealPlanner.library.slotFilterLabel': 'Meal slot',
+  'mealPlanner.library.category.PRODUCE': 'Produce',
+  'mealPlanner.library.category.PROTEIN': 'Protein',
+  'mealPlanner.library.category.MEAT_FISH': 'Meat & Fish',
+  'mealPlanner.library.category.DAIRY': 'Dairy',
+  'mealPlanner.library.category.GRAINS': 'Grains',
+  'mealPlanner.library.category.PANTRY_STAPLES': 'Pantry Staples',
+  'mealPlanner.library.category.FROZEN': 'Frozen',
+  'mealPlanner.library.category.BEVERAGES': 'Beverages',
+  'mealPlanner.library.category.SPICES_CONDIMENTS': 'Spices & Condiments',
+  'mealPlanner.library.category.OTHER': 'Other',
   'mealPlanner.library.resultsCount': '{count} recipe(s)',
   'mealPlanner.library.empty': 'No recipes match your current filters.',
   'mealPlanner.library.resetFilters': 'Reset filters',

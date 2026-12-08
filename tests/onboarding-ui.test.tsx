@@ -9,6 +9,7 @@ import {
   tOnboarding,
 } from '../src/i18n/onboarding';
 import { OnboardingFlow } from '../src/features/onboarding/OnboardingFlow';
+import { usePreferences } from '../src/store/preferences';
 
 vi.mock('react-native', () => ({
   Modal: 'Modal',
@@ -32,6 +33,7 @@ beforeEach(() => {
   (
     globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
   ).IS_REACT_ACT_ENVIRONMENT = true;
+  usePreferences.setState({ locale: 'fr', weightUnit: 'kg' });
 });
 
 afterEach(async () => {
@@ -133,11 +135,11 @@ describe('OnboardingFlow UI (§11)', () => {
     expect(allText()).toContain('Username must be 3–32 characters');
     expect(onSaveStep).not.toHaveBeenCalled();
 
-    // Fix username & select units
+    // Fix username & select metric units
     await typeInto('Username', 'alex_runner');
-    await tap('lb');
-    await tap('mi');
-    await tap('in');
+    await tap('kg');
+    await tap('km');
+    await tap('cm');
     await tap('Next');
 
     expect(onSaveStep).toHaveBeenCalledWith(
@@ -146,9 +148,9 @@ describe('OnboardingFlow UI (§11)', () => {
         displayName: 'Alex Runner',
         username: 'alex_runner',
         locale: 'en',
-        weightUnit: 'lb',
-        distanceUnit: 'mi',
-        measurementUnit: 'in',
+        weightUnit: 'kg',
+        distanceUnit: 'km',
+        measurementUnit: 'cm',
       }),
     );
 
@@ -337,5 +339,50 @@ describe('OnboardingFlow UI (§11)', () => {
     await tap('Next');
     expect(allText()).toContain('1/6');
     expect(allText()).toContain('Unable to save this step. Please try again.');
+  });
+
+  it('syncs selected weightUnit to usePreferences and adapts Step 1 labels, bounds & metric conversions for lb/in', async () => {
+    const onSaveStep = vi.fn().mockResolvedValue(undefined);
+    const onWeightUnitChange = vi.fn();
+
+    await mount(
+      <OnboardingFlow
+        locale="en"
+        nowDate="2026-09-05"
+        onSaveStep={onSaveStep}
+        onWeightUnitChange={onWeightUnitChange}
+      />,
+    );
+
+    expect(usePreferences.getState().weightUnit).toBe('kg');
+    await tap('lb');
+    await tap('in');
+    expect(usePreferences.getState().weightUnit).toBe('lb');
+    expect(onWeightUnitChange).toHaveBeenCalledWith('lb');
+    await tap('Next');
+
+    // Step 2/6 uses imperial labels and bounds
+    expect(allText()).toContain('2/6');
+    expect(findInput('Height (in)')).toBeDefined();
+    expect(findInput('Current weight (lb)')).toBeDefined();
+    expect(findInput('Target weight (lb)')).toBeDefined();
+
+    await typeInto('Height (in)', '999');
+    await tap('Next');
+    expect(allText()).toContain('Height must be between 20 and 110 in.');
+
+    await typeInto('Height (in)', '70.9');
+    await typeInto('Current weight (lb)', '176.4');
+    await typeInto('Target weight (lb)', '167.6');
+    await tap('Next');
+
+    expect(onSaveStep).toHaveBeenLastCalledWith(
+      1,
+      expect.objectContaining({
+        heightCm: 180.1,
+        weightKg: 80,
+        targetWeightKg: 76,
+      }),
+    );
   });
 });

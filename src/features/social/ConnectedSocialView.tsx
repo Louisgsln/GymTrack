@@ -778,6 +778,9 @@ export function BoundSocialView({
           viewerId={social.ownerId}
           scope={feedScope}
           items={data.feedItems}
+          authorNames={{
+            [social.ownerId]: locale === 'fr' ? 'Vous' : 'You',
+          }}
           commentsByTarget={data.commentsByTarget}
           shareableWorkouts={data.shareableWorkouts}
           onChangeScope={setFeedScope}
@@ -898,14 +901,16 @@ export function BoundSocialView({
               }}
             />
           </Card>
-          <FriendDiaryViewer
-            locale={locale}
-            friendDisplayName={locale === 'fr' ? 'Ami' : 'Friend'}
-            sharedDiary={sharedDiary}
-            errorCode={sharedDiaryError}
-            targetDate={shareLookupDate || todayDate}
-            onCopyMeal={handleCopySharedMeal}
-          />
+          {sharedDiary || sharedDiaryError ? (
+            <FriendDiaryViewer
+              locale={locale}
+              friendDisplayName={locale === 'fr' ? 'Ami' : 'Friend'}
+              sharedDiary={sharedDiary}
+              errorCode={sharedDiaryError}
+              targetDate={shareLookupDate || todayDate}
+              onCopyMeal={handleCopySharedMeal}
+            />
+          ) : null}
         </View>
       )}
 

@@ -329,7 +329,9 @@ describe('MealPlannerView UI', () => {
       locale: 'en',
     });
 
-    // Reject with NO_ELIGIBLE_RECIPES -> renders localized error
+    // Reject with NO_ELIGIBLE_RECIPES -> form auto-collapsed after generation, reopen to regenerate
+    expect(findButton('Generate plan')).toBeUndefined();
+    await tap(tMealPlanner('en', 'mealPlanner.form.toggleShow'));
     onGeneratePlan.mockRejectedValueOnce(
       new DomainError('NO_ELIGIBLE_RECIPES'),
     );
@@ -337,6 +339,84 @@ describe('MealPlannerView UI', () => {
     expect(allText()).toContain(
       tMealPlanner('en', 'mealPlanner.errorNoEligibleRecipes'),
     );
+  });
+
+  it('pre-fills initialTargets, pre-checks userAllergens (safety), defaults to today date, and confirms plan deletion', async () => {
+    const onGeneratePlan = vi.fn().mockResolvedValue(undefined);
+    const onDeletePlan = vi.fn().mockResolvedValue(undefined);
+
+    await mount(
+      <MealPlannerView
+        locale="fr"
+        userAllergens={['lait', 'arachides']}
+        initialTargets={{
+          targetCalories: 2600,
+          targetProteinG: 185,
+          targetCarbsG: 310,
+          targetFatG: 75,
+        }}
+        onGeneratePlan={onGeneratePlan}
+      />,
+    );
+
+    expect(
+      findField(tMealPlanner('fr', 'mealPlanner.form.targetCalories'))?.props
+        .value,
+    ).toBe('2600');
+    expect(
+      findField(tMealPlanner('fr', 'mealPlanner.form.targetProtein'))?.props
+        .value,
+    ).toBe('185');
+    // Default start date must NOT be hardcoded to 2026-09-15
+    const startDateVal = findField(
+      tMealPlanner('fr', 'mealPlanner.form.startDate'),
+    )?.props.value as string;
+    expect(startDateVal).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(startDateVal).not.toBe('2026-09-15');
+
+    // Allergens from profile are pre-checked & forwarded on generate
+    expect(
+      findButton('Produits laitiers')?.props.accessibilityState?.selected,
+    ).toBe(true);
+    expect(findButton('Arachides')?.props.accessibilityState?.selected).toBe(
+      true,
+    );
+
+    await tap(tMealPlanner('fr', 'mealPlanner.form.generate'));
+    expect(onGeneratePlan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetCalories: 2600,
+        targetProteinG: 185,
+        targetCarbsG: 310,
+        targetFatG: 75,
+        allergensExcluded: expect.arrayContaining(['dairy', 'peanuts']),
+      }),
+    );
+
+    // Two-step confirmation before deleting an active plan
+    await mount(
+      <MealPlannerView
+        locale="fr"
+        plan={SAMPLE_PLAN_DETAILS}
+        onDeletePlan={onDeletePlan}
+      />,
+    );
+    // Form starts collapsed when an active plan exists
+    expect(
+      findButton(tMealPlanner('fr', 'mealPlanner.form.generate')),
+    ).toBeUndefined();
+
+    await tap(tMealPlanner('fr', 'mealPlanner.savedPlans.delete'));
+    expect(onDeletePlan).not.toHaveBeenCalled();
+    expect(allText()).toContain(
+      tMealPlanner('fr', 'mealPlanner.savedPlans.deletePrompt'),
+    );
+    await tap(tMealPlanner('fr', 'mealPlanner.savedPlans.deleteCancel'));
+    expect(onDeletePlan).not.toHaveBeenCalled();
+
+    await tap(tMealPlanner('fr', 'mealPlanner.savedPlans.delete'));
+    await tap(tMealPlanner('fr', 'mealPlanner.savedPlans.deleteConfirm'));
+    expect(onDeletePlan).toHaveBeenCalledWith(SAMPLE_PLAN_DETAILS.plan.id);
   });
 
   it('renders day-by-day meals with totals, supports day filtering, Swap, and Log to Diary', async () => {
@@ -408,10 +488,11 @@ describe('RecipeLibraryView UI', () => {
     await typeText('Search recipes or ingredients', 'quinoa');
     expect(allText()).toContain('Grilled Chicken, Quinoa & Broccoli Bowl');
 
-    // Expand details and verify structured ingredients & instructions
+    // Expand details and verify structured ingredients & localized category labels (no raw enums)
     await tap('View ingredients — Grilled Chicken, Quinoa & Broccoli Bowl');
     const expandedText = allText();
-    expect(expandedText).toContain('Chicken breast: 320 g (PROTEIN)');
+    expect(expandedText).toContain('Chicken breast: 320 g (Protein)');
+    expect(expandedText).not.toContain('(PROTEIN)');
     expect(expandedText).toContain('Rinse quinoa');
 
     await tap('Use in plan — Grilled Chicken, Quinoa & Broccoli Bowl');

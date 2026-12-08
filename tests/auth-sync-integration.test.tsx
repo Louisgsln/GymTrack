@@ -1,5 +1,6 @@
 import { renderedText } from './helpers/renderedText';
 import React from 'react';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +11,9 @@ import { BoundAccountView } from '../src/features/auth/ConnectedAccountView';
 import { authEn } from '../src/i18n/auth';
 import { syncEn } from '../src/i18n/sync';
 import { createLocalQueryClient } from '../src/providers/localQueryClient';
+import { createMemorySessionStore } from '../src/providers/supabaseAuth';
+import { AUTH_SESSION_STORAGE_KEY, AuthService } from '../src/services/auth';
+import { createAuthSyncServices } from '../src/services/authSync';
 import { usePreferences } from '../src/store/preferences';
 import { upsertSyncConflict } from '../src/sync/conflicts';
 import { setup } from './helpers/database';
@@ -151,11 +155,11 @@ describe('ConnectedAccountView offline SQLite v12 integration (§10, §11, §163
       });
       await waitUntil(() => !allText().includes('Opening your data'));
 
-      // 1. Account tab shows honest UNCONFIGURED / CONFIG_REQUIRED state (no fake auth)
+      // 1. Account tab shows honest UNCONFIGURED / CONFIG_REQUIRED state without exposing SQLite filename
       const accountText = allText();
       expect(accountText).toContain(authEn['auth.status.UNCONFIGURED']);
       expect(accountText).toContain(authEn['auth.unconfiguredTitle']);
-      expect(accountText).toContain('Active database: gymtrack.db');
+      expect(accountText).not.toContain('gymtrack.db');
 
       // 2. Onboarding tab: complete progressive steps & verify SQLite persistence
       await tap('Profile');
@@ -255,6 +259,110 @@ describe('ConnectedAccountView offline SQLite v12 integration (§10, §11, §163
       }
       activeDb?.close();
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('auto-prompts LocalMigrationPrompt and copies real guest SQLite data into the authenticated account DB', async () => {
+    const local = await setup(':memory:');
+    const accountId = randomUUID();
+    const account = await setup(':memory:', accountId);
+    const onMigrationFinished = vi.fn();
+
+    try {
+      // Seed real user-created guest workout & diary entry in localDb
+      const guestWorkout = await local.training.start('Guest Push Session');
+      await local.training.finish(guestWorkout.id);
+      await local.nutrition.quickAdd({
+        diaryDate: '2026-09-05',
+        meal: 'LUNCH',
+        name: 'Guest Oats',
+        nutrients: {
+          energy_kcal: { value: 420, unit: 'kcal' },
+          protein: { value: 20, unit: 'g' },
+          carbohydrates: { value: 60, unit: 'g' },
+          fat: { value: 10, unit: 'g' },
+        },
+      });
+
+      const sessionStore = createMemorySessionStore({
+        [AUTH_SESSION_STORAGE_KEY]: JSON.stringify({
+          accountId,
+          email: 'athlete@example.com',
+          provider: 'EMAIL',
+          accessToken: 'acc-live',
+          refreshToken: 'ref-live',
+          expiresAt: '2027-01-01T00:00:00.000Z',
+          emailVerified: true,
+        }),
+      });
+      const auth = new AuthService({
+        localOwnerId: local.ownerId,
+        sessionStore,
+        transport: {
+          isConfigured: () => true,
+          signUpWithEmail: vi.fn(),
+          signInWithEmail: vi.fn(),
+          requestPasswordReset: vi.fn(),
+          signInWithOAuth: vi.fn(),
+          refreshSession: vi.fn(),
+          signOut: vi.fn(async () => undefined),
+        },
+        now: () => '2026-09-15T12:00:00.000Z',
+      });
+      const authSync = createAuthSyncServices(account.repo, { auth });
+
+      const qc = createLocalQueryClient();
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={qc}>
+            <BoundAccountView
+              authSync={authSync}
+              initialSection="account"
+              sectionOnly
+              locale="en"
+              asModal={false}
+              autoPromptMigration
+              localMigrationSource={{ db: local.db, ownerId: local.ownerId }}
+              onMigrationFinished={onMigrationFinished}
+            />
+          </QueryClientProvider>,
+        );
+      });
+
+      await waitUntil(() => allText().includes(authEn['auth.migration.title']));
+      expect(allText()).toContain('athlete@example.com');
+      expect(allText()).toContain(authEn['auth.migration.confirmCta']);
+
+      await tap(authEn['auth.migration.confirmCta']);
+
+      expect(onMigrationFinished).toHaveBeenCalledTimes(1);
+      expect(
+        await authSync.hasCompletedMigration(
+          account.db,
+          local.ownerId,
+          accountId,
+        ),
+      ).toBe(true);
+      const migratedWorkout = await account.db.first<{ owner_id: string }>(
+        'SELECT owner_id FROM workouts WHERE id = ?',
+        [guestWorkout.id],
+      );
+      expect(migratedWorkout?.owner_id).toBe(accountId);
+      // Local guest DB remains untouched
+      const originalWorkout = await local.db.first<{ owner_id: string }>(
+        'SELECT owner_id FROM workouts WHERE id = ?',
+        [guestWorkout.id],
+      );
+      expect(originalWorkout?.owner_id).toBe(local.ownerId);
+    } finally {
+      if (root) {
+        await act(async () => {
+          root!.unmount();
+        });
+        root = undefined;
+      }
+      local.close();
+      account.close();
     }
   });
 });

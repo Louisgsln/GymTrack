@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
+import { Icon } from '../../components/Icon';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tBarcodeCamera } from '../../i18n/barcodeCamera';
 import { tNutrition, type NutritionCoreKey } from '../../i18n/nutritionCore';
@@ -251,65 +252,105 @@ export function FoodSearch({
         </View>
       )}
 
-      <Row>
-        <Field
-          label={t('nutrition.search.placeholder')}
-          value={query}
-          onChangeText={(next) => {
-            hasInteractedRef.current = true;
-            setQuery(next);
-            if (activeTab !== 'SEARCH') handleSelectTab('SEARCH');
-          }}
-          maxLength={160}
-        />
+      <View style={styles.searchBarRow}>
+        <View style={styles.flex}>
+          <Field
+            label={t('nutrition.search.placeholder')}
+            placeholder={t('nutrition.search.placeholder')}
+            autoFocus={!initialScannerOpen}
+            value={query}
+            onChangeText={(next) => {
+              hasInteractedRef.current = true;
+              setQuery(next);
+              if (activeTab !== 'SEARCH') handleSelectTab('SEARCH');
+            }}
+            maxLength={160}
+          />
+        </View>
         {query.length > 0 && (
-          <Button
-            title={t('nutrition.search.clear')}
-            secondary
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('nutrition.search.clear')}
             onPress={() => {
               hasInteractedRef.current = true;
               setQuery('');
               if (activeTab !== 'SEARCH') handleSelectTab('SEARCH');
             }}
-          />
+            style={[
+              styles.compactIconBtn,
+              { backgroundColor: c.raised, borderColor: c.border },
+            ]}
+          >
+            <Icon name="x" size={18} color={c.text} />
+          </Pressable>
         )}
-      </Row>
+        {onBarcodeLookup && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={tBarcodeCamera(
+              locale,
+              'barcodeCamera.openScanner',
+            )}
+            disabled={barcodeLoading}
+            onPress={() => setScannerOpen(true)}
+            style={[
+              styles.compactIconBtn,
+              { backgroundColor: c.soft, borderColor: c.border },
+            ]}
+          >
+            <Icon name="search" size={18} color={c.accent} />
+          </Pressable>
+        )}
+      </View>
 
       {onBarcodeLookup && (
-        <View style={styles.section}>
-          <Row>
-            <Field
-              label={t('nutrition.search.barcodeLabel')}
-              placeholder={t('nutrition.search.barcodePlaceholder')}
-              keyboardType="number-pad"
-              value={barcode}
-              editable={!barcodeLoading}
-              onChangeText={(next) => {
-                setBarcode(next);
-                setBarcodeNotFound(null);
-                setBarcodeError(null);
-              }}
-              maxLength={32}
-            />
-            <Button
-              title={
+        <View style={styles.compactBarcodeSection}>
+          <View style={styles.searchBarRow}>
+            <View style={styles.flex}>
+              <Field
+                label={t('nutrition.search.barcodeLabel')}
+                placeholder={t('nutrition.search.barcodePlaceholder')}
+                keyboardType="number-pad"
+                value={barcode}
+                editable={!barcodeLoading}
+                onChangeText={(next) => {
+                  setBarcode(next);
+                  setBarcodeNotFound(null);
+                  setBarcodeError(null);
+                }}
+                maxLength={32}
+              />
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
                 barcodeLoading
                   ? t('nutrition.loading')
                   : t('nutrition.search.barcodeSubmit')
               }
-              secondary
+              accessibilityState={{
+                disabled: barcodeLoading || !barcode.trim(),
+              }}
               disabled={barcodeLoading || !barcode.trim()}
               onPress={() => {
                 void handleBarcodeSubmit();
               }}
-            />
-            <Button
-              title={tBarcodeCamera(locale, 'barcodeCamera.openScanner')}
-              secondary
-              disabled={barcodeLoading}
-              onPress={() => setScannerOpen(true)}
-            />
-          </Row>
+              style={[
+                styles.compactBarcodeSubmit,
+                {
+                  backgroundColor: c.raised,
+                  borderColor: c.border,
+                  opacity: barcodeLoading || !barcode.trim() ? 0.45 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.tabChipText, { color: c.text }]}>
+                {barcodeLoading
+                  ? t('nutrition.loading')
+                  : t('nutrition.search.barcodeSubmit')}
+              </Text>
+            </Pressable>
+          </View>
 
           {scannerOpen && (
             <BarcodeScannerModal
@@ -354,17 +395,41 @@ export function FoodSearch({
         </View>
       )}
 
-      <Row>
-        {SEARCH_TABS.map((tab) => (
-          <Button
-            key={tab}
-            title={t(`nutrition.search.tab.${tab}`)}
-            selected={activeTab === tab}
-            secondary={activeTab !== tab}
-            onPress={() => handleSelectTab(tab)}
-          />
-        ))}
-      </Row>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.tabsScroll}
+      >
+        {SEARCH_TABS.map((tab) => {
+          const selected = activeTab === tab;
+          const label = t(`nutrition.search.tab.${tab}`);
+          return (
+            <Pressable
+              key={tab}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              accessibilityState={{ selected }}
+              onPress={() => handleSelectTab(tab)}
+              style={[
+                styles.tabChip,
+                {
+                  backgroundColor: selected ? c.accent : c.raised,
+                  borderColor: selected ? c.accent : c.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.tabChipText,
+                  { color: selected ? c.accentText : c.text },
+                ]}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
       {actionError && (
         <Text style={[styles.errorText, { color: c.danger }]}>
@@ -425,18 +490,31 @@ export function FoodSearch({
 
                 <View style={styles.rowActions}>
                   {onToggleFavorite && (
-                    <Button
-                      title={
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
                         isFav
                           ? `${t('nutrition.details.favoriteRemove')} · ${food.name}`
                           : `${t('nutrition.details.favoriteAdd')} · ${food.name}`
                       }
-                      secondary={!isFav}
-                      selected={isFav}
+                      accessibilityState={{ selected: isFav }}
                       onPress={() => {
                         void onToggleFavorite(food);
                       }}
-                    />
+                      style={[
+                        styles.favIconButton,
+                        {
+                          backgroundColor: isFav ? c.soft : c.surface,
+                          borderColor: isFav ? c.accent : c.border,
+                        },
+                      ]}
+                    >
+                      <Icon
+                        name="star"
+                        size={18}
+                        color={isFav ? c.accent : c.muted}
+                      />
+                    </Pressable>
                   )}
                   {onQuickLog && (
                     <Pressable
@@ -530,9 +608,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.sm,
     padding: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacing.sm,
   },
   rowMain: {
+    flex: 1,
     gap: spacing.xs,
   },
   foodName: {
@@ -563,5 +645,55 @@ const styles = StyleSheet.create({
   quickLogText: {
     fontSize: typography.heading,
     fontWeight: '700',
+  },
+  searchBarRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: spacing.xs,
+  },
+  compactBarcodeSection: {
+    gap: spacing.xs,
+  },
+  compactIconBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactBarcodeSubmit: {
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabsScroll: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+    paddingVertical: 2,
+  },
+  tabChip: {
+    minHeight: 36,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabChipText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+  },
+  favIconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -170,7 +170,14 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
       expect(trainingAgg.userSummary.totalSets).toBe(1);
       expect(trainingAgg.userSummary.totalVolumeKg).toBe(640);
 
-      // 3. Mount BoundTodayView -> verify live metrics, +250 ml water tap, and Complete Day
+      // 3. Mount BoundTodayView -> verify read-only queryFn (no recomputeDailyAggregate write),
+      //    live metrics, +250 ml water tap, LOG_FOOD -> onLogFood, and CompleteDayModal inside Sheet
+      const recomputeSpy = vi.spyOn(
+        s.healthProgress,
+        'recomputeDailyAggregate',
+      );
+      const onLogFood = vi.fn();
+      const onOpenDiary = vi.fn();
       await s.training.start('Séance suivante');
       const client = createLocalQueryClient();
       await act(async () => {
@@ -183,6 +190,8 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
               nutritionCore={s.nutritionCore}
               nutritionAdvanced={s.nutritionAdvanced}
               training={s.training}
+              onLogFood={onLogFood}
+              onOpenDiary={onOpenDiary}
             />
           </QueryClientProvider>,
         );
@@ -195,6 +204,13 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
           allText().includes('7500'),
         'TodayDashboard rendered live nutrition, water, and steps',
       );
+      expect(recomputeSpy).not.toHaveBeenCalled();
+
+      // Quick action LOG_FOOD dispatches directly to onLogFood (action=search) instead of generic onOpenDiary
+      await tap(todayFr['today.quickAddButton']);
+      await tap(todayFr['today.quickAction.LOG_FOOD.label']);
+      expect(onLogFood).toHaveBeenCalledTimes(1);
+      expect(onOpenDiary).not.toHaveBeenCalled();
 
       await tap(todayFr['today.hydration.add250']);
       expect(allText()).toContain('0 exercice · 0 série validée');
@@ -203,12 +219,14 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
         'water updated to 750 ml after quick add',
       );
 
+      expect(nodes('Modal')).toHaveLength(0);
       await tap(todayFr['today.streaks.completeDayCta']);
       await waitFor(
         () =>
           Boolean(findButton(progressFr['progress.completeDay.confirmButton'])),
         'CompleteDayModal opened',
       );
+      expect(nodes('Modal')).toHaveLength(1);
       await tap(progressFr['progress.completeDay.confirmButton']);
       await waitFor(
         () => allText().includes(todayFr['today.status.completed']),

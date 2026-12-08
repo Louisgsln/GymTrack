@@ -123,7 +123,6 @@ it.each(exerciseTypes)(
     await tap(fr.closeExerciseDetails);
     await tap(fr.library);
     await tap(`${fr.addExercise} · Custom move`);
-    await tap('Fermer');
     const expected: Record<typeof trackingType, string[]> = {
       WEIGHT_REPS: [`${fr.weight} (kg)`, fr.reps],
       BODYWEIGHT_REPS: [fr.reps],

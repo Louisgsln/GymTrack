@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { setup, startWithSet } from './helpers/database';
 import { migrate } from '../src/database/migrations';
 import { EntityRepository } from '../src/repositories/entities';
@@ -244,6 +244,48 @@ describe('durable training on real SQLite', () => {
       await expect(s.training.removeExercise(second.id)).rejects.toThrow(
         'WORKOUT_CLOSED',
       );
+    } finally {
+      s.close();
+    }
+  });
+
+  it('reads TrainingService.state() outside BEGIN IMMEDIATE write lock and batches exerciseIdsWithImages', async () => {
+    const s = await setup();
+    try {
+      const { exercise } = await startWithSet(s);
+      const other = await s.training.createExercise({
+        name: 'Pull Up',
+        primaryMuscle: 'back',
+        secondaryMuscles: ['biceps'],
+        equipment: 'bodyweight',
+        trackingType: 'BODYWEIGHT_REPS',
+        instructions: '',
+        defaultRestSeconds: 90,
+      });
+
+      const txSpy = vi.spyOn(s.db, 'transaction');
+      const state = await s.training.state();
+      expect(txSpy).not.toHaveBeenCalled();
+      expect(state.exercises.length).toBeGreaterThanOrEqual(2);
+
+      // Batched thumbnail presence query returns only IDs with active IMAGE rows
+      const emptyIds = await s.training.exerciseIdsWithImages([
+        exercise.id,
+        other.id,
+      ]);
+      expect(emptyIds).toEqual([]);
+      expect(txSpy).not.toHaveBeenCalled();
+
+      // saveDefaultRestSeconds persists immediately while preserving notifications flag
+      await s.restTimer.notifications(true);
+      await s.training.saveDefaultRestSeconds(75);
+      expect(await s.restTimer.settings()).toEqual({
+        version: 1,
+        seconds: 75,
+        notifications: true,
+      });
+      expect(() => s.training.saveDefaultRestSeconds(0)).toThrow();
+      expect(() => s.training.saveDefaultRestSeconds(3601)).toThrow();
     } finally {
       s.close();
     }

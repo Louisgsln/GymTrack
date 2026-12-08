@@ -75,6 +75,20 @@ function formatAllergenTag(tag: string, locale: 'fr' | 'en'): string {
     : tag;
 }
 
+function formatIngredientCategory(
+  category: string,
+  locale: 'fr' | 'en',
+): string {
+  const key = `mealPlanner.library.category.${category}`;
+  if (Object.prototype.hasOwnProperty.call(mealPlannerFr, key)) {
+    return tMealPlanner(locale, key as MealPlannerKey);
+  }
+  const cleaned = category.toLowerCase().replace(/_/g, ' ').trim();
+  return cleaned.length > 0
+    ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1)
+    : category;
+}
+
 export function RecipeLibraryView({
   recipes,
   locale = 'fr',
@@ -224,7 +238,7 @@ export function RecipeLibraryView({
         />
 
         <View style={styles.section}>
-          <Label muted>{t('mealPlanner.slot.ALL')}</Label>
+          <Label muted>{t('mealPlanner.library.slotFilterLabel')}</Label>
           <Row>
             {SLOT_OPTIONS.map((slot) => {
               const selected = mealSlot === slot;
@@ -543,7 +557,8 @@ export function RecipeLibraryView({
                       style={[styles.detailLine, { color: c.text }]}
                     >
                       • {ingredient.name}: {ingredient.quantity}{' '}
-                      {ingredient.unit} ({ingredient.category})
+                      {ingredient.unit} (
+                      {formatIngredientCategory(ingredient.category, locale)})
                     </Text>
                   ))}
 

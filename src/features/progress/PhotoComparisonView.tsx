@@ -1,5 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import {
+  Image,
+  PanResponder,
+  Pressable,
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Label, Row } from '../../components/ui';
 import {
@@ -73,6 +80,39 @@ export function PhotoComparisonView({
   const [sliderPercent, setSliderPercent] = useState<number>(() =>
     clampPercent(initialSliderPercent),
   );
+  const [stageWidth, setStageWidth] = useState<number>(0);
+
+  const handleStageLayout = (event: LayoutChangeEvent) => {
+    const nextWidth = event.nativeEvent?.layout?.width ?? 0;
+    if (nextWidth > 0 && nextWidth !== stageWidth) {
+      setStageWidth(nextWidth);
+    }
+  };
+
+  const panResponder = useMemo(() => {
+    if (typeof PanResponder?.create !== 'function') {
+      return { panHandlers: {} };
+    }
+    let dragStartPercent = clampPercent(initialSliderPercent);
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (event) => {
+        const locationX = event?.nativeEvent?.locationX;
+        if (stageWidth > 0 && typeof locationX === 'number') {
+          const next = clampPercent((locationX / stageWidth) * 100);
+          dragStartPercent = next;
+          setSliderPercent(next);
+        }
+      },
+      onPanResponderMove: (_event, gestureState) => {
+        if (stageWidth <= 0) return;
+        const deltaPercent = (gestureState.dx / stageWidth) * 100;
+        const next = clampPercent(dragStartPercent + deltaPercent);
+        setSliderPercent(next);
+      },
+    });
+  }, [initialSliderPercent, stageWidth]);
 
   const comparison = useMemo(
     () => buildPhotoComparison(photoA.photo, photoB.photo),
@@ -225,6 +265,8 @@ export function PhotoComparisonView({
         <Card>
           <View
             testID="photo-comparison-slider-stage"
+            onLayout={handleStageLayout}
+            {...panResponder.panHandlers}
             style={[
               styles.sliderStage,
               {
@@ -254,13 +296,22 @@ export function PhotoComparisonView({
             >
               {beforeItem.localUri ? (
                 <Image
+                  testID="photo-comparison-before-image"
                   accessibilityLabel={`${tProgressPhotos(locale, 'progressPhotos.compare.before')} · ${beforeItem.photo.diaryDate}`}
                   source={{ uri: beforeItem.localUri }}
                   resizeMode="cover"
-                  style={styles.sliderFullImage}
+                  style={[
+                    styles.sliderFullImage,
+                    stageWidth > 0 ? { width: stageWidth } : null,
+                  ]}
                 />
               ) : (
-                <View style={styles.sliderMissingLayer}>
+                <View
+                  style={[
+                    styles.sliderMissingLayer,
+                    stageWidth > 0 ? { width: stageWidth } : null,
+                  ]}
+                >
                   <Label muted>
                     {tProgressPhotos(locale, 'progressPhotos.missingLocalFile')}
                   </Label>
@@ -269,11 +320,31 @@ export function PhotoComparisonView({
             </View>
 
             <View
+              pointerEvents="none"
               style={[
                 styles.sliderDivider,
                 { left: `${sliderPercent}%`, backgroundColor: theme.accent },
               ]}
-            />
+            >
+              <View
+                style={[
+                  styles.sliderHandle,
+                  {
+                    backgroundColor: theme.accent,
+                    borderColor: theme.surface,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.sliderHandleGlyph,
+                    { color: theme.accentText },
+                  ]}
+                >
+                  ↔
+                </Text>
+              </View>
+            </View>
           </View>
 
           <View style={styles.sliderMetaRow}>
@@ -445,6 +516,20 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     width: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sliderHandle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sliderHandleGlyph: {
+    fontSize: typography.caption,
+    fontWeight: '700',
   },
   sliderMetaRow: {
     flexDirection: 'row',
@@ -456,7 +541,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
-    minHeight: 36,
+    minHeight: 44,
     justifyContent: 'center',
     alignItems: 'center',
   },

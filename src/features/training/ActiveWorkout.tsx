@@ -2,23 +2,31 @@ import {
   Children,
   Fragment,
   isValidElement,
+  memo,
   type ReactNode,
+  useCallback,
   useEffect,
+  useMemo,
+  useRef,
   useState,
 } from 'react';
-import { Alert, AppState, View } from 'react-native';
+import { Alert, AppState, Pressable, View } from 'react-native';
 import { RestTimer } from './RestTimer';
 import { Heading, CircleAction, Sheet } from '../../components/mobile';
+import { AppText } from '../../components/AppText';
+import { Icon } from '../../components/Icon';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { useTheme } from '../../theme/useTheme';
 import { useTranslation } from '../../i18n/useTranslation';
-import { useAction } from '../../hooks/useAction';
+import { useAction, type ActionQueryKeys } from '../../hooks/useAction';
 import { usePreferences } from '../../store/preferences';
 import type { TrainingService } from '../../services/training';
-import type { Exercise, Workout } from '../../types/entities';
+import type { Exercise, Workout, WorkoutSet } from '../../types/entities';
 import { summarizeSets, fromKg } from './calculations';
 import { SetRow } from './SetRow';
+import { SetGridHeader } from './SetTargetFields';
 import { ExercisePicker } from './ExercisePicker';
-import { PreviousSet, WorkoutRecords } from './PerformanceView';
+import { WorkoutRecords } from './PerformanceView';
 import { GroupEditor } from './GroupEditor';
 import { circuitSequence, groupLabels } from './supersets';
 import { ReorderButtons } from '../../components/ReorderButtons';
@@ -34,6 +42,10 @@ type ActiveModal =
   | { kind: 'review' }
   | { kind: 'exerciseDetails'; exercise: Exercise };
 
+const TRAINING_QUERY_KEYS: ActionQueryKeys = [['training']];
+const PICKER_QUERY_KEYS: ActionQueryKeys = [['training'], ['exerciseLibrary']];
+const EMPTY_SETS: WorkoutSet[] = [];
+
 const SET_FIELD_KEYS = [
   'weightKg',
   'reps',
@@ -42,7 +54,180 @@ const SET_FIELD_KEYS = [
   'durationSeconds',
   'distanceMeters',
   'type',
+  'copy-previous',
+  'flush',
 ] as const;
+
+/** Isolated 1 Hz leaf clock so ticking never re-renders ActiveWorkout or its SetRows. */
+const ElapsedClock = memo(function ElapsedClock({
+  startedAt,
+}: {
+  startedAt: string;
+}) {
+  const [now, setNow] = useState(() => new Date().toISOString());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date().toISOString()), 1000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setNow(new Date().toISOString());
+    });
+    return () => {
+      clearInterval(id);
+      subscription.remove();
+    };
+  }, []);
+  const elapsed = Math.max(
+    0,
+    Math.floor((Date.parse(now) - Date.parse(startedAt)) / 1000),
+  );
+  const clock = [
+    ...(elapsed >= 3600 ? [Math.floor(elapsed / 3600)] : []),
+    Math.floor(elapsed / 60) % 60,
+    elapsed % 60,
+  ]
+    .map((n) => String(n).padStart(2, '0'))
+    .join(':');
+  return <Label metric>{clock}</Label>;
+});
+
+function DebouncedTextField({
+  label,
+  defaultValue,
+  maxLength,
+  multiline,
+  debounceMs = 300,
+  validate,
+  onValidityChange,
+  onCommit,
+}: {
+  label: string;
+  defaultValue: string;
+  maxLength: number;
+  multiline?: boolean;
+  debounceMs?: number;
+  validate?: (text: string) => boolean;
+  onValidityChange?: (valid: boolean) => void;
+  onCommit: (text: string) => void;
+}) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<string | null>(null);
+  const commitRef = useRef(onCommit);
+  useEffect(() => {
+    commitRef.current = onCommit;
+  }, [onCommit]);
+
+  const flush = useCallback(() => {
+    if (timer.current !== null) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+    if (pending.current !== null) {
+      const next = pending.current;
+      pending.current = null;
+      commitRef.current(next);
+    }
+  }, []);
+
+  useEffect(() => () => flush(), [flush]);
+
+  return (
+    <Field
+      label={label}
+      defaultValue={defaultValue}
+      multiline={multiline}
+      maxLength={maxLength}
+      onBlur={flush}
+      onChangeText={(text) => {
+        const isValid = validate ? validate(text) : true;
+        onValidityChange?.(isValid);
+        if (timer.current !== null) {
+          clearTimeout(timer.current);
+          timer.current = null;
+        }
+        if (!isValid) {
+          pending.current = null;
+          return;
+        }
+        pending.current = text;
+        if (debounceMs <= 0) {
+          flush();
+        } else {
+          timer.current = setTimeout(flush, debounceMs);
+        }
+      }}
+    />
+  );
+}
+
+const ExerciseNoteSection = memo(function ExerciseNoteSection({
+  itemId,
+  exerciseName,
+  initialNotes,
+  onCommit,
+}: {
+  itemId: string;
+  exerciseName: string;
+  initialNotes: string;
+  onCommit: (notes: string) => void;
+}) {
+  const t = useTranslation();
+  const c = useTheme();
+  const [open, setOpen] = useState(() => initialNotes.trim().length > 0);
+  if (!open) {
+    return (
+      <Pressable
+        testID={`exercise-note-toggle-${itemId}`}
+        accessibilityRole="button"
+        accessibilityLabel={`${t('exerciseNoteButton')} · ${exerciseName}`}
+        disabled={false}
+        onPress={() => setOpen(true)}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          minHeight: 44,
+          paddingHorizontal: 10,
+          borderRadius: 10,
+          alignSelf: 'flex-start',
+          backgroundColor: pressed ? c.soft : 'transparent',
+        })}
+      >
+        <Icon name="notebook" size={16} color={c.muted} />
+        <AppText style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>
+          {t('exerciseNoteButton')}
+        </AppText>
+      </Pressable>
+    );
+  }
+  return (
+    <View style={{ gap: 4 }}>
+      <DebouncedTextField
+        label={t('exerciseNotes')}
+        defaultValue={initialNotes}
+        multiline
+        maxLength={5000}
+        onCommit={onCommit}
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${t('hideExerciseNote')} · ${exerciseName}`}
+        disabled={false}
+        onPress={() => setOpen(false)}
+        style={({ pressed }) => ({
+          alignSelf: 'flex-end',
+          minHeight: 44,
+          justifyContent: 'center',
+          paddingHorizontal: 8,
+          borderRadius: 8,
+          backgroundColor: pressed ? c.soft : 'transparent',
+        })}
+      >
+        <AppText style={{ color: c.muted, fontSize: 12, fontWeight: '600' }}>
+          {t('hideExerciseNote')}
+        </AppText>
+      </Pressable>
+    </View>
+  );
+});
 
 /**
  * Separates inline tool triggers (e.g. MenuRow) from overlay modal tools (e.g. PlateCalculator)
@@ -86,51 +271,73 @@ export function ActiveWorkout({
   training: TrainingService;
 }) {
   const t = useTranslation();
-  const { run, retry, clearError, pending, error } = useAction();
+  const { run, retry, clearError, pending, error } =
+    useAction(TRAINING_QUERY_KEYS);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const fr = usePreferences((s) => s.locale) === 'fr',
     optionsLabel = fr ? 'Options de la séance' : 'Workout options';
   const [guided, setGuided] = useState(false);
   const [invalidRows, setInvalidRows] = useState<Record<string, boolean>>({});
-  const [now, setNow] = useState(new Date().toISOString());
   const unit = usePreferences((s) => s.weightUnit);
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date().toISOString()), 1000);
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') setNow(new Date().toISOString());
-    });
-    return () => {
-      clearInterval(id);
-      subscription.remove();
-    };
-  }, []);
-  const items = data.workoutExercises
-    .filter((e) => e.workoutId === workout.id)
-    .sort((a, b) => a.position - b.position);
-  const itemIds = new Set(items.map((e) => e.id));
-  const labels = groupLabels(items);
-  const nextSet = circuitSequence(items, data.sets).find(
-    (set) => !set.completedAt,
+
+  const exercisesById = useMemo(
+    () => new Map(data.exercises.map((e) => [e.id, e])),
+    [data.exercises],
   );
-  const nextItem = items.find((item) => item.id === nextSet?.workoutExerciseId);
-  const sessionSets = data.sets.filter((set) =>
-    itemIds.has(set.workoutExerciseId),
+  const setsByWeId = useMemo(() => {
+    const map = new Map<string, WorkoutSet[]>();
+    for (const set of data.sets) {
+      const list = map.get(set.workoutExerciseId);
+      if (list) list.push(set);
+      else map.set(set.workoutExerciseId, [set]);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.position - b.position);
+    }
+    return map;
+  }, [data.sets]);
+
+  const items = useMemo(
+    () =>
+      data.workoutExercises
+        .filter((e) => e.workoutId === workout.id)
+        .sort((a, b) => a.position - b.position),
+    [data.workoutExercises, workout.id],
   );
-  const summary = summarizeSets(sessionSets);
-  const elapsed = Math.max(
-    0,
-    Math.floor((Date.parse(now) - Date.parse(workout.startedAt)) / 1000),
+  const labels = useMemo(() => groupLabels(items), [items]);
+  const sessionSets = useMemo(() => {
+    const result: WorkoutSet[] = [];
+    for (const item of items) {
+      const list = setsByWeId.get(item.id);
+      if (list) result.push(...list);
+    }
+    return result;
+  }, [items, setsByWeId]);
+  const nextSet = useMemo(
+    () => circuitSequence(items, sessionSets).find((set) => !set.completedAt),
+    [items, sessionSets],
   );
-  const clock = [
-    ...(elapsed >= 3600 ? [Math.floor(elapsed / 3600)] : []),
-    Math.floor(elapsed / 60) % 60,
-    elapsed % 60,
-  ]
-    .map((n) => String(n).padStart(2, '0'))
-    .join(':');
+  const nextItem = useMemo(
+    () => items.find((item) => item.id === nextSet?.workoutExerciseId),
+    [items, nextSet],
+  );
+  const summary = useMemo(() => summarizeSets(sessionSets), [sessionSets]);
+
   const blocked = pending || Object.values(invalidRows).some(Boolean);
-  const onValidity = (id: string, valid: boolean) =>
-    setInvalidRows((previous) => ({ ...previous, [id]: !valid }));
+  const onValidity = useCallback(
+    (id: string, valid: boolean) =>
+      setInvalidRows((previous) =>
+        previous[id] === !valid ? previous : { ...previous, [id]: !valid },
+      ),
+    [],
+  );
+  const pickerRun = useCallback(
+    (action: () => Promise<unknown>, key?: string) =>
+      run(action, key, PICKER_QUERY_KEYS),
+    [run],
+  );
+  const closeModal = useCallback(() => setActiveModal(null), []);
+
   const { inline: inlineTools, overlays: toolOverlays } =
     splitToolElements(tools);
   const hasToolOverlay = toolOverlays.length > 0;
@@ -152,7 +359,7 @@ export function ActiveWorkout({
     </Card>
   );
   return (
-    <RestTimer {...{ workout, now, run, pending }}>
+    <RestTimer {...{ workout, run, pending }}>
       <Heading
         title={workout.title}
         detail={fr ? 'Séance en cours' : 'Workout in progress'}
@@ -169,7 +376,7 @@ export function ActiveWorkout({
         <Row>
           <View style={{ flex: 1, minWidth: 100 }}>
             <Label muted>{t('elapsed')}</Label>
-            <Label metric>{clock}</Label>
+            <ElapsedClock startedAt={workout.startedAt} />
           </View>
           {sessionSets.length > 0 && (
             <View style={{ alignItems: 'flex-end' }}>
@@ -197,11 +404,10 @@ export function ActiveWorkout({
       )}
       {nextItem && (
         <Card>
-          <Label>{`${t('nextExercise')} · ${labels[nextItem.id] ?? ''} ${data.exercises.find((e) => e.id === nextItem.exerciseId)?.name} · ${t('set')} ${
-            data.sets
-              .filter((s) => s.workoutExerciseId === nextItem.id)
-              .sort((a, b) => a.position - b.position)
-              .findIndex((s) => s.id === nextSet?.id) + 1
+          <Label>{`${t('nextExercise')} · ${labels[nextItem.id] ?? ''} ${exercisesById.get(nextItem.exerciseId)?.name} · ${t('set')} ${
+            (setsByWeId.get(nextItem.id) ?? EMPTY_SETS).findIndex(
+              (s) => s.id === nextSet?.id,
+            ) + 1
           }`}</Label>
           <Button
             secondary
@@ -214,15 +420,12 @@ export function ActiveWorkout({
       {items
         .filter((item) => !guided || !nextItem || item.id === nextItem.id)
         .map((item) => {
-          const exercise = data.exercises.find(
-            (entry) => entry.id === item.exerciseId,
-          );
-          const itemSets = data.sets
-            .filter((s) => s.workoutExerciseId === item.id)
-            .sort((a, b) => a.position - b.position);
+          const exercise = exercisesById.get(item.exerciseId);
+          const itemSets = setsByWeId.get(item.id) ?? EMPTY_SETS;
           const groupMembers = item.supersetGroupId
             ? items.filter((e) => e.supersetGroupId === item.supersetGroupId)
             : [];
+          const trackingType = exercise?.trackingType ?? 'WEIGHT_REPS';
           return (
             <Card key={item.id}>
               <View
@@ -276,39 +479,36 @@ export function ActiveWorkout({
                   }
                 />
               </View>
+              {itemSets.length > 0 && (
+                <SetGridHeader trackingType={trackingType} />
+              )}
               {itemSets.map(
                 (set, index) =>
                   (!guided || !nextSet || set.id === nextSet.id) && (
-                    <View key={set.id} style={{ gap: 6 }}>
-                      <PreviousSet
-                        previous={data.performance.previousBySetId[set.id]}
-                        trackingType={exercise?.trackingType ?? 'WEIGHT_REPS'}
-                      />
-                      <SetRow
-                        options={
-                          <ReorderButtons
-                            ids={itemSets.map((s) => s.id)}
-                            id={set.id}
-                            disabled={pending}
-                            onReorder={(ids) => {
-                              void run(() =>
-                                training.reorderSets(item.id, ids),
-                              );
-                            }}
-                          />
-                        }
-                        trackingType={exercise?.trackingType ?? 'WEIGHT_REPS'}
-                        {...{
-                          set,
-                          index,
-                          training,
-                          run,
-                          clearError,
-                          pending,
-                          onValidity,
-                        }}
-                      />
-                    </View>
+                    <SetRow
+                      key={set.id}
+                      previous={data.performance.previousBySetId[set.id]}
+                      options={
+                        <ReorderButtons
+                          ids={itemSets.map((s) => s.id)}
+                          id={set.id}
+                          disabled={pending}
+                          onReorder={(ids) => {
+                            void run(() => training.reorderSets(item.id, ids));
+                          }}
+                        />
+                      }
+                      trackingType={trackingType}
+                      {...{
+                        set,
+                        index,
+                        training,
+                        run,
+                        clearError,
+                        pending,
+                        onValidity,
+                      }}
+                    />
                   ),
               )}
               <Button
@@ -319,28 +519,28 @@ export function ActiveWorkout({
                   void run(() => training.addSet(item.id));
                 }}
               />
-
-              {exercise && (
-                <ExerciseDetailsButton
-                  exercise={exercise}
-                  disabled={pending}
-                  onOpen={(ex) =>
-                    setActiveModal({ kind: 'exerciseDetails', exercise: ex })
-                  }
+              <Row>
+                {exercise && (
+                  <ExerciseDetailsButton
+                    exercise={exercise}
+                    disabled={pending}
+                    onOpen={(ex) =>
+                      setActiveModal({ kind: 'exerciseDetails', exercise: ex })
+                    }
+                  />
+                )}
+                <ExerciseNoteSection
+                  itemId={item.id}
+                  exerciseName={exercise?.name ?? ''}
+                  initialNotes={item.notes}
+                  onCommit={(notes) => {
+                    void run(
+                      () => training.editExercise(item.id, notes),
+                      `${item.id}-notes`,
+                    );
+                  }}
                 />
-              )}
-              <Field
-                label={t('exerciseNotes')}
-                defaultValue={item.notes}
-                multiline
-                maxLength={5000}
-                onChangeText={(notes) => {
-                  void run(
-                    () => training.editExercise(item.id, notes),
-                    `${item.id}-notes`,
-                  );
-                }}
-              />
+              </Row>
             </Card>
           );
         })}
@@ -360,11 +560,7 @@ export function ActiveWorkout({
           )
         }
       />
-      <Sheet
-        title={t('addExercise')}
-        visible={pickerOpen}
-        onClose={() => setActiveModal(null)}
-      >
+      <Sheet title={t('addExercise')} visible={pickerOpen} onClose={closeModal}>
         {failure}
         <ExercisePicker
           inModal
@@ -372,7 +568,10 @@ export function ActiveWorkout({
           onAddMany={(ids, requestId) =>
             training.addExercises(workout.id, ids, requestId)
           }
-          {...{ training, run, pending }}
+          onAddedSingle={closeModal}
+          training={training}
+          run={pickerRun}
+          pending={pending}
         />
       </Sheet>
       <Sheet
@@ -385,26 +584,26 @@ export function ActiveWorkout({
       >
         {failure}
         <Card>
-          <Field
+          <DebouncedTextField
             label={t('workoutTitle')}
             defaultValue={workout.title}
             maxLength={160}
-            onChangeText={(title) => {
-              onValidity('title', !!title.trim());
-              if (title.trim())
-                void run(
-                  () => training.editWorkout(workout.id, { title }),
-                  'title',
-                );
+            validate={(title) => Boolean(title.trim())}
+            onValidityChange={(valid) => onValidity('title', valid)}
+            onCommit={(title) => {
+              void run(
+                () => training.editWorkout(workout.id, { title }),
+                'title',
+              );
             }}
           />
           {invalidRows.title && <Label>{t('validation')}</Label>}
-          <Field
+          <DebouncedTextField
             label={t('notes')}
             defaultValue={workout.notes}
             multiline
             maxLength={10000}
-            onChangeText={(notes) => {
+            onCommit={(notes) => {
               void run(
                 () => training.editWorkout(workout.id, { notes }),
                 'notes',
@@ -418,9 +617,7 @@ export function ActiveWorkout({
             parent={{ workoutId: workout.id }}
             items={items.map((item) => ({
               ...item,
-              name:
-                data.exercises.find((e) => e.id === item.exerciseId)?.name ??
-                '',
+              name: exercisesById.get(item.exerciseId)?.name ?? '',
             }))}
             groups={data.groups.filter((g) => g.workoutId === workout.id)}
             {...{ run, pending }}
@@ -454,16 +651,10 @@ export function ActiveWorkout({
       </Sheet>
       {hasToolOverlay && toolOverlays}
       {reviewOpen && (
-        <WorkoutSummary
-          workoutId={workout.id}
-          onClose={() => setActiveModal(null)}
-        />
+        <WorkoutSummary workoutId={workout.id} onClose={closeModal} />
       )}
       {detailsExercise && (
-        <ExerciseDetails
-          exercise={detailsExercise}
-          onClose={() => setActiveModal(null)}
-        />
+        <ExerciseDetails exercise={detailsExercise} onClose={closeModal} />
       )}
     </RestTimer>
   );

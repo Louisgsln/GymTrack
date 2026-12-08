@@ -55,16 +55,171 @@ export function createMemorySessionStore(
   };
 }
 
-interface ExpoSecureStoreModule {
+export const SECURE_STORE_MAX_BYTES = 2048;
+export const SECURE_STORE_CHUNK_BYTES = 1800;
+const SECURE_STORE_MAX_CHUNKS = 16;
+
+interface SecureStoreOptions {
+  keychainAccessible?: number;
+}
+
+export interface ExpoSecureStoreModule {
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY?: number;
   isAvailableAsync?: () => Promise<boolean>;
-  getItemAsync: (key: string) => Promise<string | null>;
-  setItemAsync: (key: string, value: string) => Promise<void>;
-  deleteItemAsync: (key: string) => Promise<void>;
+  getItemAsync: (
+    key: string,
+    options?: SecureStoreOptions,
+  ) => Promise<string | null>;
+  setItemAsync: (
+    key: string,
+    value: string,
+    options?: SecureStoreOptions,
+  ) => Promise<void>;
+  deleteItemAsync: (key: string, options?: SecureStoreOptions) => Promise<void>;
+}
+
+const utf8Encoder = new TextEncoder();
+
+export function utf8ByteLength(value: string): number {
+  return utf8Encoder.encode(value).byteLength;
+}
+
+/**
+ * Splits a string into UTF-8 byte-bounded chunks strictly below `maxBytes`
+ * without splitting surrogate pairs or multi-byte characters.
+ */
+export function splitStringByUtf8Bytes(
+  value: string,
+  maxBytes: number = SECURE_STORE_CHUNK_BYTES,
+): string[] {
+  const limit = Math.max(16, Math.min(maxBytes, SECURE_STORE_MAX_BYTES - 1));
+  if (utf8ByteLength(value) <= limit) return [value];
+  const chunks: string[] = [];
+  let current = '';
+  let currentBytes = 0;
+  for (const ch of value) {
+    const chBytes = utf8ByteLength(ch);
+    if (currentBytes + chBytes > limit && current.length > 0) {
+      chunks.push(current);
+      current = ch;
+      currentBytes = chBytes;
+    } else {
+      current += ch;
+      currentBytes += chBytes;
+    }
+  }
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
+function chunkKeyFor(baseKey: string, index: number): string {
+  return `${baseKey}.c${index}`;
+}
+
+function parseChunkManifest(raw: string | null): number | null {
+  if (!raw || !raw.startsWith('{"__gt_chunks":')) return null;
+  try {
+    const parsed = JSON.parse(raw) as { __gt_chunks?: unknown };
+    if (
+      typeof parsed.__gt_chunks === 'number' &&
+      Number.isInteger(parsed.__gt_chunks) &&
+      parsed.__gt_chunks >= 1 &&
+      parsed.__gt_chunks <= SECURE_STORE_MAX_CHUNKS
+    ) {
+      return parsed.__gt_chunks;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Wraps an `expo-secure-store` module with:
+ * - `keychainAccessible: WHEN_UNLOCKED_THIS_DEVICE_ONLY` (when supported by the module)
+ * - Automatic UTF-8 byte chunking so every native SecureStore item stays strictly under 2,048 bytes
+ * - Stale-chunk cleanup on overwrite and delete.
+ */
+export function wrapExpoSecureStore(
+  mod: ExpoSecureStoreModule,
+  chunkBytes: number = SECURE_STORE_CHUNK_BYTES,
+): SecureSessionStore {
+  const options: SecureStoreOptions | undefined =
+    typeof mod.WHEN_UNLOCKED_THIS_DEVICE_ONLY === 'number'
+      ? { keychainAccessible: mod.WHEN_UNLOCKED_THIS_DEVICE_ONLY }
+      : undefined;
+
+  const getRaw = (key: string) =>
+    options ? mod.getItemAsync(key, options) : mod.getItemAsync(key);
+  const setRaw = (key: string, value: string) =>
+    options
+      ? mod.setItemAsync(key, value, options)
+      : mod.setItemAsync(key, value);
+  const deleteRaw = (key: string) =>
+    options ? mod.deleteItemAsync(key, options) : mod.deleteItemAsync(key);
+
+  const readExistingChunkCount = async (key: string): Promise<number> => {
+    try {
+      return parseChunkManifest(await getRaw(key)) ?? 0;
+    } catch {
+      return 0;
+    }
+  };
+
+  return {
+    async getItem(key: string) {
+      const raw = await getRaw(key);
+      const count = parseChunkManifest(raw);
+      if (count === null) return raw;
+      const parts: string[] = [];
+      for (let i = 0; i < count; i += 1) {
+        const chunk = await getRaw(chunkKeyFor(key, i));
+        if (chunk === null) return null;
+        parts.push(chunk);
+      }
+      return parts.join('');
+    },
+
+    async setItem(key: string, value: string) {
+      const previousCount = await readExistingChunkCount(key);
+      const chunks = splitStringByUtf8Bytes(value, chunkBytes);
+      if (chunks.length > SECURE_STORE_MAX_CHUNKS) {
+        throw new DomainError('AUTH_UNAVAILABLE');
+      }
+
+      if (chunks.length === 1) {
+        await setRaw(key, chunks[0]!);
+        for (let i = 0; i < previousCount; i += 1) {
+          await deleteRaw(chunkKeyFor(key, i)).catch(() => {});
+        }
+        return;
+      }
+
+      for (let i = 0; i < chunks.length; i += 1) {
+        await setRaw(chunkKeyFor(key, i), chunks[i]!);
+      }
+      await setRaw(key, JSON.stringify({ __gt_chunks: chunks.length }));
+      for (let i = chunks.length; i < previousCount; i += 1) {
+        await deleteRaw(chunkKeyFor(key, i)).catch(() => {});
+      }
+    },
+
+    async deleteItem(key: string) {
+      const previousCount = await readExistingChunkCount(key);
+      for (let i = 0; i < previousCount; i += 1) {
+        await deleteRaw(chunkKeyFor(key, i)).catch(() => {});
+      }
+      await deleteRaw(key);
+    },
+  };
 }
 
 /**
  * Default SecureSessionStore backed by `expo-secure-store` on native platforms,
- * with a safe in-memory fallback when running outside Expo native runtimes.
+ * with `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, <2048-byte chunking, and a safe
+ * in-memory fallback when running outside Expo native runtimes.
  */
 export function createExpoSecureSessionStore(
   fallback: SecureSessionStore = createMemorySessionStore(),
@@ -86,11 +241,7 @@ export function createExpoSecureSessionStore(
                 typeof mod.setItemAsync === 'function' &&
                 typeof mod.deleteItemAsync === 'function';
           if (available) {
-            resolvedStore = {
-              getItem: (key) => mod.getItemAsync(key),
-              setItem: (key, value) => mod.setItemAsync(key, value),
-              deleteItem: (key) => mod.deleteItemAsync(key),
-            };
+            resolvedStore = wrapExpoSecureStore(mod);
             return resolvedStore;
           }
         } catch {

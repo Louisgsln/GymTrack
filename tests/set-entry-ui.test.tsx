@@ -106,18 +106,33 @@ async function type(label: string, value: string) {
   await act(async () => field(label).props.onChangeText(value));
   await settle();
 }
+async function blur(label: string) {
+  await act(async () => field(label).props.onBlur?.());
+  await settle();
+}
+async function waitForDebounce() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 340));
+  });
+  await settle();
+}
 
 it('keeps decimal drafts while typing, exposes direct numeric keyboards and saves only valid changes', async () => {
   const { set } = await startWithSet(services);
   await mount();
   expect(field(`${fr.weight} (kg)`).props.keyboardType).toBe('decimal-pad');
   expect(field(`${fr.weight} (kg)`).props.selectTextOnFocus).toBe(true);
+  expect(field(`${fr.weight} (kg)`).props.returnKeyType).toBe('done');
   expect(field(fr.reps).props.keyboardType).toBe('number-pad');
+  expect(field(fr.reps).props.returnKeyType).toBe('done');
   await type(`${fr.weight} (kg)`, '12,');
   expect(field(`${fr.weight} (kg)`).props.value).toBe('12,');
   await type(`${fr.weight} (kg)`, '12,5');
+  await blur(`${fr.weight} (kg)`);
   await type(fr.reps, '8');
+  await blur(fr.reps);
   await type('RPE', '8,5');
+  await blur('RPE');
   expect((await services.training.state()).sets[0]).toMatchObject({
     weightKg: 12.5,
     reps: 8,
@@ -143,7 +158,7 @@ it('accepts rapid edits across fields and follows a later durable correction aft
     field(fr.reps).props.onChangeText('8');
     field(`${fr.weight} (kg)`).props.onChangeText('12,5');
   });
-  await settle();
+  await waitForDebounce();
   expect((await services.training.state()).sets[0]).toMatchObject({
     weightKg: 12.5,
     reps: 8,
@@ -324,4 +339,91 @@ it('removes an exercise directly from an active workout after confirmation (P0 #
   await tap(`${fr.removeExercise} · ${exercise.name}`);
   expect((await services.training.state()).workoutExercises).toHaveLength(0);
   expect((await services.training.state()).sets).toHaveLength(0);
+});
+
+it('debounces rapid numeric edits (300ms), flushes immediately on blur, and invalidates only training queries', async () => {
+  await startWithSet(services);
+  const unrelatedRefetch = vi.fn(async () => ({ ok: true }));
+  await client.fetchQuery({
+    queryKey: ['today', 'unrelated'],
+    queryFn: unrelatedRefetch,
+  });
+  expect(unrelatedRefetch).toHaveBeenCalledTimes(1);
+
+  await mount();
+  const updateSpy = vi.spyOn(services.training, 'updateSet');
+
+  // Rapid typing coalesces into a single write after 300ms debounce
+  await act(async () => {
+    field(`${fr.weight} (kg)`).props.onChangeText('1');
+    field(`${fr.weight} (kg)`).props.onChangeText('10');
+    field(`${fr.weight} (kg)`).props.onChangeText('100');
+  });
+  await settle();
+  expect(updateSpy).toHaveBeenCalledTimes(0);
+
+  await waitForDebounce();
+  expect(updateSpy).toHaveBeenCalledTimes(1);
+  expect((await services.training.state()).sets[0]?.weightKg).toBe(100);
+  // Targeted invalidation: unrelated React Query caches must NOT be invalidated
+  expect(unrelatedRefetch).toHaveBeenCalledTimes(1);
+
+  // Blur flushes immediately without waiting 300ms
+  await type(fr.reps, '6');
+  expect(updateSpy).toHaveBeenCalledTimes(1);
+  await blur(fr.reps);
+  expect(updateSpy).toHaveBeenCalledTimes(2);
+  expect((await services.training.state()).sets[0]?.reps).toBe(6);
+  expect(unrelatedRefetch).toHaveBeenCalledTimes(1);
+});
+
+it('supports tap-to-copy on PreviousSet, high-contrast completed check button, and collapsible exercise notes', async () => {
+  const {
+    exercise,
+    workout: prior,
+    set: priorSet,
+  } = await startWithSet(services);
+  await services.training.updateSet(priorSet.id, {
+    weightKg: 82.5,
+    reps: 10,
+    rpe: 8,
+  });
+  await services.training.completeSet(priorSet.id, true);
+  await services.training.finish(prior.id);
+
+  // Start a new workout with the same exercise
+  const workout = await services.training.start('Next session');
+  await services.training.addExercise(workout.id, exercise.id);
+  await mount();
+
+  // Exercise notes start collapsed behind a discreet Note button
+  expect(field(fr.exerciseNotes)).toBeUndefined();
+  await tap(`${fr.exerciseNoteButton} · ${exercise.name}`);
+  expect(field(fr.exerciseNotes)).toBeDefined();
+  await type(fr.exerciseNotes, 'Keep elbows tucked');
+  await blur(fr.exerciseNotes);
+  expect(
+    (await services.training.state()).workoutExercises.find(
+      (we) => we.workoutId === workout.id,
+    )?.notes,
+  ).toBe('Keep elbows tucked');
+
+  // Tap-to-copy previous set fills weight and reps in 1 tap
+  await tap(`${fr.copyPreviousSet} · 1`);
+  const activeSet = (await services.training.state()).sets.find(
+    (s) => s.id !== priorSet.id,
+  )!;
+  expect(activeSet).toMatchObject({ weightKg: 82.5, reps: 10 });
+
+  // Completed check button switches to high-contrast selected state
+  const beforeCompleteStyle = button(fr.complete).props.style({
+    pressed: false,
+  });
+  await tap(fr.complete);
+  const completedBtn = button(`✓ ${fr.uncomplete}`);
+  expect(completedBtn.props.accessibilityState.selected).toBe(true);
+  const afterCompleteStyle = completedBtn.props.style({ pressed: false });
+  expect(afterCompleteStyle.backgroundColor).not.toBe(
+    beforeCompleteStyle.backgroundColor,
+  );
 });

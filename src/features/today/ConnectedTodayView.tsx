@@ -7,6 +7,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
 import { usePreferences } from '../../store/preferences';
 import type { EcosystemPlatformServices } from '../../services/ecosystemPlatform';
+import { computeDailyAggregateFromSources } from '../../services/dailyAggregates';
 import type { HealthProgressServices } from '../../services/healthProgress';
 import type { NutritionAdvancedServices } from '../../services/nutritionAdvanced';
 import type { NutritionCoreServices } from '../../services/nutritionCore';
@@ -26,11 +27,14 @@ export interface BoundTodayViewProps {
   training: TrainingService;
   ecosystemPlatform?: EcosystemPlatformServices;
   headerActions?: ReactNode;
+  unreadCount?: number;
+  onOpenNotifications?: () => void;
   startingWorkout?: boolean;
   onStartWorkout?: () => void;
   onResumeWorkout?: () => void;
   onOpenRoutines?: () => void;
   onOpenDiary?: () => void;
+  onLogFood?: () => void;
   onOpenGoalsAnalytics?: () => void;
   onOpenProgress?: (section?: 'body' | 'activity' | 'water') => void;
   onQuickAddFood?: () => void;
@@ -78,11 +82,14 @@ export function BoundTodayView({
   training,
   ecosystemPlatform,
   headerActions,
+  unreadCount,
+  onOpenNotifications,
   startingWorkout,
   onStartWorkout,
   onResumeWorkout,
   onOpenRoutines,
   onOpenDiary,
+  onLogFood,
   onOpenGoalsAnalytics,
   onOpenProgress,
   onQuickAddFood,
@@ -109,7 +116,11 @@ export function BoundTodayView({
         homePreferences,
       ] = await Promise.all([
         training.state(),
-        healthProgress.recomputeDailyAggregate(diaryDate),
+        computeDailyAggregateFromSources(
+          healthProgress.repo,
+          healthProgress.ownerId,
+          diaryDate,
+        ),
         nutritionAdvanced.resolveDailyNutritionGoal(diaryDate),
         healthProgress.getWaterPrefs(),
         healthProgress.getDayActivitySummary(diaryDate),
@@ -245,7 +256,7 @@ export function BoundTodayView({
           (onQuickAddFood ?? onOpenDiary)?.();
           break;
         case 'LOG_FOOD':
-          onOpenDiary?.();
+          (onLogFood ?? onOpenDiary)?.();
           break;
         case 'LOG_WATER':
           void handleQuickAddWater(250);
@@ -264,6 +275,7 @@ export function BoundTodayView({
     },
     [
       handleQuickAddWater,
+      onLogFood,
       onOpenDiary,
       onQuickAddFood,
       onOpenProgress,
@@ -293,6 +305,8 @@ export function BoundTodayView({
     <View style={{ gap: 12 }}>
       <TodayDashboard
         headerActions={headerActions}
+        unreadCount={unreadCount}
+        onOpenNotifications={onOpenNotifications}
         startingWorkout={startingWorkout}
         summary={data.summary}
         locale={locale}
@@ -319,7 +333,7 @@ export function BoundTodayView({
         onStartWorkout={onStartWorkout}
         onOpenRoutines={onOpenRoutines}
         onOpenDiary={onOpenDiary}
-        onLogFood={onOpenDiary}
+        onLogFood={onLogFood ?? onOpenDiary}
         onOpenGoalsAnalytics={onOpenGoalsAnalytics}
         onQuickAddWater={(ml) => {
           void handleQuickAddWater(ml);

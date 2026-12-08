@@ -234,8 +234,32 @@ describe('BodyMetricsView UI (§103–§104)', () => {
     expect(loggedArg.weightKg).toBeCloseTo(80.0, 1);
     expect(loggedArg.bodyFatPercent).toBe(14.8);
 
-    // Delete specific weight entry
+    // Date shortcut "Yesterday" logs weight for 2026-09-04
+    const yesterdayBtn = nodes('Pressable').find(
+      (n) => n.props.testID === 'weight-date-yesterday',
+    );
+    expect(yesterdayBtn).toBeDefined();
+    await act(async () => {
+      await yesterdayBtn!.props.onPress();
+    });
+    await typeInto('Weight (lb)', '175.0');
+    await tap(progressEn['progress.body.logWeight']);
+    expect(onLogWeight).toHaveBeenCalledTimes(2);
+    expect(onLogWeight.mock.calls[1]![0].diaryDate).toBe('2026-09-04');
+
+    // Two-step delete confirmation for weight entry
     await tap('Delete weight entry from 2026-09-05');
+    expect(onDeleteWeight).not.toHaveBeenCalled();
+    expect(allText()).toContain(
+      tProgress('en', 'progress.body.deleteWeightConfirmPrompt', {
+        date: '2026-09-05',
+      }),
+    );
+    await tap(progressEn['progress.common.cancel']);
+    expect(onDeleteWeight).not.toHaveBeenCalled();
+
+    await tap('Delete weight entry from 2026-09-05');
+    await tap(progressEn['progress.common.confirm']);
     expect(onDeleteWeight).toHaveBeenCalledWith(SAMPLE_WEIGHTS[1]!.id);
 
     // Log measurement on selected Waist type
@@ -360,12 +384,21 @@ describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
       quietHoursEnd: '07:00',
     };
 
+    const onOpenActivity = vi.fn();
+    const onOpenFasting = vi.fn();
+    const onOpenPhotos = vi.fn();
+    const onOpenMedication = vi.fn();
+
     await mount(
       <ProgressOverview
         locale="en"
         weightUnit="kg"
         period="30D"
         onPeriodChange={onPeriodChange}
+        onOpenActivity={onOpenActivity}
+        onOpenFasting={onOpenFasting}
+        onOpenPhotos={onOpenPhotos}
+        onOpenMedication={onOpenMedication}
         overview={overview}
         weeklyDigest={digest}
         foodGroupInsights={insights}
@@ -379,7 +412,20 @@ describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
     expect(text).toContain('Current: 6d');
     expect(text).toContain('Best: 14d');
     expect(text).toContain('Weekly digest');
+    expect(text).toContain(progressEn['progress.overview.menu.activity']);
+    expect(text).toContain(progressEn['progress.overview.menu.fasting']);
+    expect(text).toContain(progressEn['progress.overview.menu.photos']);
+    expect(text).toContain(progressEn['progress.overview.menu.medication']);
     expect(text).not.toContain('Days logged: 6/7');
+
+    await tap(progressEn['progress.overview.menu.activity']);
+    expect(onOpenActivity).toHaveBeenCalledTimes(1);
+    await tap(progressEn['progress.overview.menu.fasting']);
+    expect(onOpenFasting).toHaveBeenCalledTimes(1);
+    await tap(progressEn['progress.overview.menu.photos']);
+    expect(onOpenPhotos).toHaveBeenCalledTimes(1);
+    await tap(progressEn['progress.overview.menu.medication']);
+    expect(onOpenMedication).toHaveBeenCalledTimes(1);
     await tap('Weekly digest');
     expect(allText()).toContain('Days logged: 6/7');
     expect(allText()).toContain('Protein-rich');
@@ -416,6 +462,9 @@ describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
       quietHoursStart: '22:00',
       quietHoursEnd: '07:00',
     });
+    // Sheet closes and confirmation notice is displayed
+    expect(findButton(progressEn['progress.reminders.save'])).toBeUndefined();
+    expect(allText()).toContain(progressEn['progress.reminders.saved']);
   });
 });
 

@@ -23,6 +23,7 @@ import {
 import { DomainError } from '../src/utils/errors';
 
 vi.mock('react-native', () => ({
+  Modal: 'Modal',
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
@@ -227,9 +228,10 @@ describe('SocialFeedView UI', () => {
     );
   });
 
-  it('supports hideWeights privacy toggle when publishing a finished workout and renders weights-hidden badge', async () => {
+  it('collapses forms by default, supports hideWeights workout share, and requires confirmation before deleting own post', async () => {
     const onPublishWorkout = vi.fn();
     const onOpenReport = vi.fn();
+    const onDeletePost = vi.fn();
 
     await mount(
       <SocialFeedView
@@ -250,6 +252,7 @@ describe('SocialFeedView UI', () => {
         onChangeScope={vi.fn()}
         onToggleLike={vi.fn()}
         onPublishWorkout={onPublishWorkout}
+        onDeletePost={onDeletePost}
         onOpenReport={onOpenReport}
       />,
     );
@@ -258,7 +261,11 @@ describe('SocialFeedView UI', () => {
     expect(allText()).toContain('Weights hidden');
     expect(allText()).toContain('50 min');
 
-    // Toggle hideWeights checkbox ON, enter caption, and publish workout
+    // Share Workout form is collapsed by default so the feed stays visible
+    expect(findPressable('Hide weights and total volume')).toBeUndefined();
+
+    // Expand workout share form, toggle hideWeights ON, enter caption, and publish
+    await tap('Share a Workout');
     await tap('Hide weights and total volume');
     await typeInto('Caption (optional)', 'Great lower session');
     await tap('Share Workout');
@@ -268,6 +275,24 @@ describe('SocialFeedView UI', () => {
       visibility: 'FRIENDS',
       caption: 'Great lower session',
       hideWeights: true,
+    });
+    // Form collapses again after successful share
+    expect(findPressable('Hide weights and total volume')).toBeUndefined();
+
+    // Two-step confirmation before deleting own post
+    await tap('Delete');
+    expect(onDeletePost).not.toHaveBeenCalled();
+    expect(allText()).toContain(
+      tSocialFeed('en', 'socialFeed.card.deleteConfirmPrompt'),
+    );
+    await tap('Cancel');
+    expect(onDeletePost).not.toHaveBeenCalled();
+
+    await tap('Delete');
+    await tap('Confirm Delete');
+    expect(onDeletePost).toHaveBeenCalledWith({
+      postId: WORKOUT_POST_ID,
+      targetType: 'WORKOUT_POST',
     });
 
     // Tapping Report on friend's post triggers onOpenReport
@@ -394,6 +419,8 @@ describe('SocialProfileView, FollowRequestsView & ReportModal UI', () => {
     );
 
     expect(REPORT_MODAL_REASONS.length).toBeGreaterThanOrEqual(6);
+    // ReportModal renders inside a Sheet Modal (never off-screen at the bottom of the feed)
+    expect(nodes('Modal').length).toBe(1);
     expect(allText()).toContain('Spam or unwanted content');
     expect(allText()).toContain('Harassment or bullying');
     expect(allText()).toContain('Hate speech');

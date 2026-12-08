@@ -1,7 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
+import { Icon } from '../../components/Icon';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
+import {
+  nutrientLabelKey,
+  tNutrientAnalytics,
+} from '../../i18n/nutrientAnalytics';
 import { tNutrition, type NutritionCoreKey } from '../../i18n/nutritionCore';
 import { tUiPolish, uiPolishFr, type UiPolishKey } from '../../i18n/uiPolish';
 import { evaluateAllergenWarnings } from '../../services/personalization';
@@ -166,6 +171,17 @@ function formatAllergenTag(tag: string, locale: 'fr' | 'en'): string {
     : tag;
 }
 
+function formatMicroLabel(key: string, locale: 'fr' | 'en'): string {
+  const analyticsKey = nutrientLabelKey(key);
+  if (analyticsKey) {
+    return tNutrientAnalytics(locale, analyticsKey);
+  }
+  const cleaned = key.replace(/_/g, ' ').trim();
+  return cleaned.length > 0
+    ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1)
+    : key;
+}
+
 export function FoodDetails({
   food,
   diaryDate,
@@ -242,6 +258,7 @@ export function FoodDetails({
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const [reportOpen, setReportOpen] = useState(false);
+  const [microsExpanded, setMicrosExpanded] = useState(false);
   const [reportReason, setReportReason] =
     useState<FoodReportReason>('INCORRECT_CALORIES');
   const [reportComment, setReportComment] = useState('');
@@ -377,6 +394,18 @@ export function FoodDetails({
     ]);
     return Object.keys(food.nutrients).filter((key) => !known.has(key));
   }, [food.nutrients]);
+
+  const totalMicroCount = MICRO_DISPLAY_KEYS.length + extraMicroKeys.length;
+  const knownMicroCount = useMemo(() => {
+    let count = 0;
+    for (const micro of MICRO_DISPLAY_KEYS) {
+      if (scaledNutrients[micro.key] !== undefined) count += 1;
+    }
+    for (const key of extraMicroKeys) {
+      if (scaledNutrients[key] !== undefined) count += 1;
+    }
+    return count;
+  }, [extraMicroKeys, scaledNutrients]);
 
   const allergenEvaluation = useMemo(
     () => evaluateAllergenWarnings(food.allergens, userAllergens, locale),
@@ -591,49 +620,6 @@ export function FoodDetails({
         })}
       </View>
 
-      <View
-        style={[
-          styles.panel,
-          { backgroundColor: c.raised, borderColor: c.border },
-        ]}
-      >
-        <Label>{t('nutrition.details.micros')}</Label>
-        {MICRO_DISPLAY_KEYS.map((micro) => {
-          const scaled = scaledNutrients[micro.key];
-          const display =
-            scaled !== undefined
-              ? `${formatNumber(scaled.value)} ${scaled.unit}`
-              : `${t('nutrition.dash')} (${t('nutrition.unknownValue')})`;
-          return (
-            <View key={micro.key} style={styles.nutrientRow}>
-              <Text style={[styles.nutrientLabel, { color: c.muted }]}>
-                {t(micro.labelKey)}
-              </Text>
-              <Text style={[styles.nutrientValue, { color: c.text }]}>
-                {display}
-              </Text>
-            </View>
-          );
-        })}
-        {extraMicroKeys.map((key) => {
-          const scaled = scaledNutrients[key];
-          const display =
-            scaled !== undefined
-              ? `${formatNumber(scaled.value)} ${scaled.unit}`
-              : `${t('nutrition.dash')} (${t('nutrition.unknownValue')})`;
-          return (
-            <View key={key} style={styles.nutrientRow}>
-              <Text style={[styles.nutrientLabel, { color: c.muted }]}>
-                {key}
-              </Text>
-              <Text style={[styles.nutrientValue, { color: c.text }]}>
-                {display}
-              </Text>
-            </View>
-          );
-        })}
-      </View>
-
       <View style={styles.section}>
         <Label muted>{t('nutrition.mealSlot')}</Label>
         <Row>
@@ -652,45 +638,6 @@ export function FoodDetails({
           })}
         </Row>
       </View>
-
-      <View style={styles.section}>
-        <Button
-          title={t('nutrition.details.multiDayToggle')}
-          selected={multiDayEnabled}
-          secondary={!multiDayEnabled}
-          disabled={logging}
-          onPress={() => setMultiDayEnabled((prev) => !prev)}
-        />
-        {multiDayEnabled && (
-          <>
-            <Label muted>{t('nutrition.details.multiDayHelp')}</Label>
-            <Row>
-              {multiDayOptions.map((targetDate) => {
-                const selected = selectedDates.includes(targetDate);
-                return (
-                  <Button
-                    key={targetDate}
-                    title={targetDate}
-                    selected={selected}
-                    secondary={!selected}
-                    disabled={logging}
-                    onPress={() => toggleDate(targetDate)}
-                  />
-                );
-              })}
-            </Row>
-          </>
-        )}
-      </View>
-
-      <Field
-        label={t('nutrition.details.note')}
-        value={note}
-        editable={!logging}
-        onChangeText={setNote}
-        multiline
-        maxLength={2000}
-      />
 
       {validationError && (
         <View
@@ -734,6 +681,123 @@ export function FoodDetails({
         onPress={() => {
           void handleLog();
         }}
+      />
+
+      <View
+        style={[
+          styles.panel,
+          { backgroundColor: c.raised, borderColor: c.border },
+        ]}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            microsExpanded
+              ? t('nutrition.details.microsToggleHide')
+              : t('nutrition.details.microsToggleShow', {
+                  count: totalMicroCount,
+                })
+          }
+          accessibilityState={{ expanded: microsExpanded }}
+          onPress={() => setMicrosExpanded((prev) => !prev)}
+          style={styles.accordionHeader}
+        >
+          <View style={styles.headerText}>
+            <Label>{t('nutrition.details.micros')}</Label>
+            <Label muted>
+              {`${knownMicroCount}/${totalMicroCount} · ${
+                microsExpanded
+                  ? t('nutrition.details.microsToggleHide')
+                  : t('nutrition.details.microsToggleShow', {
+                      count: totalMicroCount,
+                    })
+              }`}
+            </Label>
+          </View>
+          <Icon
+            name={microsExpanded ? 'x' : 'chevron-right'}
+            size={18}
+            color={c.muted}
+          />
+        </Pressable>
+
+        {microsExpanded && (
+          <>
+            {MICRO_DISPLAY_KEYS.map((micro) => {
+              const scaled = scaledNutrients[micro.key];
+              const display =
+                scaled !== undefined
+                  ? `${formatNumber(scaled.value)} ${scaled.unit}`
+                  : `${t('nutrition.dash')} (${t('nutrition.unknownValue')})`;
+              return (
+                <View key={micro.key} style={styles.nutrientRow}>
+                  <Text style={[styles.nutrientLabel, { color: c.muted }]}>
+                    {t(micro.labelKey)}
+                  </Text>
+                  <Text style={[styles.nutrientValue, { color: c.text }]}>
+                    {display}
+                  </Text>
+                </View>
+              );
+            })}
+            {extraMicroKeys.map((key) => {
+              const scaled = scaledNutrients[key];
+              const display =
+                scaled !== undefined
+                  ? `${formatNumber(scaled.value)} ${scaled.unit}`
+                  : `${t('nutrition.dash')} (${t('nutrition.unknownValue')})`;
+              return (
+                <View key={key} style={styles.nutrientRow}>
+                  <Text style={[styles.nutrientLabel, { color: c.muted }]}>
+                    {formatMicroLabel(key, locale)}
+                  </Text>
+                  <Text style={[styles.nutrientValue, { color: c.text }]}>
+                    {display}
+                  </Text>
+                </View>
+              );
+            })}
+          </>
+        )}
+      </View>
+
+      <View style={styles.section}>
+        <Button
+          title={t('nutrition.details.multiDayToggle')}
+          selected={multiDayEnabled}
+          secondary={!multiDayEnabled}
+          disabled={logging}
+          onPress={() => setMultiDayEnabled((prev) => !prev)}
+        />
+        {multiDayEnabled && (
+          <>
+            <Label muted>{t('nutrition.details.multiDayHelp')}</Label>
+            <Row>
+              {multiDayOptions.map((targetDate) => {
+                const selected = selectedDates.includes(targetDate);
+                return (
+                  <Button
+                    key={targetDate}
+                    title={targetDate}
+                    selected={selected}
+                    secondary={!selected}
+                    disabled={logging}
+                    onPress={() => toggleDate(targetDate)}
+                  />
+                );
+              })}
+            </Row>
+          </>
+        )}
+      </View>
+
+      <Field
+        label={t('nutrition.details.note')}
+        value={note}
+        editable={!logging}
+        onChangeText={setNote}
+        multiline
+        maxLength={2000}
       />
 
       {onReportError && (
@@ -825,6 +889,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     padding: spacing.md,
     gap: spacing.xs,
+  },
+  accordionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    minHeight: 40,
   },
   nutrientRow: {
     flexDirection: 'row',

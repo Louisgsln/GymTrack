@@ -11,7 +11,9 @@ import {
 import { SavedMealsView } from '../src/features/nutrition/SavedMealsView';
 import { RecipeEditor } from '../src/features/nutrition/RecipeEditor';
 import { BulkIngredientImport } from '../src/features/nutrition/BulkIngredientImport';
+import { nutritionCoreEn } from '../src/i18n/nutritionCore';
 import type { SavedMealWithItems } from '../src/services/savedMeals';
+import type { CanonicalFoodItem, MealSlot } from '../src/types/nutrition';
 
 vi.mock('react-native', () => ({
   Text: 'Text',
@@ -203,6 +205,52 @@ describe('SavedMealsView UI', () => {
     await tap('Confirm delete');
     expect(onDeleteSavedMeal).toHaveBeenCalledWith(SAMPLE_SAVED_MEAL.meal.id);
   });
+
+  it('lets users pick target meal slot when logging a saved meal and shows slot confirmation', async () => {
+    const slots: MealSlot[] = [
+      {
+        id: '00000000-0000-4000-8000-000000000101',
+        ownerId: OWNER_ID,
+        revision: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        key: 'BREAKFAST',
+        label: 'Breakfast',
+        position: 0,
+        isDefault: true,
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000102',
+        ownerId: OWNER_ID,
+        revision: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        key: 'DINNER',
+        label: 'Dinner',
+        position: 1,
+        isDefault: true,
+      },
+    ];
+    const onLogSavedMeal = vi.fn();
+
+    await mount(
+      <SavedMealsView
+        savedMeals={[SAMPLE_SAVED_MEAL]}
+        mealSlots={slots}
+        locale="en"
+        onLogSavedMeal={onLogSavedMeal}
+      />,
+    );
+
+    await tap('Dinner (Bowl Poulet)');
+    await tap('Log meal — Bowl Poulet');
+    expect(onLogSavedMeal).toHaveBeenCalledWith(
+      SAMPLE_SAVED_MEAL.meal.id,
+      1,
+      slots[1]!.id,
+    );
+    expect(allText()).toContain('Bowl Poulet logged to Dinner.');
+  });
 });
 
 describe('RecipeEditor UI', () => {
@@ -256,6 +304,66 @@ describe('RecipeEditor UI', () => {
     await typeText('Servings to log', '0.5');
     await tap('Log to diary');
     expect(onLogServing).toHaveBeenCalledWith(0.5);
+  });
+
+  it('supports quick catalog food search to add scaled ingredients without manual macro entry', async () => {
+    const chickenFood: CanonicalFoodItem = {
+      id: 'food-chicken',
+      provider: 'INTERNAL',
+      name: 'Chicken Breast',
+      baseQuantity: 100,
+      baseUnit: 'g',
+      nutrients: {
+        energy_kcal: { value: 165, unit: 'kcal' },
+        protein: { value: 31, unit: 'g' },
+        carbohydrates: { value: 0, unit: 'g' },
+        fat: { value: 3.6, unit: 'g' },
+      },
+      servings: [
+        {
+          id: 'srv-100g',
+          label: '100 g',
+          unit: 'g',
+          amount: 100,
+          gramWeight: 100,
+          isDefault: true,
+        },
+      ],
+      qualityScore: 95,
+      qualityLabel: 'VERIFIED',
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    const onSave = vi.fn();
+
+    await mount(
+      <RecipeEditor locale="en" catalogFoods={[chickenFood]} onSave={onSave} />,
+    );
+
+    await typeText('Recipe name', 'Quick Chicken Bowl');
+    await typeText(
+      nutritionCoreEn['nutrition.recipeEditor.catalogQuantity'],
+      '200',
+    );
+    await typeText(
+      nutritionCoreEn['nutrition.recipeEditor.catalogSearchLabel'],
+      'chicken',
+    );
+    await tap(
+      `${nutritionCoreEn['nutrition.savedMealEditor.addFoodAction']} · Chicken Breast`,
+    );
+
+    // 200g chicken = 330 kcal total, 165 kcal per serving (2 servings default)
+    expect(allText()).toContain('330 kcal');
+    expect(allText()).toContain('P 62g');
+
+    await tap('Save recipe');
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0]?.[0].ingredients[0]).toMatchObject({
+      foodName: 'Chicken Breast',
+      servingDescription: '200 g',
+      gramWeight: 200,
+    });
   });
 });
 

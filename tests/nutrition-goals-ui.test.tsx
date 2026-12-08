@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GoalSettings } from '../src/features/nutrition/GoalSettings';
 import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
+import { nutritionCoreEn } from '../src/i18n/nutritionCore';
 import {
   nutritionGoalsEn,
   nutritionGoalsFr,
@@ -262,6 +263,39 @@ describe('GoalSettings UI', () => {
 
     expect(allText()).toContain(
       nutritionGoalsEn['nutritionGoals.errorGeneric'],
+    );
+  });
+
+  it('scales GRAMS macros from current gram inputs (not stale percentages) on Mifflin-St Jeor Apply and shows save confirmation', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+
+    await mount(<GoalSettings locale="en" onSave={onSave} />);
+
+    // User edits GRAMS directly: 50% P (250g = 1000kcal), 25% C (125g = 500kcal), 25% F (55.56g = 500kcal)
+    await typeText(nutritionGoalsEn['nutritionGoals.proteinG'], '250');
+    await typeText(nutritionGoalsEn['nutritionGoals.carbsG'], '125');
+    await typeText(nutritionGoalsEn['nutritionGoals.fatG'], '55.56');
+
+    // Open calculator and set custom TDEE override = 2400 -> Apply recommended
+    await tap(nutritionGoalsEn['nutritionGoals.calculatorToggleShow']);
+    await typeText(
+      nutritionGoalsEn['nutritionGoals.customTdeeOverride'],
+      '2400',
+    );
+    await tap(nutritionGoalsEn['nutritionGoals.applyRecommended']);
+
+    // Expected 50% P of 2400 kcal = 1200 kcal / 4 = 300g protein (NOT stale 30% = 180g)
+    expect(
+      Number(
+        findField(nutritionGoalsEn['nutritionGoals.proteinG'])?.props.value,
+      ),
+    ).toBeCloseTo(300, 0);
+
+    // Saving shows visible confirmation message
+    await tap(nutritionGoalsEn['nutritionGoals.save']);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(allText()).toContain(
+      nutritionCoreEn['nutrition.goals.savedSuccess'],
     );
   });
 });

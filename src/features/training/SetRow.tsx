@@ -1,13 +1,17 @@
 import { IconButton } from '../../components/Icon';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useTheme } from '../../theme/useTheme';
-import { type ReactNode, useState } from 'react';
+import { memo, type ReactNode, useRef, useState } from 'react';
+import { AppText } from '../../components/AppText';
 import { Button, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import type { MessageKey } from '../../i18n/messages';
-import type { WorkoutSet, Exercise } from '../../types/entities';
+import type { WorkoutSet, Exercise, SetTargets } from '../../types/entities';
 import type { TrainingService } from '../../services/training';
-import { SetTargetFields } from './SetTargetFields';
+import type { ActionQueryKeys } from '../../hooks/useAction';
+import { SetTargetFields, type SetTargetFieldsHandle } from './SetTargetFields';
+import { PreviousSet } from './PerformanceView';
+import type { PreviousPerformance } from './performance';
 import { WarmupCalculator } from '../calculators/WarmupCalculator';
 
 const SET_FIELD_KEYS = [
@@ -18,7 +22,51 @@ const SET_FIELD_KEYS = [
   'durationSeconds',
   'distanceMeters',
   'type',
+  'copy-previous',
+  'flush',
 ] as const;
+
+const TRAINING_QUERY_KEYS: ActionQueryKeys = [['training']];
+
+const SET_TYPE_BADGE: Partial<Record<WorkoutSet['type'], string>> = {
+  WARMUP: 'W',
+  DROP_SET: 'D',
+  FAILURE: 'F',
+  AMRAP: 'A',
+  BACKOFF: 'B',
+  MYO_REP: 'M',
+  CUSTOM: 'C',
+};
+
+export function previousCopyPatch(
+  previous: PreviousPerformance,
+  trackingType: Exercise['trackingType'],
+): Partial<SetTargets> {
+  const patch: Partial<SetTargets> = {};
+  if (
+    ['WEIGHT_REPS', 'ASSISTED_BODYWEIGHT', 'WEIGHT_DURATION'].includes(
+      trackingType,
+    )
+  ) {
+    patch.weightKg = previous.set.weightKg;
+  }
+  if (
+    ['WEIGHT_REPS', 'BODYWEIGHT_REPS', 'ASSISTED_BODYWEIGHT'].includes(
+      trackingType,
+    )
+  ) {
+    patch.reps = previous.set.reps;
+  }
+  if (
+    ['WEIGHT_DURATION', 'DURATION', 'DISTANCE_DURATION'].includes(trackingType)
+  ) {
+    patch.durationSeconds = previous.set.durationSeconds;
+  }
+  if (['DISTANCE', 'DISTANCE_DURATION'].includes(trackingType)) {
+    patch.distanceMeters = previous.set.distanceMeters;
+  }
+  return patch;
+}
 
 export function setCompletionError(
   set: WorkoutSet,
@@ -49,8 +97,9 @@ export function setCompletionError(
   return null;
 }
 
-export function SetRow({
+export const SetRow = memo(function SetRow({
   set,
+  previous,
   options,
   index,
   training,
@@ -61,12 +110,17 @@ export function SetRow({
   trackingType,
 }: {
   set: WorkoutSet;
+  previous?: PreviousPerformance;
   options?: ReactNode;
   index: number;
   training: TrainingService;
   pending: boolean;
   trackingType: Exercise['trackingType'];
-  run(action: () => Promise<unknown>, key?: string): Promise<boolean>;
+  run(
+    action: () => Promise<unknown>,
+    key?: string,
+    queryKeys?: ActionQueryKeys,
+  ): Promise<boolean>;
   clearError?(key?: string): void;
   onValidity(id: string, valid: boolean): void;
 }) {
@@ -76,56 +130,137 @@ export function SetRow({
   const [valid, setValid] = useState(true);
   const [completionHint, setCompletionHint] = useState<MessageKey | null>(null);
   const [warmupOpen, setWarmupOpen] = useState(false);
+  const targetHandle = useRef<SetTargetFieldsHandle | null>(null);
   const invalidReason = setCompletionError(set, trackingType);
   const visibleCompletionHint = invalidReason ? completionHint : null;
   const purgeSetErrors = () => {
     clearError?.(`complete-${set.id}`);
     for (const field of SET_FIELD_KEYS) clearError?.(`${set.id}-${field}`);
   };
+  const badge = SET_TYPE_BADGE[set.type] ?? String(index + 1);
   return (
-    <>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          borderTopWidth: 1,
-          borderTopColor: c.border,
-        }}
-      >
-        <Label muted>{`${t('set')} ${index + 1}`}</Label>
-        <IconButton
-          name="ellipsis"
-          label={`${t('setOptions')} · ${index + 1}`}
-          onPress={() => setExpanded((v) => !v)}
-        />
-      </View>
+    <View
+      style={{
+        gap: 6,
+        paddingVertical: 6,
+        paddingHorizontal: 2,
+        borderTopWidth: 1,
+        borderTopColor: c.border,
+        borderRadius: 10,
+        backgroundColor: set.completedAt ? c.soft : 'transparent',
+      }}
+    >
+      {previous ? (
+        <Pressable
+          testID={`previous-set-copy-${set.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={`${t('copyPreviousSet')} · ${index + 1}`}
+          accessibilityState={{ disabled: pending }}
+          disabled={pending}
+          onPress={() => {
+            targetHandle.current?.resetDrafts();
+            setCompletionHint(null);
+            clearError?.(`complete-${set.id}`);
+            const patch = previousCopyPatch(previous, trackingType);
+            void run(
+              () => training.updateSet(set.id, patch),
+              `${set.id}-copy-previous`,
+              TRAINING_QUERY_KEYS,
+            );
+          }}
+          style={({ pressed }) => ({
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+            borderRadius: 8,
+            backgroundColor: pressed ? c.raised : c.soft,
+            alignSelf: 'flex-start',
+            opacity: pending ? 0.5 : 1,
+          })}
+        >
+          <PreviousSet previous={previous} trackingType={trackingType} />
+        </Pressable>
+      ) : (
+        <PreviousSet previous={undefined} trackingType={trackingType} />
+      )}
       <SetTargetFields
+        compact
+        handleRef={targetHandle}
         showOptions={expanded}
-        inlineControl={
-          <View
-            style={{
-              backgroundColor: set.completedAt ? c.soft : c.raised,
-              borderRadius: 8,
-            }}
+        leadingControl={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${t('setOptions')} · ${index + 1}`}
+            accessibilityState={{ disabled: false, expanded }}
+            disabled={false}
+            onPress={() => setExpanded((v) => !v)}
+            style={({ pressed }) => ({
+              minWidth: 44,
+              minHeight: 44,
+              borderRadius: 10,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor:
+                expanded || pressed
+                  ? c.soft
+                  : set.completedAt
+                    ? c.surface
+                    : c.raised,
+              borderWidth: 1,
+              borderColor: expanded ? c.accent : c.border,
+            })}
           >
-            <IconButton
-              name="check"
-              label={`${set.completedAt ? '✓ ' : ''}${t(set.completedAt ? 'uncomplete' : 'complete')}`}
-              disabled={pending || !valid}
-              onPress={() => {
-                if (!set.completedAt && invalidReason) {
-                  setCompletionHint(invalidReason);
-                  return;
-                }
-                setCompletionHint(null);
-                void run(
-                  () => training.completeSet(set.id, !set.completedAt),
-                  `complete-${set.id}`,
-                );
+            <AppText
+              style={{
+                fontSize: 14,
+                fontWeight: '700',
+                color: expanded ? c.accent : c.text,
               }}
-            />
-          </View>
+            >
+              {badge}
+            </AppText>
+          </Pressable>
+        }
+        inlineControl={
+          <IconButton
+            name="check"
+            label={`${set.completedAt ? '✓ ' : ''}${t(set.completedAt ? 'uncomplete' : 'complete')}`}
+            color={set.completedAt ? c.accentText : c.text}
+            backgroundColor={set.completedAt ? c.success : c.raised}
+            borderColor={set.completedAt ? c.success : c.border}
+            selected={Boolean(set.completedAt)}
+            disabled={pending || !valid}
+            onPress={() => {
+              const pendingPatch = targetHandle.current?.takePending() ?? null;
+              const effectiveSet = pendingPatch
+                ? { ...set, ...pendingPatch }
+                : set;
+              const effectiveInvalid = setCompletionError(
+                effectiveSet,
+                trackingType,
+              );
+              if (!set.completedAt && effectiveInvalid) {
+                if (pendingPatch) {
+                  void run(
+                    () => training.updateSet(set.id, pendingPatch),
+                    `${set.id}-flush`,
+                    TRAINING_QUERY_KEYS,
+                  );
+                }
+                setCompletionHint(effectiveInvalid);
+                return;
+              }
+              setCompletionHint(null);
+              void run(
+                async () => {
+                  if (pendingPatch)
+                    await training.updateSet(set.id, pendingPatch);
+                  await training.completeSet(set.id, !set.completedAt);
+                },
+                `complete-${set.id}`,
+                TRAINING_QUERY_KEYS,
+              );
+            }}
+          />
         }
         targets={set}
         trackingType={trackingType}
@@ -134,12 +269,17 @@ export function SetRow({
           setValid(value);
           onValidity(set.id, value);
         }}
+        onEdit={() => {
+          setCompletionHint(null);
+          clearError?.(`complete-${set.id}`);
+        }}
         onChange={(patch, field) => {
           setCompletionHint(null);
           clearError?.(`complete-${set.id}`);
           void run(
             () => training.updateSet(set.id, patch),
             `${set.id}-${field}`,
+            TRAINING_QUERY_KEYS,
           );
         }}
       />
@@ -153,7 +293,11 @@ export function SetRow({
               secondary
               disabled={pending}
               onPress={() => {
-                void run(() => training.duplicateSet(set.id));
+                void run(
+                  () => training.duplicateSet(set.id),
+                  undefined,
+                  TRAINING_QUERY_KEYS,
+                );
               }}
             />
             <Button
@@ -161,13 +305,18 @@ export function SetRow({
               secondary
               disabled={pending}
               onPress={() => {
+                targetHandle.current?.resetDrafts();
                 setCompletionHint(null);
                 purgeSetErrors();
-                void run(async () => {
-                  await training.deleteSet(set.id);
-                  onValidity(set.id, true);
-                  purgeSetErrors();
-                });
+                void run(
+                  async () => {
+                    await training.deleteSet(set.id);
+                    onValidity(set.id, true);
+                    purgeSetErrors();
+                  },
+                  undefined,
+                  TRAINING_QUERY_KEYS,
+                );
               }}
             />
           </Row>
@@ -191,6 +340,6 @@ export function SetRow({
           onClose={() => setWarmupOpen(false)}
         />
       )}
-    </>
+    </View>
   );
-}
+});

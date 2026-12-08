@@ -12,6 +12,9 @@ export const todayFr = {
     'Mode hors ligne · données enregistrées sur cet appareil',
   'today.quickAddButton': 'Actions rapides',
   'today.quickAddPlus': '+',
+  'today.header.options': 'Options de l’accueil',
+  'today.header.notifications': 'Notifications',
+  'today.header.notificationsUnread': 'Notifications ({count} non lues)',
 
   // Training card (§12)
   'today.training.title': 'Entraînement',
@@ -130,6 +133,9 @@ export const todayEn: Record<TodayMessageKey, string> = {
   'today.offlineBanner': 'Offline mode · data saved on this device',
   'today.quickAddButton': 'Quick actions',
   'today.quickAddPlus': '+',
+  'today.header.options': 'Home options',
+  'today.header.notifications': 'Notifications',
+  'today.header.notificationsUnread': 'Notifications ({count} unread)',
 
   // Training card (§12)
   'today.training.title': 'Training',

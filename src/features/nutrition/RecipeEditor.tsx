@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tMealsRecipes, type MealsRecipesKey } from '../../i18n/mealsRecipes';
+import { tNutrition } from '../../i18n/nutritionCore';
 import type {
   CreateRecipeInput,
   RecipeIngredientDraft,
@@ -12,14 +13,29 @@ import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
-import type { Nutrients, NutrientValues } from '../../types/nutrition';
+import type {
+  CanonicalFoodItem,
+  MealSlot,
+  Nutrients,
+  NutrientValues,
+} from '../../types/nutrition';
+import { scaleNutrients } from './nutrients';
 import { computeRecipeNutrition } from './recipes';
 
 export interface RecipeEditorProps {
   initialRecipe?: RecipeWithDetails;
+  mealSlots?: readonly MealSlot[];
+  defaultMealSlotId?: string | null;
+  catalogFoods?: readonly CanonicalFoodItem[];
+  onSearchCatalogFoods?: (
+    query: string,
+  ) => Promise<CanonicalFoodItem[]> | CanonicalFoodItem[];
   locale?: 'fr' | 'en';
   onSave?: (input: CreateRecipeInput) => Promise<void> | void;
-  onLogServing?: (servings: number) => Promise<void> | void;
+  onLogServing?: (
+    servings: number,
+    mealSlotId?: string | null,
+  ) => Promise<void> | void;
   onCancel?: () => void;
 }
 
@@ -68,6 +84,10 @@ function toInitialDrafts(initial?: RecipeWithDetails): RecipeIngredientDraft[] {
 
 export function RecipeEditor({
   initialRecipe,
+  mealSlots,
+  defaultMealSlotId,
+  catalogFoods,
+  onSearchCatalogFoods,
   locale = 'fr',
   onSave,
   onLogServing,
@@ -76,6 +96,32 @@ export function RecipeEditor({
   const c = useTheme();
   const t = (key: MealsRecipesKey, params?: Record<string, string | number>) =>
     tMealsRecipes(locale, key, params);
+
+  const activeSlots = useMemo(
+    () =>
+      (mealSlots ?? [])
+        .filter((slot) => !slot.archived && !slot.deletedAt)
+        .sort((a, b) => a.position - b.position),
+    [mealSlots],
+  );
+  const [selectedLogSlotId, setSelectedLogSlotId] = useState<string | null>(
+    () => {
+      if (
+        defaultMealSlotId &&
+        activeSlots.some((slot) => slot.id === defaultMealSlotId)
+      ) {
+        return defaultMealSlotId;
+      }
+      return activeSlots[0]?.id ?? null;
+    },
+  );
+
+  // Quick catalog food search state (P1 #9)
+  const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogAmountText, setCatalogAmountText] = useState('100');
+  const [catalogMatches, setCatalogMatches] = useState<CanonicalFoodItem[]>([]);
+  const [catalogSearched, setCatalogSearched] = useState(false);
+  const catalogSearchSeqRef = useRef(0);
 
   const [name, setName] = useState(initialRecipe?.recipe.name ?? '');
   const [description, setDescription] = useState(
@@ -139,6 +185,69 @@ export function RecipeEditor({
       return null;
     }
   }, [ingredients, parsedServings, parsedYield, totalYieldGramsText]);
+
+  const handleCatalogQueryChange = (next: string) => {
+    setCatalogQuery(next);
+    const trimmed = next.trim();
+    if (!trimmed) {
+      setCatalogMatches([]);
+      setCatalogSearched(false);
+      return;
+    }
+    if (onSearchCatalogFoods) {
+      const seq = ++catalogSearchSeqRef.current;
+      void Promise.resolve(onSearchCatalogFoods(trimmed)).then((items) => {
+        if (catalogSearchSeqRef.current !== seq) return;
+        setCatalogMatches(items.slice(0, 6));
+        setCatalogSearched(true);
+      });
+    } else if (catalogFoods) {
+      const lower = trimmed.toLowerCase();
+      const filtered = catalogFoods
+        .filter(
+          (item) =>
+            item.name.toLowerCase().includes(lower) ||
+            (item.brand?.toLowerCase().includes(lower) ?? false),
+        )
+        .slice(0, 6);
+      setCatalogMatches(filtered);
+      setCatalogSearched(true);
+    }
+  };
+
+  const handleAddCatalogFood = (food: CanonicalFoodItem) => {
+    setErrorMessage(null);
+    const parsedAmount = parsePositiveDecimal(catalogAmountText);
+    const defaultServing =
+      food.servings.find((s) => s.isDefault) ?? food.servings[0];
+    const fallbackAmount =
+      defaultServing?.gramWeight ??
+      defaultServing?.mlVolume ??
+      food.baseQuantity;
+    const amount = parsedAmount ?? (fallbackAmount > 0 ? fallbackAmount : 100);
+    const baseQty = food.baseQuantity > 0 ? food.baseQuantity : 100;
+    const factor = amount / baseQty;
+    const scaled = scaleNutrients(food.nutrients, factor);
+    const unitLabel = food.baseUnit === 'ml' ? 'ml' : 'g';
+
+    const nextDraft: RecipeIngredientDraft = {
+      position: ingredients.length,
+      foodProvider: food.provider,
+      foodExternalId: food.externalId ?? food.id,
+      ...(food.barcode ? { foodBarcode: food.barcode } : {}),
+      foodName: food.name,
+      ...(food.brand ? { foodBrand: food.brand } : {}),
+      servingDescription: `${amount} ${unitLabel}`,
+      servings: 1,
+      gramWeight: amount,
+      nutrients: scaled,
+    };
+
+    setIngredients((prev) => [...prev, nextDraft]);
+    setCatalogQuery('');
+    setCatalogMatches([]);
+    setCatalogSearched(false);
+  };
 
   const handleAddIngredient = () => {
     setErrorMessage(null);
@@ -271,7 +380,16 @@ export function RecipeEditor({
     lockRef.current = true;
     setLogging(true);
     try {
-      await onLogServing(servings);
+      if (activeSlots.length > 0) {
+        const targetSlotId =
+          selectedLogSlotId &&
+          activeSlots.some((slot) => slot.id === selectedLogSlotId)
+            ? selectedLogSlotId
+            : (activeSlots[0]?.id ?? null);
+        await onLogServing(servings, targetSlotId);
+      } else {
+        await onLogServing(servings);
+      }
     } catch {
       setErrorMessage(t('mealsRecipes.errorGeneric'));
     } finally {
@@ -391,6 +509,74 @@ export function RecipeEditor({
           ))
         )}
 
+        {(onSearchCatalogFoods ||
+          (catalogFoods && catalogFoods.length > 0)) && (
+          <View
+            style={[
+              styles.catalogBox,
+              { backgroundColor: c.raised, borderColor: c.border },
+            ]}
+          >
+            <Label muted>
+              {tNutrition(locale, 'nutrition.recipeEditor.catalogSearchLabel')}
+            </Label>
+            <Row>
+              <Field
+                label={tNutrition(
+                  locale,
+                  'nutrition.recipeEditor.catalogSearchLabel',
+                )}
+                placeholder={tNutrition(
+                  locale,
+                  'nutrition.recipeEditor.catalogSearchPlaceholder',
+                )}
+                value={catalogQuery}
+                onChangeText={handleCatalogQueryChange}
+              />
+              <Field
+                label={tNutrition(
+                  locale,
+                  'nutrition.recipeEditor.catalogQuantity',
+                )}
+                value={catalogAmountText}
+                onChangeText={setCatalogAmountText}
+                keyboardType="decimal-pad"
+              />
+            </Row>
+            {catalogMatches.map((food) => {
+              const kcal = food.nutrients.energy_kcal?.value;
+              return (
+                <View
+                  key={food.id}
+                  style={[
+                    styles.ingredientRow,
+                    { backgroundColor: c.background, borderColor: c.border },
+                  ]}
+                >
+                  <View style={styles.ingredientInfo}>
+                    <Label>{food.name}</Label>
+                    <Label muted>
+                      {`${formatMetric(kcal, dash)} ${t('mealsRecipes.kcal')} / ${food.baseQuantity} ${food.baseUnit}`}
+                    </Label>
+                  </View>
+                  <Button
+                    title={`${tNutrition(locale, 'nutrition.savedMealEditor.addFoodAction')} · ${food.name}`}
+                    secondary
+                    onPress={() => handleAddCatalogFood(food)}
+                  />
+                </View>
+              );
+            })}
+            {catalogSearched &&
+            catalogQuery.trim().length > 0 &&
+            catalogMatches.length === 0 ? (
+              <Label muted>
+                {tNutrition(locale, 'nutrition.recipeEditor.catalogNoResults')}
+              </Label>
+            ) : null}
+          </View>
+        )}
+
         <Field
           label={t('mealsRecipes.recipeEditor.ingredientName')}
           value={ingName}
@@ -491,6 +677,27 @@ export function RecipeEditor({
       {onLogServing ? (
         <Card>
           <Label large>{t('mealsRecipes.recipeEditor.logSection')}</Label>
+          {activeSlots.length > 0 ? (
+            <View style={styles.previewGroup}>
+              <Label muted>{tNutrition(locale, 'nutrition.mealSlot')}</Label>
+              <Row>
+                {activeSlots.map((slot) => {
+                  const selected =
+                    (selectedLogSlotId ?? activeSlots[0]?.id) === slot.id;
+                  return (
+                    <Button
+                      key={slot.id}
+                      title={slot.label}
+                      selected={selected}
+                      secondary={!selected}
+                      disabled={saving || logging}
+                      onPress={() => setSelectedLogSlotId(slot.id)}
+                    />
+                  );
+                })}
+              </Row>
+            </View>
+          ) : null}
           <Row>
             <Field
               label={t('mealsRecipes.recipeEditor.logServings')}
@@ -543,5 +750,11 @@ const styles = StyleSheet.create({
   errorText: {
     fontSize: typography.body,
     fontWeight: '600',
+  },
+  catalogBox: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
+    gap: spacing.sm,
   },
 });

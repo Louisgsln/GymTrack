@@ -572,4 +572,18 @@ describe('BarcodeScannerModal UI & permissions', () => {
     expect(onBarcodeLookup).toHaveBeenCalledWith('3017620422003');
     expect(onSelectFood).toHaveBeenCalledWith(scannedFood);
   });
+
+  it('does not flash UNAVAILABLE_CAMERA_ADAPTER while dynamically loading expo-camera', async () => {
+    await mount(
+      <BarcodeScannerModal
+        visible
+        locale="fr"
+        onBarcodeScanned={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    // On initial synchronous render before dynamic expo-camera resolves, no "Caméra indisponible" flash
+    expect(allText()).not.toContain('Caméra indisponible');
+  });
 });

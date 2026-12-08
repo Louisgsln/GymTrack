@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
@@ -70,8 +70,40 @@ export function FastingCard({
   const [acknowledged, setAcknowledged] = useState<boolean>(
     plan?.nonMedicalAcknowledged ?? false,
   );
+  const [savedPlanState, setSavedPlanState] = useState<{
+    basePlan: FastingPlan | null;
+    enabled: boolean;
+  } | null>(null);
+  const [initialNowMs] = useState<number>(() => Date.now());
+  const [tick, setTick] = useState<{ key: string; offsetMs: number } | null>(
+    null,
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const isOptInSaved =
+    savedPlanState && savedPlanState.basePlan === plan
+      ? savedPlanState.enabled
+      : Boolean(plan?.enabled && plan?.nonMedicalAcknowledged);
+
+  const canStartFast = enabled && acknowledged && isOptInSaved;
+
+  const activeTickKey =
+    activeFast && activeFast.status === 'ACTIVE'
+      ? `${activeFast.id}:${nowIso ?? ''}`
+      : null;
+
+  useEffect(() => {
+    if (!activeTickKey) return;
+    const startedTickAt = Date.now();
+    const interval = setInterval(() => {
+      setTick({ key: activeTickKey, offsetMs: Date.now() - startedTickAt });
+    }, 15_000);
+    return () => clearInterval(interval);
+  }, [activeTickKey]);
+
+  const tickOffsetMs =
+    activeTickKey && tick?.key === activeTickKey ? tick.offsetMs : 0;
 
   const parseCustomHours = (): {
     fastingHours: number;
@@ -96,7 +128,16 @@ export function FastingCard({
     return { fastingHours, eatingHours };
   };
 
-  const effectiveNowIso = nowIso ?? new Date().toISOString();
+  const baseNowMs = useMemo(
+    () => (nowIso ? Date.parse(nowIso) : initialNowMs),
+    [initialNowMs, nowIso],
+  );
+  const effectiveNowIso = useMemo(() => {
+    const ms = Number.isFinite(baseNowMs)
+      ? baseNowMs + tickOffsetMs
+      : initialNowMs + tickOffsetMs;
+    return new Date(ms).toISOString();
+  }, [baseNowMs, initialNowMs, tickOffsetMs]);
 
   const activeProgress = useMemo(() => {
     if (!activeFast) return null;
@@ -156,13 +197,23 @@ export function FastingCard({
         enabled,
         nonMedicalAcknowledged: acknowledged,
       });
+      setSavedPlanState({
+        basePlan: plan,
+        enabled: enabled && acknowledged,
+      });
+    } catch {
+      setErrorMessage(
+        locale === 'fr'
+          ? 'Impossible d’enregistrer le protocole.'
+          : 'Unable to save protocol.',
+      );
     } finally {
       setBusy(false);
     }
   };
 
   const handleStart = async () => {
-    if (busy) return;
+    if (busy || !canStartFast) return;
     let targetHours: number;
     if (protocol === 'CUSTOM') {
       const parsed = parseCustomHours();
@@ -183,6 +234,12 @@ export function FastingCard({
         planId: plan?.id ?? null,
         targetHours,
       });
+    } catch {
+      setErrorMessage(
+        locale === 'fr'
+          ? 'Impossible de démarrer le jeûne.'
+          : 'Unable to start fast.',
+      );
     } finally {
       setBusy(false);
     }
@@ -193,6 +250,12 @@ export function FastingCard({
     setBusy(true);
     try {
       await onEndFast(activeFast.id);
+    } catch {
+      setErrorMessage(
+        locale === 'fr'
+          ? 'Impossible de terminer le jeûne.'
+          : 'Unable to complete fast.',
+      );
     } finally {
       setBusy(false);
     }
@@ -203,6 +266,12 @@ export function FastingCard({
     setBusy(true);
     try {
       await onCancelFast(activeFast.id);
+    } catch {
+      setErrorMessage(
+        locale === 'fr'
+          ? 'Impossible d’annuler le jeûne.'
+          : 'Unable to cancel fast.',
+      );
     } finally {
       setBusy(false);
     }
@@ -402,13 +471,22 @@ export function FastingCard({
               </Row>
             </View>
           ) : (
-            <Button
-              title={t('healthActivity.fasting.startButton')}
-              disabled={busy || !enabled}
-              onPress={() => {
-                void handleStart();
-              }}
-            />
+            <View style={styles.section}>
+              {!isOptInSaved ? (
+                <Label muted>
+                  {locale === 'fr'
+                    ? 'Enregistrez d’abord le protocole pour débloquer le démarrage.'
+                    : 'Save your protocol first to unlock starting a fast.'}
+                </Label>
+              ) : null}
+              <Button
+                title={t('healthActivity.fasting.startButton')}
+                disabled={busy || !canStartFast}
+                onPress={() => {
+                  void handleStart();
+                }}
+              />
+            </View>
           )}
         </View>
       ) : null}

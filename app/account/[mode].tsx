@@ -18,6 +18,7 @@ import { usePreferences } from '../../src/store/preferences';
 import { useTheme } from '../../src/theme/useTheme';
 import { fontFace } from '../../src/theme/typography';
 import {
+  hasUserCreatedLocalData,
   validateEmail,
   validatePasswordStrength,
 } from '../../src/services/auth';
@@ -151,7 +152,21 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
     setBusy(true);
     try {
       await enter();
-      router.replace('/');
+      let onboardingCompleted = false;
+      try {
+        const profile = await authSync.getUserProfile();
+        onboardingCompleted = Boolean(profile?.onboardingCompleted);
+      } catch {
+        onboardingCompleted = false;
+      }
+      if (!onboardingCompleted) {
+        router.replace({
+          pathname: '/preferences',
+          params: { section: 'training', firstRun: '1' },
+        });
+      } else {
+        router.replace('/');
+      }
     } catch {
       setError(l.unavailable);
     } finally {
@@ -192,12 +207,37 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
         await finishRecovery(code ?? '', password);
         setDone('changed');
       } else {
+        let hasGuestLocalData = false;
+        if (!authSync.auth.getState().session) {
+          try {
+            const candidates = await authSync.inspectLocalMigrationCandidates();
+            hasGuestLocalData = hasUserCreatedLocalData(candidates);
+          } catch {
+            hasGuestLocalData = false;
+          }
+        }
         if (mode === 'register')
           await authSync.auth.signUpWithEmail(email, password);
         else await authSync.auth.signInWithEmail(email, password);
         await enter();
         await reloadAccount();
-        router.replace('/');
+        if (hasGuestLocalData) {
+          router.replace({
+            pathname: '/preferences',
+            params: {
+              section: 'account',
+              promptMigration: '1',
+              ...(mode === 'register' ? { nextOnboarding: '1' } : {}),
+            },
+          });
+        } else if (mode === 'register') {
+          router.replace({
+            pathname: '/preferences',
+            params: { section: 'training', firstRun: '1' },
+          });
+        } else {
+          router.replace('/');
+        }
       }
       setPassword('');
     } catch (e) {

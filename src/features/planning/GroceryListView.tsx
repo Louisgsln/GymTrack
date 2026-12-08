@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
+import { Icon } from '../../components/Icon';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tGrocery, type GroceryMessageKey } from '../../i18n/grocery';
 import {
@@ -289,25 +290,6 @@ export function GroceryListView({
         ) : null}
       </Card>
 
-      {/* Honest Retailer Provider Status Notice (§124) */}
-      <Card>
-        <Label large>{t('grocery.provider.title')}</Label>
-        <Label muted>{providerStatusMessage}</Label>
-        {providerResult?.message ? (
-          <Text style={[styles.metaText, { color: c.muted }]}>
-            {providerResult.message}
-          </Text>
-        ) : null}
-        <Row>
-          <Button
-            title={t('grocery.provider.exportButton')}
-            secondary={!isProviderConfigured}
-            disabled={busy}
-            onPress={handleExportToProvider}
-          />
-        </Row>
-      </Card>
-
       {/* Categorized Grocery Sections (up to 9 categories, §122) */}
       {grouped.length === 0 ? (
         <Card>
@@ -335,68 +317,120 @@ export function GroceryListView({
                     { backgroundColor: c.background, borderColor: c.border },
                   ]}
                 >
-                  <View style={styles.itemInfo}>
-                    <Text
+                  <Pressable
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={t(
+                      item.checked
+                        ? 'grocery.list.uncheckItem'
+                        : 'grocery.list.checkItem',
+                      { name: item.name },
+                    )}
+                    accessibilityState={{
+                      checked: item.checked,
+                      disabled: busy || !onToggleChecked,
+                    }}
+                    disabled={busy || !onToggleChecked}
+                    onPress={() => handleToggleChecked(item)}
+                    style={styles.itemPressableMain}
+                  >
+                    <View
                       style={[
-                        styles.itemTitle,
-                        { color: item.checked ? c.muted : c.text },
+                        styles.checkboxBox,
+                        {
+                          borderColor: item.checked ? c.accent : c.border,
+                          backgroundColor: item.checked ? c.accent : c.surface,
+                        },
                       ]}
                     >
-                      {item.checked ? '[x] ' : '[ ] '}
-                      {item.name} — {qtyLabel}
-                    </Text>
-                    {item.alreadyInPantry ? (
-                      <Text style={[styles.badge, { color: c.accent }]}>
-                        {t('grocery.list.inPantryTag')}
+                      {item.checked ? (
+                        <Icon name="check" size={16} color={c.accentText} />
+                      ) : null}
+                    </View>
+                    <View style={styles.itemInfo}>
+                      <Text
+                        style={[
+                          styles.itemTitle,
+                          {
+                            color: item.checked ? c.muted : c.text,
+                            textDecorationLine: item.checked
+                              ? 'line-through'
+                              : 'none',
+                          },
+                        ]}
+                      >
+                        {item.name} — {qtyLabel}
                       </Text>
-                    ) : null}
-                    {item.note ? (
-                      <Text style={[styles.metaText, { color: c.muted }]}>
-                        {item.note}
-                      </Text>
-                    ) : null}
-                  </View>
+                      {item.alreadyInPantry ? (
+                        <Text style={[styles.badge, { color: c.accent }]}>
+                          {t('grocery.list.inPantryTag')}
+                        </Text>
+                      ) : null}
+                      {item.note ? (
+                        <Text style={[styles.metaText, { color: c.muted }]}>
+                          {item.note}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
 
-                  <Row>
-                    {onToggleChecked ? (
-                      <Button
-                        title={t(
-                          item.checked
-                            ? 'grocery.list.uncheckItem'
-                            : 'grocery.list.checkItem',
-                          { name: item.name },
-                        )}
-                        secondary={!item.checked}
-                        selected={item.checked}
-                        disabled={busy}
-                        onPress={() => handleToggleChecked(item)}
-                      />
-                    ) : null}
+                  <View style={styles.itemCompactActions}>
                     {onToggleInPantry ? (
-                      <Button
-                        title={t(
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t(
                           item.alreadyInPantry
                             ? 'grocery.list.removeInPantry'
                             : 'grocery.list.toggleInPantry',
                           { name: item.name },
                         )}
-                        secondary
-                        selected={item.alreadyInPantry}
+                        accessibilityState={{
+                          selected: item.alreadyInPantry,
+                          disabled: busy,
+                        }}
                         disabled={busy}
                         onPress={() => handleToggleInPantry(item)}
-                      />
+                        style={[
+                          styles.compactActionChip,
+                          {
+                            backgroundColor: item.alreadyInPantry
+                              ? c.soft
+                              : c.raised,
+                            borderColor: item.alreadyInPantry
+                              ? c.accent
+                              : c.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.compactActionText,
+                            {
+                              color: item.alreadyInPantry ? c.accent : c.text,
+                            },
+                          ]}
+                        >
+                          {t('grocery.list.alreadyHave')}
+                        </Text>
+                      </Pressable>
                     ) : null}
                     {onDeleteItem ? (
-                      <Button
-                        title={t('grocery.list.deleteItem', {
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t('grocery.list.deleteItem', {
                           name: item.name,
                         })}
-                        secondary
+                        accessibilityState={{ disabled: busy }}
                         disabled={busy}
                         onPress={() => handleDelete(item.id)}
-                      />
+                        style={[
+                          styles.compactIconBtn,
+                          { backgroundColor: c.raised, borderColor: c.border },
+                        ]}
+                      >
+                        <Icon name="x" size={16} color={c.muted} />
+                      </Pressable>
                     ) : null}
-                  </Row>
+                  </View>
                 </View>
               );
             })}
@@ -472,6 +506,25 @@ export function GroceryListView({
           />
         </Card>
       ) : null}
+
+      {/* Honest Retailer Provider Status Notice (§124) — placed below categories */}
+      <Card>
+        <Label large>{t('grocery.provider.title')}</Label>
+        <Label muted>{providerStatusMessage}</Label>
+        {providerResult?.message ? (
+          <Text style={[styles.metaText, { color: c.muted }]}>
+            {providerResult.message}
+          </Text>
+        ) : null}
+        <Row>
+          <Button
+            title={t('grocery.provider.exportButton')}
+            secondary={!isProviderConfigured}
+            disabled={busy}
+            onPress={handleExportToProvider}
+          />
+        </Row>
+      </Card>
     </View>
   );
 }
@@ -492,11 +545,58 @@ const styles = StyleSheet.create({
   itemRow: {
     borderWidth: 1,
     borderRadius: radius.sm,
-    padding: spacing.md,
+    padding: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacing.sm,
   },
+  itemPressableMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 44,
+  },
+  checkboxBox: {
+    width: 26,
+    height: 26,
+    borderRadius: 6,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
   itemInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  itemCompactActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: spacing.xs,
+    flexShrink: 0,
+  },
+  compactActionChip: {
+    minHeight: 36,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactActionText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  compactIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   itemTitle: {
     fontSize: typography.body,

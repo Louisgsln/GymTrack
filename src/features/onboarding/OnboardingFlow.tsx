@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tOnboarding, type OnboardingMessageKey } from '../../i18n/onboarding';
+import { usePreferences } from '../../store/preferences';
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
@@ -53,6 +54,7 @@ export interface OnboardingFlowProps {
   onComplete?: (draft: OnboardingProfilePatch) => Promise<void> | void;
   onSkipAll?: () => Promise<void> | void;
   onLocaleChange?: (locale: 'fr' | 'en') => void;
+  onWeightUnitChange?: (unit: (typeof weightUnitValues)[number]) => void;
 }
 
 interface WizardDraftState {
@@ -171,6 +173,26 @@ const ERROR_MESSAGE_KEYS: Record<
   INVALID_ALLERGENS: 'onboarding.error.INVALID_ALLERGENS',
 };
 
+const CM_PER_INCH = 2.54;
+const LB_PER_KG = 2.20462262185;
+
+function roundOneDecimal(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function formatMetricInput(value: number): string {
+  return String(roundOneDecimal(value));
+}
+
+function convertNumericText(
+  raw: string,
+  convert: (value: number) => number,
+): string {
+  const parsed = parseOptionalNumber(raw);
+  if (parsed === undefined || !Number.isFinite(parsed)) return raw;
+  return formatMetricInput(convert(parsed));
+}
+
 function parseOptionalNumber(raw: string): number | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
@@ -210,12 +232,27 @@ function buildStepPatch(
       const birthDate = state.birthDate.trim();
       if (birthDate) patch.birthDate = birthDate;
       if (state.biologicalSex) patch.biologicalSex = state.biologicalSex;
-      const heightCm = parseOptionalNumber(state.heightCmText);
-      if (heightCm !== undefined) patch.heightCm = heightCm;
-      const weightKg = parseOptionalNumber(state.weightKgText);
-      if (weightKg !== undefined) patch.weightKg = weightKg;
-      const targetWeightKg = parseOptionalNumber(state.targetWeightKgText);
-      if (targetWeightKg !== undefined) patch.targetWeightKg = targetWeightKg;
+      const heightRaw = parseOptionalNumber(state.heightCmText);
+      if (heightRaw !== undefined) {
+        patch.heightCm =
+          Number.isFinite(heightRaw) && state.measurementUnit === 'in'
+            ? roundOneDecimal(heightRaw * CM_PER_INCH)
+            : heightRaw;
+      }
+      const weightRaw = parseOptionalNumber(state.weightKgText);
+      if (weightRaw !== undefined) {
+        patch.weightKg =
+          Number.isFinite(weightRaw) && state.weightUnit === 'lb'
+            ? roundOneDecimal(weightRaw / LB_PER_KG)
+            : weightRaw;
+      }
+      const targetWeightRaw = parseOptionalNumber(state.targetWeightKgText);
+      if (targetWeightRaw !== undefined) {
+        patch.targetWeightKg =
+          Number.isFinite(targetWeightRaw) && state.weightUnit === 'lb'
+            ? roundOneDecimal(targetWeightRaw / LB_PER_KG)
+            : targetWeightRaw;
+      }
       return patch;
     }
     case 2: {
@@ -349,6 +386,7 @@ export function OnboardingFlow({
   onComplete,
   onSkipAll,
   onLocaleChange,
+  onWeightUnitChange,
 }: OnboardingFlowProps) {
   const c = useTheme();
   const [step, setStep] = useState<OnboardingStepIndex>(() =>
@@ -356,42 +394,53 @@ export function OnboardingFlow({
       ? clampOnboardingStepIndex(initialStep)
       : clampOnboardingStepIndex(initialProfile?.onboardingStep),
   );
-  const [draft, setDraft] = useState<WizardDraftState>(() => ({
-    displayName: initialProfile?.displayName ?? '',
-    username: initialProfile?.username ?? '',
-    locale: initialProfile?.locale ?? locale,
-    weightUnit: initialProfile?.weightUnit ?? 'kg',
-    distanceUnit: initialProfile?.distanceUnit ?? 'km',
-    measurementUnit: initialProfile?.measurementUnit ?? 'cm',
-    birthDate: initialProfile?.birthDate ?? '',
-    biologicalSex: initialProfile?.biologicalSex,
-    heightCmText:
-      initialProfile?.heightCm !== undefined
-        ? String(initialProfile.heightCm)
-        : '',
-    weightKgText:
-      initialProfile?.weightKg !== undefined
-        ? String(initialProfile.weightKg)
-        : '',
-    targetWeightKgText:
-      initialProfile?.targetWeightKg !== undefined
-        ? String(initialProfile.targetWeightKg)
-        : '',
-    fitnessGoal: initialProfile?.fitnessGoal,
-    activityLevel: initialProfile?.activityLevel,
-    liftingExperience: initialProfile?.liftingExperience,
-    weeklySessionsText:
-      initialProfile?.weeklySessions !== undefined
-        ? String(initialProfile.weeklySessions)
-        : '',
-    availableEquipment: initialProfile?.availableEquipment
-      ? [...initialProfile.availableEquipment]
-      : [],
-    dietaryPreferences: initialProfile?.dietaryPreferences
-      ? [...initialProfile.dietaryPreferences]
-      : [],
-    allergens: initialProfile?.allergens ? [...initialProfile.allergens] : [],
-  }));
+  const [draft, setDraft] = useState<WizardDraftState>(() => {
+    const initialWeightUnit =
+      initialProfile?.weightUnit ?? usePreferences.getState().weightUnit;
+    const initialMeasurementUnit = initialProfile?.measurementUnit ?? 'cm';
+    return {
+      displayName: initialProfile?.displayName ?? '',
+      username: initialProfile?.username ?? '',
+      locale: initialProfile?.locale ?? locale,
+      weightUnit: initialWeightUnit,
+      distanceUnit: initialProfile?.distanceUnit ?? 'km',
+      measurementUnit: initialMeasurementUnit,
+      birthDate: initialProfile?.birthDate ?? '',
+      biologicalSex: initialProfile?.biologicalSex,
+      heightCmText:
+        initialProfile?.heightCm !== undefined
+          ? initialMeasurementUnit === 'in'
+            ? formatMetricInput(initialProfile.heightCm / CM_PER_INCH)
+            : String(initialProfile.heightCm)
+          : '',
+      weightKgText:
+        initialProfile?.weightKg !== undefined
+          ? initialWeightUnit === 'lb'
+            ? formatMetricInput(initialProfile.weightKg * LB_PER_KG)
+            : String(initialProfile.weightKg)
+          : '',
+      targetWeightKgText:
+        initialProfile?.targetWeightKg !== undefined
+          ? initialWeightUnit === 'lb'
+            ? formatMetricInput(initialProfile.targetWeightKg * LB_PER_KG)
+            : String(initialProfile.targetWeightKg)
+          : '',
+      fitnessGoal: initialProfile?.fitnessGoal,
+      activityLevel: initialProfile?.activityLevel,
+      liftingExperience: initialProfile?.liftingExperience,
+      weeklySessionsText:
+        initialProfile?.weeklySessions !== undefined
+          ? String(initialProfile.weeklySessions)
+          : '',
+      availableEquipment: initialProfile?.availableEquipment
+        ? [...initialProfile.availableEquipment]
+        : [],
+      dietaryPreferences: initialProfile?.dietaryPreferences
+        ? [...initialProfile.dietaryPreferences]
+        : [],
+      allergens: initialProfile?.allergens ? [...initialProfile.allergens] : [],
+    };
+  });
   const [fieldErrors, setFieldErrors] = useState<OnboardingFieldErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -411,6 +460,18 @@ export function OnboardingFlow({
   ): string | undefined => {
     const code = fieldErrors[field];
     if (!code) return undefined;
+    if (code === 'INVALID_HEIGHT' && draft.measurementUnit === 'in') {
+      return tOnboarding(activeLocale, 'onboarding.error.INVALID_HEIGHT_IN');
+    }
+    if (code === 'INVALID_WEIGHT' && draft.weightUnit === 'lb') {
+      return tOnboarding(activeLocale, 'onboarding.error.INVALID_WEIGHT_LB');
+    }
+    if (code === 'INVALID_TARGET_WEIGHT' && draft.weightUnit === 'lb') {
+      return tOnboarding(
+        activeLocale,
+        'onboarding.error.INVALID_TARGET_WEIGHT_LB',
+      );
+    }
     return tOnboarding(activeLocale, ERROR_MESSAGE_KEYS[code]);
   };
 
@@ -648,9 +709,33 @@ export function OnboardingFlow({
                     label={unit}
                     selected={draft.weightUnit === unit}
                     disabled={busy}
-                    onPress={() =>
-                      setDraft((prev) => ({ ...prev, weightUnit: unit }))
-                    }
+                    onPress={() => {
+                      setDraft((prev) => {
+                        if (prev.weightUnit === unit) return prev;
+                        const factor =
+                          unit === 'lb' ? LB_PER_KG : 1 / LB_PER_KG;
+                        return {
+                          ...prev,
+                          weightUnit: unit,
+                          weightKgText: convertNumericText(
+                            prev.weightKgText,
+                            (value) => value * factor,
+                          ),
+                          targetWeightKgText: convertNumericText(
+                            prev.targetWeightKgText,
+                            (value) => value * factor,
+                          ),
+                        };
+                      });
+                      const currentPrefs = usePreferences.getState();
+                      if (currentPrefs.weightUnit !== unit) {
+                        usePreferences.setState({
+                          ...currentPrefs,
+                          weightUnit: unit,
+                        });
+                      }
+                      onWeightUnitChange?.(unit);
+                    }}
                   />
                 ))}
               </Row>
@@ -687,7 +772,19 @@ export function OnboardingFlow({
                     selected={draft.measurementUnit === unit}
                     disabled={busy}
                     onPress={() =>
-                      setDraft((prev) => ({ ...prev, measurementUnit: unit }))
+                      setDraft((prev) => {
+                        if (prev.measurementUnit === unit) return prev;
+                        const factor =
+                          unit === 'in' ? 1 / CM_PER_INCH : CM_PER_INCH;
+                        return {
+                          ...prev,
+                          measurementUnit: unit,
+                          heightCmText: convertNumericText(
+                            prev.heightCmText,
+                            (value) => value * factor,
+                          ),
+                        };
+                      })
                     }
                   />
                 ))}
@@ -746,7 +843,12 @@ export function OnboardingFlow({
             </View>
 
             <Field
-              label={tOnboarding(activeLocale, 'onboarding.field.heightCm')}
+              label={tOnboarding(
+                activeLocale,
+                draft.measurementUnit === 'in'
+                  ? 'onboarding.field.heightIn'
+                  : 'onboarding.field.heightCm',
+              )}
               keyboardType="numeric"
               value={draft.heightCmText}
               onChangeText={(text) =>
@@ -756,7 +858,12 @@ export function OnboardingFlow({
             <InlineError message={errorText('heightCm')} />
 
             <Field
-              label={tOnboarding(activeLocale, 'onboarding.field.weightKg')}
+              label={tOnboarding(
+                activeLocale,
+                draft.weightUnit === 'lb'
+                  ? 'onboarding.field.weightLb'
+                  : 'onboarding.field.weightKg',
+              )}
               keyboardType="numeric"
               value={draft.weightKgText}
               onChangeText={(text) =>
@@ -768,7 +875,9 @@ export function OnboardingFlow({
             <Field
               label={tOnboarding(
                 activeLocale,
-                'onboarding.field.targetWeightKg',
+                draft.weightUnit === 'lb'
+                  ? 'onboarding.field.targetWeightLb'
+                  : 'onboarding.field.targetWeightKg',
               )}
               keyboardType="numeric"
               value={draft.targetWeightKgText}

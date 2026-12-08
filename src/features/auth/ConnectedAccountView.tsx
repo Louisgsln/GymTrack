@@ -1,15 +1,24 @@
 import { useCallback, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
 import { Button, Card, Label, Row } from '../../components/ui';
+import type { Database } from '../../database/connection';
 import { tAuth } from '../../i18n/auth';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
 import type { OAuthProviderKind } from '../../providers/supabaseAuth';
+import type { LocalMigrationCandidates } from '../../services/accountMigration';
+import {
+  hasUserCreatedLocalData,
+  LOCAL_DATABASE_NAME,
+} from '../../services/auth';
 import type { AuthSyncServices } from '../../services/authSync';
 import { usePreferences } from '../../store/preferences';
 import type { ResolveSyncConflictInput } from '../../sync/conflicts';
 import type { BidirectionalSyncTransport } from '../../sync/pull';
+import { SYNCABLE_ENTITY_ORDER } from '../../types/authSync';
+import type { EntityType } from '../../types/entities';
 import { DomainError, reportError } from '../../utils/errors';
 import type {
   OnboardingProfilePatch,
@@ -23,6 +32,11 @@ import { LocalMigrationPrompt } from './LocalMigrationPrompt';
 
 export type AccountViewSection = 'account' | 'onboarding' | 'sync';
 
+export interface LocalMigrationSource {
+  db: Database;
+  ownerId: string;
+}
+
 export interface BoundAccountViewProps {
   authSync: AuthSyncServices;
   sectionOnly?: boolean;
@@ -32,14 +46,72 @@ export interface BoundAccountViewProps {
   isOnline?: boolean;
   asModal?: boolean;
   syncTransport?: BidirectionalSyncTransport | null;
+  localMigrationSource?: LocalMigrationSource | null;
+  autoPromptMigration?: boolean;
   onLocaleChange?: (locale: 'fr' | 'en') => void;
+  onWeightUnitChange?: (unit: 'kg' | 'lb') => void;
   onMigrateLocalData?: () => Promise<void> | void;
+  onOnboardingFinished?: () => void;
+  onMigrationFinished?: () => void;
 }
 
 export type ConnectedAccountViewProps = Omit<
   BoundAccountViewProps,
-  'authSync' | 'onLocaleChange'
+  'authSync' | 'onLocaleChange' | 'onWeightUnitChange'
 >;
+
+function emptyMigrationCandidates(
+  sourceOwnerId: string,
+): LocalMigrationCandidates {
+  const tables = {} as Record<EntityType, number>;
+  for (const entity of SYNCABLE_ENTITY_ORDER) {
+    tables[entity] = 0;
+  }
+  return {
+    sourceOwnerId,
+    totalEntities: 0,
+    tables,
+    domains: { training: 0, nutrition: 0, health: 0, profile: 0 },
+  };
+}
+
+async function withNativeLocalGuestDb<T>(
+  work: (source: LocalMigrationSource) => Promise<T>,
+): Promise<T | null> {
+  let reader: { closeAsync(): Promise<void> } | null = null;
+  let writer: { closeAsync(): Promise<void> } | null = null;
+  try {
+    const sqliteMod = await import('expo-sqlite');
+    if (typeof sqliteMod.openDatabaseAsync !== 'function') {
+      return null;
+    }
+    const { expoDatabase } = await import('../../database/expo');
+    const { migrate } = await import('../../database/migrations');
+    const r = await sqliteMod.openDatabaseAsync(LOCAL_DATABASE_NAME, {
+      useNewConnection: true,
+    });
+    reader = r;
+    const w = await sqliteMod.openDatabaseAsync(LOCAL_DATABASE_NAME, {
+      useNewConnection: true,
+    });
+    writer = w;
+    const localDb = expoDatabase(r, w);
+    await migrate(localDb);
+    const stored = await localDb.first<{ value: string }>(
+      "SELECT value FROM local_settings WHERE key='local_owner_id'",
+    );
+    const parsedOwner = stored ? z.uuid().safeParse(stored.value) : null;
+    if (!parsedOwner || !parsedOwner.success) {
+      return null;
+    }
+    return await work({ db: localDb, ownerId: parsedOwner.data });
+  } catch {
+    return null;
+  } finally {
+    await writer?.closeAsync().catch(() => {});
+    await reader?.closeAsync().catch(() => {});
+  }
+}
 
 export function ConnectedAccountView(props: ConnectedAccountViewProps) {
   const { authSync, settings } = useServices();
@@ -53,11 +125,22 @@ export function ConnectedAccountView(props: ConnectedAccountViewProps) {
     },
     [settings],
   );
+  const handleWeightUnitChange = useCallback(
+    (nextWeightUnit: 'kg' | 'lb') => {
+      const next = { ...usePreferences.getState(), weightUnit: nextWeightUnit };
+      usePreferences.setState(next);
+      void settings.save(next).catch((error: unknown) => {
+        reportError('profile.weightUnit', error);
+      });
+    },
+    [settings],
+  );
   return (
     <BoundAccountView
       {...props}
       authSync={authSync}
       onLocaleChange={handleLocaleChange}
+      onWeightUnitChange={handleWeightUnitChange}
     />
   );
 }
@@ -75,8 +158,13 @@ export function BoundAccountView({
   isOnline = true,
   asModal = true,
   syncTransport = null,
+  localMigrationSource = null,
+  autoPromptMigration = false,
   onLocaleChange,
+  onWeightUnitChange,
   onMigrateLocalData,
+  onOnboardingFinished,
+  onMigrationFinished,
 }: BoundAccountViewProps) {
   const t = useTranslation();
   const storeLocale = usePreferences((state) => state.locale);
@@ -87,7 +175,9 @@ export function BoundAccountView({
   const [authBusy, setAuthBusy] = useState(false);
   const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
   const [authInfo, setAuthInfo] = useState<string | null>(null);
-  const [migrationVisible, setMigrationVisible] = useState(false);
+  const [migrationChoice, setMigrationChoice] = useState<
+    'open' | 'dismissed' | null
+  >(null);
   const [migrating, setMigrating] = useState(false);
   const [migrationError, setMigrationError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -104,20 +194,78 @@ export function BoundAccountView({
   const overviewQuery = useQuery({
     queryKey,
     queryFn: async () => {
-      const [authState, profile, syncSummary, conflicts, migrationCandidates] =
-        await Promise.all([
-          authSync.auth.initialize(),
-          authSync.getUserProfile(),
-          authSync.getSyncStatusSummary(),
-          authSync.listOpenSyncConflicts(),
-          authSync.inspectLocalMigrationCandidates(),
-        ]);
+      const [authState, profile, syncSummary, conflicts] = await Promise.all([
+        authSync.auth.initialize(),
+        authSync.getUserProfile(),
+        authSync.getSyncStatusSummary(),
+        authSync.listOpenSyncConflicts(),
+      ]);
+
+      let migrationCandidates = emptyMigrationCandidates(authSync.ownerId);
+      let hasUnmigratedGuestData = authState.hasUnmigratedLocalData;
+
+      if (authState.session) {
+        const accountId = authState.session.accountId;
+        const inspectSource = async (source: LocalMigrationSource) => {
+          if (source.ownerId === accountId) {
+            return {
+              candidates: emptyMigrationCandidates(source.ownerId),
+              unmigrated: false,
+            };
+          }
+          const alreadyMigrated = await authSync.hasCompletedMigration(
+            authSync.db,
+            source.ownerId,
+            accountId,
+          );
+          if (alreadyMigrated) {
+            return {
+              candidates: emptyMigrationCandidates(source.ownerId),
+              unmigrated: false,
+            };
+          }
+          const candidates = await authSync.inspectLocalMigrationCandidates(
+            source.db,
+            source.ownerId,
+          );
+          return {
+            candidates,
+            unmigrated: hasUserCreatedLocalData(candidates),
+          };
+        };
+
+        if (localMigrationSource) {
+          const inspected = await inspectSource(localMigrationSource);
+          migrationCandidates = inspected.candidates;
+          hasUnmigratedGuestData =
+            hasUnmigratedGuestData || inspected.unmigrated;
+        } else {
+          const inspected = await withNativeLocalGuestDb(inspectSource);
+          if (inspected) {
+            migrationCandidates = inspected.candidates;
+            hasUnmigratedGuestData =
+              hasUnmigratedGuestData || inspected.unmigrated;
+          } else {
+            migrationCandidates =
+              await authSync.inspectLocalMigrationCandidates();
+          }
+        }
+      } else {
+        migrationCandidates = await authSync.inspectLocalMigrationCandidates();
+      }
+
+      const effectiveAuthState =
+        authState.status === 'AUTHENTICATED' && hasUnmigratedGuestData
+          ? { ...authState, hasUnmigratedLocalData: true }
+          : authState;
+
       return {
-        authState,
+        authState: effectiveAuthState,
         profile,
         syncSummary,
         conflicts,
         migrationCandidates,
+        hasUnmigratedGuestData,
       };
     },
   });
@@ -201,12 +349,33 @@ export function BoundAccountView({
       if (onMigrateLocalData) {
         await onMigrateLocalData();
       } else {
-        throw new DomainError('CONFIG_REQUIRED');
+        const session = authSync.auth.getState().session;
+        if (!session) {
+          throw new DomainError('CONFIG_REQUIRED');
+        }
+        const runMigration = async (source: LocalMigrationSource) => {
+          await authSync.migrateLocalOwnerToAccount(source.db, authSync.db, {
+            sourceOwnerId: source.ownerId,
+            targetAccountId: session.accountId,
+            confirmed: true,
+          });
+          return true;
+        };
+        if (localMigrationSource) {
+          await runMigration(localMigrationSource);
+        } else {
+          const ran = await withNativeLocalGuestDb(runMigration);
+          if (!ran) {
+            throw new DomainError('CONFIG_REQUIRED');
+          }
+        }
       }
       authSync.auth.markLocalDataMigrated();
-      setMigrationVisible(false);
+      setMigrationChoice('dismissed');
       setAuthInfo(t('profileMigrationSuccess'));
+      await queryClient.invalidateQueries();
       await refresh();
+      onMigrationFinished?.();
     } catch (error) {
       reportError('account.migration', error);
       setMigrationError(
@@ -217,7 +386,16 @@ export function BoundAccountView({
     } finally {
       setMigrating(false);
     }
-  }, [authSync.auth, locale, onMigrateLocalData, refresh, t]);
+  }, [
+    authSync,
+    locale,
+    localMigrationSource,
+    onMigrateLocalData,
+    onMigrationFinished,
+    queryClient,
+    refresh,
+    t,
+  ]);
 
   const handleSaveStep = useCallback(
     async (step: OnboardingStepIndex, patch: OnboardingProfilePatch) => {
@@ -231,14 +409,16 @@ export function BoundAccountView({
     async (draft: OnboardingProfilePatch) => {
       await authSync.completeOnboarding(draft);
       await refresh();
+      onOnboardingFinished?.();
     },
-    [authSync, refresh],
+    [authSync, onOnboardingFinished, refresh],
   );
 
   const handleSkipOnboarding = useCallback(async () => {
     await authSync.skipOnboarding();
     await refresh();
-  }, [authSync, refresh]);
+    onOnboardingFinished?.();
+  }, [authSync, onOnboardingFinished, refresh]);
 
   const handleSyncNow = useCallback(async () => {
     setSyncing(true);
@@ -276,6 +456,11 @@ export function BoundAccountView({
   );
 
   const data = overviewQuery.data;
+  const migrationVisible =
+    migrationChoice === 'open' ||
+    (migrationChoice === null &&
+      autoPromptMigration &&
+      Boolean(data?.hasUnmigratedGuestData));
 
   return (
     <View style={{ gap: 12 }}>
@@ -318,7 +503,7 @@ export function BoundAccountView({
             onRequestPasswordReset={handleRequestPasswordReset}
             onSignInWithOAuth={handleSignInWithOAuth}
             onSignOut={handleSignOut}
-            onOpenLocalMigration={() => setMigrationVisible(true)}
+            onOpenLocalMigration={() => setMigrationChoice('open')}
           />
           <LocalMigrationPrompt
             visible={migrationVisible}
@@ -329,7 +514,10 @@ export function BoundAccountView({
             errorMessage={migrationError}
             asModal={asModal}
             onConfirmMigrate={handleConfirmMigrate}
-            onKeepSeparate={() => setMigrationVisible(false)}
+            onKeepSeparate={() => {
+              setMigrationChoice('dismissed');
+              onMigrationFinished?.();
+            }}
           />
         </>
       ) : null}
@@ -351,6 +539,7 @@ export function BoundAccountView({
             onComplete={handleCompleteOnboarding}
             onSkipAll={handleSkipOnboarding}
             onLocaleChange={onLocaleChange}
+            onWeightUnitChange={onWeightUnitChange}
           />
         </>
       ) : null}

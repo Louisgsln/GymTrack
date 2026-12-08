@@ -57,8 +57,11 @@ export const onboardingFr = {
   'onboarding.sex.FEMALE': 'Femme',
   'onboarding.sex.UNSPECIFIED': 'Non précisé',
   'onboarding.field.heightCm': 'Taille (cm)',
+  'onboarding.field.heightIn': 'Taille (in)',
   'onboarding.field.weightKg': 'Poids actuel (kg)',
+  'onboarding.field.weightLb': 'Poids actuel (lb)',
   'onboarding.field.targetWeightKg': 'Poids cible (kg)',
+  'onboarding.field.targetWeightLb': 'Poids cible (lb)',
 
   // Step 2 — Goals & Activity
   'onboarding.field.fitnessGoal': 'Objectif principal',
@@ -138,10 +141,16 @@ export const onboardingFr = {
   'onboarding.error.INVALID_BIOLOGICAL_SEX': 'Valeur de sexe invalide.',
   'onboarding.error.INVALID_HEIGHT':
     'La taille doit être comprise entre 50 et 280 cm.',
+  'onboarding.error.INVALID_HEIGHT_IN':
+    'La taille doit être comprise entre 20 et 110 in.',
   'onboarding.error.INVALID_WEIGHT':
     'Le poids doit être compris entre 10 et 500 kg.',
+  'onboarding.error.INVALID_WEIGHT_LB':
+    'Le poids doit être compris entre 22 et 1 102 lb.',
   'onboarding.error.INVALID_TARGET_WEIGHT':
     'Le poids cible doit être compris entre 10 et 500 kg.',
+  'onboarding.error.INVALID_TARGET_WEIGHT_LB':
+    'Le poids cible doit être compris entre 22 et 1 102 lb.',
   'onboarding.error.INVALID_FITNESS_GOAL': 'Objectif principal invalide.',
   'onboarding.error.INVALID_ACTIVITY_LEVEL': 'Niveau d’activité invalide.',
   'onboarding.error.INVALID_LIFTING_EXPERIENCE':
@@ -219,8 +228,11 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
   'onboarding.sex.FEMALE': 'Female',
   'onboarding.sex.UNSPECIFIED': 'Unspecified',
   'onboarding.field.heightCm': 'Height (cm)',
+  'onboarding.field.heightIn': 'Height (in)',
   'onboarding.field.weightKg': 'Current weight (kg)',
+  'onboarding.field.weightLb': 'Current weight (lb)',
   'onboarding.field.targetWeightKg': 'Target weight (kg)',
+  'onboarding.field.targetWeightLb': 'Target weight (lb)',
 
   // Step 2 — Goals & Activity
   'onboarding.field.fitnessGoal': 'Primary goal',
@@ -298,9 +310,14 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
     'Enter a valid date in YYYY-MM-DD format (age 10–120).',
   'onboarding.error.INVALID_BIOLOGICAL_SEX': 'Invalid biological sex value.',
   'onboarding.error.INVALID_HEIGHT': 'Height must be between 50 and 280 cm.',
+  'onboarding.error.INVALID_HEIGHT_IN': 'Height must be between 20 and 110 in.',
   'onboarding.error.INVALID_WEIGHT': 'Weight must be between 10 and 500 kg.',
+  'onboarding.error.INVALID_WEIGHT_LB':
+    'Weight must be between 22 and 1,102 lb.',
   'onboarding.error.INVALID_TARGET_WEIGHT':
     'Target weight must be between 10 and 500 kg.',
+  'onboarding.error.INVALID_TARGET_WEIGHT_LB':
+    'Target weight must be between 22 and 1,102 lb.',
   'onboarding.error.INVALID_FITNESS_GOAL': 'Invalid primary goal.',
   'onboarding.error.INVALID_ACTIVITY_LEVEL': 'Invalid activity level.',
   'onboarding.error.INVALID_LIFTING_EXPERIENCE': 'Invalid lifting experience.',

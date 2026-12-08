@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Page, Label, Button } from '../../src/components/ui';
 import { useAction } from '../../src/hooks/useAction';
 import { useTranslation } from '../../src/i18n/useTranslation';
+import { tToday } from '../../src/i18n/today';
 import { localDiaryDate } from '../../src/features/nutrition/calculations';
 import { shareCardFile } from '../../src/features/platform/shareCardFile';
 import { useServices } from '../../src/providers/AppProvider';
@@ -84,49 +85,81 @@ export default function Today() {
   if (needsWelcome) return <Redirect href="/welcome" />;
   return (
     <Page>
-      <GlobalSearchModal
-        locale={locale}
+      <Sheet
+        title={t('todayGlobalSearchAction')}
         visible={searchOpen}
-        provider={ecosystemPlatform.globalSearch.provider}
-        recentQueries={searchHistoryQuery.data ?? []}
-        onRecordHistory={async (query) => {
-          await ecosystemPlatform.globalSearch.recordHistory('FOOD', query);
-          await queryClient.invalidateQueries({
-            queryKey: ['global-search-history', ecosystemPlatform.ownerId],
-          });
-        }}
-        onClearHistory={async () => {
-          await ecosystemPlatform.globalSearch.clearHistory();
-          await queryClient.invalidateQueries({
-            queryKey: ['global-search-history', ecosystemPlatform.ownerId],
-          });
-        }}
-        onSelectResult={handleSelectSearchResult}
         onClose={() => setSearchOpen(false)}
-      />
-
-      {homePrefsQuery.data && (
-        <HomePersonalizationSheet
+      >
+        <GlobalSearchModal
           locale={locale}
-          visible={customizeOpen}
-          preferences={homePrefsQuery.data}
-          onSave={async (patch) => {
-            await ecosystemPlatform.personalization.saveHomePreferences(patch);
+          visible={searchOpen}
+          provider={ecosystemPlatform.globalSearch.provider}
+          recentQueries={searchHistoryQuery.data ?? []}
+          onRecordHistory={async (query) => {
+            await ecosystemPlatform.globalSearch.recordHistory('FOOD', query);
             await queryClient.invalidateQueries({
-              queryKey: ['home-preferences', ecosystemPlatform.ownerId],
+              queryKey: ['global-search-history', ecosystemPlatform.ownerId],
             });
-            await queryClient.invalidateQueries({ queryKey: ['today'] });
-            setCustomizeOpen(false);
           }}
-          onClose={() => setCustomizeOpen(false)}
+          onClearHistory={async () => {
+            await ecosystemPlatform.globalSearch.clearHistory();
+            await queryClient.invalidateQueries({
+              queryKey: ['global-search-history', ecosystemPlatform.ownerId],
+            });
+          }}
+          onSelectResult={handleSelectSearchResult}
+          onClose={() => setSearchOpen(false)}
         />
-      )}
+      </Sheet>
 
-      {shareCardOpen &&
-        (streak.data ? (
+      <Sheet
+        title={t('todayCustomizeAction')}
+        visible={customizeOpen}
+        onClose={() => setCustomizeOpen(false)}
+      >
+        {homePrefsQuery.data ? (
+          <HomePersonalizationSheet
+            locale={locale}
+            visible={customizeOpen}
+            preferences={homePrefsQuery.data}
+            onSave={async (patch) => {
+              await ecosystemPlatform.personalization.saveHomePreferences(
+                patch,
+              );
+              await queryClient.invalidateQueries({
+                queryKey: ['home-preferences', ecosystemPlatform.ownerId],
+              });
+              await queryClient.invalidateQueries({ queryKey: ['today'] });
+              setCustomizeOpen(false);
+            }}
+            onClose={() => setCustomizeOpen(false)}
+          />
+        ) : (
+          <View style={{ gap: 8 }}>
+            <Label muted>
+              {t(homePrefsQuery.isError ? 'error' : 'loading')}
+            </Label>
+            {homePrefsQuery.isError && (
+              <Button
+                title={t('retry')}
+                onPress={() => {
+                  void homePrefsQuery.refetch();
+                }}
+              />
+            )}
+          </View>
+        )}
+      </Sheet>
+
+      <Sheet
+        title={t('todayShareCardAction')}
+        visible={shareCardOpen}
+        onClose={() => setShareCardOpen(false)}
+      >
+        {streak.data ? (
           <ShareCardModal
             locale={locale}
-            visible
+            visible={shareCardOpen}
             input={{
               kind: 'STREAK',
               title: APP_NAME,
@@ -152,10 +185,11 @@ export default function Today() {
               onPress={() => setShareCardOpen(false)}
             />
           </View>
-        ))}
+        )}
+      </Sheet>
 
       <Sheet
-        title={locale === 'fr' ? 'Options de l’accueil' : 'Home options'}
+        title={tToday(locale, 'today.header.options')}
         visible={toolsOpen}
         onClose={() => setToolsOpen(false)}
       >
@@ -213,10 +247,12 @@ export default function Today() {
       <ConnectedTodayView
         startingWorkout={starting}
         ecosystemPlatform={ecosystemPlatform}
+        unreadCount={unreadCount}
+        onOpenNotifications={() => router.navigate('/notifications')}
         headerActions={
           <CircleAction
             icon="ellipsis"
-            label={locale === 'fr' ? 'Options de l’accueil' : 'Home options'}
+            label={tToday(locale, 'today.header.options')}
             onPress={() => setToolsOpen(true)}
           />
         }
@@ -224,6 +260,12 @@ export default function Today() {
         onResumeWorkout={() => router.navigate('/train')}
         onOpenRoutines={() => router.navigate('/plan')}
         onOpenDiary={() => router.navigate('/diary')}
+        onLogFood={() =>
+          router.navigate({
+            pathname: '/diary',
+            params: { action: 'search' },
+          })
+        }
         onOpenGoalsAnalytics={() =>
           router.navigate({
             pathname: '/diary',

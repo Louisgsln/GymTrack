@@ -254,13 +254,35 @@ describe('NutrientDashboard UI (§92)', () => {
     expect(onModeChange).toHaveBeenCalledWith('LOW_CARB');
     expect(allText()).toContain('Sugar alcohols');
 
-    // Switch to CUSTOM -> uses goal.customDashboardNutrients (iron & vitamin_d)
-    await tap(nutrientAnalyticsEn['nutrientAnalytics.mode.CUSTOM']);
-    expect(onModeChange).toHaveBeenCalledWith('CUSTOM');
+    // Switch to CUSTOM -> uses goal.customDashboardNutrients (iron & vitamin_d) and lets user toggle tracked nutrients
+    const onCustomNutrientsChange = vi.fn();
+    await mount(
+      <NutrientDashboard
+        entries={SAMPLE_ENTRIES}
+        goal={SAMPLE_GOAL}
+        locale="en"
+        initialMode="CUSTOM"
+        onModeChange={onModeChange}
+        onCustomNutrientsChange={onCustomNutrientsChange}
+      />,
+    );
     expect(allText()).toContain('Iron');
     expect(allText()).toContain('4.5 mg');
     expect(allText()).toContain('Vitamin D');
     expect(allText()).toContain('— (Not provided)');
+
+    // Toggle Fiber into CUSTOM tracked nutrients -> callback & metric update live
+    await tap(nutrientAnalyticsEn['nutrientAnalytics.nutrient.fiber']);
+    expect(onCustomNutrientsChange).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        'energy_kcal',
+        'protein',
+        'iron',
+        'vitamin_d',
+        'fiber',
+      ]),
+    );
+    expect(allText()).toContain('10 g');
   });
 });
 
@@ -302,9 +324,15 @@ describe('DailyNutrientView UI (§93)', () => {
     expect(allText()).toContain('Vitamin C');
     expect(allText()).not.toContain('1000 kcal');
 
-    // Switch back to All
+    // Switch back to All -> renders 2-line cards (Goal & Remaining metadata, no cramped 5-column header)
     await tap(nutrientAnalyticsEn['nutrientAnalytics.category.ALL']);
-    expect(allText()).toContain('1000 kcal');
+    const restoredText = allText();
+    expect(restoredText).toContain('1000 kcal');
+    expect(restoredText).toContain('Goal: 2000 kcal');
+    expect(restoredText).toContain('Remaining: 1000 kcal');
+    expect(restoredText).not.toContain(
+      nutrientAnalyticsEn['nutrientAnalytics.daily.colNutrient'],
+    );
   });
 });
 

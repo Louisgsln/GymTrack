@@ -3,20 +3,30 @@ import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Label, Row } from '../../components/ui';
 import { tMealsRecipes, type MealsRecipesKey } from '../../i18n/mealsRecipes';
+import { tNutrition } from '../../i18n/nutritionCore';
 import type { SavedMealWithItems } from '../../services/savedMeals';
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
 import { scaleNutrients } from './nutrients';
-import { nutrientsToNutrientValues } from '../../types/nutrition';
+import {
+  nutrientsToNutrientValues,
+  type MealSlot,
+} from '../../types/nutrition';
 
 const SCALE_PRESETS = [0.5, 1, 1.5] as const;
 
 export interface SavedMealsViewProps {
   savedMeals: readonly SavedMealWithItems[];
+  mealSlots?: readonly MealSlot[];
+  defaultMealSlotId?: string | null;
   locale?: 'fr' | 'en';
-  onLogSavedMeal?: (savedMealId: string, scale: number) => Promise<void> | void;
+  onLogSavedMeal?: (
+    savedMealId: string,
+    scale: number,
+    mealSlotId?: string | null,
+  ) => Promise<void> | void;
   onDeleteSavedMeal?: (savedMealId: string) => Promise<void> | void;
   onEditSavedMeal?: (savedMeal: SavedMealWithItems) => void;
   onCreateSavedMeal?: () => void;
@@ -29,6 +39,8 @@ function formatMetric(value: number | undefined, dash: string): string {
 
 export function SavedMealsView({
   savedMeals,
+  mealSlots,
+  defaultMealSlotId,
   locale = 'fr',
   onLogSavedMeal,
   onDeleteSavedMeal,
@@ -39,7 +51,12 @@ export function SavedMealsView({
   const t = (key: MealsRecipesKey, params?: Record<string, string | number>) =>
     tMealsRecipes(locale, key, params);
 
+  const activeSlots = (mealSlots ?? [])
+    .filter((slot) => !slot.archived && !slot.deletedAt)
+    .sort((a, b) => a.position - b.position);
+
   const [scalesById, setScalesById] = useState<Record<string, number>>({});
+  const [slotsById, setSlotsById] = useState<Record<string, string>>({});
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -52,15 +69,51 @@ export function SavedMealsView({
     setScalesById((prev) => ({ ...prev, [id]: scale }));
   };
 
-  const handleLog = async (savedMealId: string) => {
+  const getSelectedSlotId = (entry: SavedMealWithItems): string | null => {
+    if (activeSlots.length === 0) return null;
+    const explicit = slotsById[entry.meal.id];
+    if (explicit && activeSlots.some((s) => s.id === explicit)) {
+      return explicit;
+    }
+    if (
+      entry.meal.defaultMealSlotId &&
+      activeSlots.some((s) => s.id === entry.meal.defaultMealSlotId)
+    ) {
+      return entry.meal.defaultMealSlotId;
+    }
+    if (
+      defaultMealSlotId &&
+      activeSlots.some((s) => s.id === defaultMealSlotId)
+    ) {
+      return defaultMealSlotId;
+    }
+    return activeSlots[0]?.id ?? null;
+  };
+
+  const handleLog = async (entry: SavedMealWithItems) => {
+    const savedMealId = entry.meal.id;
     if (!onLogSavedMeal || actionLockRef.current) return;
     actionLockRef.current = true;
     setBusyId(savedMealId);
     setErrorMessage(null);
     setFeedback(null);
     try {
-      await onLogSavedMeal(savedMealId, getScale(savedMealId));
-      setFeedback(t('mealsRecipes.savedMeals.logged'));
+      const chosenSlotId = getSelectedSlotId(entry);
+      if (activeSlots.length > 0) {
+        await onLogSavedMeal(savedMealId, getScale(savedMealId), chosenSlotId);
+        const slot = activeSlots.find((s) => s.id === chosenSlotId);
+        setFeedback(
+          slot
+            ? tNutrition(locale, 'nutrition.diary.loggedToSlot', {
+                name: entry.meal.name,
+                slot: slot.label,
+              })
+            : t('mealsRecipes.savedMeals.logged'),
+        );
+      } else {
+        await onLogSavedMeal(savedMealId, getScale(savedMealId));
+        setFeedback(t('mealsRecipes.savedMeals.logged'));
+      }
     } catch {
       setErrorMessage(t('mealsRecipes.errorGeneric'));
     } finally {
@@ -181,12 +234,40 @@ export function SavedMealsView({
                 </Row>
               </View>
 
+              {activeSlots.length > 0 && onLogSavedMeal ? (
+                <View style={styles.scaleSection}>
+                  <Label muted>
+                    {tNutrition(locale, 'nutrition.mealSlot')}
+                  </Label>
+                  <Row>
+                    {activeSlots.map((slot) => {
+                      const selected = getSelectedSlotId(entry) === slot.id;
+                      return (
+                        <Button
+                          key={slot.id}
+                          title={`${slot.label} (${meal.name})`}
+                          secondary={!selected}
+                          selected={selected}
+                          disabled={isBusy}
+                          onPress={() =>
+                            setSlotsById((prev) => ({
+                              ...prev,
+                              [meal.id]: slot.id,
+                            }))
+                          }
+                        />
+                      );
+                    })}
+                  </Row>
+                </View>
+              ) : null}
+
               <Row>
                 {onLogSavedMeal ? (
                   <Button
                     title={`${t('mealsRecipes.savedMeals.log')} — ${meal.name}`}
                     disabled={isBusy}
-                    onPress={() => void handleLog(meal.id)}
+                    onPress={() => void handleLog(entry)}
                   />
                 ) : null}
                 {onEditSavedMeal ? (

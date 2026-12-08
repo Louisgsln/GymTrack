@@ -4,14 +4,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  SECURE_STORE_MAX_BYTES,
   createMemorySessionStore,
   createSupabaseAuthTransport,
+  utf8ByteLength,
+  wrapExpoSecureStore,
+  type ExpoSecureStoreModule,
 } from '../src/providers/supabaseAuth';
 import {
   AUTH_SESSION_STORAGE_KEY,
   AuthService,
   LOCAL_DATABASE_NAME,
   databaseNameForAccount,
+  hasUserCreatedLocalData,
 } from '../src/services/auth';
 import {
   getMigrationReceipt,
@@ -472,6 +477,155 @@ describe('AuthService & Per-Account Database Isolation (§10, §167)', () => {
     expect(state.status).toBe('LOCAL_ONLY');
     expect(state.databaseName).toBe('gymtrack.db');
     expect(await sessionStore.getItem(AUTH_SESSION_STORAGE_KEY)).toBeNull();
+  });
+
+  it('coalesces concurrent refreshSession() calls with a single-flight lock and ignores stale refresh after signOut()', async () => {
+    const localOwnerId = randomUUID();
+    const accountId = randomUUID();
+    const initialSession: AuthSession = {
+      accountId,
+      email: 'concurrent@example.com',
+      provider: 'EMAIL',
+      accessToken: 'access-1',
+      refreshToken: 'refresh-1',
+      expiresAt: '2026-09-15T12:00:00.000Z',
+      emailVerified: true,
+    };
+    const sessionStore = createMemorySessionStore({
+      [AUTH_SESSION_STORAGE_KEY]: JSON.stringify(initialSession),
+    });
+
+    let resolveRefresh!: (session: AuthSession) => void;
+    let refreshCalls = 0;
+    const transport = {
+      isConfigured: () => true,
+      signUpWithEmail: vi.fn(),
+      signInWithEmail: vi.fn(),
+      requestPasswordReset: vi.fn(),
+      signInWithOAuth: vi.fn(),
+      refreshSession: vi.fn(
+        () =>
+          new Promise<AuthSession>((resolve) => {
+            refreshCalls += 1;
+            resolveRefresh = resolve;
+          }),
+      ),
+      signOut: vi.fn(async () => undefined),
+    };
+
+    const auth = new AuthService({
+      transport,
+      sessionStore,
+      localOwnerId,
+      now: () => '2026-09-15T11:00:00.000Z',
+    });
+    await auth.initialize();
+
+    const p1 = auth.refreshSession();
+    const p2 = auth.refreshSession();
+    expect(refreshCalls).toBe(1);
+
+    resolveRefresh({
+      ...initialSession,
+      accessToken: 'access-2',
+      refreshToken: 'refresh-2',
+      expiresAt: '2026-09-15T14:00:00.000Z',
+    });
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.session?.accessToken).toBe('access-2');
+    expect(r2.session?.accessToken).toBe('access-2');
+    expect(transport.refreshSession).toHaveBeenCalledTimes(1);
+
+    // Subsequent refresh starts a new flight; signing out mid-flight must not resurrect session
+    const p3 = auth.refreshSession();
+    expect(transport.refreshSession).toHaveBeenCalledTimes(2);
+    await auth.signOut();
+    resolveRefresh({
+      ...initialSession,
+      accessToken: 'access-3',
+      refreshToken: 'refresh-3',
+      expiresAt: '2026-09-15T16:00:00.000Z',
+    });
+    await p3;
+    expect(auth.getState().status).toBe('LOCAL_ONLY');
+    expect(await sessionStore.getItem(AUTH_SESSION_STORAGE_KEY)).toBeNull();
+  });
+
+  it('passes WHEN_UNLOCKED_THIS_DEVICE_ONLY and chunks SecureStore values strictly below 2,048 UTF-8 bytes', async () => {
+    const rawMap = new Map<string, string>();
+    const observedOptions: unknown[] = [];
+    const mockMod: ExpoSecureStoreModule = {
+      WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+      async getItemAsync(key, options) {
+        observedOptions.push(options);
+        return rawMap.get(key) ?? null;
+      },
+      async setItemAsync(key, value, options) {
+        observedOptions.push(options);
+        expect(utf8ByteLength(value)).toBeLessThan(SECURE_STORE_MAX_BYTES);
+        rawMap.set(key, value);
+      },
+      async deleteItemAsync(key, options) {
+        observedOptions.push(options);
+        rawMap.delete(key);
+      },
+    };
+
+    const secureStore = wrapExpoSecureStore(mockMod);
+    const largePayload = JSON.stringify({
+      accessToken: 'é'.repeat(1600), // > 3,200 UTF-8 bytes
+      refreshToken: 'r'.repeat(600),
+    });
+    expect(utf8ByteLength(largePayload)).toBeGreaterThan(
+      SECURE_STORE_MAX_BYTES,
+    );
+
+    await secureStore.setItem('gymtrack.test.session', largePayload);
+    expect(rawMap.size).toBeGreaterThan(2);
+    expect(
+      observedOptions.every(
+        (opt) =>
+          typeof opt === 'object' &&
+          opt !== null &&
+          (opt as { keychainAccessible?: number }).keychainAccessible === 6,
+      ),
+    ).toBe(true);
+    expect(await secureStore.getItem('gymtrack.test.session')).toBe(
+      largePayload,
+    );
+
+    // Overwriting with a small value cleans up stale chunks
+    await secureStore.setItem('gymtrack.test.session', 'small');
+    expect(rawMap.size).toBe(1);
+    expect(await secureStore.getItem('gymtrack.test.session')).toBe('small');
+
+    // Deleting a chunked value removes manifest and all chunks
+    await secureStore.setItem('gymtrack.test.session', largePayload);
+    await secureStore.deleteItem('gymtrack.test.session');
+    expect(rawMap.size).toBe(0);
+  });
+
+  it('distinguishes user-created local data from bootstrap-seeded default tables', async () => {
+    const local = await setup(':memory:');
+    try {
+      await local.training.createExercise(exerciseInput);
+      const seededOnly = await inspectLocalMigrationCandidates(
+        local.db,
+        local.ownerId,
+      );
+      expect(seededOnly.tables.exercises).toBe(1);
+      expect(hasUserCreatedLocalData(seededOnly)).toBe(false);
+
+      await local.training.start('Real Guest Session');
+      const withWorkout = await inspectLocalMigrationCandidates(
+        local.db,
+        local.ownerId,
+      );
+      expect(hasUserCreatedLocalData(withWorkout)).toBe(true);
+    } finally {
+      local.close();
+    }
   });
 });
 

@@ -20,6 +20,8 @@ export const socialFeedFr = {
 
   // Post composer (§143)
   'socialFeed.composer.title': 'Nouvelle publication',
+  'socialFeed.composer.openForm': 'Créer un post',
+  'socialFeed.composer.closeForm': 'Fermer l’éditeur',
   'socialFeed.composer.bodyLabel': 'Message',
   'socialFeed.composer.bodyPlaceholder':
     'Partagez un bilan d’entraînement ou une note avec la communauté…',
@@ -30,6 +32,8 @@ export const socialFeedFr = {
 
   // Workout share card (§139)
   'socialFeed.workoutShare.title': 'Partager une séance terminée',
+  'socialFeed.workoutShare.openForm': 'Partager une séance',
+  'socialFeed.workoutShare.closeForm': 'Fermer le partage',
   'socialFeed.workoutShare.workoutLabel': 'Séance terminée',
   'socialFeed.workoutShare.captionLabel': 'Légende (facultatif)',
   'socialFeed.workoutShare.captionPlaceholder':
@@ -54,6 +58,12 @@ export const socialFeedFr = {
   'socialFeed.card.volume': '{kg} kg',
   'socialFeed.card.weightsHidden': 'Charges masquées',
   'socialFeed.card.delete': 'Supprimer',
+  'socialFeed.card.deleteConfirmPrompt':
+    'Supprimer définitivement cette publication ?',
+  'socialFeed.card.deleteConfirm': 'Confirmer la suppression',
+  'socialFeed.card.deleteCancel': 'Annuler',
+  'socialFeed.card.deleteError':
+    'Impossible de supprimer cette publication pour le moment.',
   'socialFeed.card.report': 'Signaler',
 
   // Likes & optimistic rollback (§139, §143, §223)
@@ -177,6 +187,8 @@ export const socialFeedEn: Record<SocialFeedMessageKey, string> = {
 
   // Post composer (§143)
   'socialFeed.composer.title': 'New Post',
+  'socialFeed.composer.openForm': 'Create Post',
+  'socialFeed.composer.closeForm': 'Close Composer',
   'socialFeed.composer.bodyLabel': 'Message',
   'socialFeed.composer.bodyPlaceholder':
     'Share a training update or note with the community…',
@@ -186,6 +198,8 @@ export const socialFeedEn: Record<SocialFeedMessageKey, string> = {
 
   // Workout share card (§139)
   'socialFeed.workoutShare.title': 'Share Finished Workout',
+  'socialFeed.workoutShare.openForm': 'Share a Workout',
+  'socialFeed.workoutShare.closeForm': 'Close Workout Share',
   'socialFeed.workoutShare.workoutLabel': 'Finished workout',
   'socialFeed.workoutShare.captionLabel': 'Caption (optional)',
   'socialFeed.workoutShare.captionPlaceholder': 'How the session felt, goals…',
@@ -208,6 +222,10 @@ export const socialFeedEn: Record<SocialFeedMessageKey, string> = {
   'socialFeed.card.volume': '{kg} kg',
   'socialFeed.card.weightsHidden': 'Weights hidden',
   'socialFeed.card.delete': 'Delete',
+  'socialFeed.card.deleteConfirmPrompt': 'Permanently delete this post?',
+  'socialFeed.card.deleteConfirm': 'Confirm Delete',
+  'socialFeed.card.deleteCancel': 'Cancel',
+  'socialFeed.card.deleteError': 'Unable to delete this post right now.',
   'socialFeed.card.report': 'Report',
 
   // Likes & optimistic rollback (§139, §143, §223)

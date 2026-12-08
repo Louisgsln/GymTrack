@@ -15,6 +15,7 @@ import { z } from 'zod';
 
 const store = createExpoSecureSessionStore();
 const key = 'gymtrack.auth.recovery.v1';
+const sessionKey = 'gymtrack.auth.recovery.session.v1';
 const pending = z.object({
   verifier: z.string(),
   email: z.string(),
@@ -22,10 +23,27 @@ const pending = z.object({
   codeHash: z.string().optional(),
   session: authSessionSchema.optional(),
 });
+const recoveryTokenSchema = z.object({
+  accessToken: z.string().min(1),
+  email: z.string().nullable(),
+  expiresAt: z.string().min(1),
+});
 const sha = (value: string) =>
   digestStringAsync(CryptoDigestAlgorithm.SHA256, value, {
     encoding: CryptoEncoding.BASE64,
   });
+
+async function readSavedRecoveryToken() {
+  const raw = await store.getItem(sessionKey);
+  if (!raw) return null;
+  try {
+    const parsed = recoveryTokenSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function sendRecovery(emailInput: string) {
   const email = validateEmail(emailInput),
     transport = createSupabaseAuthTransport();
@@ -37,6 +55,7 @@ export async function sendRecovery(emailInput: string) {
     .replace(/\//g, '_')
     .replace(/=+$/, '');
   await transport.requestPasswordReset(email, challenge);
+  await store.deleteItem(sessionKey);
   await store.setItem(
     key,
     JSON.stringify({ verifier, email, sentAt: Date.now() }),
@@ -60,19 +79,46 @@ export async function finishRecovery(code: string, password: string) {
     throw new DomainError('AUTH_SESSION_EXPIRED');
   const transport = createSupabaseAuthTransport(),
     codeHash = await sha(code);
-  const session =
-    value.data.codeHash === codeHash && value.data.session
-      ? value.data.session
-      : await transport.exchangeRecoveryCode!(code, value.data.verifier);
+  const savedToken =
+    value.data.codeHash === codeHash
+      ? ((await readSavedRecoveryToken()) ??
+        (value.data.session
+          ? {
+              accessToken: value.data.session.accessToken,
+              email: value.data.session.email,
+              expiresAt: value.data.session.expiresAt,
+            }
+          : null))
+      : null;
+  const recoveryToken =
+    savedToken ??
+    (await (async () => {
+      const exchanged = await transport.exchangeRecoveryCode!(
+        code,
+        value.data.verifier,
+      );
+      return {
+        accessToken: exchanged.accessToken,
+        email: exchanged.email,
+        expiresAt: exchanged.expiresAt,
+      };
+    })());
   if (
-    session.email?.toLowerCase() !== value.data.email.toLowerCase() ||
-    Date.parse(session.expiresAt) <= Date.now()
+    recoveryToken.email?.toLowerCase() !== value.data.email.toLowerCase() ||
+    Date.parse(recoveryToken.expiresAt) <= Date.now()
   )
     throw new DomainError('AUTH_SESSION_EXPIRED');
   await store.setItem(
     key,
-    JSON.stringify({ ...value.data, codeHash, session }),
+    JSON.stringify({
+      verifier: value.data.verifier,
+      email: value.data.email,
+      sentAt: value.data.sentAt,
+      codeHash,
+    }),
   );
-  await transport.updatePassword!(session.accessToken, password);
+  await store.setItem(sessionKey, JSON.stringify(recoveryToken));
+  await transport.updatePassword!(recoveryToken.accessToken, password);
+  await store.deleteItem(sessionKey);
   await store.deleteItem(key);
 }

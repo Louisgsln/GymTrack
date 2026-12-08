@@ -8,7 +8,30 @@ import type {
   OAuthProviderKind,
   SecureSessionStore,
 } from '../providers/supabaseAuth';
+import type { LocalMigrationCandidates } from './accountMigration';
+import type { EntityType } from '../types/entities';
 import { DomainError } from '../utils/errors';
+
+const SEEDED_DEFAULT_TABLES: ReadonlySet<EntityType> = new Set([
+  'exercises',
+  'meal_slots',
+  'measurement_types',
+]);
+
+/**
+ * Returns true when `candidates` contains at least one user-created entity
+ * (ignoring bootstrap-seeded catalog exercises, default meal slots, and default measurement types).
+ */
+export function hasUserCreatedLocalData(
+  candidates: LocalMigrationCandidates,
+): boolean {
+  for (const [table, count] of Object.entries(candidates.tables)) {
+    if (count > 0 && !SEEDED_DEFAULT_TABLES.has(table as EntityType)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export const LOCAL_DATABASE_NAME = 'gymtrack.db';
 export const AUTH_SESSION_STORAGE_KEY = 'gymtrack.auth.session.v1';
@@ -78,6 +101,8 @@ export class AuthService {
 
   private session: AuthSession | null = null;
   private hasUnmigratedLocalData = false;
+  private refreshingPromise: Promise<AuthState> | null = null;
+  private sessionGeneration = 0;
 
   constructor(options: AuthServiceOptions) {
     this.transport = options.transport;
@@ -185,6 +210,8 @@ export class AuthService {
       await this.transport.signUpWithEmail(normalizedEmail, password),
     );
     await this.persistSession(created);
+    this.sessionGeneration += 1;
+    this.refreshingPromise = null;
     this.session = created;
     await this.refreshMigrationCandidateFlag();
     return this.getState();
@@ -199,6 +226,8 @@ export class AuthService {
       await this.transport.signInWithEmail(normalizedEmail, password),
     );
     await this.persistSession(authenticated);
+    this.sessionGeneration += 1;
+    this.refreshingPromise = null;
     this.session = authenticated;
     await this.refreshMigrationCandidateFlag();
     return this.getState();
@@ -212,6 +241,8 @@ export class AuthService {
       await this.transport.signInWithOAuth(provider, idToken),
     );
     await this.persistSession(authenticated);
+    this.sessionGeneration += 1;
+    this.refreshingPromise = null;
     this.session = authenticated;
     await this.refreshMigrationCandidateFlag();
     return this.getState();
@@ -233,28 +264,46 @@ export class AuthService {
   }
 
   async refreshSession(): Promise<AuthState> {
+    if (this.refreshingPromise) {
+      return this.refreshingPromise;
+    }
     if (!this.session?.refreshToken) {
       throw new DomainError('AUTH_SESSION_EXPIRED');
     }
-    try {
-      const refreshed = authSessionSchema.parse(
-        await this.transport.refreshSession(this.session.refreshToken),
-      );
-      await this.persistSession(refreshed);
-      this.session = refreshed;
-      await this.refreshMigrationCandidateFlag();
-      return this.getState();
-    } catch (error) {
-      if (
-        error instanceof DomainError &&
-        error.code === 'AUTH_SESSION_EXPIRED'
-      ) {
-        await this.sessionStore.deleteItem(this.storageKey);
-        this.session = null;
-        this.hasUnmigratedLocalData = false;
+    const refreshToken = this.session.refreshToken;
+    const generation = this.sessionGeneration;
+    let inflight: Promise<AuthState> | null = null;
+    inflight = (async (): Promise<AuthState> => {
+      try {
+        const refreshed = authSessionSchema.parse(
+          await this.transport.refreshSession(refreshToken),
+        );
+        if (this.sessionGeneration !== generation) {
+          return this.getState();
+        }
+        await this.persistSession(refreshed);
+        this.session = refreshed;
+        await this.refreshMigrationCandidateFlag();
+        return this.getState();
+      } catch (error) {
+        if (
+          this.sessionGeneration === generation &&
+          error instanceof DomainError &&
+          error.code === 'AUTH_SESSION_EXPIRED'
+        ) {
+          await this.sessionStore.deleteItem(this.storageKey);
+          this.session = null;
+          this.hasUnmigratedLocalData = false;
+        }
+        throw error;
+      } finally {
+        if (this.refreshingPromise === inflight) {
+          this.refreshingPromise = null;
+        }
       }
-      throw error;
-    }
+    })();
+    this.refreshingPromise = inflight;
+    return inflight;
   }
 
   /**
@@ -264,6 +313,8 @@ export class AuthService {
    */
   async signOut(): Promise<AuthState> {
     const current = this.session;
+    this.sessionGeneration += 1;
+    this.refreshingPromise = null;
     if (current && this.transport.isConfigured()) {
       try {
         await this.transport.signOut(current.accessToken);

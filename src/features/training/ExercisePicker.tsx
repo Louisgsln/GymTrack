@@ -8,6 +8,7 @@ import {
 } from './taxonomy';
 import { usePreferences } from '../../store/preferences';
 import { useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { exerciseTypes, type Exercise } from '../../types/entities';
@@ -55,17 +56,17 @@ export function ExercisePicker(
   };
   if (inModal && activeDetails) {
     return (
-      <Card>
+      <View testID="exercise-picker-modal-content" style={{ gap: 10 }}>
         <ExerciseDetails
           inline
           exercise={activeDetails}
           onClose={closeDetails}
         />
-      </Card>
+      </View>
     );
   }
-  return (
-    <Card>
+  const content = (
+    <>
       <Button
         secondary
         title={
@@ -254,6 +255,14 @@ export function ExercisePicker(
       {!inModal && activeDetails && (
         <ExerciseDetails exercise={activeDetails} onClose={closeDetails} />
       )}
-    </Card>
+    </>
   );
+  if (inModal) {
+    return (
+      <View testID="exercise-picker-modal-content" style={{ gap: 10 }}>
+        {content}
+      </View>
+    );
+  }
+  return <Card>{content}</Card>;
 }
