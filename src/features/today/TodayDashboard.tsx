@@ -723,22 +723,21 @@ export function TodayDashboard({
       style={[styles.container, compact && styles.containerCompact]}
     >
       <View style={{ gap: 6 }}>
-        <Heading
-          title={tToday(locale, 'today.title')}
-          detail={formattedDate}
-          testID="today-screen"
-          action={
-            <View style={{ flexDirection: 'row', gap: 4 }}>
-              {headerActions}
-              <CircleAction
-                icon="plus"
-                primary
-                label={tToday(locale, 'today.quickAddButton')}
-                onPress={() => setSheetOpen(true)}
-              />
-            </View>
-          }
-        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <Text
+            style={{ flex: 1, color: c.muted, fontSize: 13, fontWeight: '500' }}
+          >
+            {formattedDate}
+          </Text>
+          {headerActions}
+          <CircleAction
+            icon="plus"
+            primary
+            label={tToday(locale, 'today.quickAddButton')}
+            onPress={() => setSheetOpen(true)}
+          />
+        </View>
+        <Heading title={tToday(locale, 'today.title')} testID="today-screen" />
         {(summary.dayCompleted || nutrition.caloriesGoal !== undefined) && (
           <Label muted>
             {[
