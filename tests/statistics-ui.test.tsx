@@ -238,6 +238,7 @@ vi.mock('react-native', () => ({
   TextInput: 'TextInput',
   Modal: 'Modal',
   Pressable: 'Pressable',
+  PanResponder: { create: () => ({ panHandlers: {} }) },
   StyleSheet: { create: (v: unknown) => v },
   useColorScheme: () => 'dark',
   Alert: { alert: vi.fn() },
@@ -451,4 +452,87 @@ it('suspends the 60s statistics clock interval in background and resumes it on a
   expect(
     setIntervalSpy.mock.calls.filter((call) => call[1] === 60000).length,
   ).toBe(startsBeforeActive + 1);
+});
+
+it('renders a compact SVG WeeklyChart and WCAG-accessible MuscleMap chips with clear filter button', async () => {
+  const press = await services.training.createExercise(exerciseInput);
+  const bodyweight = await services.training.createExercise({
+    ...exerciseInput,
+    name: 'Extension',
+    primaryMuscle: 'triceps',
+    secondaryMuscles: ['chest'],
+    trackingType: 'BODYWEIGHT_REPS',
+  });
+  await session('2026-09-02', press.id);
+  await session('2026-09-03', bodyweight.id);
+  await mount();
+
+  // WeeklyChart renders compact Mineral SVG (< half screen height) with accessibility label
+  const weeklySvgs = nodes('Svg').filter(
+    (n) => n.props.testID === 'weekly-chart-svg',
+  );
+  expect(weeklySvgs.length).toBeGreaterThanOrEqual(1);
+  expect(weeklySvgs[0]!.props.height).toBeLessThanOrEqual(140);
+  expect(weeklySvgs[0]!.props.accessibilityLabel).toBeTruthy();
+
+  // Switch to MuscleStatistics and verify MuscleMap WCAG accessibility
+  await tap('Explorer les progrès');
+  await tap(fr.muscleStatistics);
+
+  const frontSvg = root!.root.find(
+    (n) =>
+      String(n.type) === 'Svg' && n.props.testID === 'muscle-map-svg-front',
+  );
+  const backSvg = root!.root.find(
+    (n) => String(n.type) === 'Svg' && n.props.testID === 'muscle-map-svg-back',
+  );
+  expect(frontSvg.props.accessible).toBe(true);
+  expect(frontSvg.props.accessibilityLabel).toContain('Pectoraux');
+  expect(backSvg.props.accessible).toBe(true);
+  expect(backSvg.props.accessibilityLabel).toContain('Triceps');
+
+  // Accessible muscle chips have minHeight >= 44 and filter muscle cards
+  const flattenStyle = (styleProp: unknown) => {
+    const resolved =
+      typeof styleProp === 'function'
+        ? styleProp({ pressed: false })
+        : styleProp;
+    return Array.isArray(resolved)
+      ? Object.assign({}, ...resolved)
+      : (resolved as Record<string, unknown>);
+  };
+  const chestChip = root!.root.find(
+    (n) =>
+      String(n.type) === 'Pressable' && n.props.testID === 'muscle-chip-chest',
+  );
+  expect(chestChip.props.accessibilityRole).toBe('button');
+  expect(flattenStyle(chestChip.props.style).minHeight).toBeGreaterThanOrEqual(
+    44,
+  );
+  expect(chestChip.props.accessibilityState.selected).toBe(false);
+
+  await act(async () => chestChip.props.onPress());
+  await settle();
+  expect(
+    root!.root.find(
+      (n) =>
+        String(n.type) === 'Pressable' &&
+        n.props.testID === 'muscle-chip-chest',
+    ).props.accessibilityState.selected,
+  ).toBe(true);
+  expect(muscleCards()).toHaveLength(1);
+  expect(muscleCard('chest')).toBeDefined();
+
+  // Clear filter button × resets search and restores both muscle cards
+  const clearBtn = root!.root.find(
+    (n) =>
+      String(n.type) === 'Pressable' &&
+      n.props.testID === 'muscle-map-clear-filter',
+  );
+  expect(flattenStyle(clearBtn.props.style).minHeight).toBeGreaterThanOrEqual(
+    44,
+  );
+  await act(async () => clearBtn.props.onPress());
+  await settle();
+  expect(muscleCards()).toHaveLength(2);
 });

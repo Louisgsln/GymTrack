@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
+import { EmptyArtwork } from '../../components/EmptyArtwork';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tSocialFeed, type SocialFeedMessageKey } from '../../i18n/socialFeed';
 import { tUiPolish, type UiPolishKey } from '../../i18n/uiPolish';
@@ -616,7 +617,9 @@ export function SocialFeedView({
 
       {items.length === 0 ? (
         <Card>
-          <Label muted>{t(EMPTY_LABEL_KEYS[scope])}</Label>
+          <EmptyArtwork kind="diary">
+            <Label muted>{t(EMPTY_LABEL_KEYS[scope])}</Label>
+          </EmptyArtwork>
         </Card>
       ) : (
         items.map((item) => {

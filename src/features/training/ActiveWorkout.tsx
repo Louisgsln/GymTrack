@@ -11,6 +11,7 @@ import {
   useState,
 } from 'react';
 import { Alert, AppState, Pressable, View } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { RestTimer } from './RestTimer';
 import { Heading, CircleAction, Sheet } from '../../components/mobile';
 import { AppText } from '../../components/AppText';
@@ -32,6 +33,7 @@ import { circuitSequence, groupLabels } from './supersets';
 import { ReorderButtons } from '../../components/ReorderButtons';
 import { WorkoutSummary } from './WorkoutSummary';
 import { ExerciseDetails, ExerciseDetailsButton } from './ExerciseDetails';
+import { triggerHaptic } from '../../utils/haptics';
 
 type TrainingState = Awaited<ReturnType<TrainingService['state']>>;
 
@@ -271,6 +273,7 @@ export function ActiveWorkout({
   training: TrainingService;
 }) {
   const t = useTranslation();
+  const queryClient = useQueryClient();
   const { run, retry, clearError, pending, error } =
     useAction(TRAINING_QUERY_KEYS);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
@@ -279,6 +282,57 @@ export function ActiveWorkout({
   const [guided, setGuided] = useState(false);
   const [invalidRows, setInvalidRows] = useState<Record<string, boolean>>({});
   const unit = usePreferences((s) => s.weightUnit);
+
+  const workoutRecords = useMemo(
+    () => data.performance.recordsByWorkoutId[workout.id] ?? [],
+    [data.performance.recordsByWorkoutId, workout.id],
+  );
+  const recordKeysRef = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const currentKeys = new Set(
+      workoutRecords.map((r) => `${r.exerciseId}:${r.type}:${r.value}`),
+    );
+    if (recordKeysRef.current === null) {
+      recordKeysRef.current = currentKeys;
+      return;
+    }
+    let improved = false;
+    for (const key of currentKeys) {
+      if (!recordKeysRef.current.has(key)) {
+        improved = true;
+        break;
+      }
+    }
+    recordKeysRef.current = currentKeys;
+    if (improved) triggerHaptic('success');
+  }, [workoutRecords]);
+
+  const finishedHapticRef = useRef(false);
+  const notifyWorkoutFinished = useCallback(() => {
+    if (finishedHapticRef.current) return;
+    const cached = queryClient.getQueryData<TrainingState>(['training']);
+    const finished = cached?.history.some(
+      (entry) => entry.id === workout.id && entry.status === 'FINISHED',
+    );
+    if (finished) {
+      finishedHapticRef.current = true;
+      triggerHaptic('success');
+    }
+  }, [queryClient, workout.id]);
+
+  useEffect(() => {
+    if (workout.status === 'FINISHED' && !finishedHapticRef.current) {
+      finishedHapticRef.current = true;
+      triggerHaptic('success');
+    }
+  }, [workout.status]);
+
+  useEffect(
+    () => () => {
+      notifyWorkoutFinished();
+    },
+    [notifyWorkoutFinished],
+  );
 
   const exercisesById = useMemo(
     () => new Map(data.exercises.map((e) => [e.id, e])),
@@ -545,7 +599,7 @@ export function ActiveWorkout({
           );
         })}
       <WorkoutRecords
-        records={data.performance.recordsByWorkoutId[workout.id] ?? []}
+        records={workoutRecords}
         exercises={data.exercises}
         provisional
       />
@@ -651,7 +705,13 @@ export function ActiveWorkout({
       </Sheet>
       {hasToolOverlay && toolOverlays}
       {reviewOpen && (
-        <WorkoutSummary workoutId={workout.id} onClose={closeModal} />
+        <WorkoutSummary
+          workoutId={workout.id}
+          onClose={() => {
+            notifyWorkoutFinished();
+            closeModal();
+          }}
+        />
       )}
       {detailsExercise && (
         <ExerciseDetails exercise={detailsExercise} onClose={closeModal} />

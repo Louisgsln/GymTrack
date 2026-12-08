@@ -36,6 +36,9 @@ vi.mock('../src/providers/AppProvider', () => ({
 
 vi.mock('react-native', () => ({
   Modal: 'Modal',
+  PanResponder: {
+    create: (handlers: Record<string, unknown>) => ({ panHandlers: handlers }),
+  },
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
@@ -559,5 +562,24 @@ describe('SocialProfileView, FollowRequestsView & ReportModal UI', () => {
     } finally {
       s.close();
     }
+  });
+
+  it('renders EmptyArtwork when SocialFeedView has no items', async () => {
+    await mount(
+      <SocialFeedView
+        locale="fr"
+        viewerId="viewer-1"
+        scope="FOLLOWING"
+        items={[]}
+        onChangeScope={vi.fn()}
+        onToggleLike={vi.fn()}
+      />,
+    );
+    expect(allText()).toContain(
+      tSocialFeed('fr', 'socialFeed.empty.FOLLOWING'),
+    );
+    expect(
+      root!.root.findAll((n) => typeof n.props.xml === 'string').length,
+    ).toBeGreaterThan(0);
   });
 });

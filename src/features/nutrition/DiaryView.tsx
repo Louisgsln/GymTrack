@@ -8,6 +8,7 @@ import {
 import { Icon } from '../../components/Icon';
 import { mealSlotLabel } from '../../services/mealSlots';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { SvgXml } from 'react-native-svg';
 import foodPhoto from '../../../assets/images/food.jpg';
 import { MetricRing } from '../../components/MetricRing';
 import { useMemo, useState } from 'react';
@@ -672,6 +673,34 @@ export function DiaryView({
             disabled={busy}
             onPress={() => onChangeDate(shiftIsoDate(date, 1))}
           />
+          <Pressable
+            testID="diary-scan-barcode"
+            accessibilityRole="button"
+            accessibilityLabel={t('nutrition.diary.scanBarcode')}
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={() => {
+              setActiveSlotId(
+                defaultCurrentSlot?.id ?? activeSlots[0]?.id ?? null,
+              );
+              setOpenScanner(true);
+              setSubView('SEARCH');
+            }}
+            style={({ pressed }) => [
+              styles.scanBarcodeAction,
+              {
+                backgroundColor: c.soft,
+                opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <SvgXml
+              accessible={false}
+              width={20}
+              height={20}
+              xml={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${c.accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 7v10"/><path d="M12 7v10"/><path d="M17 7v10"/></svg>`}
+            />
+          </Pressable>
         </View>
 
         <View style={{ flexDirection: 'row', gap: 3 }}>
@@ -1564,12 +1593,19 @@ const styles = StyleSheet.create({
   },
   dayPill: {
     minWidth: 42,
-    minHeight: 42,
+    minHeight: 44,
     borderWidth: 1,
     borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xs,
+  },
+  scanBarcodeAction: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   dayPillText: {
     fontSize: typography.caption,
@@ -1635,7 +1671,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
-    minHeight: 34,
+    minHeight: 44,
   },
   saveMealChipText: {
     fontSize: typography.caption,

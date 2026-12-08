@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
+import { EmptyArtwork } from '../../components/EmptyArtwork';
 import { Button, Card, Label, Row } from '../../components/ui';
 import { tMealsRecipes, type MealsRecipesKey } from '../../i18n/mealsRecipes';
 import { tNutrition } from '../../i18n/nutritionCore';
@@ -165,7 +166,9 @@ export function SavedMealsView({
 
       {savedMeals.length === 0 ? (
         <Card>
-          <Label muted>{t('mealsRecipes.savedMeals.empty')}</Label>
+          <EmptyArtwork kind="diary">
+            <Label muted>{t('mealsRecipes.savedMeals.empty')}</Label>
+          </EmptyArtwork>
         </Card>
       ) : (
         savedMeals.map((entry) => {

@@ -396,6 +396,88 @@ describe('SideEffectView', () => {
       tMedication('en', 'medication.sideEffects.error'),
     );
   });
+
+  it('provides quick date and time shortcuts (>= 44pt) on MedicationTrackingView and SideEffectView', async () => {
+    const onLogDose = vi.fn();
+    await mount(
+      <MedicationTrackingView
+        locale="fr"
+        defaultDate="2026-09-05"
+        defaultTime="08:00"
+        prefs={{ enabled: true, nonMedicalAcknowledged: true }}
+        logs={[]}
+        onSavePrefs={vi.fn()}
+        onLogDose={onLogDose}
+        onDeleteDose={vi.fn()}
+      />,
+    );
+
+    const medYesterday = nodes('Pressable').find(
+      (n) => n.props.testID === 'medication-date-yesterday',
+    );
+    const medEvening = nodes('Pressable').find(
+      (n) => n.props.testID === 'medication-time-20:00',
+    );
+    expect(medYesterday?.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
+    expect(medEvening?.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
+    await act(async () => {
+      await medYesterday!.props.onPress();
+      await medEvening!.props.onPress();
+    });
+    await typeInto(
+      tMedication('fr', 'medication.dose.nameLabel'),
+      'Semaglutide',
+    );
+    await typeInto(tMedication('fr', 'medication.dose.valueLabel'), '0.5');
+    await tap(tMedication('fr', 'medication.dose.submit'));
+    expect(onLogDose).toHaveBeenCalledWith(
+      expect.objectContaining({
+        diaryDate: '2026-09-04',
+        takenAt: new Date(2026, 8, 4, 20, 0, 0, 0).toISOString(),
+      }),
+    );
+
+    const onLogSideEffect = vi.fn();
+    await mount(
+      <SideEffectView
+        locale="fr"
+        defaultDate="2026-09-05"
+        defaultTime="12:00"
+        enabled={true}
+        logs={[]}
+        onLogSideEffect={onLogSideEffect}
+        onDeleteSideEffect={vi.fn()}
+      />,
+    );
+
+    const seYesterday = nodes('Pressable').find(
+      (n) => n.props.testID === 'side-effect-date-yesterday',
+    );
+    const seEvening = nodes('Pressable').find(
+      (n) => n.props.testID === 'side-effect-time-20:00',
+    );
+    expect(seYesterday?.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
+    expect(seEvening?.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
+    await act(async () => {
+      await seYesterday!.props.onPress();
+      await seEvening!.props.onPress();
+    });
+    await tap(tMedication('fr', 'medication.sideEffects.submit'));
+    expect(onLogSideEffect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        diaryDate: '2026-09-04',
+        loggedAt: new Date(2026, 8, 4, 20, 0, 0, 0).toISOString(),
+      }),
+    );
+  });
 });
 
 describe('BoundProgressView medication wiring', () => {

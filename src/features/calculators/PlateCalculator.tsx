@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import Svg, { G, Path } from 'react-native-svg';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppText } from '../../components/AppText';
 import { CircleAction } from '../../components/mobile';
@@ -8,6 +9,7 @@ import { useServices } from '../../providers/AppProvider';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
 import { useTheme } from '../../theme/useTheme';
+import { fontFace } from '../../theme/typography';
 import { reportError } from '../../utils/errors';
 import {
   calculatePlates,
@@ -78,6 +80,178 @@ function configuration(draft: Draft, unit: Unit) {
   });
   return parsed.success ? parsed.data : null;
 }
+function roundedRectPath(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius = 2,
+): string {
+  const r = Math.min(radius, width / 2, height / 2);
+  const x2 = x + width;
+  const y2 = y + height;
+  return `M${x + r} ${y}H${x2 - r}Q${x2} ${y} ${x2} ${y + r}V${y2 - r}Q${x2} ${y2} ${x2 - r} ${y2}H${x + r}Q${x} ${y2} ${x} ${y2 - r}V${y + r}Q${x} ${y} ${x + r} ${y}Z`;
+}
+
+function plateVisual(
+  weight: number,
+  unit: Unit,
+  c: ReturnType<typeof useTheme>,
+): { height: number; width: number; color: string } {
+  const kgEq = unit === 'kg' ? weight : weight * 0.45359237;
+  if (kgEq >= 24) return { height: 84, width: 13, color: c.danger };
+  if (kgEq >= 19) return { height: 78, width: 12, color: c.accent };
+  if (kgEq >= 14) return { height: 68, width: 11, color: c.warning };
+  if (kgEq >= 9.5) return { height: 58, width: 10, color: c.success };
+  if (kgEq >= 4.2) return { height: 48, width: 8, color: c.protein };
+  if (kgEq >= 2) return { height: 38, width: 7, color: c.fat };
+  return { height: 30, width: 6, color: c.carbs };
+}
+
+function BarbellDiagram({
+  result,
+  unit,
+  formatNumber,
+}: {
+  result: PlateResult;
+  unit: Unit;
+  formatNumber: (v: number) => string;
+}) {
+  const t = useTranslation();
+  const c = useTheme();
+  if (result.achievedWeight === null) return null;
+  const discs = result.perSide.flatMap((entry) =>
+    Array.from({ length: entry.count }, () => ({
+      weight: entry.weight,
+      ...plateVisual(entry.weight, unit, c),
+    })),
+  );
+  const gap = 2;
+  const rawSpan = discs.reduce(
+    (sum, disc, idx) => sum + disc.width + (idx > 0 ? gap : 0),
+    0,
+  );
+  const maxSleeve = 82;
+  const scale = rawSpan > maxSleeve ? maxSleeve / rawSpan : 1;
+  const placed: {
+    xRight: number;
+    xLeft: number;
+    y: number;
+    width: number;
+    height: number;
+    color: string;
+    weight: number;
+  }[] = [];
+  let cursor = 224;
+  for (const disc of discs) {
+    const width = Math.max(3, disc.width * scale);
+    const height = disc.height;
+    const y = 52 - height / 2;
+    placed.push({
+      xRight: cursor,
+      xLeft: 320 - cursor - width,
+      y,
+      width,
+      height,
+      color: disc.color,
+      weight: disc.weight,
+    });
+    cursor += width + gap * scale;
+  }
+  const perSideSummary = result.perSide.length
+    ? `${t('platePerSide')}: ${result.perSide.map((p) => `${p.count} × ${formatNumber(p.weight)} ${unit}`).join(', ')}`
+    : t('plateNoDiscs');
+  const accessibilityLabel = `${t('plateBarbellDiagram')} · ${formatNumber(result.achievedWeight)} ${unit} (${perSideSummary})`;
+
+  return (
+    <View
+      testID="plate-barbell-diagram"
+      accessible
+      accessibilityLabel={accessibilityLabel}
+      style={[
+        styles.diagramBox,
+        { backgroundColor: c.soft, borderColor: c.border },
+      ]}
+    >
+      <Svg
+        testID="plate-barbell-svg"
+        viewBox="0 0 320 104"
+        width="100%"
+        height={104}
+        accessibilityLabel={accessibilityLabel}
+      >
+        <Path
+          d={roundedRectPath(10, 49, 300, 6, 3)}
+          fill={c.muted}
+          fillOpacity={0.75}
+        />
+        <Path
+          d="M118 49V55 M126 49V55 M194 49V55 M202 49V55"
+          stroke={c.surface}
+          strokeWidth={1.2}
+        />
+        <Path d={roundedRectPath(98, 41, 7, 22, 2)} fill={c.text} />
+        <Path d={roundedRectPath(215, 41, 7, 22, 2)} fill={c.text} />
+        {placed.map((disc, index) => (
+          <G key={`${disc.weight}-${index}`}>
+            <Path
+              d={roundedRectPath(
+                disc.xLeft,
+                disc.y,
+                disc.width,
+                disc.height,
+                2,
+              )}
+              fill={disc.color}
+              stroke={c.surface}
+              strokeWidth={1}
+            />
+            <Path
+              d={roundedRectPath(
+                disc.xRight,
+                disc.y,
+                disc.width,
+                disc.height,
+                2,
+              )}
+              fill={disc.color}
+              stroke={c.surface}
+              strokeWidth={1}
+            />
+          </G>
+        ))}
+      </Svg>
+      {result.perSide.length > 0 && (
+        <View style={styles.legendRow}>
+          {result.perSide.map((entry) => {
+            const visual = plateVisual(entry.weight, unit, c);
+            return (
+              <View
+                key={entry.weight}
+                style={[styles.legendChip, { backgroundColor: c.surface }]}
+              >
+                <View
+                  style={[styles.legendDot, { backgroundColor: visual.color }]}
+                />
+                <AppText
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: c.text,
+                    fontFamily: fontFace('600', true),
+                  }}
+                >
+                  {`${formatNumber(entry.weight)} ${unit}${entry.count > 1 ? ` (×${entry.count})` : ''}`}
+                </AppText>
+              </View>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
+
 export function PlateCalculator({ onClose }: { onClose(): void }) {
   const t = useTranslation();
   const { plateCalculator } = useServices();
@@ -352,6 +526,11 @@ function Editor({ saved }: { saved: Saved }) {
           </Label>
           {result.achievedWeight !== null && (
             <>
+              <BarbellDiagram
+                result={result}
+                unit={unit}
+                formatNumber={number}
+              />
               <Label>{`${t('plateAchieved')} : ${number(result.achievedWeight)} ${unit}`}</Label>
               {result.status === 'BELOW' && (
                 <Label>{`${t('plateShortfall')} : ${number(result.shortfall!)} ${unit}`}</Label>
@@ -415,5 +594,29 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 8,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  diagramBox: {
+    borderRadius: 14,
+    padding: 10,
+    gap: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  legendRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  legendChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  legendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
 });

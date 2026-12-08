@@ -378,5 +378,29 @@ describe('ExportImportView UI', () => {
       }),
     );
     expect(findPressable('Partager le rapport (HTML)')).toBeDefined();
+
+    // Format chips and quick report range shortcuts meet WCAG >= 44pt
+    const formatChip = findPressable('Journal CSV');
+    expect(formatChip?.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
+
+    const range7d = nodes('Pressable').find(
+      (n) => n.props.testID === 'report-range-7d',
+    );
+    expect(range7d).toBeDefined();
+    expect(range7d!.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
+    await act(async () => {
+      await range7d!.props.onPress();
+    });
+    await tap('Générer le rapport imprimable');
+    expect(onShareFile).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        filename: 'gymtrack-report-2026-08-30-2026-09-05.html',
+        mimeType: 'text/html',
+      }),
+    );
   });
 });

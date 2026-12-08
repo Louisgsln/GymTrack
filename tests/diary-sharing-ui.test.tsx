@@ -290,7 +290,11 @@ describe('Wave 7 diary sharing, leaderboards & user comparison UI + i18n', () =>
       disabled: true,
     });
 
-    // Switch scope to Friends, enable Calories + Foods, save
+    // Switch scope to Friends, enable Calories + Foods, save (and verify WCAG >= 44pt chips)
+    const friendsChip = findPressable('Friends');
+    expect(friendsChip?.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
     await tap('Friends');
     await tap('Calories');
     await tap('Foods & meals');
@@ -430,6 +434,10 @@ describe('Wave 7 diary sharing, leaderboards & user comparison UI + i18n', () =>
     expect(text).toContain('Chloe');
     expect(text).toContain('Alex (You)');
 
+    const globalChip = findPressable('Global (opt-in)');
+    expect(globalChip?.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
     await tap('Global (opt-in)');
     expect(onChangeScope).toHaveBeenCalledWith('GLOBAL');
 

@@ -556,6 +556,23 @@ describe('TodayDashboard UI (§12)', () => {
     };
     expect(flattenStyle(streakTextNode!.props.style).fontSize).toBe(18);
   });
+
+  it('renders SkeletonDashboard when loading and inline skeleton when startingWorkout', async () => {
+    await mount(<TodayDashboard loading locale="fr" />);
+    expect(
+      root!.root.find((n) => n.props.testID === 'today-dashboard-skeleton'),
+    ).toBeDefined();
+
+    const summary = buildTodayDashboardSummary({ diaryDate: '2026-09-16' });
+    await mount(
+      <TodayDashboard summary={summary} startingWorkout locale="en" />,
+    );
+    expect(
+      root!.root.find(
+        (n) => n.props.testID === 'today-workout-starting-skeleton',
+      ),
+    ).toBeDefined();
+  });
 });
 
 describe('Page SafeAreaView insetTop handling', () => {
@@ -624,7 +641,24 @@ describe('QuickActionSheet UI (§9)', () => {
     await tap(todayFr['today.quickAction.COMPLETE_DAY.label']);
     expect(onSelectAction).toHaveBeenCalledWith('COMPLETE_DAY');
 
-    await tap(todayFr['today.quickSheet.close']);
+    // 1-tap Scan barcode action is present in the '+' quick action menu
+    const onScanBarcode = vi.fn();
+    await mount(
+      <QuickActionSheet
+        visible
+        actions={actions}
+        locale="fr"
+        onSelectAction={onSelectAction}
+        onScanBarcode={onScanBarcode}
+        onClose={onClose}
+      />,
+    );
+    expect(allText()).toContain('Scanner un code-barres');
+    await tap('Scanner un code-barres');
+    expect(onScanBarcode).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
+
+    await tap(todayFr['today.quickSheet.close']);
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

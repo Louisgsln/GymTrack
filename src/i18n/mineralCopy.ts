@@ -4,6 +4,8 @@
  */
 export const mineralCopyFr = {
   'mineral.common.back': 'Retour',
+  'mineral.common.close': 'Fermer',
+  'mineral.common.loading': 'Chargement…',
   'mineral.welcome.title': 'Votre carnet\nde sport.',
   'mineral.welcome.subtitle': 'Séances, repas et progrès au même endroit.',
   'mineral.welcome.createAccount': 'Créer mon compte',
@@ -67,6 +69,20 @@ export const mineralCopyFr = {
   'mineral.preferences.sectionTraining': 'Entraînement',
   'mineral.preferences.permissionsAndPrivacy':
     'Autorisations et confidentialité',
+  'mineral.preferences.haptics': 'Retours haptiques',
+  'mineral.preferences.hapticsDetail':
+    'Vibrations discrètes en séance et en fin de repos',
+  'mineral.preferences.hapticsOn': 'Activés',
+  'mineral.preferences.hapticsOff': 'Désactivés',
+  'mineral.tabs.continueWorkout': 'Continuer la séance',
+  'mineral.quickAction.scanBarcode.label': 'Scanner un code-barres',
+  'mineral.quickAction.scanBarcode.subtitle':
+    'Ajouter un produit emballé en 1 tap',
+  'mineral.onboarding.birthShortcuts': 'Raccourcis d’année',
+  'mineral.onboarding.yearMinus5': '−5 ans',
+  'mineral.onboarding.yearMinus1': '−1 an',
+  'mineral.onboarding.yearPlus1': '+1 an',
+  'mineral.onboarding.yearPlus5': '+5 ans',
   'mineral.train.openWorkout': 'Séance libre',
   'mineral.train.sectionPreparation': 'Préparation',
   'mineral.train.sectionLastWorkout': 'Dernière séance',
@@ -81,6 +97,8 @@ export type MineralCopyKey = keyof typeof mineralCopyFr;
 
 export const mineralCopyEn: Record<MineralCopyKey, string> = {
   'mineral.common.back': 'Back',
+  'mineral.common.close': 'Close',
+  'mineral.common.loading': 'Loading…',
   'mineral.welcome.title': 'Your training\njournal.',
   'mineral.welcome.subtitle': 'Workouts, meals and progress in one place.',
   'mineral.welcome.createAccount': 'Create an account',
@@ -141,6 +159,19 @@ export const mineralCopyEn: Record<MineralCopyKey, string> = {
   'mineral.preferences.sectionApp': 'App',
   'mineral.preferences.sectionTraining': 'Training',
   'mineral.preferences.permissionsAndPrivacy': 'Permissions and privacy',
+  'mineral.preferences.haptics': 'Haptic feedback',
+  'mineral.preferences.hapticsDetail':
+    'Subtle vibration on set checks and rest completion',
+  'mineral.preferences.hapticsOn': 'On',
+  'mineral.preferences.hapticsOff': 'Off',
+  'mineral.tabs.continueWorkout': 'Continue workout',
+  'mineral.quickAction.scanBarcode.label': 'Scan a barcode',
+  'mineral.quickAction.scanBarcode.subtitle': 'Log a packaged food in 1 tap',
+  'mineral.onboarding.birthShortcuts': 'Quick year shortcuts',
+  'mineral.onboarding.yearMinus5': '−5 yr',
+  'mineral.onboarding.yearMinus1': '−1 yr',
+  'mineral.onboarding.yearPlus1': '+1 yr',
+  'mineral.onboarding.yearPlus5': '+5 yr',
   'mineral.train.openWorkout': 'Open workout',
   'mineral.train.sectionPreparation': 'Preparation',
   'mineral.train.sectionLastWorkout': 'Last workout',

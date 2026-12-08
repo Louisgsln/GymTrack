@@ -54,6 +54,36 @@ it('keeps upgraded installations in their diary and persists the welcome choice 
     await settings.finishWelcome();
     await settings.finishWelcome();
     expect(await new SettingsService(app.db).shouldShowWelcome()).toBe(false);
+
+    // Legacy preferences JSON without hapticsEnabled defaults to true
+    await app.db.run(
+      "INSERT INTO local_settings(key,value) VALUES ('preferences',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      [
+        JSON.stringify({
+          locale: 'fr',
+          theme: 'light',
+          weightUnit: 'kg',
+          effort: 'RPE',
+        }),
+      ],
+    );
+    expect((await settings.load())?.hapticsEnabled).toBe(true);
+
+    // Persisting hapticsEnabled=false round-trips cleanly
+    await settings.save({
+      locale: 'en',
+      theme: 'dark',
+      weightUnit: 'lb',
+      effort: 'RIR',
+      hapticsEnabled: false,
+    });
+    expect(await settings.load()).toEqual({
+      locale: 'en',
+      theme: 'dark',
+      weightUnit: 'lb',
+      effort: 'RIR',
+      hapticsEnabled: false,
+    });
   } finally {
     app.close();
   }

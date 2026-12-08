@@ -641,24 +641,148 @@ export function ProgressOverview({
               onChangeText={setBreakfastTime}
               placeholder="08:00"
             />
+            <Row>
+              {(['07:30', '08:00', '09:00'] as const).map((preset) => {
+                const selected = breakfastTime === preset;
+                return (
+                  <Pressable
+                    key={`breakfast-${preset}`}
+                    testID={`reminder-breakfast-${preset}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${tProgress(locale, 'progress.reminders.breakfast')} · ${preset}`}
+                    accessibilityState={{ selected }}
+                    onPress={() => setBreakfastTime(preset)}
+                    style={[
+                      styles.timeChip,
+                      {
+                        backgroundColor: selected ? theme.accent : theme.raised,
+                        borderColor: selected ? theme.accent : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.timeChipText,
+                        { color: selected ? theme.accentText : theme.text },
+                      ]}
+                    >
+                      {preset}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </Row>
             <Field
               label={tProgress(locale, 'progress.reminders.lunch')}
               value={lunchTime}
               onChangeText={setLunchTime}
               placeholder="12:30"
             />
+            <Row>
+              {(['12:00', '12:30', '13:00'] as const).map((preset) => {
+                const selected = lunchTime === preset;
+                return (
+                  <Pressable
+                    key={`lunch-${preset}`}
+                    testID={`reminder-lunch-${preset}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${tProgress(locale, 'progress.reminders.lunch')} · ${preset}`}
+                    accessibilityState={{ selected }}
+                    onPress={() => setLunchTime(preset)}
+                    style={[
+                      styles.timeChip,
+                      {
+                        backgroundColor: selected ? theme.accent : theme.raised,
+                        borderColor: selected ? theme.accent : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.timeChipText,
+                        { color: selected ? theme.accentText : theme.text },
+                      ]}
+                    >
+                      {preset}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </Row>
             <Field
               label={tProgress(locale, 'progress.reminders.dinner')}
               value={dinnerTime}
               onChangeText={setDinnerTime}
               placeholder="19:30"
             />
+            <Row>
+              {(['19:00', '19:30', '20:00'] as const).map((preset) => {
+                const selected = dinnerTime === preset;
+                return (
+                  <Pressable
+                    key={`dinner-${preset}`}
+                    testID={`reminder-dinner-${preset}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${tProgress(locale, 'progress.reminders.dinner')} · ${preset}`}
+                    accessibilityState={{ selected }}
+                    onPress={() => setDinnerTime(preset)}
+                    style={[
+                      styles.timeChip,
+                      {
+                        backgroundColor: selected ? theme.accent : theme.raised,
+                        borderColor: selected ? theme.accent : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.timeChipText,
+                        { color: selected ? theme.accentText : theme.text },
+                      ]}
+                    >
+                      {preset}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </Row>
             <Field
               label={tProgress(locale, 'progress.reminders.weighIn')}
               value={weighInTime}
               onChangeText={setWeighInTime}
               placeholder="07:30"
             />
+            <Row>
+              {(['07:00', '07:30', '08:00'] as const).map((preset) => {
+                const selected = weighInTime === preset;
+                return (
+                  <Pressable
+                    key={`weighin-${preset}`}
+                    testID={`reminder-weighin-${preset}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${tProgress(locale, 'progress.reminders.weighIn')} · ${preset}`}
+                    accessibilityState={{ selected }}
+                    onPress={() => setWeighInTime(preset)}
+                    style={[
+                      styles.timeChip,
+                      {
+                        backgroundColor: selected ? theme.accent : theme.raised,
+                        borderColor: selected ? theme.accent : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.timeChipText,
+                        { color: selected ? theme.accentText : theme.text },
+                      ]}
+                    >
+                      {preset}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </Row>
             <Field
               label={tProgress(locale, 'progress.reminders.quietStart')}
               value={quietStart}
@@ -671,6 +795,50 @@ export function ProgressOverview({
               onChangeText={setQuietEnd}
               placeholder="07:00"
             />
+            <Row>
+              {(
+                [
+                  { id: '22-07', start: '22:00', end: '07:00' },
+                  { id: '23-07', start: '23:00', end: '07:30' },
+                  { id: '21-06', start: '21:30', end: '06:30' },
+                ] as const
+              ).map((preset) => {
+                const selected =
+                  quietStart === preset.start && quietEnd === preset.end;
+                const rangeLabel = `${preset.start}–${preset.end}`;
+                return (
+                  <Pressable
+                    key={preset.id}
+                    testID={`reminder-quiet-${preset.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${tProgress(locale, 'progress.reminders.quietStart')} · ${rangeLabel}`}
+                    accessibilityState={{ selected }}
+                    onPress={() =>
+                      patchForm({
+                        quietStart: preset.start,
+                        quietEnd: preset.end,
+                      })
+                    }
+                    style={[
+                      styles.timeChip,
+                      {
+                        backgroundColor: selected ? theme.accent : theme.raised,
+                        borderColor: selected ? theme.accent : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.timeChipText,
+                        { color: selected ? theme.accentText : theme.text },
+                      ]}
+                    >
+                      {rangeLabel}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </Row>
           </>
         )}
         {reminderError ? (
@@ -746,6 +914,18 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   savedNoticeText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+  },
+  timeChip: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  timeChipText: {
     fontSize: typography.caption,
     fontWeight: '600',
   },

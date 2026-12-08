@@ -4,6 +4,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PhotoComparisonView } from '../src/features/progress/PhotoComparisonView';
 import { ProgressPhotosView } from '../src/features/progress/ProgressPhotosView';
+import { pickProgressPhotoFromCamera } from '../src/features/progress/photoNative';
+import { hasExifMetadata } from '../src/services/storageSecurity';
 import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
 import {
   progressPhotosEn,
@@ -11,6 +13,65 @@ import {
   tProgressPhotos,
 } from '../src/i18n/progressPhotos';
 import type { ProgressPhotoItem } from '../src/services/progressPhotos';
+
+const cameraMocks = vi.hoisted(() => ({
+  files: new Map<string, Uint8Array>(),
+  requestCameraPermissionsAsync: vi.fn(),
+  launchCameraAsync: vi.fn(),
+}));
+
+vi.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  digest: async (_alg: string, bytes: Uint8Array) =>
+    Uint8Array.from([0xab, 0xcd, bytes.length & 0xff, 0x01]).buffer,
+}));
+
+vi.mock('expo-image-picker', () => ({
+  requestCameraPermissionsAsync: cameraMocks.requestCameraPermissionsAsync,
+  launchCameraAsync: cameraMocks.launchCameraAsync,
+  launchImageLibraryAsync: vi.fn(),
+  getPendingResultAsync: vi.fn(),
+}));
+
+vi.mock('expo-file-system', () => {
+  class File {
+    uri: string;
+    constructor(...parts: string[]) {
+      this.uri = parts.join('/');
+    }
+    get exists() {
+      return cameraMocks.files.has(this.uri);
+    }
+    get size() {
+      return cameraMocks.files.get(this.uri)?.byteLength ?? 0;
+    }
+    open() {
+      const uri = this.uri;
+      return {
+        readBytes: async (length: number) =>
+          (cameraMocks.files.get(uri) ?? new Uint8Array()).slice(0, length),
+        close: () => undefined,
+      };
+    }
+    async write(bytes: Uint8Array) {
+      cameraMocks.files.set(this.uri, new Uint8Array(bytes));
+    }
+    delete() {
+      cameraMocks.files.delete(this.uri);
+    }
+  }
+  class Directory {
+    create() {
+      return undefined;
+    }
+  }
+  return {
+    File,
+    Directory,
+    FileMode: { ReadOnly: 'r' },
+    Paths: { document: 'file:///document' },
+  };
+});
 
 vi.mock('react-native', () => ({
   Image: 'Image',
@@ -363,6 +424,154 @@ describe('ProgressPhotosView UI', () => {
     await tap(progressPhotosEn['progressPhotos.compare.close']);
     expect(allText()).toContain(progressPhotosEn['progressPhotos.title']);
   });
+
+  it('exposes Take photo button beside Gallery and quick date shortcuts (>= 44pt)', async () => {
+    const onAddPhoto = vi.fn();
+    const onCapturePhoto = vi.fn();
+
+    await mount(
+      <ProgressPhotosView
+        locale="fr"
+        defaultDate="2026-09-05"
+        items={[]}
+        onAddPhoto={onAddPhoto}
+        onCapturePhoto={onCapturePhoto}
+        onDeletePhoto={vi.fn()}
+      />,
+    );
+
+    await tap(progressPhotosFr['progressPhotos.add.toggle']);
+    expect(allText()).toContain('Prendre une photo');
+    expect(allText()).toContain('Galerie');
+
+    // Quick date shortcut "Hier" sets 2026-09-04
+    const yesterdayBtn = nodes('Pressable').find(
+      (n) => n.props.testID === 'photo-date-yesterday',
+    );
+    expect(yesterdayBtn).toBeDefined();
+    const yStyle =
+      typeof yesterdayBtn!.props.style === 'function'
+        ? yesterdayBtn!.props.style({ pressed: false })
+        : yesterdayBtn!.props.style;
+    expect(yStyle).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
+    await act(async () => {
+      await yesterdayBtn!.props.onPress();
+    });
+
+    await tap(progressPhotosFr['progressPhotos.add.takePhoto']);
+    expect(onCapturePhoto).toHaveBeenCalledTimes(1);
+    expect(onCapturePhoto).toHaveBeenCalledWith(
+      expect.objectContaining({
+        diaryDate: '2026-09-04',
+        pose: 'FRONT',
+      }),
+    );
+    expect(onAddPhoto).not.toHaveBeenCalled();
+  });
+});
+
+describe('pickProgressPhotoFromCamera (photoNative.ts)', () => {
+  it('requests camera permission, launches camera, and handles denied/canceled states', async () => {
+    await expect(
+      pickProgressPhotoFromCamera({
+        requestCameraPermissions: async () => ({ granted: false }),
+        launchCamera: vi.fn(),
+      }),
+    ).rejects.toMatchObject({ code: 'MEDIA_PICKER_FAILED' });
+
+    const launchCanceled = vi.fn().mockResolvedValue({
+      canceled: true,
+      assets: null,
+    });
+    expect(
+      await pickProgressPhotoFromCamera({
+        requestCameraPermissions: async () => ({ granted: true }),
+        launchCamera: launchCanceled,
+      }),
+    ).toBeNull();
+
+    const launchOk = vi.fn().mockResolvedValue({
+      canceled: false,
+      assets: [
+        {
+          uri: 'file:///camera/front.jpg',
+          type: 'image',
+          width: 1080,
+          height: 1920,
+          exif: { GPSLatitude: 48.85 },
+        },
+      ],
+    });
+    const captured = await pickProgressPhotoFromCamera({
+      requestCameraPermissions: async () => ({ granted: true }),
+      launchCamera: launchOk,
+    });
+    expect(captured).toEqual({
+      uri: 'file:///camera/front.jpg',
+      width: 1080,
+      height: 1920,
+    });
+    expect(launchOk).toHaveBeenCalledWith({
+      mediaTypes: ['images'],
+      allowsEditing: false,
+      exif: false,
+      base64: false,
+    });
+
+    // Strips EXIF metadata when captured JPEG exists on disk
+    const jpegWithExif = Uint8Array.from([
+      0xff,
+      0xd8, // SOI
+      0xff,
+      0xe1,
+      0x00,
+      0x0e,
+      0x45,
+      0x78,
+      0x69,
+      0x66,
+      0x00,
+      0x00,
+      0x47,
+      0x50,
+      0x53,
+      0x21,
+      0x48,
+      0x49, // APP1 EXIF GPS
+      0xff,
+      0xda,
+      0x00,
+      0x04,
+      0x11,
+      0x22, // SOS
+      0xff,
+      0xd9, // EOI
+    ]);
+    expect(hasExifMetadata(jpegWithExif, 'image/jpeg')).toBe(true);
+    cameraMocks.files.set('file:///camera/exif.jpg', jpegWithExif);
+    cameraMocks.requestCameraPermissionsAsync.mockResolvedValueOnce({
+      granted: true,
+    });
+    cameraMocks.launchCameraAsync.mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: 'file:///camera/exif.jpg',
+          type: 'image',
+          width: 1080,
+          height: 1440,
+        },
+      ],
+    });
+    const sanitized = await pickProgressPhotoFromCamera();
+    expect(sanitized?.mimeType).toBe('image/jpeg');
+    const persisted = cameraMocks.files.get('file:///camera/exif.jpg')!;
+    expect(hasExifMetadata(persisted, 'image/jpeg')).toBe(false);
+    expect(persisted.byteLength).toBeLessThan(jpegWithExif.byteLength);
+    cameraMocks.files.clear();
+  });
 });
 
 describe('PhotoComparisonView UI', () => {
@@ -468,6 +677,16 @@ describe('PhotoComparisonView UI', () => {
       findButton(progressPhotosEn['progressPhotos.compare.sliderIncrease'])
         ?.props.disabled,
     ).toBe(true);
+
+    // Preset chips meet WCAG >= 44pt
+    const preset50 = findButton(
+      tProgressPhotos('en', 'progressPhotos.compare.sliderPreset', {
+        percent: 50,
+      }),
+    );
+    expect(preset50?.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
   });
 
   it('displays honest unavailable weight message when either snapshot is missing', async () => {

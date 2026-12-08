@@ -37,6 +37,19 @@ function sanitizeExportFilename(raw: string): string {
   );
 }
 
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  date.setUTCDate(date.getUTCDate() + deltaDays);
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export interface MobileExportFileDeps {
   writeTempFile?: (filename: string, content: string) => Promise<string>;
   isSharingAvailable?: () => Promise<boolean>;
@@ -499,6 +512,53 @@ export function ExportImportView({
         <Label large>{t('privacy.report.title')}</Label>
         <Label muted>{t('privacy.report.subtitle')}</Label>
         <Row>
+          {(
+            [
+              { id: '7d', days: 7, label: locale === 'fr' ? '7 j' : '7d' },
+              { id: '30d', days: 30, label: locale === 'fr' ? '30 j' : '30d' },
+              { id: '90d', days: 90, label: locale === 'fr' ? '90 j' : '90d' },
+            ] as const
+          ).map((preset) => {
+            const anchorEnd = /^\d{4}-\d{2}-\d{2}$/.test(endDate.trim())
+              ? endDate.trim()
+              : defaultEndDate;
+            const targetStart = shiftIsoDate(anchorEnd, -(preset.days - 1));
+            const selected = startDate === targetStart && endDate === anchorEnd;
+            return (
+              <Pressable
+                key={preset.id}
+                testID={`report-range-${preset.id}`}
+                accessibilityRole="button"
+                accessibilityLabel={`${t('privacy.report.title')} · ${preset.label}`}
+                accessibilityState={{ selected }}
+                disabled={busy}
+                onPress={() => {
+                  setReportError(null);
+                  setStartDate(targetStart);
+                  setEndDate(anchorEnd);
+                }}
+                style={[
+                  styles.formatChip,
+                  {
+                    backgroundColor: selected ? theme.accent : theme.raised,
+                    borderColor: selected ? theme.accent : theme.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    color: selected ? theme.accentText : theme.text,
+                    fontSize: typography.caption,
+                    fontWeight: '600',
+                  }}
+                >
+                  {preset.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </Row>
+        <Row>
           <Field
             label={t('privacy.report.startDate')}
             value={startDate}
@@ -704,7 +764,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: 'center',
   },
   previewBox: {

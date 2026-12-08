@@ -211,6 +211,81 @@ function mapPickerSelection(
   };
 }
 
+export interface CameraPhotoPickerDeps {
+  requestCameraPermissions?: () => Promise<{ granted: boolean }>;
+  launchCamera?: typeof ImagePicker.launchCameraAsync;
+}
+
+/**
+ * Captures a private progress photo from the device camera after requesting
+ * camera permissions, then validates and strips EXIF/metadata using the same
+ * secure image pipeline as gallery imports.
+ */
+export async function pickProgressPhotoFromCamera(
+  deps?: CameraPhotoPickerDeps,
+): Promise<ProgressPhotoSource | null> {
+  const requestPermission =
+    deps?.requestCameraPermissions ?? ImagePicker.requestCameraPermissionsAsync;
+  const launchCamera = deps?.launchCamera ?? ImagePicker.launchCameraAsync;
+
+  const permission = await requestPermission();
+  if (!permission?.granted) {
+    throw new DomainError('MEDIA_PICKER_FAILED');
+  }
+
+  const source = mapPickerSelection(
+    await launchCamera({
+      mediaTypes: ['images'],
+      allowsEditing: false,
+      exif: false,
+      base64: false,
+    }),
+  );
+  if (!source) return null;
+
+  const validatedSource = progressPhotoSourceSchema.parse(source);
+
+  try {
+    const capturedFile = new File(validatedSource.uri);
+    if (capturedFile.exists && capturedFile.size > 0) {
+      const info = await expoProgressPhotoFileStore.inspect(
+        validatedSource.uri,
+      );
+      const detected = detectProgressPhoto(info.header, info.size);
+      const handle = capturedFile.open(FileMode.ReadOnly);
+      let rawBytes: Uint8Array;
+      try {
+        rawBytes = await handle.readBytes(info.size);
+      } finally {
+        handle.close();
+      }
+      const sanitized = sanitizeAndValidateImageBytes(
+        rawBytes,
+        detected.mimeType,
+        PROGRESS_PHOTO_MAX_BYTES,
+      );
+      if (
+        sanitized.byteLength !== rawBytes.byteLength &&
+        validatedSource.uri.startsWith('file://') &&
+        typeof capturedFile.write === 'function'
+      ) {
+        await capturedFile.write(sanitized);
+      }
+      return {
+        ...validatedSource,
+        mimeType: detected.mimeType,
+        byteSize: sanitized.byteLength,
+      };
+    }
+  } catch (error) {
+    if (error instanceof DomainError) {
+      throw error;
+    }
+  }
+
+  return validatedSource;
+}
+
 export const expoProgressPhotoPicker: ProgressPhotoPicker = {
   async pick(): Promise<ProgressPhotoSource | null> {
     return mapPickerSelection(

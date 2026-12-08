@@ -283,6 +283,14 @@ describe('NutrientDashboard UI (§92)', () => {
       ]),
     );
     expect(allText()).toContain('10 g');
+
+    // WCAG >= 44pt touch target on mode & custom nutrient chips
+    const modeChip = findButton(
+      nutrientAnalyticsEn['nutrientAnalytics.mode.MACROS'],
+    );
+    expect(modeChip?.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
   });
 });
 
@@ -333,6 +341,14 @@ describe('DailyNutrientView UI (§93)', () => {
     expect(restoredText).not.toContain(
       nutrientAnalyticsEn['nutrientAnalytics.daily.colNutrient'],
     );
+
+    // WCAG >= 44pt touch target on category filter chips
+    const filterChip = findButton(
+      nutrientAnalyticsEn['nutrientAnalytics.category.ALL'],
+    );
+    expect(filterChip?.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
   });
 });
 
@@ -369,10 +385,16 @@ describe('FoodAnalysis UI (§94)', () => {
     expect(allText()).toContain('100%');
     expect(allText()).toContain('1/2 entries');
 
-    // Empty entries state
+    // Empty entries state & WCAG >= 44pt touch target on nutrient chips
     await mount(<FoodAnalysis entries={[]} locale="en" />);
     expect(allText()).toContain(
       nutrientAnalyticsEn['nutrientAnalytics.analysis.emptyDay'],
+    );
+    const chip = findButton(
+      nutrientAnalyticsEn['nutrientAnalytics.nutrient.energy_kcal'],
+    );
+    expect(chip?.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
     );
   });
 });

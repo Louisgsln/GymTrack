@@ -30,9 +30,14 @@ vi.mock('expo-router', () => ({
   router: { navigate: vi.fn() },
   useLocalSearchParams: () => ({ section: 'settings' }),
 }));
+const vibrateMock = vi.hoisted(() => vi.fn());
+const mockPlatform = vi.hoisted(() => ({ OS: 'ios' as string }));
 vi.mock('react-native', () => ({
   Image: 'Image',
   AppState: { addEventListener: () => ({ remove: () => {} }) },
+  PanResponder: { create: () => ({ panHandlers: {} }) },
+  Platform: mockPlatform,
+  Vibration: { vibrate: vibrateMock },
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
@@ -56,7 +61,14 @@ beforeEach(async () => {
   client.setDefaultOptions({
     queries: { retry: false, networkMode: 'always' },
   });
-  usePreferences.setState({ locale: 'fr', weightUnit: 'kg', effort: 'RPE' });
+  usePreferences.setState({
+    locale: 'fr',
+    weightUnit: 'kg',
+    effort: 'RPE',
+    ...({ hapticsEnabled: true } as object),
+  });
+  mockPlatform.OS = 'ios';
+  vibrateMock.mockReset();
   onlineManager.setOnline(false);
 });
 afterEach(async () => {
@@ -426,4 +438,101 @@ it('supports tap-to-copy on PreviousSet, high-contrast completed check button, a
   expect(afterCompleteStyle.backgroundColor).not.toBe(
     beforeCompleteStyle.backgroundColor,
   );
+});
+
+it('adjusts weight in 1 tap with ±2.5 kg / ±5 lb steppers without keyboard and hides them on bodyweight sets', async () => {
+  const { workout, set } = await startWithSet(services);
+  const bwExercise = await services.training.createExercise({
+    name: 'Tractions',
+    primaryMuscle: 'back',
+    secondaryMuscles: ['biceps'],
+    equipment: 'bodyweight',
+    trackingType: 'BODYWEIGHT_REPS',
+    instructions: '',
+    defaultRestSeconds: 90,
+  });
+  await services.training.addExercise(workout.id, bwExercise.id);
+  await mount();
+
+  const minusBtn = root!.root.find(
+    (n) =>
+      String(n.type) === 'Pressable' &&
+      n.props.testID === `weight-step-minus-${set.id}`,
+  );
+  const plusBtn = root!.root.find(
+    (n) =>
+      String(n.type) === 'Pressable' &&
+      n.props.testID === `weight-step-plus-${set.id}`,
+  );
+  expect(
+    minusBtn.props.style({ pressed: false }).minHeight,
+  ).toBeGreaterThanOrEqual(44);
+  expect(
+    plusBtn.props.style({ pressed: false }).minHeight,
+  ).toBeGreaterThanOrEqual(44);
+  // Only 1 set has weight steppers (bodyweight exercise must not show them)
+  expect(
+    nodes('Pressable').filter((n) =>
+      String(n.props.testID ?? '').startsWith('weight-step-plus-'),
+    ),
+  ).toHaveLength(1);
+
+  // +2.5 kg twice -> 5 kg
+  await tap(`${fr.weightStepIncrease} 2,5 kg · 1`);
+  await tap(`${fr.weightStepIncrease} 2,5 kg · 1`);
+  expect((await services.training.state()).sets[0]?.weightKg).toBe(5);
+
+  // -2.5 kg three times -> clamped to 0 kg
+  await tap(`${fr.weightStepDecrease} 2,5 kg · 1`);
+  expect((await services.training.state()).sets[0]?.weightKg).toBe(2.5);
+  await tap(`${fr.weightStepDecrease} 2,5 kg · 1`);
+  await tap(`${fr.weightStepDecrease} 2,5 kg · 1`);
+  expect((await services.training.state()).sets[0]?.weightKg).toBe(0);
+
+  // Switching to lb switches steppers to ±5 lb
+  await act(async () => usePreferences.setState({ weightUnit: 'lb' }));
+  await settle();
+  await tap(`${fr.weightStepIncrease} 5 lb · 1`);
+  expect(Number(field(`${fr.weight} (lb)`).props.value)).toBeCloseTo(5, 3);
+  await tap(`${fr.weightStepDecrease} 5 lb · 1`);
+  expect(Number(field(`${fr.weight} (lb)`).props.value)).toBeCloseTo(0, 3);
+});
+
+it('triggers light haptic on set completion, success haptic on PR & workout finish, and respects hapticsEnabled/platform', async () => {
+  const { set } = await startWithSet(services);
+  await services.training.updateSet(set.id, { weightKg: 60, reps: 8 });
+  await mount();
+
+  vibrateMock.mockClear();
+  await tap(fr.complete);
+  // Completing a set with a first-ever PR fires both light (completion) and success (PR detected)
+  expect(vibrateMock).toHaveBeenCalledWith(10);
+  expect(vibrateMock).toHaveBeenCalledWith(30);
+
+  // Disabling haptics silences further feedback
+  vibrateMock.mockClear();
+  await act(async () =>
+    usePreferences.setState({ hapticsEnabled: false } as Partial<
+      ReturnType<typeof usePreferences.getState>
+    >),
+  );
+  await tap(`${fr.weightStepIncrease} 2,5 kg · 1`);
+  expect(vibrateMock).not.toHaveBeenCalled();
+
+  // Web platform safely no-ops
+  await act(async () =>
+    usePreferences.setState({ hapticsEnabled: true } as Partial<
+      ReturnType<typeof usePreferences.getState>
+    >),
+  );
+  mockPlatform.OS = 'web';
+  await tap(`${fr.weightStepIncrease} 2,5 kg · 1`);
+  expect(vibrateMock).not.toHaveBeenCalled();
+
+  // Finishing the workout via WorkoutSummary triggers success haptic
+  mockPlatform.OS = 'ios';
+  vibrateMock.mockClear();
+  await tap(fr.finish);
+  await tap(fr.summarySave);
+  expect(vibrateMock).toHaveBeenCalledWith(30);
 });

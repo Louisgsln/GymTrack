@@ -656,6 +656,18 @@ export const fr = {
   next: 'Suivant',
   partial:
     'Total partiel : certaines entrées ne renseignent pas tous les nutriments.',
+  weightStepDecrease: 'Réduire la charge',
+  weightStepIncrease: 'Augmenter la charge',
+  plateBarbellDiagram: 'Schéma de la barre chargée',
+  platePerSide: 'par côté',
+  muscleMapGroups: 'Groupes musculaires',
+  muscleMapActive: 'Actifs',
+  muscleMapNoActive: 'Aucun groupe sollicité',
+  muscleMapClearFilter: 'Effacer le filtre musculaire',
+  historyQuickRanges: 'Raccourcis rapides',
+  historyQuickToday: 'Aujourd’hui',
+  historyQuick7d: '7 j',
+  historyQuick30d: '30 j',
 } as const;
 export type MessageKey = keyof typeof fr;
 export const en: Record<MessageKey, string> = {
@@ -1283,4 +1295,16 @@ export const en: Record<MessageKey, string> = {
   previous: 'Previous',
   next: 'Next',
   partial: 'Partial total: some entries do not provide every nutrient.',
+  weightStepDecrease: 'Decrease weight',
+  weightStepIncrease: 'Increase weight',
+  plateBarbellDiagram: 'Loaded barbell diagram',
+  platePerSide: 'per side',
+  muscleMapGroups: 'Muscle groups',
+  muscleMapActive: 'Active',
+  muscleMapNoActive: 'No active muscle group',
+  muscleMapClearFilter: 'Clear muscle filter',
+  historyQuickRanges: 'Quick ranges',
+  historyQuickToday: 'Today',
+  historyQuick7d: '7d',
+  historyQuick30d: '30d',
 };

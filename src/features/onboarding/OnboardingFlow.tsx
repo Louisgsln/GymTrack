@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { tMineral } from '../../i18n/mineralCopy';
 import { tOnboarding, type OnboardingMessageKey } from '../../i18n/onboarding';
 import { usePreferences } from '../../store/preferences';
 import { radius } from '../../theme/radius';
@@ -175,6 +176,52 @@ const ERROR_MESSAGE_KEYS: Record<
 
 const CM_PER_INCH = 2.54;
 const LB_PER_KG = 2.20462262185;
+const BIRTH_YEAR_PRESETS = [1975, 1985, 1990, 1995, 2000] as const;
+const BIRTH_YEAR_MIN = 1920;
+const BIRTH_YEAR_DEFAULT = 1995;
+const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function resolveMaxBirthYear(nowDate?: string): number {
+  const refYear =
+    nowDate && ISO_DATE_RE.test(nowDate)
+      ? Number(nowDate.slice(0, 4))
+      : new Date().getFullYear();
+  return Math.max(BIRTH_YEAR_MIN, refYear - 13);
+}
+
+function clampBirthDay(year: number, month: number, day: number): number {
+  const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return Math.min(Math.max(1, day), maxDay);
+}
+
+function formatIsoDate(year: number, month: number, day: number): string {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function applyBirthYear(
+  currentBirthDate: string,
+  targetYear: number,
+  maxYear: number,
+): string {
+  const clampedYear = Math.min(maxYear, Math.max(BIRTH_YEAR_MIN, targetYear));
+  const match = ISO_DATE_RE.exec(currentBirthDate.trim());
+  if (match) {
+    const month = Math.min(12, Math.max(1, Number(match[2])));
+    const day = clampBirthDay(clampedYear, month, Number(match[3]));
+    return formatIsoDate(clampedYear, month, day);
+  }
+  return formatIsoDate(clampedYear, 1, 1);
+}
+
+function stepBirthYear(
+  currentBirthDate: string,
+  deltaYears: number,
+  maxYear: number,
+): string {
+  const match = ISO_DATE_RE.exec(currentBirthDate.trim());
+  const baseYear = match ? Number(match[1]) : BIRTH_YEAR_DEFAULT;
+  return applyBirthYear(currentBirthDate, baseYear + deltaYears, maxYear);
+}
 
 function roundOneDecimal(value: number): number {
   return Math.round(value * 10) / 10;
@@ -302,27 +349,30 @@ function Chip({
   label,
   selected,
   disabled,
+  testID,
   onPress,
 }: {
   label: string;
   selected: boolean;
   disabled?: boolean;
+  testID?: string;
   onPress: () => void;
 }) {
   const c = useTheme();
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected, disabled: Boolean(disabled) }}
       disabled={disabled}
       onPress={onPress}
-      style={[
+      style={({ pressed }) => [
         styles.chip,
         {
           backgroundColor: selected ? c.accent : c.raised,
           borderColor: selected ? c.accent : c.border,
-          opacity: disabled ? 0.5 : 1,
+          opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
         },
       ]}
     >
@@ -825,6 +875,77 @@ export function OnboardingFlow({
                 setDraft((prev) => ({ ...prev, birthDate: text }))
               }
             />
+            <View style={styles.group}>
+              <Label muted>
+                {tMineral(activeLocale, 'mineral.onboarding.birthShortcuts')}
+              </Label>
+              <Row>
+                {BIRTH_YEAR_PRESETS.map((year) => {
+                  const maxYear = resolveMaxBirthYear(nowDate);
+                  const isSelected = draft.birthDate
+                    .trim()
+                    .startsWith(`${year}-`);
+                  return (
+                    <Chip
+                      key={year}
+                      testID={`onboarding-birth-preset-${year}`}
+                      label={String(year)}
+                      selected={isSelected}
+                      disabled={busy}
+                      onPress={() => {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          birthDate: undefined,
+                        }));
+                        setDraft((prev) => ({
+                          ...prev,
+                          birthDate: applyBirthYear(
+                            prev.birthDate,
+                            year,
+                            maxYear,
+                          ),
+                        }));
+                      }}
+                    />
+                  );
+                })}
+              </Row>
+              <Row>
+                {(
+                  [
+                    [-5, 'mineral.onboarding.yearMinus5', 'minus5'],
+                    [-1, 'mineral.onboarding.yearMinus1', 'minus1'],
+                    [1, 'mineral.onboarding.yearPlus1', 'plus1'],
+                    [5, 'mineral.onboarding.yearPlus5', 'plus5'],
+                  ] as const
+                ).map(([delta, labelKey, slug]) => {
+                  const maxYear = resolveMaxBirthYear(nowDate);
+                  return (
+                    <Chip
+                      key={slug}
+                      testID={`onboarding-birth-step-${slug}`}
+                      label={tMineral(activeLocale, labelKey)}
+                      selected={false}
+                      disabled={busy}
+                      onPress={() => {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          birthDate: undefined,
+                        }));
+                        setDraft((prev) => ({
+                          ...prev,
+                          birthDate: stepBirthYear(
+                            prev.birthDate,
+                            delta,
+                            maxYear,
+                          ),
+                        }));
+                      }}
+                    />
+                  );
+                })}
+              </Row>
+            </View>
             <InlineError message={errorText('birthDate')} />
 
             <View style={styles.group}>
@@ -1406,7 +1527,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     borderRadius: radius.pill,
     borderWidth: 1,
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: 'center',
   },
   summaryRow: {

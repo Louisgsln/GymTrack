@@ -1,0 +1,8 @@
+"widget.calories.title" = "GymTrack · Calories";
+"widget.calories.description" = "Suivez vos calories du jour et votre budget énergétique restant.";
+"widget.water.title" = "GymTrack · Hydratation";
+"widget.water.description" = "Consultez votre hydratation quotidienne en un coup d’œil.";
+"widget.streak.title" = "GymTrack · Régularité";
+"widget.streak.description" = "Maintenez votre série d’entraînements et votre rythme hebdomadaire.";
+"widget.actions.title" = "GymTrack · Actions rapides";
+"widget.actions.description" = "Ajoutez un aliment, scannez un code-barres, notez votre eau ou lancez une séance en un geste.";

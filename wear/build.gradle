@@ -1,7 +1,7 @@
 plugins { id 'com.android.application' }
 
 def wearVersionCode = (project.findProperty('GYMTRACK_VERSION_CODE') ?: System.getenv('GYMTRACK_VERSION_CODE') ?: '1').toString().toInteger()
-def wearVersionName = (project.findProperty('GYMTRACK_VERSION_NAME') ?: System.getenv('GYMTRACK_VERSION_NAME') ?: '0.1.0').toString()
+def wearVersionName = (project.findProperty('GYMTRACK_VERSION_NAME') ?: System.getenv('GYMTRACK_VERSION_NAME') ?: '1.0.0').toString()
 def wearKeystorePath = System.getenv('WEAR_KEYSTORE_PATH')
 def wearKeystorePassword = System.getenv('WEAR_KEYSTORE_PASSWORD')
 def wearKeyAlias = System.getenv('WEAR_KEY_ALIAS')

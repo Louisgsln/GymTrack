@@ -1,4 +1,5 @@
 import { EmptyArtwork } from '../../components/EmptyArtwork';
+import { SkeletonCard } from '../../components/Skeleton';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
@@ -172,16 +173,18 @@ export function GlobalSearchModal({
                 {recentQueries.map((entry) => (
                   <Pressable
                     key={entry.id}
+                    testID={`global-search-chip-${entry.id}`}
                     accessibilityRole="button"
                     accessibilityLabel={entry.query}
                     onPress={() => {
                       void runSearch(entry.query);
                     }}
-                    style={[
+                    style={({ pressed }) => [
                       styles.chip,
                       {
                         backgroundColor: theme.raised,
                         borderColor: theme.border,
+                        opacity: pressed ? 0.72 : 1,
                       },
                     ]}
                   >
@@ -204,7 +207,15 @@ export function GlobalSearchModal({
           )}
         </View>
       ) : searching ? (
-        <Label muted>{t('platform.search.searching')}</Label>
+        <View style={styles.section}>
+          <Label muted>{t('platform.search.searching')}</Label>
+          <SkeletonCard
+            lines={2}
+            showHeader={false}
+            compact
+            testID="global-search-skeleton"
+          />
+        </View>
       ) : groups.length === 0 ? (
         <Label muted>
           {t('platform.search.noResults', { query: query.trim() })}
@@ -227,11 +238,12 @@ export function GlobalSearchModal({
                   onPress={() => {
                     void handleSelectItem(item);
                   }}
-                  style={[
+                  style={({ pressed }) => [
                     styles.resultRow,
                     {
                       backgroundColor: theme.raised,
                       borderColor: theme.border,
+                      opacity: pressed ? 0.75 : 1,
                     },
                   ]}
                 >
@@ -278,14 +290,19 @@ const styles = StyleSheet.create({
   },
   chip: {
     borderWidth: 1,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   resultRow: {
     borderWidth: 1,
     borderRadius: radius.sm,
-    padding: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    minHeight: 44,
+    justifyContent: 'center',
     gap: spacing.xs,
   },
 });

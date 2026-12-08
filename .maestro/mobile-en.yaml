@@ -1,0 +1,141 @@
+appId: app.gymtrack.mobile
+env:
+  LOCALE: en_US
+---
+# English (en_US) end-to-end smoke flow: welcome, guest entry, main tabs & workout resume
+- extendedWaitUntil:
+    visible:
+      id: welcome-screen
+    timeout: 60000
+- assertVisible:
+    id: welcome-login
+- assertVisible:
+    id: welcome-guest
+- assertVisible: 'Continue without an account'
+- takeScreenshot: welcome-en
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn:
+    id: welcome-login
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: auth-login
+    timeout: 30000
+- takeScreenshot: login-en
+- tapOn:
+    id: auth-forgot
+- assertVisible:
+    id: auth-forgot-screen
+- takeScreenshot: recovery-en
+- tapOn:
+    id: auth-submit
+- assertVisible: 'Enter a valid email address.'
+- tapOn: '^Sign in$'
+- tapOn: '^Create an account$'
+- assertVisible:
+    id: auth-register
+- takeScreenshot: register-en
+- tapOn:
+    id: auth-guest
+- extendedWaitUntil:
+    visible:
+      id: today-screen
+    timeout: 45000
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 45000
+- assertVisible:
+    id: today-screen
+- takeScreenshot: today-en
+- tapOn:
+    id: tab-diary
+- assertVisible:
+    id: diary-screen
+- takeScreenshot: diary-en
+- scrollUntilVisible:
+    element:
+      text: '^Breakfast$'
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: meal-options-BREAKFAST
+- assertVisible: '^Quick add · Breakfast$|^Quick add$'
+- tapOn:
+    id: sheet-close
+- tapOn:
+    id: tab-train
+- assertVisible:
+    id: workout-start
+- takeScreenshot: train-en
+- tapOn:
+    id: tab-progress
+- assertVisible:
+    id: progress-screen
+- takeScreenshot: progress-en
+- tapOn:
+    id: tab-profile
+- assertVisible:
+    id: profile-screen
+- takeScreenshot: profile-en
+- tapOn:
+    id: profile-preferences
+- tapOn:
+    id: preference-theme
+- tapOn: '^Slate$'
+- tapOn:
+    id: preferences-back
+- tapOn:
+    id: tab-index
+- tapOn:
+    id: today-training-action
+- assertVisible:
+    id: active-workout-title
+- tapOn:
+    id: workout-add-exercise
+- scrollUntilVisible:
+    element:
+      text: '^Add exercise · Barbell Bench Press$'
+    direction: DOWN
+    timeout: 30000
+- tapOn: '^Add exercise · Barbell Bench Press$'
+- scrollUntilVisible:
+    element:
+      text: '^Exercise added$'
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: sheet-close
+- scrollUntilVisible:
+    element:
+      text: '^Barbell Bench Press$'
+    direction: DOWN
+    timeout: 15000
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 45000
+- tapOn:
+    id: tab-index
+- assertVisible:
+    id: today-screen
+- takeScreenshot: today-slate-en
+- extendedWaitUntil:
+    visible: '^Resume workout$'
+    timeout: 30000
+- tapOn:
+    id: today-training-action
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: active-workout-title
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: '^Barbell Bench Press$'
+    direction: DOWN
+    timeout: 15000
+- takeScreenshot: active-workout-en

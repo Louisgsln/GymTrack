@@ -424,4 +424,79 @@ describe('OnboardingFlow UI (§11)', () => {
     // At step 0, no hardware back listener blocks exiting the screen
     expect(backListeners.size).toBe(0);
   });
+
+  it('enforces >= 44pt chip touch targets and provides quick birth year presets & steppers', async () => {
+    const onSaveStep = vi.fn().mockResolvedValue(undefined);
+    await mount(
+      <OnboardingFlow
+        locale="en"
+        initialStep={1}
+        nowDate="2026-09-05"
+        onSaveStep={onSaveStep}
+      />,
+    );
+
+    const flattenStyle = (input: unknown): Record<string, unknown> => {
+      if (!input) return {};
+      if (typeof input === 'function') {
+        return flattenStyle(input({ pressed: false }));
+      }
+      if (Array.isArray(input)) {
+        return input.reduce<Record<string, unknown>>(
+          (acc, entry) => ({ ...acc, ...flattenStyle(entry) }),
+          {},
+        );
+      }
+      return typeof input === 'object'
+        ? (input as Record<string, unknown>)
+        : {};
+    };
+
+    const preset1990 = root!.root.find(
+      (n) =>
+        String(n.type) === 'Pressable' &&
+        n.props.testID === 'onboarding-birth-preset-1990',
+    );
+    expect(
+      flattenStyle(preset1990.props.style).minHeight,
+    ).toBeGreaterThanOrEqual(44);
+
+    await act(async () => {
+      preset1990.props.onPress();
+    });
+    expect(findInput('Birth date (YYYY-MM-DD)')?.props.value).toBe(
+      '1990-01-01',
+    );
+
+    // Year steppers adjust cleanly
+    const stepPlus1 = root!.root.find(
+      (n) =>
+        String(n.type) === 'Pressable' &&
+        n.props.testID === 'onboarding-birth-step-plus1',
+    );
+    await act(async () => {
+      stepPlus1.props.onPress();
+    });
+    expect(findInput('Birth date (YYYY-MM-DD)')?.props.value).toBe(
+      '1991-01-01',
+    );
+
+    const stepMinus5 = root!.root.find(
+      (n) =>
+        String(n.type) === 'Pressable' &&
+        n.props.testID === 'onboarding-birth-step-minus5',
+    );
+    await act(async () => {
+      stepMinus5.props.onPress();
+    });
+    expect(findInput('Birth date (YYYY-MM-DD)')?.props.value).toBe(
+      '1986-01-01',
+    );
+
+    await tap('Next');
+    expect(onSaveStep).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ birthDate: '1986-01-01' }),
+    );
+  });
 });

@@ -23,6 +23,7 @@ vi.mock('../src/features/media/MediaViewer', () => ({
   MediaViewer: () => null,
 }));
 vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
+const vibrateMock = vi.hoisted(() => vi.fn());
 vi.mock('react-native', () => ({
   Image: 'Image',
   AppState: {
@@ -35,6 +36,9 @@ vi.mock('react-native', () => ({
       };
     },
   },
+  PanResponder: { create: () => ({ panHandlers: {} }) },
+  Platform: { OS: 'android' },
+  Vibration: { vibrate: vibrateMock },
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
@@ -59,7 +63,13 @@ beforeEach(async () => {
   client.setDefaultOptions({
     queries: { retry: false, networkMode: 'always' },
   });
-  usePreferences.setState({ locale: 'fr', weightUnit: 'kg', effort: 'OFF' });
+  usePreferences.setState({
+    locale: 'fr',
+    weightUnit: 'kg',
+    effort: 'OFF',
+    ...({ hapticsEnabled: true } as object),
+  });
+  vibrateMock.mockReset();
   onlineManager.setOnline(false);
 });
 afterEach(async () => {
@@ -263,4 +273,36 @@ it('persists default rest duration immediately in settings without clicking Play
   expect(
     skipBtn.props.style({ pressed: false }).minHeight,
   ).toBeGreaterThanOrEqual(44);
+});
+
+it('triggers light haptic on ±15s adjustments and success haptic once when rest finishes', async () => {
+  await startWithSet(services);
+  await mount();
+  await tap(fr.startRest);
+  vibrateMock.mockClear();
+
+  await tap(fr.plus15);
+  expect(vibrateMock).toHaveBeenCalledWith(10);
+  vibrateMock.mockClear();
+
+  await tap(fr.minus15);
+  expect(vibrateMock).toHaveBeenCalledWith(10);
+  vibrateMock.mockClear();
+
+  // Advancing past deadline fires success haptic once
+  await act(async () => {
+    services.clock.value = '2026-09-05T12:10:00.000Z';
+    vi.setSystemTime(new Date(services.clock.value));
+    foreground!('active');
+  });
+  expect(vibrateMock).toHaveBeenCalledWith([0, 15, 45, 25]);
+  expect(vibrateMock).toHaveBeenCalledTimes(1);
+
+  // Subsequent foreground event does not re-trigger for the same deadline
+  await act(async () => {
+    services.clock.value = '2026-09-05T12:11:00.000Z';
+    vi.setSystemTime(new Date(services.clock.value));
+    foreground!('active');
+  });
+  expect(vibrateMock).toHaveBeenCalledTimes(1);
 });

@@ -44,7 +44,8 @@ struct GymWidgetView: View {
 
 private protocol GymWidget: Widget {
     static var kind: String { get }
-    static var title: LocalizedStringKey { get }
+    static var title: String { get }
+    static var descriptionText: String { get }
 }
 
 extension GymWidget {
@@ -53,28 +54,33 @@ extension GymWidget {
             GymWidgetView(kind: Self.kind, entry: entry)
         }
         .configurationDisplayName(Self.title)
+        .description(Self.descriptionText)
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
 
 private struct EnergyWidget: GymWidget {
     static let kind = "energy"
-    static let title: LocalizedStringKey = "GymTrack · Nutrition"
+    static let title = String(localized: "widget.calories.title", defaultValue: "GymTrack · Calories")
+    static let descriptionText = String(localized: "widget.calories.description", defaultValue: "Track your daily calories and remaining energy budget.")
 }
 
 private struct WaterWidget: GymWidget {
     static let kind = "water"
-    static let title: LocalizedStringKey = "GymTrack · Hydratation"
+    static let title = String(localized: "widget.water.title", defaultValue: "GymTrack · Hydration")
+    static let descriptionText = String(localized: "widget.water.description", defaultValue: "Monitor your daily water intake at a glance.")
 }
 
 private struct StreakWidget: GymWidget {
     static let kind = "streak"
-    static let title: LocalizedStringKey = "GymTrack · Régularité"
+    static let title = String(localized: "widget.streak.title", defaultValue: "GymTrack · Consistency")
+    static let descriptionText = String(localized: "widget.streak.description", defaultValue: "Keep up your workout streak and weekly training rhythm.")
 }
 
 private struct QuickActionsWidget: GymWidget {
     static let kind = "actions"
-    static let title: LocalizedStringKey = "GymTrack · Actions"
+    static let title = String(localized: "widget.actions.title", defaultValue: "GymTrack · Quick Actions")
+    static let descriptionText = String(localized: "widget.actions.description", defaultValue: "Log food, scan barcodes, add water, or start a workout in one tap.")
 }
 
 @main

@@ -295,6 +295,12 @@ export default function Today() {
             params: { action: 'search' },
           })
         }
+        onScanBarcode={() =>
+          router.navigate({
+            pathname: '/diary',
+            params: { action: 'barcode' },
+          })
+        }
         onOpenGoalsAnalytics={() =>
           router.navigate({
             pathname: '/diary',

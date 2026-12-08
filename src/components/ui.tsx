@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useState,
   type PropsWithChildren,
   type ReactNode,
 } from 'react';
@@ -13,10 +14,25 @@ import {
   type TextInputProps,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { palettes } from '../theme/colors';
 import { useTheme } from '../theme/useTheme';
 import { spacing } from '../theme/spacing';
 import { AppText as Text } from './AppText';
 import { fontFace, typography } from '../theme/typography';
+
+/** WCAG 1.4.11 (>= 3:1) non-text UI border colors for inputs on light/dark surfaces. */
+export const INPUT_BORDER_LIGHT = '#76837F';
+export const INPUT_BORDER_DARK = '#8B9A94';
+
+export function inputBorderColor(
+  theme: ReturnType<typeof useTheme>,
+  focused: boolean,
+): string {
+  if (focused) return theme.accent;
+  return theme.background === palettes.dark.background
+    ? INPUT_BORDER_DARK
+    : INPUT_BORDER_LIGHT;
+}
 
 const PageInsetContext = createContext(true);
 
@@ -152,8 +168,14 @@ export function Button({
     </Pressable>
   );
 }
-export function Field({ label, ...props }: TextInputProps & { label: string }) {
+export function Field({
+  label,
+  onFocus,
+  onBlur,
+  ...props
+}: TextInputProps & { label: string }) {
   const c = useTheme();
+  const [focused, setFocused] = useState(false);
   return (
     <View style={{ flexShrink: 1, minWidth: 72, gap: spacing.xs }}>
       <Label muted>{label}</Label>
@@ -162,6 +184,14 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
         placeholderTextColor={c.muted}
         selectTextOnFocus
         {...props}
+        onFocus={(event) => {
+          setFocused(true);
+          onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          setFocused(false);
+          onBlur?.(event);
+        }}
         style={[
           styles.input,
           {
@@ -173,7 +203,7 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
                 props.keyboardType ?? '',
               ) || ['numeric', 'decimal'].includes(props.inputMode ?? ''),
             ),
-            borderColor: c.border,
+            borderColor: inputBorderColor(c, focused),
           },
           props.style,
         ]}

@@ -38,6 +38,8 @@ export default function PreferencesScreen() {
   const locale = usePreferences((s) => s.locale);
   const weightUnit = usePreferences((s) => s.weightUnit);
   const effort = usePreferences((s) => s.effort);
+  const hapticsEnabled = usePreferences((s) => s.hapticsEnabled);
+  const setHapticsEnabled = usePreferences((s) => s.setHapticsEnabled);
   const t = useTranslation(),
     { authSync, settings } = useServices();
   const { run, retry, error, pending } = useAction();
@@ -78,7 +80,15 @@ export default function PreferencesScreen() {
     }
   };
   async function update(key: Choice, value: string) {
-    const next = { ...usePreferences.getState(), [key]: value } as Preferences;
+    const current = usePreferences.getState();
+    const next: Preferences = {
+      locale: current.locale,
+      theme: current.theme,
+      weightUnit: current.weightUnit,
+      effort: current.effort,
+      hapticsEnabled: current.hapticsEnabled,
+      [key]: value,
+    };
     if (
       await run(async () => {
         await settings.save(next);
@@ -86,6 +96,21 @@ export default function PreferencesScreen() {
       })
     )
       choose(null);
+  }
+  async function toggleHaptics() {
+    const current = usePreferences.getState();
+    const nextEnabled = !current.hapticsEnabled;
+    const next: Preferences = {
+      locale: current.locale,
+      theme: current.theme,
+      weightUnit: current.weightUnit,
+      effort: current.effort,
+      hapticsEnabled: nextEnabled,
+    };
+    await run(async () => {
+      await settings.save(next);
+      setHapticsEnabled(nextEnabled);
+    });
   }
   const titles = {
     settings: tMineral(locale, 'mineral.profile.preferences'),
@@ -166,7 +191,27 @@ export default function PreferencesScreen() {
           <Group>
             {prefRow('theme')}
             {prefRow('locale')}
+            <MenuRow
+              label={tMineral(locale, 'mineral.preferences.haptics')}
+              detail={tMineral(locale, 'mineral.preferences.hapticsDetail')}
+              trailing={tMineral(
+                locale,
+                hapticsEnabled
+                  ? 'mineral.preferences.hapticsOn'
+                  : 'mineral.preferences.hapticsOff',
+              )}
+              selected={hapticsEnabled}
+              disabled={pending}
+              onPress={() => void toggleHaptics()}
+              testID="preference-haptics"
+            />
           </Group>
+          {error && choice === null && (
+            <>
+              <Label>{t('error')}</Label>
+              <Button title={t('retry')} onPress={() => void retry()} />
+            </>
+          )}
           <SectionTitle>
             {tMineral(locale, 'mineral.preferences.sectionTraining')}
           </SectionTitle>

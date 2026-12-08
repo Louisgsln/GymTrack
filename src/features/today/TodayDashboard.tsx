@@ -1,6 +1,7 @@
 import { WorkoutHero } from '../../components/WorkoutHero';
 import { MetricRing } from '../../components/MetricRing';
 import { Icon } from '../../components/Icon';
+import { SkeletonDashboard, SkeletonLine } from '../../components/Skeleton';
 import {
   CircleAction,
   Group,
@@ -41,13 +42,15 @@ export interface TodayHomePreferences {
 }
 
 export interface TodayDashboardProps {
-  summary: TodayDashboardSummary;
+  summary?: TodayDashboardSummary | null;
+  loading?: boolean;
   locale?: 'fr' | 'en';
   isOffline?: boolean;
   homePreferences?: TodayHomePreferences;
   discoveryTips?: FeatureDiscoveryTip[];
   onDismissDiscoveryTip?: (tipId: string) => void;
   onQuickAction?: (actionId: TodayQuickActionId) => void;
+  onScanBarcode?: () => void;
   onResumeWorkout?: () => void;
   headerActions?: ReactNode;
   unreadCount?: number;
@@ -91,12 +94,14 @@ function clampPercent(value: number): number {
  */
 export function TodayDashboard({
   summary,
+  loading = false,
   locale = 'fr',
   isOffline,
   homePreferences,
   discoveryTips,
   onDismissDiscoveryTip,
   onQuickAction,
+  onScanBarcode,
   onResumeWorkout,
   headerActions,
   unreadCount = 0,
@@ -120,14 +125,48 @@ export function TodayDashboard({
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const quickActions = useMemo(
-    () => buildContextualQuickActions(summary),
+    () => (summary ? buildContextualQuickActions(summary) : []),
     [summary],
   );
 
   const formattedDate = useMemo(
-    () => formatTodayDate(summary.diaryDate, locale),
-    [summary.diaryDate, locale],
+    () => (summary ? formatTodayDate(summary.diaryDate, locale) : ''),
+    [summary, locale],
   );
+
+  const compact = Boolean(homePreferences?.compactMode);
+  const topDiscoveryTip =
+    discoveryTips && discoveryTips.length > 0 ? discoveryTips[0] : null;
+
+  const visibleCardIds = useMemo<HomeCardId[] | null>(() => {
+    if (!homePreferences) return null;
+    const hidden = new Set<HomeCardId>(homePreferences.hiddenCards);
+    const ordered: HomeCardId[] = [];
+    const seen = new Set<HomeCardId>();
+    for (const id of homePreferences.cardOrder) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        ordered.push(id);
+      }
+    }
+    for (const fallback of HOME_CARD_IDS) {
+      if (!seen.has(fallback)) {
+        seen.add(fallback);
+        ordered.push(fallback);
+      }
+    }
+    return ordered.filter((id) => !hidden.has(id));
+  }, [homePreferences]);
+
+  if (loading || !summary) {
+    return (
+      <SkeletonDashboard
+        compact={compact}
+        label={tMineral(locale, 'mineral.common.loading')}
+        testID="today-dashboard-skeleton"
+      />
+    );
+  }
 
   const showOfflineBanner = isOffline ?? summary.isOffline ?? false;
 
@@ -232,30 +271,6 @@ export function TodayDashboard({
   const waterFillPercent =
     water.percent !== undefined ? clampPercent(water.percent) : undefined;
 
-  const compact = Boolean(homePreferences?.compactMode);
-  const topDiscoveryTip =
-    discoveryTips && discoveryTips.length > 0 ? discoveryTips[0] : null;
-
-  const visibleCardIds = useMemo<HomeCardId[] | null>(() => {
-    if (!homePreferences) return null;
-    const hidden = new Set<HomeCardId>(homePreferences.hiddenCards);
-    const ordered: HomeCardId[] = [];
-    const seen = new Set<HomeCardId>();
-    for (const id of homePreferences.cardOrder) {
-      if (!seen.has(id)) {
-        seen.add(id);
-        ordered.push(id);
-      }
-    }
-    for (const fallback of HOME_CARD_IDS) {
-      if (!seen.has(fallback)) {
-        seen.add(fallback);
-        ordered.push(fallback);
-      }
-    }
-    return ordered.filter((id) => !hidden.has(id));
-  }, [homePreferences]);
-
   const trainingCard = (
     <WorkoutHero
       eyebrow={
@@ -280,6 +295,14 @@ export function TodayDashboard({
               })}
         </Label>
       )}
+      {startingWorkout ? (
+        <SkeletonLine
+          width="60%"
+          height={12}
+          tone="soft"
+          testID="today-workout-starting-skeleton"
+        />
+      ) : null}
       <Row>
         <Button
           testID="today-training-action"
@@ -870,6 +893,7 @@ export function TodayDashboard({
         actions={quickActions}
         locale={locale}
         onSelectAction={handleSelectQuickAction}
+        onScanBarcode={onScanBarcode}
         onClose={() => setSheetOpen(false)}
       />
     </View>

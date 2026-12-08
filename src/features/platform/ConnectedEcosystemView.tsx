@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { type ComponentType, useCallback, useState } from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,7 +23,7 @@ import {
   type MobileExportDeliveryResult,
   type MobileExportFileInput,
 } from '../privacy/ExportImportView';
-import { DevCommandPalette } from './DevCommandPalette';
+import type { DevCommandPaletteProps } from './DevCommandPalette';
 import type { ParsedDeepLink } from '../../services/personalization';
 import {
   FEATURE_FLAG_KEYS,
@@ -64,6 +64,13 @@ function navigateForDeepLink(parsed: ParsedDeepLink): void {
       return;
   }
 }
+
+const DevCommandPalette: ComponentType<DevCommandPaletteProps> | null =
+  typeof __DEV__ !== 'undefined' && __DEV__
+    ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+      (require('./DevCommandPalette') as typeof import('./DevCommandPalette'))
+        .DevCommandPalette
+    : null;
 
 export function BoundEcosystemView({
   ecosystemPlatform,
@@ -365,7 +372,7 @@ export function BoundEcosystemView({
         </Row>
       )}
 
-      {isDev && (
+      {isDev && DevCommandPalette && (
         <DevCommandPalette
           locale={locale}
           visible={devPaletteVisible}

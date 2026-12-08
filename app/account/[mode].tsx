@@ -12,7 +12,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '../../src/components/AppText';
 import { CircleAction, Heading } from '../../src/components/mobile';
-import { Button, Field } from '../../src/components/ui';
+import {
+  Button,
+  Field,
+  inputBorderColor,
+  Label,
+} from '../../src/components/ui';
+import { spacing } from '../../src/theme/spacing';
 import { useAppSession, useServices } from '../../src/providers/AppProvider';
 import { usePreferences } from '../../src/store/preferences';
 import { tMineral, type MineralCopyKey } from '../../src/i18n/mineralCopy';
@@ -58,15 +64,17 @@ function TextAction({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={text}
+      accessibilityState={{ disabled }}
       testID={testID}
       disabled={disabled}
       onPress={onPress}
-      style={{
+      style={({ pressed }) => ({
         minHeight: 44,
         justifyContent: 'center',
         alignItems: 'center',
         paddingHorizontal: 6,
-      }}
+        opacity: disabled ? 0.45 : pressed ? 0.65 : 1,
+      })}
     >
       <AppText style={{ fontWeight: '600', color: c.accent, fontSize: 15 }}>
         {text}
@@ -85,6 +93,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
   const [email, setEmail] = useState(''),
     [password, setPassword] = useState(''),
     [visible, setVisible] = useState(false),
+    [passwordFocused, setPasswordFocused] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [done, setDone] = useState<'confirm' | 'sent' | 'changed' | null>(null);
@@ -219,6 +228,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
+          automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             width: '100%',
@@ -311,21 +321,19 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                 />
               )}
               {mode !== 'forgot' && (
-                <View style={{ gap: 6 }}>
-                  <AppText
-                    style={{ fontSize: 14, color: c.text, fontWeight: '600' }}
-                  >
-                    {m('mineral.account.password')}
-                  </AppText>
+                <View style={{ gap: spacing.xs }}>
+                  <Label muted>{m('mineral.account.password')}</Label>
                   <View
+                    testID="auth-password-container"
                     style={{
                       flexDirection: 'row',
                       alignItems: 'center',
                       backgroundColor: c.surface,
-                      borderColor: c.border,
+                      borderColor: inputBorderColor(c, passwordFocused),
                       borderWidth: 1,
                       borderRadius: 14,
-                      paddingRight: 3,
+                      minHeight: 48,
+                      paddingRight: 2,
                     }}
                   >
                     <TextInput
@@ -337,6 +345,8 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                         setPassword(v);
                         setError('');
                       }}
+                      onFocus={() => setPasswordFocused(true)}
+                      onBlur={() => setPasswordFocused(false)}
                       secureTextEntry={!visible}
                       autoCapitalize="none"
                       autoCorrect={false}
@@ -350,8 +360,8 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                         flex: 1,
                         color: c.text,
                         fontSize: 16,
-                        minHeight: 52,
-                        paddingHorizontal: 14,
+                        minHeight: 48,
+                        paddingHorizontal: spacing.md,
                         fontFamily: fontFace(500),
                       }}
                       editable={!busy}
@@ -359,7 +369,11 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                       onSubmitEditing={() => void submit()}
                     />
                     <CircleAction
+                      testID="auth-password-toggle"
                       icon="eye"
+                      primary={visible}
+                      selected={visible}
+                      disabled={busy}
                       label={m(
                         visible
                           ? 'mineral.account.hide'

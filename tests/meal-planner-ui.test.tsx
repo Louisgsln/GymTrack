@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RECIPE_LIBRARY_ITEMS } from '../src/data/recipeLibrary';
 import { MealPlannerView } from '../src/features/planning/MealPlannerView';
+import { PantryView } from '../src/features/planning/PantryView';
 import { RecipeLibraryView } from '../src/features/planning/RecipeLibraryView';
 import {
   mealPlannerEn,
@@ -462,6 +463,86 @@ describe('MealPlannerView UI', () => {
     const day1Text = allText();
     expect(day1Text).toContain('Grilled Chicken, Quinoa & Broccoli Bowl');
     expect(day1Text).not.toContain('Red Lentil, Sweet Potato & Spinach Bowl');
+  });
+
+  it('renders EmptyArtwork when no plan exists and provides quick start-date shortcuts (>= 44pt)', async () => {
+    await mount(
+      <MealPlannerView
+        locale="fr"
+        plan={null}
+        defaultStartDate="2026-09-16"
+        onGeneratePlan={vi.fn()}
+      />,
+    );
+
+    expect(allText()).toContain(tMealPlanner('fr', 'mealPlanner.plan.empty'));
+    expect(
+      root!.root.findAll((n) => typeof n.props.xml === 'string').length,
+    ).toBeGreaterThan(0);
+
+    const tomorrowBtn = nodes('Pressable').find(
+      (n) => n.props.testID === 'meal-planner-date-tomorrow',
+    );
+    expect(tomorrowBtn).toBeDefined();
+    expect(tomorrowBtn!.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
+    await act(async () => {
+      await tomorrowBtn!.props.onPress();
+    });
+    expect(
+      findField(tMealPlanner('fr', 'mealPlanner.form.startDate'))?.props.value,
+    ).toBe('2026-09-17');
+
+    const nextMondayBtn = nodes('Pressable').find(
+      (n) => n.props.testID === 'meal-planner-date-next-monday',
+    );
+    await act(async () => {
+      await nextMondayBtn!.props.onPress();
+    });
+    // 2026-09-16 is Wednesday -> next Monday is 2026-09-21
+    expect(
+      findField(tMealPlanner('fr', 'mealPlanner.form.startDate'))?.props.value,
+    ).toBe('2026-09-21');
+  });
+});
+
+describe('PantryView quick expiry shortcuts', () => {
+  it('populates expiresOn with +3d/+7d/+30d/None shortcuts (>= 44pt)', async () => {
+    await mount(
+      <PantryView
+        locale="fr"
+        items={[]}
+        referenceDate="2026-09-15"
+        onUpsertItem={vi.fn()}
+      />,
+    );
+
+    const plus7 = nodes('Pressable').find(
+      (n) => n.props.testID === 'pantry-expiry-7d',
+    );
+    expect(plus7).toBeDefined();
+    expect(plus7!.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
+    await act(async () => {
+      await plus7!.props.onPress();
+    });
+    const expiryInput = nodes('TextInput').find(
+      (n) => n.props.placeholder === '2026-09-20',
+    );
+    expect(expiryInput?.props.value).toBe('2026-09-22');
+
+    const clearBtn = nodes('Pressable').find(
+      (n) => n.props.testID === 'pantry-expiry-clear',
+    );
+    await act(async () => {
+      await clearBtn!.props.onPress();
+    });
+    expect(
+      nodes('TextInput').find((n) => n.props.placeholder === '2026-09-20')
+        ?.props.value,
+    ).toBe('');
   });
 });
 

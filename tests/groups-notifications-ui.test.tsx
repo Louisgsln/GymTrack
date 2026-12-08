@@ -655,4 +655,56 @@ describe('NotificationsView', () => {
       tGroupsNotifs('en', 'groupsNotifs.notifications.actionError'),
     );
   });
+
+  it('renders EmptyArtwork on empty GroupsView/NotificationsView and provides >= 44pt quiet-hours presets', async () => {
+    await mount(
+      <GroupsView
+        locale="fr"
+        groups={[]}
+        onCreateGroup={vi.fn()}
+        onJoinGroup={vi.fn()}
+        onSelectGroup={vi.fn()}
+      />,
+    );
+    expect(allText()).toContain(
+      tGroupsNotifs('fr', 'groupsNotifs.groups.empty'),
+    );
+    expect(
+      root!.root.findAll((n) => typeof n.props.xml === 'string').length,
+    ).toBeGreaterThan(0);
+
+    const onSavePreferences = vi.fn();
+    await mount(
+      <NotificationsView
+        locale="fr"
+        notifications={[]}
+        preferences={createDefaultNotificationPreferences()}
+        onMarkRead={vi.fn()}
+        onMarkAllRead={vi.fn()}
+        onSavePreferences={onSavePreferences}
+      />,
+    );
+    expect(allText()).toContain(
+      tGroupsNotifs('fr', 'groupsNotifs.notifications.empty'),
+    );
+    expect(
+      root!.root.findAll((n) => typeof n.props.xml === 'string').length,
+    ).toBeGreaterThan(0);
+
+    const quietPreset = nodes('Pressable').find(
+      (n) => n.props.testID === 'notifications-quiet-22-07',
+    );
+    expect(quietPreset).toBeDefined();
+    expect(quietPreset!.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
+    await act(async () => {
+      await quietPreset!.props.onPress();
+    });
+    await tap(tGroupsNotifs('fr', 'groupsNotifs.notifications.quietSave'));
+    expect(onSavePreferences).toHaveBeenCalledWith({
+      quietHoursStart: '22:00',
+      quietHoursEnd: '07:00',
+    });
+  });
 });

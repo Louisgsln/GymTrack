@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
+import { EmptyArtwork } from '../../components/EmptyArtwork';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import {
   tGroupsNotifs,
@@ -237,11 +238,13 @@ export function NotificationsView({
         ) : null}
 
         {visibleNotifications.length === 0 ? (
-          <Label muted>
-            {filter === 'UNREAD'
-              ? t('groupsNotifs.notifications.emptyUnread')
-              : t('groupsNotifs.notifications.empty')}
-          </Label>
+          <EmptyArtwork kind="history">
+            <Label muted>
+              {filter === 'UNREAD'
+                ? t('groupsNotifs.notifications.emptyUnread')
+                : t('groupsNotifs.notifications.empty')}
+            </Label>
+          </EmptyArtwork>
         ) : (
           visibleNotifications.map((notification) => {
             const isRead = Boolean(notification.readAt);
@@ -358,6 +361,50 @@ export function NotificationsView({
           <Text style={[styles.subTitle, { color: theme.text }]}>
             {t('groupsNotifs.notifications.quietHoursTitle')}
           </Text>
+          <Row>
+            {(
+              [
+                { id: '22-07', start: '22:00', end: '07:00' },
+                { id: '23-07', start: '23:00', end: '07:00' },
+                { id: '21-06', start: '21:00', end: '06:30' },
+              ] as const
+            ).map((preset) => {
+              const selected =
+                quietStart === preset.start && quietEnd === preset.end;
+              const rangeLabel = `${preset.start}–${preset.end}`;
+              return (
+                <Pressable
+                  key={preset.id}
+                  testID={`notifications-quiet-${preset.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t('groupsNotifs.notifications.quietHoursTitle')} · ${rangeLabel}`}
+                  accessibilityState={{ selected }}
+                  disabled={busy}
+                  onPress={() => {
+                    setQuietError(null);
+                    setQuietStart(preset.start);
+                    setQuietEnd(preset.end);
+                  }}
+                  style={[
+                    styles.quickChip,
+                    {
+                      backgroundColor: selected ? theme.accent : theme.raised,
+                      borderColor: selected ? theme.accent : theme.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.quickChipText,
+                      { color: selected ? theme.accentText : theme.text },
+                    ]}
+                  >
+                    {rangeLabel}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </Row>
           <Row>
             <Field
               label={t('groupsNotifs.notifications.quietStartLabel')}
@@ -537,6 +584,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   errorText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+  },
+  quickChip: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  quickChipText: {
     fontSize: typography.caption,
     fontWeight: '600',
   },

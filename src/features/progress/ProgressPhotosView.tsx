@@ -26,6 +26,7 @@ export interface AddProgressPhotoFormPayload {
   customPoseLabel?: string;
   weightKgSnapshot?: number;
   note?: string;
+  captureMode?: 'GALLERY' | 'CAMERA';
 }
 
 export interface ProgressPhotosViewProps {
@@ -35,6 +36,7 @@ export interface ProgressPhotosViewProps {
   items: readonly ProgressPhotoItem[];
   isSubmitting?: boolean;
   onAddPhoto(input: AddProgressPhotoFormPayload): Promise<void> | void;
+  onCapturePhoto?(input: AddProgressPhotoFormPayload): Promise<void> | void;
   onDeletePhoto(photoId: string): Promise<void> | void;
 }
 
@@ -55,6 +57,19 @@ function formatWeight(weightKg: number, unit: 'kg' | 'lb'): string {
 
 function parseLocaleDecimal(raw: string): number {
   return Number(raw.trim().replace(',', '.'));
+}
+
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  date.setUTCDate(date.getUTCDate() + deltaDays);
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 function getPoseLabel(
@@ -85,6 +100,7 @@ export function ProgressPhotosView({
   items,
   isSubmitting = false,
   onAddPhoto,
+  onCapturePhoto,
   onDeletePhoto,
 }: ProgressPhotosViewProps) {
   const theme = useTheme();
@@ -139,7 +155,7 @@ export function ProgressPhotosView({
     });
   };
 
-  const handleSubmitAdd = async () => {
+  const handleSubmitAdd = async (mode: 'GALLERY' | 'CAMERA' = 'GALLERY') => {
     setFormError(null);
     const trimmedDate = diaryDate.trim();
     if (!ISO_DATE_PATTERN.test(trimmedDate)) {
@@ -172,17 +188,26 @@ export function ProgressPhotosView({
     const trimmedCustom =
       formPose === 'CUSTOM' ? customPoseLabel.trim() : undefined;
     const trimmedNote = noteInput.trim();
+    const payload: AddProgressPhotoFormPayload = {
+      diaryDate: trimmedDate,
+      pose: formPose,
+      customPoseLabel:
+        trimmedCustom && trimmedCustom.length > 0 ? trimmedCustom : undefined,
+      weightKgSnapshot,
+      note: trimmedNote.length > 0 ? trimmedNote : undefined,
+    };
 
     setSubmittingLocal(true);
     try {
-      await onAddPhoto({
-        diaryDate: trimmedDate,
-        pose: formPose,
-        customPoseLabel:
-          trimmedCustom && trimmedCustom.length > 0 ? trimmedCustom : undefined,
-        weightKgSnapshot,
-        note: trimmedNote.length > 0 ? trimmedNote : undefined,
-      });
+      if (mode === 'CAMERA') {
+        if (onCapturePhoto) {
+          await onCapturePhoto(payload);
+        } else {
+          await onAddPhoto({ ...payload, captureMode: 'CAMERA' });
+        }
+      } else {
+        await onAddPhoto(payload);
+      }
       setCustomPoseLabel('');
       setWeightInput('');
       setNoteInput('');
@@ -350,6 +375,68 @@ export function ProgressPhotosView({
             value={diaryDate}
             onChangeText={setDiaryDate}
           />
+          <Row>
+            {(
+              [
+                {
+                  id: 'today',
+                  label: tProgressPhotos(
+                    locale,
+                    'progressPhotos.add.quickDate.today',
+                  ),
+                  value: defaultDate,
+                },
+                {
+                  id: 'yesterday',
+                  label: tProgressPhotos(
+                    locale,
+                    'progressPhotos.add.quickDate.yesterday',
+                  ),
+                  value: shiftIsoDate(defaultDate, -1),
+                },
+                {
+                  id: 'week-ago',
+                  label: tProgressPhotos(
+                    locale,
+                    'progressPhotos.add.quickDate.weekAgo',
+                  ),
+                  value: shiftIsoDate(defaultDate, -7),
+                },
+              ] as const
+            ).map((preset) => {
+              const selected = diaryDate === preset.value;
+              return (
+                <Pressable
+                  key={preset.id}
+                  testID={`photo-date-${preset.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${tProgressPhotos(locale, 'progressPhotos.add.dateLabel')} · ${preset.label}`}
+                  accessibilityState={{ selected }}
+                  disabled={busy}
+                  onPress={() => {
+                    setFormError(null);
+                    setDiaryDate(preset.value);
+                  }}
+                  style={({ pressed }) => [
+                    styles.actionBtn,
+                    {
+                      backgroundColor: selected ? theme.soft : theme.raised,
+                      opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.actionBtnText,
+                      { color: selected ? theme.accent : theme.text },
+                    ]}
+                  >
+                    {preset.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </Row>
 
           <Field
             label={tProgressPhotos(locale, 'progressPhotos.add.weightLabel', {
@@ -380,18 +467,35 @@ export function ProgressPhotosView({
             </Text>
           ) : null}
 
-          <Button
-            title={tProgressPhotos(
-              locale,
-              busy
-                ? 'progressPhotos.add.saving'
-                : 'progressPhotos.add.pickAndSave',
-            )}
-            disabled={busy}
-            onPress={() => {
-              void handleSubmitAdd();
-            }}
-          />
+          <Row>
+            <Button
+              testID="progress-photo-take-camera"
+              title={tProgressPhotos(
+                locale,
+                busy
+                  ? 'progressPhotos.add.saving'
+                  : 'progressPhotos.add.takePhoto',
+              )}
+              disabled={busy}
+              onPress={() => {
+                void handleSubmitAdd('CAMERA');
+              }}
+            />
+            <Button
+              testID="progress-photo-pick-gallery"
+              title={tProgressPhotos(
+                locale,
+                busy
+                  ? 'progressPhotos.add.saving'
+                  : 'progressPhotos.add.pickAndSave',
+              )}
+              secondary
+              disabled={busy}
+              onPress={() => {
+                void handleSubmitAdd('GALLERY');
+              }}
+            />
+          </Row>
         </Card>
       ) : null}
 

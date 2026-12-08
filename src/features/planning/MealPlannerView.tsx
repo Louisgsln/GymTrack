@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
+import { EmptyArtwork } from '../../components/EmptyArtwork';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { localDiaryDate } from '../nutrition/calculations';
 import {
@@ -68,6 +69,30 @@ function toggleListValue(list: readonly string[], value: string): string[] {
   return list.includes(value)
     ? list.filter((item) => item !== value)
     : [...list, value];
+}
+
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  date.setUTCDate(date.getUTCDate() + deltaDays);
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function nextMondayIso(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  const day = date.getUTCDay();
+  const daysUntilMonday = day === 0 ? 1 : 8 - day;
+  return shiftIsoDate(iso, daysUntilMonday);
 }
 
 const ALLERGEN_ALIAS_MAP: Record<string, RecipeLibraryAllergen> = {
@@ -454,6 +479,57 @@ export function MealPlannerView({
             </Row>
 
             <Row>
+              {(
+                [
+                  {
+                    id: 'today',
+                    label: t('mealPlanner.form.quickDate.today'),
+                    value: resolvedStartDate,
+                  },
+                  {
+                    id: 'tomorrow',
+                    label: t('mealPlanner.form.quickDate.tomorrow'),
+                    value: shiftIsoDate(resolvedStartDate, 1),
+                  },
+                  {
+                    id: 'next-monday',
+                    label: t('mealPlanner.form.quickDate.nextMonday'),
+                    value: nextMondayIso(resolvedStartDate),
+                  },
+                ] as const
+              ).map((preset) => {
+                const selected = startDate === preset.value;
+                return (
+                  <Pressable
+                    key={preset.id}
+                    testID={`meal-planner-date-${preset.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${t('mealPlanner.form.startDate')} · ${preset.label}`}
+                    accessibilityState={{ selected }}
+                    disabled={busyKey !== null}
+                    onPress={() => setStartDate(preset.value)}
+                    style={[
+                      styles.quickChip,
+                      {
+                        backgroundColor: selected ? c.accent : c.raised,
+                        borderColor: selected ? c.accent : c.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.quickChipText,
+                        { color: selected ? c.accentText : c.text },
+                      ]}
+                    >
+                      {preset.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </Row>
+
+            <Row>
               <Field
                 label={t('mealPlanner.form.targetCalories')}
                 keyboardType="numeric"
@@ -618,7 +694,9 @@ export function MealPlannerView({
 
       {!plan ? (
         <Card>
-          <Label muted>{t('mealPlanner.plan.empty')}</Label>
+          <EmptyArtwork kind="history">
+            <Label muted>{t('mealPlanner.plan.empty')}</Label>
+          </EmptyArtwork>
         </Card>
       ) : (
         <View style={styles.container}>
@@ -916,5 +994,17 @@ const styles = StyleSheet.create({
   allergenWarningTitle: {
     fontSize: typography.caption,
     fontWeight: '700',
+  },
+  quickChip: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  quickChipText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
   },
 });

@@ -35,6 +35,7 @@ export interface BoundTodayViewProps {
   onOpenRoutines?: () => void;
   onOpenDiary?: () => void;
   onLogFood?: () => void;
+  onScanBarcode?: () => void;
   onOpenGoalsAnalytics?: () => void;
   onOpenProgress?: (section?: 'body' | 'activity' | 'water') => void;
   onQuickAddFood?: () => void;
@@ -90,6 +91,7 @@ export function BoundTodayView({
   onOpenRoutines,
   onOpenDiary,
   onLogFood,
+  onScanBarcode,
   onOpenGoalsAnalytics,
   onOpenProgress,
   onQuickAddFood,
@@ -285,7 +287,7 @@ export function BoundTodayView({
   );
 
   if (todayQuery.isPending && !todayQuery.data) {
-    return <Label>{t('loading')}</Label>;
+    return <TodayDashboard loading locale={locale} />;
   }
 
   const data = todayQuery.data;
@@ -329,6 +331,7 @@ export function BoundTodayView({
             : undefined
         }
         onQuickAction={handleQuickAction}
+        onScanBarcode={onScanBarcode}
         onResumeWorkout={onResumeWorkout}
         onStartWorkout={onStartWorkout}
         onOpenRoutines={onOpenRoutines}

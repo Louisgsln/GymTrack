@@ -1,10 +1,16 @@
-import { Tabs } from 'expo-router';
-import { useServices } from '../../src/providers/AppProvider';
-import { useWindowDimensions, View } from 'react-native';
+import { router, Tabs, usePathname } from 'expo-router';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppText } from '../../src/components/AppText';
 import { Icon } from '../../src/components/Icon';
-import { useTheme } from '../../src/theme/useTheme';
+import { useTraining } from '../../src/hooks/useTraining';
+import { tMineral } from '../../src/i18n/mineralCopy';
 import { useTranslation } from '../../src/i18n/useTranslation';
+import { useServices } from '../../src/providers/AppProvider';
+import { usePreferences } from '../../src/store/preferences';
 import { fontFace } from '../../src/theme/typography';
+import { useTheme } from '../../src/theme/useTheme';
+
 const tabs = [
   ['index', 'today', 'house'],
   ['diary', 'diaryNav', 'book-open'],
@@ -12,14 +18,86 @@ const tabs = [
   ['progress', 'progressNav', 'chart-no-axes-column-increasing'],
   ['profile', 'profileModeSettings', 'circle-user-round'],
 ] as const;
-export default function TabNavigation() {
-  const c = useTheme(),
-    t = useTranslation();
-  const { authSync } = useServices();
-  const { width, fontScale } = useWindowDimensions();
-  const compact = width / Math.max(1, fontScale) <= 360;
+
+export function isCompactTabBar(width: number, fontScale = 1): boolean {
+  return width / Math.max(1, fontScale) <= 390;
+}
+
+export function isOnTrainTab(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  return pathname === '/train' || pathname.startsWith('/train/');
+}
+
+export function ActiveWorkoutFloatingBanner({
+  workoutTitle,
+  locale,
+  bottomOffset,
+  onPress,
+}: {
+  workoutTitle: string;
+  locale: 'fr' | 'en';
+  bottomOffset: number;
+  onPress: () => void;
+}) {
+  const c = useTheme();
+  const cta = tMineral(locale, 'mineral.tabs.continueWorkout');
   return (
-    <>
+    <View
+      pointerEvents="box-none"
+      style={[styles.bannerWrap, { bottom: bottomOffset }]}
+    >
+      <Pressable
+        testID="active-workout-floating-banner"
+        accessibilityRole="button"
+        accessibilityLabel={`${cta} — ${workoutTitle}`}
+        onPress={onPress}
+        style={({ pressed }) => [
+          styles.banner,
+          {
+            backgroundColor: c.accent,
+            borderColor: c.accent,
+            opacity: pressed ? 0.82 : 1,
+          },
+        ]}
+      >
+        <Icon name="dumbbell" color={c.accentText} size={18} />
+        <View style={styles.bannerCopy}>
+          <AppText
+            numberOfLines={1}
+            style={[styles.bannerTitle, { color: c.accentText }]}
+          >
+            {cta}
+          </AppText>
+          {workoutTitle ? (
+            <AppText
+              numberOfLines={1}
+              style={[styles.bannerSubtitle, { color: c.accentText }]}
+            >
+              {workoutTitle}
+            </AppText>
+          ) : null}
+        </View>
+        <Icon name="arrow-right" color={c.accentText} size={18} />
+      </Pressable>
+    </View>
+  );
+}
+
+export default function TabNavigation() {
+  const c = useTheme();
+  const t = useTranslation();
+  const locale = usePreferences((s) => s.locale);
+  const { authSync } = useServices();
+  const { data: trainingData } = useTraining();
+  const pathname = usePathname();
+  const insets = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = isCompactTabBar(width, fontScale);
+  const activeWorkout = trainingData?.active ?? null;
+  const showResumeBanner = Boolean(activeWorkout && !isOnTrainTab(pathname));
+
+  return (
+    <View style={styles.root}>
       <Tabs
         key={authSync.ownerId}
         backBehavior="history"
@@ -70,6 +148,50 @@ export default function TabNavigation() {
           />
         ))}
       </Tabs>
-    </>
+      {showResumeBanner && activeWorkout ? (
+        <ActiveWorkoutFloatingBanner
+          workoutTitle={activeWorkout.title}
+          locale={locale}
+          bottomOffset={60 + insets.bottom}
+          onPress={() => router.push('/train')}
+        />
+      ) : null}
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  bannerWrap: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    alignItems: 'center',
+  },
+  banner: {
+    width: '100%',
+    maxWidth: 620,
+    minHeight: 48,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  bannerCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  bannerTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  bannerSubtitle: {
+    fontSize: 12,
+    opacity: 0.88,
+  },
+});

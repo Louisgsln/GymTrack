@@ -1,6 +1,6 @@
 import { EmptyArtwork } from '../../components/EmptyArtwork';
 import { useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tGrocery, type GroceryMessageKey } from '../../i18n/grocery';
@@ -9,6 +9,7 @@ import {
   getPantryExpiryStatus,
   type UpsertPantryItemInput,
 } from '../../services/groceryList';
+import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
@@ -41,6 +42,19 @@ function defaultStepForUnit(unit: GroceryUnit): number {
 function formatQty(value: number): string {
   const rounded = Math.round(value * 1000) / 1000;
   return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+}
+
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  date.setUTCDate(date.getUTCDate() + deltaDays);
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 export function PantryView({
@@ -323,6 +337,64 @@ export function PantryView({
             value={expiresOnInput}
             onChangeText={setExpiresOnInput}
           />
+          <Row>
+            {(
+              [
+                {
+                  id: '3d',
+                  label: locale === 'fr' ? '+3 j' : '+3d',
+                  value: shiftIsoDate(effectiveRefDate, 3),
+                },
+                {
+                  id: '7d',
+                  label: locale === 'fr' ? '+7 j' : '+7d',
+                  value: shiftIsoDate(effectiveRefDate, 7),
+                },
+                {
+                  id: '30d',
+                  label: locale === 'fr' ? '+30 j' : '+30d',
+                  value: shiftIsoDate(effectiveRefDate, 30),
+                },
+                {
+                  id: 'clear',
+                  label: locale === 'fr' ? 'Aucune' : 'None',
+                  value: '',
+                },
+              ] as const
+            ).map((preset) => {
+              const selected = expiresOnInput === preset.value;
+              return (
+                <Pressable
+                  key={preset.id}
+                  testID={`pantry-expiry-${preset.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t('grocery.pantry.expiresOnLabel')} · ${preset.label}`}
+                  accessibilityState={{ selected }}
+                  disabled={busy}
+                  onPress={() => {
+                    setFormError(null);
+                    setExpiresOnInput(preset.value);
+                  }}
+                  style={[
+                    styles.quickChip,
+                    {
+                      backgroundColor: selected ? c.accent : c.raised,
+                      borderColor: selected ? c.accent : c.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.quickChipText,
+                      { color: selected ? c.accentText : c.text },
+                    ]}
+                  >
+                    {preset.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </Row>
 
           {formError ? (
             <Text style={[styles.alertText, { color: c.danger }]}>
@@ -361,5 +433,17 @@ const styles = StyleSheet.create({
   },
   selectorGroup: {
     gap: spacing.xs,
+  },
+  quickChip: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  quickChipText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
   },
 });

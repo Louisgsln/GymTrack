@@ -21,6 +21,7 @@ import type { ActionQueryKeys } from '../../hooks/useAction';
 import { remainingSeconds } from './calculations';
 import { restPresets, type RestCommand } from '../../services/restTimer';
 import type { Workout } from '../../types/entities';
+import { triggerHaptic } from '../../utils/haptics';
 
 const REST_TIMER_KEYS: ActionQueryKeys = [['training']];
 const REST_SETTINGS_KEYS: ActionQueryKeys = [['training'], ['restSettings']];
@@ -190,8 +191,28 @@ export function RestTimer({
     /^\d+$/.test(seconds) && Number(seconds) > 0 && Number(seconds) <= 3600;
   const currentNow = nowProp ?? internalNow;
   const remaining = remainingSeconds(workout.restEndsAt, currentNow);
+  const wasRestingRef = useRef(false);
+  const notifiedDeadlineRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (workout.restEndsAt && remaining > 0) {
+      wasRestingRef.current = true;
+    } else if (
+      workout.restEndsAt &&
+      remaining === 0 &&
+      wasRestingRef.current &&
+      notifiedDeadlineRef.current !== workout.restEndsAt
+    ) {
+      wasRestingRef.current = false;
+      notifiedDeadlineRef.current = workout.restEndsAt;
+      triggerHaptic('success');
+    } else if (!workout.restEndsAt) {
+      wasRestingRef.current = false;
+      notifiedDeadlineRef.current = null;
+    }
+  }, [workout.restEndsAt, remaining]);
   const formattedRemaining = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
   const command = (action: RestCommand['action']) => {
+    if (action.type === 'ADJUST') triggerHaptic('light');
     if (action.type === 'START') cancelPendingSave();
     const request = {
       requestId: training.newExerciseId(),

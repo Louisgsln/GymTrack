@@ -29,6 +29,7 @@ vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
 vi.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: () => {} }) },
   BackHandler: { addEventListener: () => ({ remove: () => {} }) },
+  PanResponder: { create: () => ({ panHandlers: {} }) },
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
@@ -446,4 +447,60 @@ it('renders duration, distance, assistance and bodyweight details in order, keep
   await act(async () => usePreferences.setState({ weightUnit: 'lb' }));
   expect(text()).toContain(`${fr.assistance} 22,05 lb`);
   expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
+});
+
+it('ensures calendar day cells reach minHeight >= 44 and supports 1-tap Today / 7d / 30d quick date shortcuts', async () => {
+  // System date in beforeEach is 2026-09-08
+  await session('Today workout', 2026, 9, 8);
+  await session('Five days ago', 2026, 9, 3);
+  await session('Twenty days ago', 2026, 8, 19);
+  await session('Older than 30d', 2026, 7, 25);
+  await mount();
+
+  expect(text()).toContain('4 séance(s)');
+
+  // Quick shortcut: Aujourd’hui
+  const todayBtn = button(fr.historyQuickToday);
+  expect(todayBtn).toBeDefined();
+  await tap(fr.historyQuickToday);
+  expect(button(fr.historyQuickToday).props.accessibilityState.selected).toBe(
+    true,
+  );
+  expect(text()).toContain('1 séance(s)');
+  expect(text()).toContain('Today workout');
+  expect(text()).not.toContain('Five days ago');
+
+  // Quick shortcut: 7 j
+  await tap(fr.historyQuick7d);
+  expect(button(fr.historyQuick7d).props.accessibilityState.selected).toBe(
+    true,
+  );
+  expect(text()).toContain('2 séance(s)');
+  expect(text()).toContain('Five days ago');
+  expect(text()).not.toContain('Twenty days ago');
+
+  // Quick shortcut: 30 j
+  await tap(fr.historyQuick30d);
+  expect(button(fr.historyQuick30d).props.accessibilityState.selected).toBe(
+    true,
+  );
+  expect(text()).toContain('3 séance(s)');
+  expect(text()).toContain('Twenty days ago');
+  expect(text()).not.toContain('Older than 30d');
+
+  // Calendar day cells reach WCAG minHeight >= 44
+  await tap(fr.historyCalendar);
+  const cell = dayButton('2026-09-08');
+  const cellStyle =
+    typeof cell.props.style === 'function'
+      ? cell.props.style({ pressed: false })
+      : cell.props.style;
+  expect(cellStyle.minHeight).toBeGreaterThanOrEqual(44);
+
+  // English labels for quick shortcuts
+  await act(async () => usePreferences.setState({ locale: 'en' }));
+  await settle();
+  expect(button(en.historyQuickToday)).toBeDefined();
+  expect(button(en.historyQuick7d)).toBeDefined();
+  expect(button(en.historyQuick30d)).toBeDefined();
 });

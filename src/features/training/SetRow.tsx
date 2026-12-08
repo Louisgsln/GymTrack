@@ -1,14 +1,17 @@
 import { IconButton } from '../../components/Icon';
 import { Pressable, View } from 'react-native';
 import { useTheme } from '../../theme/useTheme';
+import { fontFace } from '../../theme/typography';
 import { memo, type ReactNode, useRef, useState } from 'react';
 import { AppText } from '../../components/AppText';
 import { Button, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import type { MessageKey } from '../../i18n/messages';
+import { usePreferences } from '../../store/preferences';
 import type { WorkoutSet, Exercise, SetTargets } from '../../types/entities';
 import type { TrainingService } from '../../services/training';
 import type { ActionQueryKeys } from '../../hooks/useAction';
+import { triggerHaptic } from '../../utils/haptics';
 import { SetTargetFields, type SetTargetFieldsHandle } from './SetTargetFields';
 import { PreviousSet } from './PerformanceView';
 import type { PreviousPerformance } from './performance';
@@ -126,6 +129,8 @@ export const SetRow = memo(function SetRow({
 }) {
   const t = useTranslation(),
     c = useTheme();
+  const unit = usePreferences((s) => s.weightUnit);
+  const locale = usePreferences((s) => s.locale);
   const [expanded, setExpanded] = useState(false);
   const [valid, setValid] = useState(true);
   const [completionHint, setCompletionHint] = useState<MessageKey | null>(null);
@@ -138,6 +143,12 @@ export const SetRow = memo(function SetRow({
     for (const field of SET_FIELD_KEYS) clearError?.(`${set.id}-${field}`);
   };
   const badge = SET_TYPE_BADGE[set.type] ?? String(index + 1);
+  const hasWeightField =
+    trackingType === 'WEIGHT_REPS' ||
+    trackingType === 'ASSISTED_BODYWEIGHT' ||
+    trackingType === 'WEIGHT_DURATION';
+  const weightStep = unit === 'lb' ? 5 : 2.5;
+  const stepDisplay = unit === 'lb' ? '5' : locale === 'fr' ? '2,5' : '2.5';
   return (
     <View
       style={{
@@ -150,38 +161,130 @@ export const SetRow = memo(function SetRow({
         backgroundColor: set.completedAt ? c.soft : 'transparent',
       }}
     >
-      {previous ? (
-        <Pressable
-          testID={`previous-set-copy-${set.id}`}
-          accessibilityRole="button"
-          accessibilityLabel={`${t('copyPreviousSet')} · ${index + 1}`}
-          accessibilityState={{ disabled: pending }}
-          disabled={pending}
-          onPress={() => {
-            targetHandle.current?.resetDrafts();
-            setCompletionHint(null);
-            clearError?.(`complete-${set.id}`);
-            const patch = previousCopyPatch(previous, trackingType);
-            void run(
-              () => training.updateSet(set.id, patch),
-              `${set.id}-copy-previous`,
-              TRAINING_QUERY_KEYS,
-            );
-          }}
-          style={({ pressed }) => ({
-            paddingHorizontal: 8,
-            paddingVertical: 4,
-            borderRadius: 8,
-            backgroundColor: pressed ? c.raised : c.soft,
-            alignSelf: 'flex-start',
-            opacity: pending ? 0.5 : 1,
-          })}
-        >
-          <PreviousSet previous={previous} trackingType={trackingType} />
-        </Pressable>
-      ) : (
-        <PreviousSet previous={undefined} trackingType={trackingType} />
-      )}
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 6,
+        }}
+      >
+        <View style={{ flexShrink: 1, minWidth: 0 }}>
+          {previous ? (
+            <Pressable
+              testID={`previous-set-copy-${set.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${t('copyPreviousSet')} · ${index + 1}`}
+              accessibilityState={{ disabled: pending }}
+              disabled={pending}
+              onPress={() => {
+                targetHandle.current?.resetDrafts();
+                setCompletionHint(null);
+                clearError?.(`complete-${set.id}`);
+                const patch = previousCopyPatch(previous, trackingType);
+                void run(
+                  () => training.updateSet(set.id, patch),
+                  `${set.id}-copy-previous`,
+                  TRAINING_QUERY_KEYS,
+                );
+              }}
+              style={({ pressed }) => ({
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                borderRadius: 8,
+                backgroundColor: pressed ? c.raised : c.soft,
+                alignSelf: 'flex-start',
+                opacity: pending ? 0.5 : 1,
+              })}
+            >
+              <PreviousSet previous={previous} trackingType={trackingType} />
+            </Pressable>
+          ) : (
+            <PreviousSet previous={undefined} trackingType={trackingType} />
+          )}
+        </View>
+        {hasWeightField && (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+            }}
+          >
+            <Pressable
+              testID={`weight-step-minus-${set.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${t('weightStepDecrease')} ${stepDisplay} ${unit} · ${index + 1}`}
+              accessibilityState={{ disabled: pending }}
+              disabled={pending}
+              onPress={() => {
+                triggerHaptic('light');
+                targetHandle.current?.adjustWeight(-weightStep);
+              }}
+              style={({ pressed }) => ({
+                minWidth: 44,
+                minHeight: 44,
+                paddingHorizontal: 8,
+                borderRadius: 10,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: pressed ? c.soft : c.raised,
+                borderWidth: 1,
+                borderColor: c.border,
+                opacity: pending ? 0.45 : 1,
+              })}
+            >
+              <AppText
+                numberOfLines={1}
+                style={{
+                  color: c.text,
+                  fontSize: 12,
+                  fontWeight: '600',
+                  fontFamily: fontFace('600', true),
+                }}
+              >
+                {`−${stepDisplay}`}
+              </AppText>
+            </Pressable>
+            <Pressable
+              testID={`weight-step-plus-${set.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${t('weightStepIncrease')} ${stepDisplay} ${unit} · ${index + 1}`}
+              accessibilityState={{ disabled: pending }}
+              disabled={pending}
+              onPress={() => {
+                triggerHaptic('light');
+                targetHandle.current?.adjustWeight(weightStep);
+              }}
+              style={({ pressed }) => ({
+                minWidth: 44,
+                minHeight: 44,
+                paddingHorizontal: 8,
+                borderRadius: 10,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: pressed ? c.soft : c.raised,
+                borderWidth: 1,
+                borderColor: c.border,
+                opacity: pending ? 0.45 : 1,
+              })}
+            >
+              <AppText
+                numberOfLines={1}
+                style={{
+                  color: c.text,
+                  fontSize: 12,
+                  fontWeight: '600',
+                  fontFamily: fontFace('600', true),
+                }}
+              >
+                {`+${stepDisplay}`}
+              </AppText>
+            </Pressable>
+          </View>
+        )}
+      </View>
       <SetTargetFields
         compact
         handleRef={targetHandle}
@@ -250,11 +353,13 @@ export const SetRow = memo(function SetRow({
                 return;
               }
               setCompletionHint(null);
+              const completing = !set.completedAt;
               void run(
                 async () => {
                   if (pendingPatch)
                     await training.updateSet(set.id, pendingPatch);
-                  await training.completeSet(set.id, !set.completedAt);
+                  await training.completeSet(set.id, completing);
+                  if (completing) triggerHaptic('light');
                 },
                 `complete-${set.id}`,
                 TRAINING_QUERY_KEYS,

@@ -6,6 +6,7 @@ import { Button, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
 import { usePreferences } from '../../store/preferences';
+import type { ProgressPhotoSource } from '../../services/progressPhotos';
 import type { HealthProgressServices } from '../../services/healthProgress';
 import type { PlanningPhotosServices } from '../../services/planningPhotos';
 import type { AiSmartHealthServices } from '../../services/aiSmartHealth';
@@ -59,11 +60,12 @@ export interface BoundProgressViewProps {
   healthProgress: HealthProgressServices;
   planningPhotos?: PlanningPhotosServices;
   aiSmartHealth?: AiSmartHealthServices;
+  captureProgressPhoto?: () => Promise<ProgressPhotoSource | null>;
 }
 
 export type ConnectedProgressViewProps = Omit<
   BoundProgressViewProps,
-  'healthProgress' | 'planningPhotos' | 'aiSmartHealth'
+  'healthProgress' | 'planningPhotos' | 'aiSmartHealth' | 'captureProgressPhoto'
 >;
 
 const PERIOD_DAYS: Record<OverviewPeriodOption, number> = {
@@ -91,6 +93,7 @@ export function BoundProgressView({
   healthProgress,
   planningPhotos,
   aiSmartHealth,
+  captureProgressPhoto,
 }: BoundProgressViewProps) {
   const t = useTranslation();
   const locale = usePreferences((state) => state.locale);
@@ -273,6 +276,26 @@ export function BoundProgressView({
       await invalidateAll();
     },
     [invalidateAll, planningPhotos],
+  );
+
+  const handleCaptureProgressPhoto = useCallback(
+    async (input: AddProgressPhotoFormPayload) => {
+      if (!planningPhotos) return;
+      const source = captureProgressPhoto
+        ? await captureProgressPhoto()
+        : await (await import('./photoNative')).pickProgressPhotoFromCamera();
+      if (!source) return;
+      await planningPhotos.progressPhotos.addProgressPhoto({
+        diaryDate: input.diaryDate,
+        pose: input.pose,
+        customPoseLabel: input.customPoseLabel,
+        weightKgSnapshot: input.weightKgSnapshot,
+        note: input.note,
+        source,
+      });
+      await invalidateAll();
+    },
+    [captureProgressPhoto, invalidateAll, planningPhotos],
   );
 
   const handleDeleteProgressPhoto = useCallback(
@@ -599,6 +622,7 @@ export function BoundProgressView({
             defaultDate={diaryDate}
             items={photosQuery.data ?? []}
             onAddPhoto={handleAddProgressPhoto}
+            onCapturePhoto={handleCaptureProgressPhoto}
             onDeletePhoto={handleDeleteProgressPhoto}
           />
         ))}

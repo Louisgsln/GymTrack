@@ -26,6 +26,7 @@ vi.mock('../src/providers/AppProvider', () => ({
 vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
 vi.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: () => {} }) },
+  PanResponder: { create: () => ({ panHandlers: {} }) },
   Text: 'Text',
   Image: 'Image',
   View: 'View',
@@ -249,4 +250,43 @@ it('applies 1-tap Olympic 20 kg and 45 lb presets with standard plates and calcu
   expect(text()).toContain(fr.plateExact);
   expect(text()).toContain(`${fr.plateAchieved} : 135 lb`);
   expect(await services.plateCalculator.load()).toEqual({ kg: null, lb: null });
+});
+
+it('renders an accessible SVG barbell diagram with proportional heights and distinct semantic colors per plate weight', async () => {
+  await mount();
+  await tap(fr.plateCalculator);
+  await tap(fr.platePresetOlympicKg);
+  // Full Olympic kg set: 20 bar + 2×(25 + 20 + 20 + 15 + 10 + 5 + 2.5 + 1.25) = 217.5 kg -> all 7 denominations
+  await type(`${fr.plateTarget} (kg)`, '217.5');
+  await tap(fr.plateCalculate);
+
+  const diagram = root!.root.find(
+    (n) =>
+      String(n.type) === 'View' && n.props.testID === 'plate-barbell-diagram',
+  );
+  const svg = root!.root.find(
+    (n) => String(n.type) === 'Svg' && n.props.testID === 'plate-barbell-svg',
+  );
+  expect(diagram.props.accessible).toBe(true);
+  expect(diagram.props.accessibilityLabel).toContain(fr.plateBarbellDiagram);
+  expect(diagram.props.accessibilityLabel).toContain('217,5 kg');
+  expect(diagram.props.accessibilityLabel).toContain('25 kg');
+  expect(svg.props.accessibilityLabel).toBe(diagram.props.accessibilityLabel);
+
+  // 8 symmetrical disc pairs (2×20 kg + 1 of each other denomination) using 7 distinct semantic fill colors
+  const plateGroups = svg.findAll((n) => String(n.type) === 'G');
+  expect(plateGroups).toHaveLength(8);
+  const fills = plateGroups.map(
+    (g) => g.findAll((n) => String(n.type) === 'Path')[0]!.props.fill as string,
+  );
+  expect(new Set(fills).size).toBe(7);
+
+  // Bar-only target still renders diagram with no-discs label
+  await type(`${fr.plateTarget} (kg)`, '20');
+  await tap(fr.plateCalculate);
+  const emptySvg = root!.root.find(
+    (n) => String(n.type) === 'Svg' && n.props.testID === 'plate-barbell-svg',
+  );
+  expect(emptySvg.props.accessibilityLabel).toContain(fr.plateNoDiscs);
+  expect(emptySvg.findAll((n) => String(n.type) === 'G')).toHaveLength(0);
 });

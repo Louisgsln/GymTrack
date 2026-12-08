@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import appConfig, { createAppConfig } from '../app.config';
@@ -104,5 +104,125 @@ describe('App Store & Google Play / Wear OS store compliance configuration', () 
     expect(gitignore).toContain('*.sqlite-wal');
     expect(gitignore).toContain('*.sqlite-shm');
     expect(gitignore).toContain('web/dist/');
+  });
+
+  it('sets store release version to 1.0.0 in app.config.ts', () => {
+    expect(appConfig.version).toBe('1.0.0');
+    expect(createAppConfig({}).version).toBe('1.0.0');
+  });
+
+  it('localizes all 4 iOS Widget titles and descriptions in EN and FR', () => {
+    const swift = readFileSync(
+      resolve(REPO_ROOT, 'targets', 'GymTrackWidgets', 'GymTrackWidgets.swift'),
+      'utf8',
+    );
+    const enPath = resolve(
+      REPO_ROOT,
+      'targets',
+      'GymTrackWidgets',
+      'en.lproj',
+      'Localizable.strings',
+    );
+    const frPath = resolve(
+      REPO_ROOT,
+      'targets',
+      'GymTrackWidgets',
+      'fr.lproj',
+      'Localizable.strings',
+    );
+    expect(existsSync(enPath)).toBe(true);
+    expect(existsSync(frPath)).toBe(true);
+
+    const enStrings = readFileSync(enPath, 'utf8');
+    const frStrings = readFileSync(frPath, 'utf8');
+
+    const keys = [
+      'widget.calories.title',
+      'widget.calories.description',
+      'widget.water.title',
+      'widget.water.description',
+      'widget.streak.title',
+      'widget.streak.description',
+      'widget.actions.title',
+      'widget.actions.description',
+    ];
+
+    for (const key of keys) {
+      expect(swift).toContain(`String(localized: "${key}"`);
+      expect(enStrings).toContain(`"${key}" =`);
+      expect(frStrings).toContain(`"${key}" =`);
+    }
+
+    // No hardcoded French display names in GymTrackWidgets.swift
+    expect(swift).not.toContain('"GymTrack · Hydratation"');
+    expect(swift).not.toContain('"GymTrack · Régularité"');
+  });
+
+  it('provides an English (en_US) Maestro E2E smoke flow covering welcome, guest entry, and tabs', () => {
+    const maestroEnPath = resolve(REPO_ROOT, '.maestro', 'mobile-en.yaml');
+    expect(existsSync(maestroEnPath)).toBe(true);
+
+    const flow = readFileSync(maestroEnPath, 'utf8');
+    expect(flow).toContain('appId: app.gymtrack.mobile');
+    expect(flow).toContain('en_US');
+    expect(flow).toContain('welcome-screen');
+    expect(flow).toContain('auth-guest');
+    expect(flow).toContain('tab-index');
+    expect(flow).toContain('tab-diary');
+    expect(flow).toContain('tab-train');
+    expect(flow).toContain('tab-progress');
+    expect(flow).toContain('tab-profile');
+    expect(flow).toContain('Breakfast');
+    expect(flow).toContain('Resume workout');
+  });
+
+  it('gates DevCommandPalette behind __DEV__ without a static value import so it is stripped from prod bundles', () => {
+    const source = readFileSync(
+      resolve(
+        REPO_ROOT,
+        'src',
+        'features',
+        'platform',
+        'ConnectedEcosystemView.tsx',
+      ),
+      'utf8',
+    );
+
+    // Must NOT have a static runtime import of DevCommandPalette
+    expect(source).not.toMatch(
+      /import\s+\{[^}]*DevCommandPalette\b[^}]*\}\s+from\s+['"]\.\/DevCommandPalette['"]/,
+    );
+    // Must load DevCommandPalette dynamically inside a __DEV__ guard
+    expect(source).toContain('__DEV__');
+    expect(source).toContain("require('./DevCommandPalette')");
+  });
+
+  it('configures scripts TypeScript checking and scheduled/tag native builds in CI', () => {
+    const tsconfigScriptsPath = resolve(REPO_ROOT, 'tsconfig.scripts.json');
+    expect(existsSync(tsconfigScriptsPath)).toBe(true);
+    const tsconfigScripts = JSON.parse(
+      readFileSync(tsconfigScriptsPath, 'utf8'),
+    ) as { include?: string[] };
+    expect(tsconfigScripts.include).toContain('scripts/**/*.ts');
+
+    const pkg = JSON.parse(
+      readFileSync(resolve(REPO_ROOT, 'package.json'), 'utf8'),
+    ) as { scripts?: Record<string, string> };
+    expect(pkg.scripts?.['typecheck:scripts']).toBe(
+      'tsc -p tsconfig.scripts.json --noEmit',
+    );
+
+    const nativeBuild = readFileSync(
+      resolve(REPO_ROOT, '.github', 'workflows', 'native-build.yml'),
+      'utf8',
+    );
+    expect(nativeBuild).toContain('schedule:');
+    expect(nativeBuild).toContain('cron:');
+    expect(nativeBuild).toContain('tags:');
+    expect(nativeBuild).toContain("'v*'");
+    expect(nativeBuild).toContain('workflow_dispatch:');
+    expect(nativeBuild).toContain(
+      "github.event_name != 'workflow_dispatch' || inputs.build_android",
+    );
   });
 });

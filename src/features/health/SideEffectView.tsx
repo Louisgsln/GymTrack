@@ -61,6 +61,24 @@ function formatLoggedAtLabel(loggedAt: string): string {
   return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
 }
 
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  date.setUTCDate(date.getUTCDate() + deltaDays);
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function currentLocalHhmm(): string {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
 export function SideEffectView({
   locale,
   defaultDate,
@@ -235,12 +253,123 @@ export function SideEffectView({
               value={diaryDate}
               onChangeText={setDiaryDate}
             />
+            <Row>
+              {(
+                [
+                  {
+                    id: 'today',
+                    label: locale === 'fr' ? 'Aujourd’hui' : 'Today',
+                    value: defaultDate,
+                  },
+                  {
+                    id: 'yesterday',
+                    label: locale === 'fr' ? 'Hier' : 'Yesterday',
+                    value: shiftIsoDate(defaultDate, -1),
+                  },
+                ] as const
+              ).map((preset) => {
+                const selected = diaryDate === preset.value;
+                return (
+                  <Pressable
+                    key={preset.id}
+                    testID={`side-effect-date-${preset.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${t('medication.sideEffects.dateLabel')} · ${preset.label}`}
+                    accessibilityState={{ selected }}
+                    disabled={busy}
+                    onPress={() => {
+                      setFormError(null);
+                      setDiaryDate(preset.value);
+                    }}
+                    style={[
+                      styles.quickChip,
+                      {
+                        backgroundColor: selected ? theme.accent : theme.raised,
+                        borderColor: selected ? theme.accent : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.quickChipText,
+                        { color: selected ? theme.accentText : theme.text },
+                      ]}
+                    >
+                      {preset.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </Row>
 
             <Field
               label={t('medication.sideEffects.timeLabel')}
               value={logTime}
               onChangeText={setLogTime}
             />
+            <Row>
+              {(
+                [
+                  {
+                    id: 'now',
+                    label: locale === 'fr' ? 'Maintenant' : 'Now',
+                    resolve: currentLocalHhmm,
+                    fixed: null,
+                  },
+                  {
+                    id: '08:00',
+                    label: '08:00',
+                    resolve: () => '08:00',
+                    fixed: '08:00',
+                  },
+                  {
+                    id: '12:00',
+                    label: '12:00',
+                    resolve: () => '12:00',
+                    fixed: '12:00',
+                  },
+                  {
+                    id: '20:00',
+                    label: '20:00',
+                    resolve: () => '20:00',
+                    fixed: '20:00',
+                  },
+                ] as const
+              ).map((preset) => {
+                const selected =
+                  preset.fixed !== null && logTime === preset.fixed;
+                return (
+                  <Pressable
+                    key={preset.id}
+                    testID={`side-effect-time-${preset.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${t('medication.sideEffects.timeLabel')} · ${preset.label}`}
+                    accessibilityState={{ selected }}
+                    disabled={busy}
+                    onPress={() => {
+                      setFormError(null);
+                      setLogTime(preset.resolve());
+                    }}
+                    style={[
+                      styles.quickChip,
+                      {
+                        backgroundColor: selected ? theme.accent : theme.raised,
+                        borderColor: selected ? theme.accent : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.quickChipText,
+                        { color: selected ? theme.accentText : theme.text },
+                      ]}
+                    >
+                      {preset.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </Row>
 
             <Field
               label={t('medication.sideEffects.noteLabel')}
@@ -460,5 +589,17 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     textAlign: 'center',
+  },
+  quickChip: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  quickChipText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
   },
 });

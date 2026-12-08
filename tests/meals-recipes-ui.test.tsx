@@ -251,6 +251,14 @@ describe('SavedMealsView UI', () => {
     );
     expect(allText()).toContain('Bowl Poulet logged to Dinner.');
   });
+
+  it('renders EmptyArtwork when there are no saved meals', async () => {
+    await mount(<SavedMealsView savedMeals={[]} locale="fr" />);
+    expect(allText()).toContain('Aucun repas enregistré');
+    expect(
+      root!.root.findAll((n) => typeof n.props.xml === 'string').length,
+    ).toBeGreaterThan(0);
+  });
 });
 
 describe('RecipeEditor UI', () => {

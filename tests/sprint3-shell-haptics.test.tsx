@@ -1,0 +1,620 @@
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderedText } from './helpers/renderedText';
+import { palettes } from '../src/theme/colors';
+import {
+  Field,
+  INPUT_BORDER_DARK,
+  INPUT_BORDER_LIGHT,
+} from '../src/components/ui';
+import { Sheet } from '../src/components/mobile';
+import {
+  SkeletonCard,
+  SkeletonDashboard,
+  SkeletonLine,
+} from '../src/components/Skeleton';
+import {
+  preferencesSchema,
+  setHapticsEnabled,
+  usePreferences,
+} from '../src/store/preferences';
+import {
+  mineralCopyEn,
+  mineralCopyFr,
+  tMineral,
+} from '../src/i18n/mineralCopy';
+import TabNavigation, {
+  isCompactTabBar,
+  isOnTrainTab,
+} from '../app/(tabs)/_layout';
+import Welcome from '../app/welcome';
+import AccountRoute from '../app/account/[mode]';
+import PreferencesScreen from '../app/preferences';
+
+const mockState = vi.hoisted(() => ({
+  colorScheme: 'light' as 'light' | 'dark',
+  width: 375,
+  height: 812,
+  fontScale: 1,
+  pathname: '/',
+  searchParams: {} as Record<string, string | undefined>,
+  activeWorkout: null as { id: string; title: string } | null,
+  routerPush: vi.fn(),
+  routerReplace: vi.fn(),
+  routerBack: vi.fn(),
+  routerCanGoBack: vi.fn(() => true),
+  enter: vi.fn(async () => {}),
+  reloadAccount: vi.fn(async () => {}),
+  settingsSave: vi.fn(async () => {}),
+  getUserProfile: vi.fn(async () => ({ onboardingCompleted: true })),
+  capturedPanConfig: null as Record<
+    string,
+    (...args: unknown[]) => unknown
+  > | null,
+}));
+
+vi.mock('react-native', () => ({
+  Modal: 'Modal',
+  Text: 'Text',
+  Image: 'Image',
+  View: 'View',
+  ScrollView: 'ScrollView',
+  TextInput: 'TextInput',
+  Pressable: 'Pressable',
+  KeyboardAvoidingView: 'KeyboardAvoidingView',
+  Platform: { OS: 'ios' },
+  StyleSheet: {
+    create: (v: unknown) => v,
+    hairlineWidth: 1,
+    absoluteFill: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+    },
+  },
+  PanResponder: {
+    create: (config: Record<string, (...args: unknown[]) => unknown>) => {
+      mockState.capturedPanConfig = config;
+      return { panHandlers: { testPanResponder: true } };
+    },
+  },
+  useColorScheme: () => mockState.colorScheme,
+  useWindowDimensions: () => ({
+    width: mockState.width,
+    height: mockState.height,
+    fontScale: mockState.fontScale,
+    scale: 2,
+  }),
+}));
+
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: 'SafeAreaView',
+  useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
+}));
+
+vi.mock('react-native-svg', () => ({
+  SvgXml: 'SvgXml',
+}));
+
+vi.mock('expo-router', () => {
+  const TabsComponent = ({ children }: { children?: React.ReactNode }) =>
+    React.createElement('Tabs', null, children);
+  const Screen = (props: Record<string, unknown>) =>
+    React.createElement('TabsScreen', props);
+  const Tabs = Object.assign(TabsComponent, { Screen });
+  return {
+    Tabs,
+    Redirect: (props: Record<string, unknown>) =>
+      React.createElement('Redirect', props),
+    router: {
+      push: mockState.routerPush,
+      replace: mockState.routerReplace,
+      back: mockState.routerBack,
+      canGoBack: mockState.routerCanGoBack,
+    },
+    usePathname: () => mockState.pathname,
+    useLocalSearchParams: () => mockState.searchParams,
+  };
+});
+
+vi.mock('../src/providers/AppProvider', () => ({
+  useServices: () => ({
+    authSync: {
+      ownerId: 'owner-1',
+      getUserProfile: mockState.getUserProfile,
+      inspectLocalMigrationCandidates: vi.fn(async () => ({})),
+      auth: {
+        getState: () => ({ session: null }),
+        signInWithEmail: vi.fn(async () => {}),
+        signUpWithEmail: vi.fn(async () => {}),
+      },
+    },
+    settings: {
+      save: mockState.settingsSave,
+    },
+    training: {
+      state: vi.fn(async () => ({ active: mockState.activeWorkout })),
+    },
+  }),
+  useAppSession: () => ({
+    enter: mockState.enter,
+    reloadAccount: mockState.reloadAccount,
+  }),
+}));
+
+vi.mock('../src/hooks/useTraining', () => ({
+  useTraining: () => ({
+    data: mockState.activeWorkout
+      ? {
+          active: mockState.activeWorkout,
+          history: [],
+          exercises: [],
+          sets: [],
+          workoutExercises: [],
+        }
+      : {
+          active: null,
+          history: [],
+          exercises: [],
+          sets: [],
+          workoutExercises: [],
+        },
+    training: {},
+    isError: false,
+    refetch: vi.fn(),
+  }),
+}));
+
+vi.mock('../src/hooks/useAction', () => ({
+  useAction: () => ({
+    run: async (fn: () => Promise<void>) => {
+      await fn();
+      return true;
+    },
+    retry: vi.fn(),
+    error: false,
+    pending: false,
+  }),
+}));
+
+vi.mock('../src/components/WorkoutHero', () => ({
+  TrainingPhoto: 'TrainingPhoto',
+  WorkoutHero: 'WorkoutHero',
+}));
+
+vi.mock('../src/features/auth/passwordRecovery', () => ({
+  sendRecovery: vi.fn(async () => {}),
+  finishRecovery: vi.fn(async () => {}),
+}));
+
+vi.mock('../src/features/auth/ConnectedAccountView', () => ({
+  ConnectedAccountView: 'ConnectedAccountView',
+}));
+vi.mock('../src/features/social/ConnectedSocialView', () => ({
+  ConnectedSocialView: 'ConnectedSocialView',
+}));
+vi.mock('../src/features/platform/ConnectedEcosystemView', () => ({
+  ConnectedEcosystemView: 'ConnectedEcosystemView',
+}));
+vi.mock('../src/features/calculators/PlateCalculator', () => ({
+  PlateCalculator: 'PlateCalculator',
+}));
+
+function relativeLuminance(hex: string): number {
+  const clean = hex.replace('#', '');
+  const channels = [0, 2, 4].map((offset) => {
+    const srgb = parseInt(clean.slice(offset, offset + 2), 16) / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!;
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  const lumA = relativeLuminance(hexA);
+  const lumB = relativeLuminance(hexB);
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function flattenStyle(input: unknown): Record<string, unknown> {
+  if (!input) return {};
+  if (typeof input === 'function') {
+    return flattenStyle(input({ pressed: false }));
+  }
+  if (Array.isArray(input)) {
+    return input.reduce<Record<string, unknown>>(
+      (acc, entry) => ({ ...acc, ...flattenStyle(entry) }),
+      {},
+    );
+  }
+  return typeof input === 'object' ? (input as Record<string, unknown>) : {};
+}
+
+let root: ReactTestRenderer | undefined;
+
+beforeEach(() => {
+  (
+    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
+  mockState.colorScheme = 'light';
+  mockState.width = 375;
+  mockState.height = 812;
+  mockState.fontScale = 1;
+  mockState.pathname = '/';
+  mockState.searchParams = {};
+  mockState.activeWorkout = null;
+  mockState.capturedPanConfig = null;
+  usePreferences.setState({
+    locale: 'fr',
+    theme: 'light',
+    weightUnit: 'kg',
+    effort: 'RPE',
+    hapticsEnabled: true,
+  });
+  vi.clearAllMocks();
+});
+
+afterEach(async () => {
+  if (root) {
+    await act(async () => {
+      root!.unmount();
+    });
+  }
+  root = undefined;
+});
+
+async function mount(element: React.ReactElement) {
+  if (root) {
+    await act(async () => {
+      root!.unmount();
+    });
+    root = undefined;
+  }
+  await act(async () => {
+    root = create(element);
+  });
+}
+
+describe('WCAG 1.4.11 TextInput border contrast & focus accent', () => {
+  it('meets >= 3:1 contrast in Light and Dark palettes and switches to c.accent on focus', async () => {
+    expect(
+      contrastRatio(INPUT_BORDER_LIGHT, palettes.light.surface),
+    ).toBeGreaterThanOrEqual(3);
+    expect(
+      contrastRatio(INPUT_BORDER_LIGHT, palettes.light.background),
+    ).toBeGreaterThanOrEqual(3);
+    expect(
+      contrastRatio(INPUT_BORDER_DARK, palettes.dark.surface),
+    ).toBeGreaterThanOrEqual(3);
+    expect(
+      contrastRatio(INPUT_BORDER_DARK, palettes.dark.background),
+    ).toBeGreaterThanOrEqual(3);
+
+    await mount(<Field label="Email" testID="wcag-input" />);
+    const findTextInput = (id: string) =>
+      root!.root.find(
+        (n) => String(n.type) === 'TextInput' && n.props?.testID === id,
+      );
+    let input = findTextInput('wcag-input');
+    expect(flattenStyle(input.props.style).borderColor).toBe(
+      INPUT_BORDER_LIGHT,
+    );
+
+    await act(async () => {
+      input.props.onFocus({});
+    });
+    input = findTextInput('wcag-input');
+    expect(flattenStyle(input.props.style).borderColor).toBe(
+      palettes.light.accent,
+    );
+
+    await act(async () => {
+      input.props.onBlur({});
+    });
+    input = findTextInput('wcag-input');
+    expect(flattenStyle(input.props.style).borderColor).toBe(
+      INPUT_BORDER_LIGHT,
+    );
+
+    // Dark theme
+    await act(async () => {
+      usePreferences.setState({ theme: 'dark' });
+    });
+    await mount(<Field label="Email" testID="wcag-input-dark" />);
+    let darkInput = findTextInput('wcag-input-dark');
+    expect(flattenStyle(darkInput.props.style).borderColor).toBe(
+      INPUT_BORDER_DARK,
+    );
+
+    await act(async () => {
+      darkInput.props.onFocus({});
+    });
+    darkInput = findTextInput('wcag-input-dark');
+    expect(flattenStyle(darkInput.props.style).borderColor).toBe(
+      palettes.dark.accent,
+    );
+  });
+});
+
+describe('Minéral Sheet grabber, surface & swipe-to-dismiss', () => {
+  it('renders 34x4 grabber, c.surface background, header divider, and dismisses on vertical swipe', async () => {
+    const onClose = vi.fn();
+    await mount(
+      <Sheet title="Options" visible onClose={onClose}>
+        <SkeletonLine />
+      </Sheet>,
+    );
+
+    const surface = root!.root.find((n) => n.props.testID === 'sheet-surface');
+    expect(flattenStyle(surface.props.style).backgroundColor).toBe(
+      palettes.light.surface,
+    );
+
+    const grabber = root!.root.find((n) => n.props.testID === 'sheet-grabber');
+    const grabberStyle = flattenStyle(grabber.props.style);
+    expect(grabberStyle.width).toBe(34);
+    expect(grabberStyle.height).toBe(4);
+
+    const header = root!.root.find((n) => n.props.testID === 'sheet-header');
+    expect(flattenStyle(header.props.style).borderBottomColor).toBe(
+      palettes.light.border,
+    );
+
+    // PanResponder is attached to the drag handle, not the ScrollView
+    const pan = mockState.capturedPanConfig;
+    expect(pan).not.toBeNull();
+    expect(pan!.onStartShouldSetPanResponder!()).toBe(false);
+    expect(pan!.onMoveShouldSetPanResponder!({}, { dx: 20, dy: 8 })).toBe(
+      false,
+    );
+    expect(pan!.onMoveShouldSetPanResponder!({}, { dx: 2, dy: 14 })).toBe(true);
+
+    // Short swipe snaps back without closing
+    await act(async () => {
+      pan!.onPanResponderMove!({}, { dy: 30 });
+      pan!.onPanResponderRelease!({}, { dy: 30, vy: 0.1 });
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Long vertical swipe dismisses the sheet
+    await act(async () => {
+      pan!.onPanResponderMove!({}, { dy: 110 });
+      pan!.onPanResponderRelease!({}, { dy: 110, vy: 0.2 });
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Skeleton components (Minéral)', () => {
+  it('renders SkeletonLine, SkeletonCard, and accessible SkeletonDashboard using c.soft/c.raised', async () => {
+    await mount(
+      React.createElement(
+        'View',
+        null,
+        <SkeletonLine tone="soft" testID="sk-soft" />,
+        <SkeletonCard lines={2} testID="sk-card" />,
+        <SkeletonDashboard label="Chargement…" testID="sk-dash" />,
+      ),
+    );
+
+    const findView = (id: string) =>
+      root!.root.find(
+        (n) => String(n.type) === 'View' && n.props?.testID === id,
+      );
+
+    const line = findView('sk-soft');
+    expect(flattenStyle(line.props.style).backgroundColor).toBe(
+      palettes.light.soft,
+    );
+    const card = findView('sk-card');
+    expect(flattenStyle(card.props.style).backgroundColor).toBe(
+      palettes.light.surface,
+    );
+    const dash = findView('sk-dash');
+    expect(dash.props.accessibilityRole).toBe('progressbar');
+    expect(dash.props.accessibilityState).toEqual({ busy: true });
+  });
+});
+
+describe('Haptics preference & PreferencesScreen', () => {
+  it('defaults hapticsEnabled to true, supports setHapticsEnabled, and toggles in PreferencesScreen', async () => {
+    expect(usePreferences.getState().hapticsEnabled).toBe(true);
+    expect(
+      preferencesSchema.parse({
+        locale: 'fr',
+        theme: 'light',
+        weightUnit: 'kg',
+        effort: 'RPE',
+      }).hapticsEnabled,
+    ).toBe(true);
+
+    setHapticsEnabled(false);
+    expect(usePreferences.getState().hapticsEnabled).toBe(false);
+    usePreferences.getState().setHapticsEnabled(true);
+    expect(usePreferences.getState().hapticsEnabled).toBe(true);
+
+    mockState.searchParams = { section: 'settings' };
+    await mount(<PreferencesScreen />);
+
+    const hapticsRow = root!.root.find(
+      (n) =>
+        String(n.type) === 'Pressable' &&
+        n.props.testID === 'preference-haptics',
+    );
+    expect(hapticsRow.props.accessibilityLabel).toBe('Retours haptiques');
+    expect(hapticsRow.props.accessibilityState).toEqual({
+      selected: true,
+      disabled: false,
+    });
+
+    await act(async () => {
+      await hapticsRow.props.onPress();
+    });
+
+    expect(mockState.settingsSave).toHaveBeenCalledWith(
+      expect.objectContaining({ hapticsEnabled: false }),
+    );
+    expect(usePreferences.getState().hapticsEnabled).toBe(false);
+  });
+});
+
+describe('Tab Bar 375 px & Floating Active Workout Banner', () => {
+  it('uses compact Accueil label up to 390 px and shows floating resume banner off the train tab', async () => {
+    expect(isCompactTabBar(375, 1)).toBe(true);
+    expect(isCompactTabBar(390, 1)).toBe(true);
+    expect(isCompactTabBar(414, 1)).toBe(false);
+    expect(isOnTrainTab('/train')).toBe(true);
+    expect(isOnTrainTab('/diary')).toBe(false);
+
+    mockState.width = 375;
+    mockState.pathname = '/diary';
+    mockState.activeWorkout = { id: 'w-1', title: 'Push Day' };
+
+    await mount(<TabNavigation />);
+
+    const screens = root!.root.findAll((n) => String(n.type) === 'TabsScreen');
+    const indexScreen = screens.find((n) => n.props.name === 'index');
+    expect(indexScreen?.props.options.tabBarLabel).toBe('Accueil');
+
+    const banner = root!.root.find(
+      (n) => n.props.testID === 'active-workout-floating-banner',
+    );
+    expect(renderedText(banner)).toContain('Continuer la séance');
+    expect(renderedText(banner)).toContain('Push Day');
+
+    await act(async () => {
+      banner.props.onPress();
+    });
+    expect(mockState.routerPush).toHaveBeenCalledWith('/train');
+
+    // Hidden on /train tab
+    mockState.pathname = '/train';
+    await mount(<TabNavigation />);
+    expect(
+      root!.root.findAll(
+        (n) => n.props.testID === 'active-workout-floating-banner',
+      ),
+    ).toHaveLength(0);
+
+    // Hidden when no active workout
+    mockState.pathname = '/';
+    mockState.activeWorkout = null;
+    await mount(<TabNavigation />);
+    expect(
+      root!.root.findAll(
+        (n) => n.props.testID === 'active-workout-floating-banner',
+      ),
+    ).toHaveLength(0);
+  });
+});
+
+describe('Welcome & Account polish', () => {
+  it('renders FR/EN switcher on Welcome and pressed/disabled accessibility states on welcome-guest', async () => {
+    await mount(<Welcome />);
+
+    const frBtn = root!.root.find(
+      (n) => n.props.testID === 'welcome-locale-fr',
+    );
+    const enBtn = root!.root.find(
+      (n) => n.props.testID === 'welcome-locale-en',
+    );
+    expect(flattenStyle(enBtn.props.style).minHeight).toBeGreaterThanOrEqual(
+      44,
+    );
+    expect(frBtn.props.accessibilityState).toEqual({
+      selected: true,
+      disabled: false,
+    });
+
+    await act(async () => {
+      enBtn.props.onPress();
+    });
+    expect(usePreferences.getState().locale).toBe('en');
+    expect(mockState.settingsSave).toHaveBeenCalledWith(
+      expect.objectContaining({ locale: 'en' }),
+    );
+
+    const guestBtn = root!.root.find((n) => n.props.testID === 'welcome-guest');
+    expect(guestBtn.props.accessibilityState).toEqual({ disabled: false });
+    expect(typeof guestBtn.props.style).toBe('function');
+    const pressedGuestStyle = flattenStyle(
+      guestBtn.props.style({ pressed: true }),
+    );
+    expect(pressedGuestStyle.opacity).toBeLessThan(1);
+  });
+
+  it('harmonizes password field height (48px), focus border, toggle accessibility, TextAction states & keyboard insets', async () => {
+    mockState.searchParams = { mode: 'login' };
+    await mount(<AccountRoute />);
+
+    const scroll = root!.root.find((n) => String(n.type) === 'ScrollView');
+    expect(scroll.props.automaticallyAdjustKeyboardInsets).toBe(true);
+
+    const pwInput = root!.root.find((n) => n.props.testID === 'auth-password');
+    expect(flattenStyle(pwInput.props.style).minHeight).toBe(48);
+    expect(pwInput.props.secureTextEntry).toBe(true);
+
+    const pwContainer = () =>
+      root!.root.find((n) => n.props.testID === 'auth-password-container');
+    expect(flattenStyle(pwContainer().props.style).borderColor).toBe(
+      INPUT_BORDER_LIGHT,
+    );
+
+    await act(async () => {
+      pwInput.props.onFocus();
+    });
+    expect(flattenStyle(pwContainer().props.style).borderColor).toBe(
+      palettes.light.accent,
+    );
+
+    const toggle = () =>
+      root!.root.find(
+        (n) =>
+          String(n.type) === 'Pressable' &&
+          n.props.testID === 'auth-password-toggle',
+      );
+    expect(toggle().props.accessibilityLabel).toBe('Afficher le mot de passe');
+    expect(toggle().props.accessibilityState).toEqual({
+      disabled: false,
+      selected: false,
+    });
+
+    await act(async () => {
+      toggle().props.onPress();
+    });
+    expect(
+      root!.root.find((n) => n.props.testID === 'auth-password').props
+        .secureTextEntry,
+    ).toBe(false);
+    expect(toggle().props.accessibilityLabel).toBe('Masquer le mot de passe');
+    expect(toggle().props.accessibilityState).toEqual({
+      disabled: false,
+      selected: true,
+    });
+
+    const guestAction = root!.root.find(
+      (n) => String(n.type) === 'Pressable' && n.props.testID === 'auth-guest',
+    );
+    expect(guestAction.props.accessibilityState).toEqual({ disabled: false });
+    expect(typeof guestAction.props.style).toBe('function');
+    expect(
+      flattenStyle(guestAction.props.style({ pressed: true })).opacity,
+    ).toBeLessThan(1);
+  });
+
+  it('keeps 100% FR/EN parity across all new mineralCopy keys', () => {
+    const frKeys = Object.keys(mineralCopyFr).sort();
+    const enKeys = Object.keys(mineralCopyEn).sort();
+    expect(frKeys).toEqual(enKeys);
+    expect(tMineral('fr', 'mineral.tabs.continueWorkout')).toBe(
+      'Continuer la séance',
+    );
+    expect(tMineral('en', 'mineral.tabs.continueWorkout')).toBe(
+      'Continue workout',
+    );
+  });
+});

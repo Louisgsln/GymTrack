@@ -15,10 +15,26 @@ import {
   displayDay,
   filterHistory,
   localDay,
+  parseDay,
   periodRange,
   shiftPeriod,
   type Period,
 } from './dates';
+
+function shiftDays(day: string, delta: number): string {
+  const date = parseDay(day);
+  if (!date) return day;
+  date.setUTCDate(date.getUTCDate() + delta);
+  return date.getUTCFullYear() < 1
+    ? '0001-01-01'
+    : date.toISOString().slice(0, 10);
+}
+
+const QUICK_RANGES = [
+  { id: 'today', daysBack: 0, labelKey: 'historyQuickToday' },
+  { id: '7d', daysBack: 6, labelKey: 'historyQuick7d' },
+  { id: '30d', daysBack: 29, labelKey: 'historyQuick30d' },
+] as const;
 
 const periodLabels: Record<Period, MessageKey> = {
   ALL: 'historyAll',
@@ -67,6 +83,19 @@ export function HistoryBrowser({ data }: { data: HistoryData }) {
     );
     reset();
   };
+  const applyQuickRange = (daysBack: number) => {
+    const today = localDay(new Date());
+    const from = daysBack === 0 ? today : shiftDays(today, -daysBack);
+    const nextRange = { start: from, end: today };
+    setPeriod('CUSTOM');
+    setAnchor(today);
+    setCustom(nextRange);
+    setStart(from);
+    setEnd(today);
+    setMonth(periodRange('MONTH', today)!.start);
+    reset();
+  };
+  const todayStr = localDay(new Date());
   const movePeriod = (direction: number) => {
     if (period === 'ALL' || period === 'CUSTOM') return;
     const next = shiftPeriod(period, anchor, direction);
@@ -142,6 +171,47 @@ export function HistoryBrowser({ data }: { data: HistoryData }) {
                   }}
                 >
                   {t(periodLabels[key])}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </Row>
+        <Label muted>{t('historyQuickRanges')}</Label>
+        <Row>
+          {QUICK_RANGES.map((shortcut) => {
+            const expectedStart =
+              shortcut.daysBack === 0
+                ? todayStr
+                : shiftDays(todayStr, -shortcut.daysBack);
+            const active =
+              period === 'CUSTOM' &&
+              range?.start === expectedStart &&
+              range?.end === todayStr;
+            const title = t(shortcut.labelKey);
+            return (
+              <Pressable
+                key={shortcut.id}
+                testID={`history-quick-${shortcut.id}`}
+                accessibilityRole="button"
+                accessibilityLabel={title}
+                accessibilityState={{ selected: active }}
+                onPress={() => applyQuickRange(shortcut.daysBack)}
+                style={({ pressed }) => [
+                  styles.pill,
+                  {
+                    backgroundColor: active ? c.accent : c.soft,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <AppText
+                  style={{
+                    color: active ? c.accentText : c.text,
+                    fontSize: 13,
+                    fontWeight: '600',
+                  }}
+                >
+                  {title}
                 </AppText>
               </Pressable>
             );

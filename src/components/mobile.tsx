@@ -1,4 +1,10 @@
-import type { PropsWithChildren, ReactNode } from 'react';
+import {
+  useMemo,
+  useState,
+  type PropsWithChildren,
+  type ReactNode,
+} from 'react';
+import * as RN from 'react-native';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from './AppText';
@@ -6,6 +12,7 @@ import { Icon } from './Icon';
 import type { IconName } from '../theme/icons';
 import { useTheme } from '../theme/useTheme';
 import { usePreferences } from '../store/preferences';
+import { tMineral } from '../i18n/mineralCopy';
 
 export function Heading({
   title,
@@ -208,53 +215,102 @@ export function Sheet({
   onClose,
   children,
 }: PropsWithChildren<{ title: string; visible: boolean; onClose(): void }>) {
-  const c = useTheme(),
-    locale = usePreferences((s) => s.locale);
+  const c = useTheme();
+  const locale = usePreferences((s) => s.locale);
+  const [dragOffset, setDragOffset] = useState(0);
+
+  const panHandlers = useMemo(() => {
+    const panResponderApi = 'PanResponder' in RN ? RN.PanResponder : undefined;
+    if (typeof panResponderApi?.create !== 'function') {
+      return {};
+    }
+    return panResponderApi.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_event, gestureState) =>
+        gestureState.dy > 6 &&
+        Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
+      onPanResponderMove: (_event, gestureState) => {
+        setDragOffset(Math.max(0, gestureState.dy));
+      },
+      onPanResponderRelease: (_event, gestureState) => {
+        setDragOffset(0);
+        if (gestureState.dy > 80 || gestureState.vy > 0.6) {
+          onClose();
+        }
+      },
+      onPanResponderTerminate: () => {
+        setDragOffset(0);
+      },
+    }).panHandlers;
+  }, [onClose]);
+
   if (!visible) return null;
+  const handleClose = () => {
+    setDragOffset(0);
+    onClose();
+  };
   return (
     <Modal
       visible
       transparent
       animationType="fade"
-      onRequestClose={onClose}
+      onRequestClose={handleClose}
       statusBarTranslucent
     >
       <View style={s.shade}>
         <Pressable
           accessible={false}
           importantForAccessibility="no"
-          onPress={onClose}
+          onPress={handleClose}
           style={StyleSheet.absoluteFill}
         />
         <SafeAreaView
           accessibilityViewIsModal
           edges={['bottom', 'left', 'right']}
-          style={[s.sheet, { backgroundColor: c.background }]}
+          testID="sheet-surface"
+          style={[
+            s.sheet,
+            { backgroundColor: c.surface, borderColor: c.border },
+            dragOffset > 0 && { transform: [{ translateY: dragOffset }] },
+          ]}
         >
-          <View style={s.sheetHead}>
-            <AppText
-              accessibilityRole="header"
-              style={{
-                flex: 1,
-                fontSize: 23,
-                fontWeight: '700',
-                letterSpacing: -0.6,
-                color: c.text,
-              }}
+          <View testID="sheet-drag-handle" {...panHandlers}>
+            <View style={s.grabberRow}>
+              <View
+                testID="sheet-grabber"
+                accessible={false}
+                importantForAccessibility="no"
+                style={[s.grabber, { backgroundColor: c.border }]}
+              />
+            </View>
+            <View
+              testID="sheet-header"
+              style={[s.sheetHead, { borderBottomColor: c.border }]}
             >
-              {title}
-            </AppText>
-            <CircleAction
-              testID="sheet-close"
-              icon="x"
-              label={locale === 'fr' ? 'Fermer' : 'Close'}
-              onPress={onClose}
-            />
+              <AppText
+                accessibilityRole="header"
+                style={{
+                  flex: 1,
+                  fontSize: 23,
+                  fontWeight: '700',
+                  letterSpacing: -0.6,
+                  color: c.text,
+                }}
+              >
+                {title}
+              </AppText>
+              <CircleAction
+                testID="sheet-close"
+                icon="x"
+                label={tMineral(locale, 'mineral.common.close')}
+                onPress={handleClose}
+              />
+            </View>
           </View>
           <ScrollView
             automaticallyAdjustKeyboardInsets
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ gap: 10, paddingBottom: 16 }}
+            contentContainerStyle={s.sheetBody}
           >
             {children}
           </ScrollView>
@@ -307,12 +363,29 @@ const s = StyleSheet.create({
     paddingHorizontal: 20,
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  grabberRow: {
+    alignItems: 'center',
+    paddingTop: 10,
+    paddingBottom: 4,
+  },
+  grabber: {
+    width: 34,
+    height: 4,
+    borderRadius: 2,
   },
   sheetHead: {
     flexDirection: 'row',
     gap: 12,
     alignItems: 'center',
-    paddingTop: 18,
+    paddingTop: 8,
     paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  sheetBody: {
+    gap: 10,
+    paddingTop: 12,
+    paddingBottom: 16,
   },
 });

@@ -18,7 +18,7 @@ export function createAppConfig(
 
   return {
     ...BRAND_CONFIG,
-    version: '0.1.0',
+    version: '1.0.0',
     icon: './assets/images/app-icon.png',
     orientation: 'portrait',
     userInterfaceStyle: 'automatic',

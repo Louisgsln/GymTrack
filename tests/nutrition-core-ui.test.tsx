@@ -28,6 +28,9 @@ vi.mock('react-native', () => ({
   TextInput: 'TextInput',
   Pressable: 'Pressable',
   Modal: 'Modal',
+  PanResponder: {
+    create: (handlers: Record<string, unknown>) => ({ panHandlers: handlers }),
+  },
   StyleSheet: { create: (v: unknown) => v },
   useColorScheme: () => 'dark',
 }));
@@ -952,5 +955,52 @@ describe('DiaryView UI', () => {
       '2026-09-15',
       MEAL_SLOTS[2]!.id,
     );
+  });
+
+  it('exposes a 1-tap scan-barcode icon button in the header and keeps compact chips >= 44pt', async () => {
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        todayDate="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={SAMPLE_ENTRIES}
+        locale="fr"
+        onChangeDate={vi.fn()}
+        onSaveSlotAsSavedMeal={vi.fn()}
+        onBarcodeLookup={vi.fn()}
+      />,
+    );
+
+    const scanBtn = nodes('Pressable').find(
+      (n) => n.props.testID === 'diary-scan-barcode',
+    );
+    expect(scanBtn).toBeDefined();
+    expect(scanBtn!.props.accessibilityLabel).toBe(
+      nutritionCoreFr['nutrition.diary.scanBarcode'],
+    );
+    const scanStyles =
+      typeof scanBtn!.props.style === 'function'
+        ? scanBtn!.props.style({ pressed: false })
+        : scanBtn!.props.style;
+    expect(scanStyles).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ width: 44, height: 44 }),
+      ]),
+    );
+
+    // Save-as-meal chip meets WCAG >= 44pt height
+    const saveChip = findButton(
+      `${nutritionCoreFr['nutrition.diary.saveAsMeal']} · ${MEAL_SLOTS[0]!.label}`,
+    );
+    expect(saveChip).toBeDefined();
+    expect(saveChip!.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
+
+    // 1-tap opens FoodSearch with barcode scanner modal open
+    await act(async () => {
+      await scanBtn!.props.onPress();
+    });
+    expect(nodes('Modal').some((m) => m.props.visible === true)).toBe(true);
   });
 });

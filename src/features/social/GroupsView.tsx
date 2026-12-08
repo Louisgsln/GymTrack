@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
+import { EmptyArtwork } from '../../components/EmptyArtwork';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import {
   tGroupsNotifs,
@@ -311,7 +312,9 @@ export function GroupsView({
 
       {filteredGroups.length === 0 ? (
         <Card>
-          <Label muted>{t('groupsNotifs.groups.empty')}</Label>
+          <EmptyArtwork kind="search">
+            <Label muted>{t('groupsNotifs.groups.empty')}</Label>
+          </EmptyArtwork>
         </Card>
       ) : (
         filteredGroups.map(({ group, membership, memberCount }) => {

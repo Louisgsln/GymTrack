@@ -7,6 +7,10 @@ import { progressEn, progressFr, tProgress } from '../src/i18n/progress';
 import { BodyMetricsView } from '../src/features/progress/BodyMetricsView';
 import { CompleteDayModal } from '../src/features/progress/CompleteDayModal';
 import { ProgressOverview } from '../src/features/progress/ProgressOverview';
+import {
+  WeightChart,
+  computeMovingAverage7dSeries,
+} from '../src/features/progress/WeightChart';
 import { computeWeightTrend, kgToLb } from '../src/features/progress/body';
 import type {
   ProgressOverviewReport,
@@ -23,6 +27,9 @@ import type {
 
 vi.mock('react-native', () => ({
   Modal: 'Modal',
+  PanResponder: {
+    create: (handlers: Record<string, unknown>) => ({ panHandlers: handlers }),
+  },
   Text: 'Text',
   Image: 'Image',
   View: 'View',
@@ -558,5 +565,116 @@ describe('CompleteDayModal UI (§110)', () => {
     );
     await tap(progressEn['progress.completeDay.reopenButton']);
     expect(onReopen).toHaveBeenCalledWith('2026-09-05');
+  });
+});
+
+describe('WeightChart 7-day moving average & ProgressOverview reminder presets', () => {
+  it('overlays a dashed 7-day moving average curve from sorted weigh-ins with discreet legend', async () => {
+    const unsortedTrend = [
+      ...computeWeightTrend(SAMPLE_WEIGHTS, { period: '30D' }).points,
+    ].reverse();
+
+    const series = computeMovingAverage7dSeries(unsortedTrend);
+    expect(series.map((p) => p.diaryDate)).toEqual([
+      '2026-09-01',
+      '2026-09-05',
+    ]);
+    expect(series[0]!.movingAverage7dKg).toBeCloseTo(80.5, 2);
+    expect(series[1]!.movingAverage7dKg).toBeCloseTo(80.0, 2);
+
+    await mount(<WeightChart points={unsortedTrend} unit="kg" locale="fr" />);
+
+    expect(allText()).toContain('Poids · Tendance 7 j');
+    const trendPath = root!.root.find(
+      (n) => n.props.testID === 'weight-chart-trend-7d',
+    );
+    expect(trendPath.props.strokeDasharray).toBeTruthy();
+    expect(trendPath.props.d).toContain('M');
+    expect(trendPath.props.d).toContain('L');
+
+    await mount(<WeightChart points={unsortedTrend} unit="lb" locale="en" />);
+    expect(allText()).toContain('Weight · 7d trend');
+  });
+
+  it('offers quick >= 44pt time shortcuts inside the reminders Sheet', async () => {
+    const onSaveReminders = vi.fn();
+    const trend = computeWeightTrend(SAMPLE_WEIGHTS, { period: '30D' });
+    const overview: ProgressOverviewReport = {
+      asOfDate: '2026-09-05',
+      latestWeightKg: 79.5,
+      workoutsLast7d: 0,
+      workoutsLast30d: 0,
+      completedDaysLast7d: 0,
+      periodDays: 30,
+      periodStartDate: '2026-08-07',
+      weightTrend: trend,
+      measurements: [],
+      periodWorkoutsCompleted: 0,
+      periodTrainingVolumeKg: 0,
+      waterGoalMl: 2000,
+      loggedNutritionDaysPeriod: 0,
+      streaks: {
+        asOfDate: '2026-09-05',
+        logging: { currentDays: 0, longestDays: 0, lastActiveDate: null },
+        training: { currentDays: 0, longestDays: 0, lastActiveDate: null },
+        water: { currentDays: 0, longestDays: 0, lastActiveDate: null },
+        completion: { currentDays: 0, longestDays: 0, lastActiveDate: null },
+      },
+    };
+    const digest: WeeklyDigestReport = {
+      startDate: '2026-08-30',
+      endDate: '2026-09-05',
+      daysLogged: 0,
+      daysCompleted: 0,
+      workoutsCompleted: 0,
+      totalVolumeKg: 0,
+      totalWaterMl: 0,
+      totalSteps: 0,
+      totalActivityCalories: 0,
+      highlights: [],
+    };
+    const prefs: LoggingReminderPrefs = { enabled: true };
+
+    await mount(
+      <ProgressOverview
+        locale="fr"
+        overview={overview}
+        weeklyDigest={digest}
+        foodGroupInsights={[]}
+        reminderPrefs={prefs}
+        onSaveReminders={onSaveReminders}
+      />,
+    );
+
+    await tap(progressFr['progress.reminders.title']);
+
+    const breakfastPreset = nodes('Pressable').find(
+      (n) => n.props.testID === 'reminder-breakfast-08:00',
+    );
+    expect(breakfastPreset).toBeDefined();
+    expect(breakfastPreset!.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
+    );
+    await act(async () => {
+      await breakfastPreset!.props.onPress();
+    });
+
+    const quietPreset = nodes('Pressable').find(
+      (n) => n.props.testID === 'reminder-quiet-22-07',
+    );
+    expect(quietPreset).toBeDefined();
+    await act(async () => {
+      await quietPreset!.props.onPress();
+    });
+
+    await tap(progressFr['progress.reminders.save']);
+    expect(onSaveReminders).toHaveBeenCalledWith(
+      expect.objectContaining({
+        enabled: true,
+        breakfastTime: '08:00',
+        quietHoursStart: '22:00',
+        quietHoursEnd: '07:00',
+      }),
+    );
   });
 });

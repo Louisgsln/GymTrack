@@ -171,6 +171,28 @@ describe('GlobalSearchModal UI (§241)', () => {
 
     expect(allText()).toContain('Recent Searches');
     expect(allText()).toContain('Squat');
+
+    const flattenStyle = (input: unknown): Record<string, unknown> => {
+      if (!input) return {};
+      if (typeof input === 'function') {
+        return flattenStyle(input({ pressed: false }));
+      }
+      if (Array.isArray(input)) {
+        return input.reduce<Record<string, unknown>>(
+          (acc, entry) => ({ ...acc, ...flattenStyle(entry) }),
+          {},
+        );
+      }
+      return typeof input === 'object'
+        ? (input as Record<string, unknown>)
+        : {};
+    };
+    const recentChip = findPressable('Squat');
+    expect(recentChip).toBeDefined();
+    expect(
+      flattenStyle(recentChip!.props.style).minHeight,
+    ).toBeGreaterThanOrEqual(44);
+
     await tap('Clear History');
     expect(onClearHistory).toHaveBeenCalledTimes(1);
 
@@ -180,6 +202,10 @@ describe('GlobalSearchModal UI (§241)', () => {
     });
 
     expect(allText()).toContain('Bench Press (Bench)');
+    const resultBtn = findPressable('Bench Press (Bench)');
+    expect(
+      flattenStyle(resultBtn!.props.style).minHeight,
+    ).toBeGreaterThanOrEqual(44);
     await tap('Bench Press (Bench)');
     expect(recorded).toEqual(['Bench']);
     expect(selected).toHaveLength(1);

@@ -3,6 +3,7 @@ import { AppText as Text } from '../../components/AppText';
 import { CircleAction } from '../../components/mobile';
 import { Card, Label } from '../../components/ui';
 import { useTheme } from '../../theme/useTheme';
+import { fontFace } from '../../theme/typography';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
 import {
@@ -59,11 +60,14 @@ export function HistoryCalendar({
         {Array.from({ length: 7 }, (_, i) => (
           <Text
             key={i}
+            numberOfLines={1}
             style={{
               flex: 1,
+              minWidth: 0,
               textAlign: 'center',
               color: c.muted,
-              fontSize: 12,
+              fontSize: 11,
+              fontWeight: '600',
             }}
           >
             {displayDay(`2026-09-${String(7 + i).padStart(2, '0')}`, locale, {
@@ -74,16 +78,11 @@ export function HistoryCalendar({
       </View>
       <View style={styles.grid}>
         {calendarDays(month).map((day, index) => {
-          if (!day)
-            return (
-              <View
-                key={index}
-                style={{ width: '14.285714%', minHeight: 52 }}
-              />
-            );
+          if (!day) return <View key={index} style={styles.emptyCell} />;
           const count = counts.get(day) ?? 0;
           const disabled = !inRange(day, range);
           const selected = selectedDay === day;
+          const inCurrentMonth = day.slice(0, 7) === month.slice(0, 7);
           return (
             <Pressable
               key={day}
@@ -92,37 +91,54 @@ export function HistoryCalendar({
               accessibilityLabel={`${displayDay(day, locale, { dateStyle: 'full' })} · ${count} ${t('historySessions')}`}
               accessibilityState={{ selected, disabled }}
               disabled={disabled}
+              hitSlop={2}
               onPress={() => onDay(day)}
-              style={{
+              style={({ pressed }) => ({
                 width: '14.285714%',
-                minHeight: 52,
+                minHeight: 46,
+                paddingVertical: 4,
+                paddingHorizontal: 1,
                 alignItems: 'center',
                 justifyContent: 'center',
-                borderRadius: 12,
+                borderRadius: 10,
                 backgroundColor: selected
                   ? c.accent
                   : count > 0
                     ? c.soft
-                    : c.surface,
+                    : pressed
+                      ? c.raised
+                      : c.surface,
                 opacity: disabled
                   ? 0.35
-                  : day.slice(0, 7) === month.slice(0, 7)
-                    ? 1
-                    : 0.65,
-              }}
+                  : pressed
+                    ? 0.78
+                    : inCurrentMonth
+                      ? 1
+                      : 0.65,
+              })}
             >
               <Text
+                numberOfLines={1}
                 style={{
                   color: selected ? c.accentText : c.text,
+                  fontSize: 13,
+                  lineHeight: 16,
                   fontWeight: selected || count > 0 ? '600' : '400',
+                  fontFamily: fontFace(
+                    selected || count > 0 ? '600' : '400',
+                    true,
+                  ),
                 }}
               >
                 {Number(day.slice(-2))}
               </Text>
               <Text
+                numberOfLines={1}
                 style={{
                   color: selected ? c.accentText : c.accent,
-                  fontSize: 11,
+                  fontSize: 10,
+                  lineHeight: 12,
+                  fontFamily: fontFace('600', true),
                 }}
               >
                 {count ? `• ${count}` : ' '}
@@ -143,6 +159,18 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   monthTitle: { flex: 1, alignItems: 'center' },
-  weekRow: { flexDirection: 'row' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap' },
+  weekRow: {
+    flexDirection: 'row',
+    marginHorizontal: -4,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginHorizontal: -4,
+    rowGap: 2,
+  },
+  emptyCell: {
+    width: '14.285714%',
+    minHeight: 46,
+  },
 });

@@ -19,7 +19,8 @@ import { useTranslation } from '../../i18n/useTranslation';
 import type { MessageKey } from '../../i18n/messages';
 import { usePreferences } from '../../store/preferences';
 import { setTypes, type SetTargets, type Exercise } from '../../types/entities';
-import { fromKg } from './calculations';
+import { fromKg, toKg } from './calculations';
+import { triggerHaptic } from '../../utils/haptics';
 import {
   parseTargetInput,
   trackingFields,
@@ -31,6 +32,8 @@ export type SetTargetFieldsHandle = {
   takePending(): Partial<SetTargets> | null;
   /** Cancels pending timers and clears local drafts (e.g. after tap-to-copy). */
   resetDrafts(): void;
+  /** Adjusts the weight field by a delta in the active display unit (kg/lb), clamped to [0, 2000 kg]. */
+  adjustWeight(deltaDisplay: number): void;
 };
 
 type Draft = {
@@ -170,6 +173,7 @@ export function SetTargetFields({
   const t = useTranslation();
   const c = useTheme();
   const unit = usePreferences((s) => s.weightUnit);
+  const locale = usePreferences((s) => s.locale);
   const effort = usePreferences((s) => s.effort);
   const accessoryId = useId();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
@@ -239,6 +243,43 @@ export function SetTargetFields({
   // Flush any remaining debounced edits on unmount so navigating away never loses input.
   useEffect(() => () => flushAll(), [flushAll]);
 
+  const adjustWeight = useCallback(
+    (deltaDisplay: number) => {
+      if (disabled || !fields.includes('weightKg')) return;
+      const key = keyOf('weightKg');
+      const existingDraft = current.current[key];
+      const activeDraft = isDraftActive(existingDraft, targets.weightKg)
+        ? existingDraft
+        : undefined;
+      const currentKg =
+        activeDraft && typeof activeDraft.value === 'number'
+          ? activeDraft.value
+          : targets.weightKg;
+      const currentDisplay = fromKg(currentKg, unit);
+      const nextDisplay = Math.max(
+        0,
+        Math.round((currentDisplay + deltaDisplay) * 1000) / 1000,
+      );
+      const nextKg = Math.min(2000, Math.max(0, toKg(nextDisplay, unit)));
+      const existingTimer = timers.current.weightKg;
+      if (existingTimer !== undefined) {
+        clearTimeout(existingTimer);
+        delete timers.current.weightKg;
+      }
+      delete pendingPatches.current.weightKg;
+      if (key in current.current) {
+        const nextDrafts = { ...current.current };
+        delete nextDrafts[key];
+        current.current = nextDrafts;
+        setDrafts(nextDrafts);
+      }
+      if (Math.abs(nextKg - currentKg) < 1e-9 && !activeDraft) return;
+      onEdit?.();
+      onChangeRef.current({ weightKg: nextKg }, 'weightKg');
+    },
+    [disabled, fields, keyOf, onEdit, targets.weightKg, unit],
+  );
+
   useLayoutEffect(() => {
     if (!handleRef) return;
     handleRef.current = {
@@ -270,11 +311,12 @@ export function SetTargetFields({
         current.current = {};
         setDrafts({});
       },
+      adjustWeight,
     };
     return () => {
       handleRef.current = null;
     };
-  }, [handleRef]);
+  }, [adjustWeight, handleRef]);
 
   const activeDraftFor = (field: TargetNumber): Draft | undefined => {
     const draft = drafts[keyOf(field)];
@@ -478,14 +520,71 @@ export function SetTargetFields({
           <View
             style={{
               flexDirection: 'row',
-              justifyContent: 'flex-end',
+              alignItems: 'center',
+              justifyContent: fields.includes('weightKg')
+                ? 'space-between'
+                : 'flex-end',
               paddingHorizontal: 12,
               paddingVertical: 4,
               backgroundColor: c.surface,
               borderTopWidth: 1,
               borderColor: c.border,
+              gap: 8,
             }}
           >
+            {fields.includes('weightKg') && (
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {(
+                  [
+                    [
+                      unit === 'lb' ? -5 : -2.5,
+                      `−${unit === 'lb' ? '5' : locale === 'fr' ? '2,5' : '2.5'} ${unit}`,
+                      t('weightStepDecrease'),
+                    ],
+                    [
+                      unit === 'lb' ? 5 : 2.5,
+                      `+${unit === 'lb' ? '5' : locale === 'fr' ? '2,5' : '2.5'} ${unit}`,
+                      t('weightStepIncrease'),
+                    ],
+                  ] as const
+                ).map(([delta, label, actionLabel]) => (
+                  <Pressable
+                    key={label}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${actionLabel} ${label}`}
+                    accessibilityState={{ disabled }}
+                    disabled={disabled}
+                    onPress={() => {
+                      triggerHaptic('light');
+                      adjustWeight(delta);
+                    }}
+                    style={({ pressed }) => ({
+                      minWidth: 56,
+                      minHeight: 44,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      paddingHorizontal: 10,
+                      borderRadius: 10,
+                      backgroundColor: pressed ? c.soft : c.raised,
+                      borderWidth: 1,
+                      borderColor: c.border,
+                      opacity: disabled ? 0.45 : 1,
+                    })}
+                  >
+                    <AppText
+                      style={{
+                        color: c.text,
+                        fontWeight: '600',
+                        fontSize: 13,
+                        fontFamily: fontFace('600', true),
+                      }}
+                    >
+                      {label}
+                    </AppText>
+                  </Pressable>
+                ))}
+              </View>
+            )}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('keyboardDone')}
