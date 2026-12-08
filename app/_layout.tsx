@@ -27,7 +27,6 @@ function Navigation() {
       <StatusBar style={statusBarStyle} />
       <Stack
         screenOptions={{
-          statusBarStyle,
           contentStyle: { backgroundColor: c.background },
           headerStyle: { backgroundColor: c.background },
           headerShadowVisible: false,

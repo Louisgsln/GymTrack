@@ -60,6 +60,7 @@ const config: ExpoConfig = {
   ],
   ios: {
     appleTeamId: process.env.APPLE_TEAM_ID,
+    infoPlist: { UIViewControllerBasedStatusBarAppearance: true },
     entitlements: {
       'com.apple.security.application-groups': ['group.app.gymtrack.mobile'],
     },
