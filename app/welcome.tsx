@@ -1,7 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import {
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,7 +16,7 @@ import { Icon } from '../src/components/Icon';
 import { useAppSession } from '../src/providers/AppProvider';
 import { usePreferences } from '../src/store/preferences';
 import { useTheme } from '../src/theme/useTheme';
-import athlete from '../assets/images/training-editorial.jpg';
+import { TrainingPhoto } from '../src/components/WorkoutHero';
 
 export default function Welcome() {
   const c = useTheme(),
@@ -69,15 +68,7 @@ export default function Welcome() {
           </AppText>
         </View>
         <View style={{ borderRadius: 24, overflow: 'hidden' }}>
-          <Image
-            accessible={false}
-            source={athlete}
-            resizeMode="cover"
-            style={{
-              width: '100%',
-              height: photoHeight,
-            }}
-          />
+          <TrainingPhoto height={photoHeight} />
         </View>
         <View style={{ gap: compact ? 6 : 10 }}>
           <AppText

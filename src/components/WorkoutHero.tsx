@@ -5,6 +5,21 @@ import athlete from '../../assets/images/training-editorial.jpg';
 import { useTheme } from '../theme/useTheme';
 import { AppText } from './AppText';
 
+export function TrainingPhoto({ height }: { height?: number }) {
+  return (
+    <View style={{ height, overflow: 'hidden' }}>
+      <View style={{ width: '100%', aspectRatio: 1.5, minHeight: height }}>
+        <Image
+          source={athlete}
+          accessible={false}
+          resizeMode="cover"
+          style={{ width: '100%', height: '100%' }}
+        />
+      </View>
+    </View>
+  );
+}
+
 export function WorkoutHero({
   eyebrow,
   title,
@@ -24,12 +39,16 @@ export function WorkoutHero({
         overflow: 'hidden',
       }}
     >
-      <Image
-        source={training ? athlete : gym}
-        accessible={false}
-        resizeMode="cover"
-        style={{ width: '100%', height: training ? 196 : 132 }}
-      />
+      {training ? (
+        <TrainingPhoto />
+      ) : (
+        <Image
+          source={gym}
+          accessible={false}
+          resizeMode="cover"
+          style={{ width: '100%', height: 132 }}
+        />
+      )}
       <View style={{ padding: 18, gap: 12 }}>
         {eyebrow && (
           <AppText style={{ color: c.accent, fontSize: 13, fontWeight: '600' }}>

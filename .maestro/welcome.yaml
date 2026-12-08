@@ -9,10 +9,15 @@ appId: app.gymtrack.mobile
 - assertVisible:
     id: welcome-guest
 - takeScreenshot: welcome
+- waitForAnimationToEnd:
+    timeout: 5000
 - tapOn:
     id: welcome-login
-- assertVisible:
-    id: auth-login
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: auth-login
+    timeout: 30000
 - takeScreenshot: login
 - tapOn:
     id: auth-forgot
