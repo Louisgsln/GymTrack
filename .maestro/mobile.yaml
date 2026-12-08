@@ -1,0 +1,5 @@
+appId: app.gymtrack.mobile
+---
+- runFlow: welcome.yaml
+- runFlow: tabs.yaml
+- runFlow: restart.yaml

@@ -11,7 +11,7 @@ xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 xcrun simctl launch "$device" app.gymtrack.mobile -AppleLanguages '(fr)' -AppleLocale fr_FR
 export MAESTRO_CLI_NO_ANALYTICS=1
-if ! bash scripts/check-mobile-ui.sh "$maestro_dir/maestro/bin/maestro" "$device" ios; then
+if ! bash scripts/check-mobile-ui.sh "$maestro_dir/maestro/bin/maestro" "$device"; then
   "$maestro_dir/maestro/bin/maestro" --device "$device" hierarchy || true
   xcrun simctl io "$device" screenshot screenshots/verification.png
   # The diagnostic entry runs only inside this clean CI simulator and never enters a distributed bundle.

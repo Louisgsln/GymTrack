@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Redirect, router } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Page, Label, Button } from '../../src/components/ui';
+import { useAction } from '../../src/hooks/useAction';
 import { useTranslation } from '../../src/i18n/useTranslation';
 import { localDiaryDate } from '../../src/features/nutrition/calculations';
 import { shareCardFile } from '../../src/features/platform/shareCardFile';
@@ -25,8 +26,15 @@ export default function Today() {
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
   const queryClient = useQueryClient();
-  const { social, ecosystemPlatform, healthProgress, needsWelcome } =
+  const { social, ecosystemPlatform, healthProgress, needsWelcome, training } =
     useServices();
+  const { run, pending: starting, error: workoutError } = useAction();
+  async function startWorkout() {
+    if (starting) return;
+    if (await run(() => training.start(t('defaultWorkout')), 'start-workout')) {
+      router.navigate('/train');
+    }
+  }
   const [toolsOpen, setToolsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
@@ -187,7 +195,23 @@ export default function Today() {
           />
         </Group>
       </Sheet>
+      {workoutError && (
+        <View accessibilityRole="alert" style={{ gap: 8 }}>
+          <Label>
+            {locale === 'fr'
+              ? 'La séance n’a pas pu démarrer.'
+              : 'The workout could not start.'}
+          </Label>
+          <Button
+            title={t('retry')}
+            secondary
+            disabled={starting}
+            onPress={() => void startWorkout()}
+          />
+        </View>
+      )}
       <ConnectedTodayView
+        startingWorkout={starting}
         ecosystemPlatform={ecosystemPlatform}
         headerActions={
           <CircleAction
@@ -196,7 +220,7 @@ export default function Today() {
             onPress={() => setToolsOpen(true)}
           />
         }
-        onStartWorkout={() => router.navigate('/train')}
+        onStartWorkout={() => void startWorkout()}
         onResumeWorkout={() => router.navigate('/train')}
         onOpenRoutines={() => router.navigate('/plan')}
         onOpenDiary={() => router.navigate('/diary')}

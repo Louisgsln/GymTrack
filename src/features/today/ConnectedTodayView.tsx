@@ -26,6 +26,7 @@ export interface BoundTodayViewProps {
   training: TrainingService;
   ecosystemPlatform?: EcosystemPlatformServices;
   headerActions?: ReactNode;
+  startingWorkout?: boolean;
   onStartWorkout?: () => void;
   onResumeWorkout?: () => void;
   onOpenRoutines?: () => void;
@@ -77,6 +78,7 @@ export function BoundTodayView({
   training,
   ecosystemPlatform,
   headerActions,
+  startingWorkout,
   onStartWorkout,
   onResumeWorkout,
   onOpenRoutines,
@@ -291,6 +293,7 @@ export function BoundTodayView({
     <View style={{ gap: 12 }}>
       <TodayDashboard
         headerActions={headerActions}
+        startingWorkout={startingWorkout}
         summary={data.summary}
         locale={locale}
         isOffline={isOffline}

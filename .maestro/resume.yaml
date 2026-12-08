@@ -1,9 +1,15 @@
 appId: app.gymtrack.mobile
 ---
+- extendedWaitUntil:
+    visible: '^Reprendre la séance$'
+    timeout: 30000
 - tapOn:
-    id: tab-train
-- assertVisible:
-    id: active-workout-title
+    id: today-training-action
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: active-workout-title
+    timeout: 30000
 - scrollUntilVisible:
     element:
       text: '^Barbell Bench Press$'

@@ -49,6 +49,7 @@ export interface TodayDashboardProps {
   onQuickAction?: (actionId: TodayQuickActionId) => void;
   onResumeWorkout?: () => void;
   headerActions?: ReactNode;
+  startingWorkout?: boolean;
   onStartWorkout?: () => void;
   onOpenRoutines?: () => void;
   onOpenDiary?: () => void;
@@ -95,6 +96,7 @@ export function TodayDashboard({
   onQuickAction,
   onResumeWorkout,
   headerActions,
+  startingWorkout,
   onStartWorkout,
   onOpenDiary,
   onLogFood,
@@ -273,6 +275,8 @@ export function TodayDashboard({
         </Label>
       )}
       <Button
+        testID="today-training-action"
+        disabled={startingWorkout}
         title={tToday(
           locale,
           summary.activeWorkout

@@ -10,9 +10,9 @@ appId: app.gymtrack.mobile
 - tapOn:
     id: preferences-back
 - tapOn:
-    id: tab-train
+    id: tab-index
 - tapOn:
-    id: workout-start
+    id: today-training-action
 - assertVisible:
     id: active-workout-title
 - tapOn:
@@ -45,3 +45,6 @@ appId: app.gymtrack.mobile
     id: tab-index
 - assertVisible:
     id: today-screen
+- takeScreenshot: today-slate
+- runFlow: resume.yaml
+- takeScreenshot: active-workout
