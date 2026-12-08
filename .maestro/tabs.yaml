@@ -1,0 +1,29 @@
+appId: app.gymtrack.mobile
+---
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 45000
+- assertVisible:
+    id: today-screen
+- takeScreenshot: today
+- tapOn:
+    id: tab-diary
+- assertVisible:
+    id: diary-screen
+- takeScreenshot: diary
+- tapOn:
+    id: tab-train
+- assertVisible:
+    id: workout-start
+- takeScreenshot: train
+- tapOn:
+    id: tab-progress
+- assertVisible:
+    id: progress-screen
+- takeScreenshot: progress
+- tapOn:
+    id: tab-profile
+- assertVisible:
+    id: profile-screen
+- takeScreenshot: profile

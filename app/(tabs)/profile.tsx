@@ -26,7 +26,9 @@ export default function Profile() {
   };
   return (
     <Page>
-      <Label title>{t('profileModeSettings')}</Label>
+      <Label title testID="profile-screen">
+        {t('profileModeSettings')}
+      </Label>
       <Row>
         <Button
           title={t('profileModeSettings')}

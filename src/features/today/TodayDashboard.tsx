@@ -708,7 +708,9 @@ export function TodayDashboard({
         </View>
         <View style={styles.headerTopRow}>
           <View style={styles.headerTitleBlock}>
-            <Label title>{tToday(locale, 'today.title')}</Label>
+            <Label title testID="today-screen">
+              {tToday(locale, 'today.title')}
+            </Label>
           </View>
           <Pressable
             accessibilityRole="button"

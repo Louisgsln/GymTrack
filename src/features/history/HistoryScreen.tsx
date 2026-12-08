@@ -25,7 +25,7 @@ export function HistoryScreen({
   const { data, isError, refetch } = useTraining();
   return (
     <Page>
-      <Label title>
+      <Label title testID="progress-screen">
         {t(initialView === 'PROGRESS' ? 'progressNav' : 'history')}
       </Label>
       <Row>

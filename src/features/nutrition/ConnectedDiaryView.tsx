@@ -949,7 +949,9 @@ export function BoundDiaryView({
 
   return (
     <View style={{ gap: 12 }}>
-      <Label title>{t('diaryNav')}</Label>
+      <Label title testID="diary-screen">
+        {t('diaryNav')}
+      </Label>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}

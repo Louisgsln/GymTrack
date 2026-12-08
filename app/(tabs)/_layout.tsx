@@ -39,6 +39,7 @@ export default function TabNavigation() {
             name={name}
             options={{
               title: t(key),
+              tabBarButtonTestID: 'tab-' + name,
               tabBarIcon: ({ focused }) => (
                 <View style={{ alignItems: 'center', gap: 2 }}>
                   <Icon

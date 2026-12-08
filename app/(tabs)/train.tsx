@@ -66,6 +66,7 @@ export default function Train() {
               maxLength={160}
             />
             <Button
+              testID="workout-start"
               title={t('start')}
               disabled={pending}
               onPress={() => {

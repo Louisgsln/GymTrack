@@ -39,16 +39,19 @@ export function Label({
   muted = false,
   large = false,
   title = false,
+  testID,
   metric = false,
 }: PropsWithChildren<{
   muted?: boolean;
   large?: boolean;
   title?: boolean;
+  testID?: string;
   metric?: boolean;
 }>) {
   const c = useTheme();
   return (
     <Text
+      testID={testID}
       style={{
         color: muted ? c.muted : c.text,
         fontSize: metric
@@ -89,7 +92,9 @@ export function Button({
   secondary = false,
   disabled = false,
   selected,
+  testID,
 }: {
+  testID?: string;
   title: string;
   onPress(): void;
   secondary?: boolean;
@@ -100,6 +105,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
+      testID={testID}
       accessibilityLabel={title}
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
