@@ -38,6 +38,7 @@ async function main() {
     server: {
       middlewareMode: true,
       watch: null,
+      ws: false,
     },
     optimizeDeps: {
       noDiscovery: true,

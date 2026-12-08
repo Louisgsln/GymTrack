@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Page } from '../../src/components/ui';
+import { Page, Label, Button } from '../../src/components/ui';
 import { useTranslation } from '../../src/i18n/useTranslation';
 import { localDiaryDate } from '../../src/features/nutrition/calculations';
 import { shareCardFile } from '../../src/features/platform/shareCardFile';
@@ -106,17 +106,37 @@ export default function Today() {
         />
       )}
 
-      <ShareCardModal
-        locale={locale}
-        visible={shareCardOpen}
-        input={{
-          kind: 'STREAK',
-          title: APP_NAME,
-          streakDays: streak.data?.training.currentDays,
-        }}
-        onShare={shareCardFile}
-        onClose={() => setShareCardOpen(false)}
-      />
+      {shareCardOpen &&
+        (streak.data ? (
+          <ShareCardModal
+            locale={locale}
+            visible
+            input={{
+              kind: 'STREAK',
+              title: APP_NAME,
+              streakDays: streak.data.training.currentDays,
+            }}
+            onShare={shareCardFile}
+            onClose={() => setShareCardOpen(false)}
+          />
+        ) : (
+          <View style={{ gap: 8 }}>
+            <Label>{t(streak.isError ? 'error' : 'loading')}</Label>
+            {streak.isError && (
+              <Button
+                title={t('retry')}
+                onPress={() => {
+                  void streak.refetch();
+                }}
+              />
+            )}
+            <Button
+              secondary
+              title={t('close')}
+              onPress={() => setShareCardOpen(false)}
+            />
+          </View>
+        ))}
 
       <ConnectedTodayView
         ecosystemPlatform={ecosystemPlatform}

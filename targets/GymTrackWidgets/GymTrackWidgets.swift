@@ -42,17 +42,47 @@ struct GymWidgetView: View {
     }
 }
 
-struct GymWidget: Widget {
-    let id: String; let name: LocalizedStringKey
+private protocol GymWidget: Widget {
+    static var kind: String { get }
+    static var title: LocalizedStringKey { get }
+}
+
+extension GymWidget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "app.gymtrack." + id, provider: GymProvider()) { GymWidgetView(kind: id, entry: $0) }
-            .configurationDisplayName(name).supportedFamilies([.systemSmall, .systemMedium])
+        StaticConfiguration(kind: "app.gymtrack." + Self.kind, provider: GymProvider()) { entry in
+            GymWidgetView(kind: Self.kind, entry: entry)
+        }
+        .configurationDisplayName(Self.title)
+        .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
 
-@main struct GymWidgets: WidgetBundle { var body: some Widget {
-    GymWidget(id: "energy", name: "GymTrack · Nutrition")
-    GymWidget(id: "water", name: "GymTrack · Hydratation")
-    GymWidget(id: "streak", name: "GymTrack · Régularité")
-    GymWidget(id: "actions", name: "GymTrack · Actions")
-}}
+private struct EnergyWidget: GymWidget {
+    static let kind = "energy"
+    static let title: LocalizedStringKey = "GymTrack · Nutrition"
+}
+
+private struct WaterWidget: GymWidget {
+    static let kind = "water"
+    static let title: LocalizedStringKey = "GymTrack · Hydratation"
+}
+
+private struct StreakWidget: GymWidget {
+    static let kind = "streak"
+    static let title: LocalizedStringKey = "GymTrack · Régularité"
+}
+
+private struct QuickActionsWidget: GymWidget {
+    static let kind = "actions"
+    static let title: LocalizedStringKey = "GymTrack · Actions"
+}
+
+@main
+struct GymWidgets: WidgetBundle {
+    var body: some Widget {
+        EnergyWidget()
+        WaterWidget()
+        StreakWidget()
+        QuickActionsWidget()
+    }
+}
