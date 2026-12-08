@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { Appearance } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { CompanionSync } from '../src/features/platform/CompanionSync';
 import { Stack } from 'expo-router';
@@ -11,15 +12,22 @@ import { useTranslation } from '../src/i18n/useTranslation';
 import { palettes } from '../src/theme/colors';
 import { fontAssets } from '../src/theme/fontAssets';
 import { fontFace } from '../src/theme/typography';
+import { usePreferences } from '../src/store/preferences';
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 function Navigation() {
   const c = useTheme(),
     t = useTranslation();
+  const preference = usePreferences((state) => state.theme);
+  const statusBarStyle = c === palettes.dark ? 'light' : 'dark';
+  useEffect(() => {
+    Appearance.setColorScheme(preference === 'system' ? 'auto' : preference);
+  }, [preference]);
   return (
     <>
-      <StatusBar style={c === palettes.dark ? 'light' : 'dark'} />
+      <StatusBar style={statusBarStyle} />
       <Stack
         screenOptions={{
+          statusBarStyle,
           contentStyle: { backgroundColor: c.background },
           headerStyle: { backgroundColor: c.background },
           headerShadowVisible: false,

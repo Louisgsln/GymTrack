@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import { Icon } from '../../src/components/Icon';
 import { useTheme } from '../../src/theme/useTheme';
 import { useTranslation } from '../../src/i18n/useTranslation';
@@ -14,6 +14,8 @@ const tabs = [
 export default function TabNavigation() {
   const c = useTheme(),
     t = useTranslation();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / Math.max(1, fontScale) <= 360;
   return (
     <>
       <Tabs
@@ -39,6 +41,9 @@ export default function TabNavigation() {
             name={name}
             options={{
               title: t(key),
+              tabBarLabel:
+                compact && name === 'index' ? t('homeShort') : t(key),
+              tabBarAccessibilityLabel: t(key),
               tabBarButtonTestID: 'tab-' + name,
               tabBarIcon: ({ focused }) => (
                 <View style={{ alignItems: 'center', gap: 2 }}>

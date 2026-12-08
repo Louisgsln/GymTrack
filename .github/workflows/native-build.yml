@@ -107,7 +107,8 @@ jobs:
           products="$RUNNER_TEMP/Build/Build/Products/Release-iphonesimulator"
           mkdir -p "$products"
           ditto -x -k "$RUNNER_TEMP/previous/GymTrack-Simulator.zip" "$products"
-          npx expo export:embed --platform ios --entry-file node_modules/expo-router/entry.js --bundle-output "$products/GYMTRACK.app/main.jsbundle" --assets-dest "$products/GYMTRACK.app" --dev false --minify true
+          npx expo export:embed --platform ios --entry-file node_modules/expo-router/entry.js --bundle-output "$products/GYMTRACK.app/main.jsbundle" --assets-dest "$products/GYMTRACK.app" --dev false --minify true --bytecode
+          python3 -c 'import pathlib, sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("c61fbc03c103191f")), "Expected release Hermes bytecode"' "$products/GYMTRACK.app/main.jsbundle"
           codesign --force --sign - --timestamp=none --preserve-metadata=identifier,entitlements,flags "$products/GYMTRACK.app"
       - run: npx expo prebuild --platform ios --no-install
         if: inputs.simulator_build == ''
