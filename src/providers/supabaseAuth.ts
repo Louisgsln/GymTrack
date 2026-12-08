@@ -12,7 +12,10 @@ export interface AuthTransport {
   isConfigured(): boolean;
   signUpWithEmail(email: string, password: string): Promise<AuthSession>;
   signInWithEmail(email: string, password: string): Promise<AuthSession>;
-  requestPasswordReset(email: string): Promise<void>;
+  requestPasswordReset(email: string, challenge?: string): Promise<void>;
+  exchangeRecoveryCode?(code: string, verifier: string): Promise<AuthSession>;
+  updatePassword?(accessToken: string, password: string): Promise<void>;
+  deleteAccount?(session: AuthSession): Promise<void>;
   signInWithOAuth(
     provider: OAuthProviderKind,
     idToken?: string,
@@ -122,6 +125,7 @@ interface GoTrueUserPayload {
 }
 
 interface GoTrueSessionPayload {
+  id?: unknown;
   access_token?: unknown;
   refresh_token?: unknown;
   expires_at?: unknown;
@@ -169,6 +173,15 @@ function mapGoTrueError(
   context: 'signup' | 'signin' | 'oauth' | 'refresh' | 'signout' | 'recover',
 ): DomainError {
   const signal = extractErrorSignal(body);
+  if (
+    context === 'recover' &&
+    (signal.includes('flow_state') ||
+      signal.includes('verifier') ||
+      signal.includes('otp_expired'))
+  )
+    return new DomainError('AUTH_SESSION_EXPIRED');
+  if (signal.includes('email_not_confirmed'))
+    return new DomainError('AUTH_EMAIL_UNCONFIRMED');
 
   if (
     signal.includes('user_already_exists') ||
@@ -213,7 +226,6 @@ function mapGoTrueError(
     signal.includes('invalid_credentials') ||
     signal.includes('invalid login credentials') ||
     signal.includes('invalid_grant') ||
-    signal.includes('email_not_confirmed') ||
     signal.includes('invalid email or password')
   ) {
     return new DomainError('AUTH_INVALID_CREDENTIALS');
@@ -347,6 +359,7 @@ export function createSupabaseAuthTransport(
     body: Record<string, unknown> | null,
     context: 'signup' | 'signin' | 'oauth' | 'refresh' | 'signout' | 'recover',
     bearerToken?: string,
+    method = 'POST',
   ): Promise<T | null> => {
     const { url, key } = requireConfig();
     if (typeof fetchImpl !== 'function') {
@@ -356,7 +369,7 @@ export function createSupabaseAuthTransport(
     let response: Response;
     try {
       response = await fetchImpl(`${url}${path}`, {
-        method: 'POST',
+        method,
         headers: {
           apikey: key,
           'Content-Type': 'application/json',
@@ -399,11 +412,18 @@ export function createSupabaseAuthTransport(
       password: string,
     ): Promise<AuthSession> {
       const data = await request<GoTrueSessionPayload>(
-        '/auth/v1/signup',
+        '/auth/v1/signup?redirect_to=' +
+          encodeURIComponent('gymtrack://account/login'),
         { email, password },
         'signup',
       );
       if (!data) throw new DomainError('AUTH_UNAVAILABLE');
+      if (
+        !data.access_token &&
+        !data.session?.access_token &&
+        (data.id || data.user?.id)
+      )
+        throw new DomainError('AUTH_CONFIRM_EMAIL');
       return parseGoTrueSession(data, now(), {
         provider: 'EMAIL',
         fallbackEmail: email,
@@ -426,14 +446,50 @@ export function createSupabaseAuthTransport(
       });
     },
 
-    async requestPasswordReset(email: string): Promise<void> {
+    async requestPasswordReset(
+      email: string,
+      challenge?: string,
+    ): Promise<void> {
       await request<Record<string, unknown>>(
-        '/auth/v1/recover',
-        { email },
+        challenge
+          ? '/auth/v1/recover?redirect_to=' +
+              encodeURIComponent('gymtrack://account/recovery')
+          : '/auth/v1/recover',
+        challenge
+          ? { email, code_challenge: challenge, code_challenge_method: 's256' }
+          : { email },
         'recover',
       );
     },
 
+    async exchangeRecoveryCode(code, verifier) {
+      const data = await request<GoTrueSessionPayload>(
+        '/auth/v1/token?grant_type=pkce',
+        { auth_code: code, code_verifier: verifier },
+        'recover',
+      );
+      if (!data) throw new DomainError('AUTH_SESSION_EXPIRED');
+      return parseGoTrueSession(data, now());
+    },
+    async updatePassword(accessToken, password) {
+      await request(
+        '/auth/v1/user',
+        { password },
+        'recover',
+        accessToken,
+        'PUT',
+      );
+    },
+    async deleteAccount(session) {
+      const result = await request<{ deleted?: boolean; ownerId?: string }>(
+        '/functions/v1/account-delete',
+        { confirmed: true, confirmationPhrase: 'DELETE' },
+        'signout',
+        session.accessToken,
+      );
+      if (!result?.deleted || result.ownerId !== session.accountId)
+        throw new DomainError('AUTH_UNAVAILABLE');
+    },
     async signInWithOAuth(
       provider: OAuthProviderKind,
       idToken?: string,

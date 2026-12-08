@@ -1,0 +1,180 @@
+import { router } from 'expo-router';
+import { useState } from 'react';
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppText } from '../src/components/AppText';
+import { Icon } from '../src/components/Icon';
+import { useAppSession } from '../src/providers/AppProvider';
+import { usePreferences } from '../src/store/preferences';
+import { useTheme } from '../src/theme/useTheme';
+import athlete from '../assets/images/training-editorial.jpg';
+
+export default function Welcome() {
+  const c = useTheme(),
+    fr = usePreferences((s) => s.locale) === 'fr',
+    { enter } = useAppSession();
+  const { height } = useWindowDimensions(),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(false);
+  const guest = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await enter();
+      router.replace('/');
+    } catch {
+      setError(true);
+      setBusy(false);
+    }
+  };
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
+      <ScrollView contentContainerStyle={s.page} bounces={false}>
+        <View style={s.brand}>
+          <View style={[s.mark, { backgroundColor: c.accent }]}>
+            <Icon name="activity" color={c.accentText} size={22} />
+          </View>
+          <AppText
+            style={{
+              fontWeight: '700',
+              fontSize: 24,
+              letterSpacing: -1.2,
+              color: c.text,
+            }}
+          >
+            GymTrack
+          </AppText>
+        </View>
+        <View style={{ borderRadius: 24, overflow: 'hidden' }}>
+          <Image
+            accessible={false}
+            source={athlete}
+            resizeMode="cover"
+            style={{
+              width: '100%',
+              height: Math.min(405, Math.max(190, height * 0.37)),
+            }}
+          />
+        </View>
+        <View style={{ gap: 10 }}>
+          <AppText
+            accessibilityRole="header"
+            testID="welcome-screen"
+            style={{
+              fontSize: 43,
+              lineHeight: 47,
+              letterSpacing: -1.9,
+              fontWeight: '700',
+              color: c.text,
+            }}
+          >
+            {fr ? 'Votre carnet\nd’entraînement.' : 'Your training\njournal.'}
+          </AppText>
+          <AppText style={{ fontSize: 16, lineHeight: 23, color: c.muted }}>
+            {fr
+              ? 'Séances, repas et progrès au même endroit.'
+              : 'Workouts, meals and progress in one place.'}
+          </AppText>
+        </View>
+        <View style={{ gap: 8, marginTop: 'auto' }}>
+          {(['register', 'login'] as const).map((mode) => {
+            const primary = mode === 'register';
+            return (
+              <Pressable
+                key={mode}
+                testID={'welcome-' + mode}
+                accessibilityRole="button"
+                onPress={() =>
+                  router.push({ pathname: '/account/[mode]', params: { mode } })
+                }
+                style={({ pressed }) => [
+                  s.action,
+                  {
+                    backgroundColor: primary ? c.accent : c.surface,
+                    borderColor: primary ? c.accent : c.border,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <AppText
+                  style={{
+                    fontSize: 16,
+                    fontWeight: '600',
+                    color: primary ? c.accentText : c.text,
+                  }}
+                >
+                  {primary
+                    ? fr
+                      ? 'Créer mon compte'
+                      : 'Create an account'
+                    : fr
+                      ? 'Me connecter'
+                      : 'Sign in'}
+                </AppText>
+                {primary && (
+                  <Icon name="arrow-right" color={c.accentText} size={18} />
+                )}
+              </Pressable>
+            );
+          })}
+          <Pressable
+            accessibilityRole="button"
+            testID="welcome-guest"
+            disabled={busy}
+            onPress={() => void guest()}
+            style={s.link}
+          >
+            <AppText
+              style={{ fontSize: 15, color: c.accent, fontWeight: '600' }}
+            >
+              {fr ? 'Continuer sans compte' : 'Continue without an account'}
+            </AppText>
+          </Pressable>
+          {error && (
+            <AppText accessibilityRole="alert" style={{ color: c.danger }}>
+              {fr ? 'Réessayez pour continuer.' : 'Try again to continue.'}
+            </AppText>
+          )}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+const s = StyleSheet.create({
+  page: {
+    width: '100%',
+    maxWidth: 620,
+    alignSelf: 'center',
+    flexGrow: 1,
+    paddingHorizontal: 22,
+    paddingTop: 12,
+    paddingBottom: 8,
+    gap: 20,
+  },
+  brand: { flexDirection: 'row', gap: 9, alignItems: 'center' },
+  mark: {
+    width: 31,
+    height: 31,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  action: {
+    borderRadius: 15,
+    borderWidth: 1,
+    minHeight: 52,
+    flexDirection: 'row',
+    gap: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  link: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+});

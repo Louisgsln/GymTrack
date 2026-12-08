@@ -36,6 +36,12 @@ function Navigation() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="welcome"
+          options={{ headerShown: false, gestureEnabled: false }}
+        />
+        <Stack.Screen name="account/[mode]" options={{ headerShown: false }} />
+        <Stack.Screen name="preferences" options={{ headerShown: false }} />
         <Stack.Screen name="plan" options={{ title: t('routines') }} />
         <Stack.Screen
           name="meal-plan"

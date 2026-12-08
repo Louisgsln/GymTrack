@@ -717,7 +717,26 @@ describe('§194 Accessibility across key screens', () => {
     const labels = pressables.map((p) => p.props.accessibilityLabel);
     expect(labels).toContain(nutritionCoreFr['nutrition.diary.prevDay']);
     expect(labels).toContain(nutritionCoreFr['nutrition.diary.nextDay']);
-    expect(labels).toContain(nutritionCoreFr['nutrition.diary.bulkSelect']);
+    const open = (label: string) =>
+      act(async () => {
+        r.root
+          .findAll((n) => String(n.type) === 'Pressable')
+          .find((n) => n.props.accessibilityLabel === label)!
+          .props.onPress();
+      });
+    await open('Options du jour');
+    expect(
+      assertInteractiveControlsAccessible(r, 'Day options').pressables.map(
+        (n) => n.props.accessibilityLabel,
+      ),
+    ).toContain(nutritionCoreFr['nutrition.diary.bulkSelect']);
+    await act(async () => {
+      r.root
+        .findAll((n) => String(n.type) === 'Pressable')
+        .find((n) => n.props.testID === 'sheet-close')!
+        .props.onPress();
+    });
+    await open(nutritionCoreFr['nutrition.diary.privateNoteTitle']);
 
     const text = extractText(r.root);
     expect(text).toContain('311 kcal');

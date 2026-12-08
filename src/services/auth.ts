@@ -217,9 +217,19 @@ export class AuthService {
     return this.getState();
   }
 
-  async requestPasswordReset(email: string): Promise<void> {
+  async requestPasswordReset(email: string, challenge?: string): Promise<void> {
     const normalizedEmail = validateEmail(email);
-    await this.transport.requestPasswordReset(normalizedEmail);
+    await this.transport.requestPasswordReset(normalizedEmail, challenge);
+  }
+
+  async deleteRemoteAccount(ownerId: string): Promise<void> {
+    if (!this.session || this.session.accountId !== ownerId)
+      throw new DomainError('AUTH_SESSION_EXPIRED');
+    if (!this.transport.deleteAccount) throw new DomainError('CONFIG_REQUIRED');
+    const state = await this.refreshSession();
+    if (!state.session || state.session.accountId !== ownerId)
+      throw new DomainError('AUTH_SESSION_EXPIRED');
+    await this.transport.deleteAccount(state.session);
   }
 
   async refreshSession(): Promise<AuthState> {

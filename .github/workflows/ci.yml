@@ -18,3 +18,27 @@ jobs:
       - run: npm run check
       - run: npx expo install --check
       - run: npx expo export --platform android --platform ios
+
+  account:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Verify the mobile account flows with a local Supabase and mailbox
+        shell: bash
+        run: |
+          project="$RUNNER_TEMP/gymtrack-auth"
+          mkdir -p "$project/supabase"
+          cp supabase/config.toml "$project/supabase/config.toml"
+          echo 'max_frequency = "1s"' >> "$project/supabase/config.toml"
+          npx --yes supabase@2.78.1 start --workdir "$project" --exclude realtime,storage-api,imgproxy,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$RUNNER_TEMP/gymtrack-auth.log"
+          npx --yes supabase@2.78.1 status --workdir "$project" -o env > "$project/local.env"
+          set -a
+          source "$project/local.env"
+          set +a
+          node scripts/run-ts.mjs scripts/check-local-account.ts

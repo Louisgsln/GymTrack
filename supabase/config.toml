@@ -12,7 +12,7 @@ major_version = 17
 [auth]
 enabled = true
 site_url = "gymtrack://"
-additional_redirect_urls = ["gymtrack://auth/callback"]
+additional_redirect_urls = ["gymtrack://auth/callback", "gymtrack://account/login", "gymtrack://account/recovery"]
 enable_signup = true
 
 [auth.email]

@@ -304,6 +304,7 @@ export async function requestAccountDeletion(
   db: Database,
   ownerId: string,
   input: RequestAccountDeletionInput,
+  eraseMedia?: (ownerId: string) => Promise<void>,
 ): Promise<AccountDeletionResult> {
   if (
     input.confirmed !== true ||
@@ -318,10 +319,17 @@ export async function requestAccountDeletion(
   let cloudPurgeStatus: 'DELETED' | 'PENDING_CLOUD_CONFIG' =
     'PENDING_CLOUD_CONFIG';
 
-  if (input.cloudDeleter) {
+  // A retry can finish device cleanup after the remote account has already been removed.
+  const prior =
+    input.cloudDeleter &&
+    (await db.first<{ done: number }>(
+      "SELECT 1 AS done FROM local_settings WHERE key=? AND json_extract(value,'$.cloudPurgeStatus')='DELETED'",
+      [localDeletionReceiptKey(ownerId)],
+    ));
+  if (input.cloudDeleter && !prior) {
     await input.cloudDeleter.deleteAccountData(ownerId);
-    cloudPurgeStatus = 'DELETED';
   }
+  if (input.cloudDeleter) cloudPurgeStatus = 'DELETED';
 
   const tablesCleared: Record<string, number> = {};
   let totalLocalRowsDeleted = 0;
@@ -378,6 +386,7 @@ export async function requestAccountDeletion(
     );
   });
 
+  if (eraseMedia) await eraseMedia(ownerId);
   return {
     ownerId,
     localStatus: 'DELETED',

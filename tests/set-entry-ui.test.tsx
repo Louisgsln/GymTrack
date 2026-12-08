@@ -8,7 +8,7 @@ import {
 } from '@tanstack/react-query';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import Train from '../app/(tabs)/train';
-import Profile from '../app/(tabs)/profile';
+import PreferencesScreen from '../app/preferences';
 import { SettingsService } from '../src/services/settings';
 import { PreviousSet } from '../src/features/training/PerformanceView';
 import { RoutineEditor } from '../src/features/routines/RoutineEditor';
@@ -25,7 +25,10 @@ vi.mock('../src/providers/AppProvider', () => ({
 vi.mock('../src/features/media/MediaViewer', () => ({
   MediaViewer: () => null,
 }));
-vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
+vi.mock('expo-router', () => ({
+  router: { navigate: vi.fn() },
+  useLocalSearchParams: () => ({ section: 'settings' }),
+}));
 vi.mock('react-native', () => ({
   Image: 'Image',
   AppState: { addEventListener: () => ({ remove: () => {} }) },
@@ -241,7 +244,8 @@ it('selects all RPE steps and series types through the shared routine editor', a
   }
 });
 it('retries profile persistence without pretending the new effort mode was saved', async () => {
-  await mount(<Profile />);
+  await mount(<PreferencesScreen />);
+  await tap(fr.effort);
   vi.spyOn(services.settings, 'save').mockRejectedValueOnce(
     new Error('WRITE_FAIL'),
   );

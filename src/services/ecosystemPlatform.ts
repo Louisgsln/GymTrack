@@ -128,6 +128,7 @@ import {
 } from './wearablesWidgets';
 
 export interface CreateEcosystemPlatformOptions {
+  eraseOwnerMedia?: (ownerId: string) => Promise<void>;
   appleHealthAdapter?: HealthPlatformAdapter;
   healthConnectAdapter?: HealthPlatformAdapter;
   partnerAdapters?: Record<
@@ -264,7 +265,7 @@ export function createEcosystemPlatformServices(
       hasConsent: (consentType: ConsentType) =>
         hasConsent(repo, ownerId, consentType),
       requestAccountDeletion: (input: RequestAccountDeletionInput) =>
-        requestAccountDeletion(db, ownerId, input),
+        requestAccountDeletion(db, ownerId, input, options.eraseOwnerMedia),
     },
 
     dataExport: {

@@ -239,64 +239,75 @@ export function BodyMetricsView({
 
   return (
     <View style={styles.container}>
-      <Label large>{tProgress(locale, 'progress.body.title')}</Label>
-
       {/* Weight Tracking (§103) */}
       <Card>
         <Label large>{tProgress(locale, 'progress.body.weightSection')}</Label>
 
-        <Row>
-          {WEIGHT_TREND_PERIODS.map((p) => (
-            <Button
-              key={p}
-              title={tProgress(
-                locale,
-                `progress.common.period.${p}` as ProgressKey,
-              )}
-              onPress={() => setPeriod(p)}
-              secondary={period !== p}
-              selected={period === p}
-            />
-          ))}
-        </Row>
+        {sortedWeights.length > 0 && (
+          <>
+            <Row>
+              {WEIGHT_TREND_PERIODS.map((p) => (
+                <Button
+                  key={p}
+                  title={tProgress(
+                    locale,
+                    `progress.common.period.${p}` as ProgressKey,
+                  )}
+                  onPress={() => setPeriod(p)}
+                  secondary={period !== p}
+                  selected={period === p}
+                />
+              ))}
+            </Row>
 
-        <WeightChart points={trend.points} unit={weightUnit} locale={locale} />
-        {trend.latestKg !== null ? (
-          <View style={styles.metricsGrid}>
-            <Text style={[styles.metricLine, { color: theme.text }]}>
-              {tProgress(locale, 'progress.body.latestWeight')}:{' '}
-              {formatNumber(weightForDisplay(trend.latestKg, weightUnit))}{' '}
-              {weightUnit}
-            </Text>
-            {trend.latestMovingAverage7dKg !== null ? (
-              <Text style={[styles.metricLine, { color: theme.text }]}>
-                {tProgress(locale, 'progress.body.movingAvg7d')}:{' '}
-                {formatNumber(
-                  weightForDisplay(trend.latestMovingAverage7dKg, weightUnit),
-                )}{' '}
-                {weightUnit}
-              </Text>
-            ) : null}
-            {trend.deltaKg !== null ? (
-              <Text style={[styles.metricLine, { color: theme.muted }]}>
-                {tProgress(locale, 'progress.body.periodDelta')}:{' '}
-                {formatSignedDelta(
-                  weightForDisplay(trend.deltaKg, weightUnit),
-                  weightUnit,
-                )}
-              </Text>
-            ) : null}
-            {trend.minKg !== null && trend.maxKg !== null ? (
-              <Text style={[styles.metricLine, { color: theme.muted }]}>
-                {tProgress(locale, 'progress.body.minMax')}:{' '}
-                {formatNumber(weightForDisplay(trend.minKg, weightUnit))} /{' '}
-                {formatNumber(weightForDisplay(trend.maxKg, weightUnit))}{' '}
-                {weightUnit}
-              </Text>
-            ) : null}
-          </View>
-        ) : (
-          <Label muted>{tProgress(locale, 'progress.body.weightEmpty')}</Label>
+            <WeightChart
+              points={trend.points}
+              unit={weightUnit}
+              locale={locale}
+            />
+            {trend.latestKg !== null ? (
+              <View style={styles.metricsGrid}>
+                <Text style={[styles.metricLine, { color: theme.text }]}>
+                  {tProgress(locale, 'progress.body.latestWeight')}:{' '}
+                  {formatNumber(weightForDisplay(trend.latestKg, weightUnit))}{' '}
+                  {weightUnit}
+                </Text>
+                {trend.latestMovingAverage7dKg !== null ? (
+                  <Text style={[styles.metricLine, { color: theme.text }]}>
+                    {tProgress(locale, 'progress.body.movingAvg7d')}:{' '}
+                    {formatNumber(
+                      weightForDisplay(
+                        trend.latestMovingAverage7dKg,
+                        weightUnit,
+                      ),
+                    )}{' '}
+                    {weightUnit}
+                  </Text>
+                ) : null}
+                {trend.deltaKg !== null ? (
+                  <Text style={[styles.metricLine, { color: theme.muted }]}>
+                    {tProgress(locale, 'progress.body.periodDelta')}:{' '}
+                    {formatSignedDelta(
+                      weightForDisplay(trend.deltaKg, weightUnit),
+                      weightUnit,
+                    )}
+                  </Text>
+                ) : null}
+                {trend.minKg !== null && trend.maxKg !== null ? (
+                  <Text style={[styles.metricLine, { color: theme.muted }]}>
+                    {tProgress(locale, 'progress.body.minMax')}:{' '}
+                    {formatNumber(weightForDisplay(trend.minKg, weightUnit))} /{' '}
+                    {formatNumber(weightForDisplay(trend.maxKg, weightUnit))}{' '}
+                    {weightUnit}
+                  </Text>
+                ) : null}
+              </View>
+            ) : (
+              <Label muted>
+                {tProgress(locale, 'progress.body.weightEmpty')}
+              </Label>
+            )}
+          </>
         )}
 
         <Field

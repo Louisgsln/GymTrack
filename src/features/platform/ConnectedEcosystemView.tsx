@@ -32,6 +32,8 @@ export type EcosystemSubTab =
 
 export interface BoundEcosystemViewProps {
   ecosystemPlatform: EcosystemPlatformServices;
+  hideDeletion?: boolean;
+  sectionOnly?: boolean;
   initialTab?: EcosystemSubTab;
 }
 
@@ -59,6 +61,8 @@ function navigateForDeepLink(parsed: ParsedDeepLink): void {
 export function BoundEcosystemView({
   ecosystemPlatform,
   initialTab = 'INTEGRATIONS',
+  sectionOnly = false,
+  hideDeletion = false,
 }: BoundEcosystemViewProps) {
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
@@ -274,31 +278,33 @@ export function BoundEcosystemView({
 
   return (
     <View style={{ gap: 12 }}>
-      <Row>
-        {(
-          [
-            { key: 'INTEGRATIONS', label: t('moreSubIntegrations') },
-            { key: 'SUBSCRIPTION', label: t('moreSubSubscription') },
-            { key: 'PRIVACY', label: t('moreSubPrivacy') },
-            { key: 'EXPORT_IMPORT', label: t('moreSubExportImport') },
-          ] as const
-        ).map((tab) => (
-          <Button
-            key={tab.key}
-            title={tab.label}
-            selected={subTab === tab.key}
-            secondary={subTab !== tab.key}
-            onPress={() => setSubTab(tab.key)}
-          />
-        ))}
-        {isDev && (
-          <Button
-            title={t('moreDevPaletteAction')}
-            secondary
-            onPress={() => setDevPaletteVisible((v) => !v)}
-          />
-        )}
-      </Row>
+      {!sectionOnly && (
+        <Row>
+          {(
+            [
+              { key: 'INTEGRATIONS', label: t('moreSubIntegrations') },
+              { key: 'SUBSCRIPTION', label: t('moreSubSubscription') },
+              { key: 'PRIVACY', label: t('moreSubPrivacy') },
+              { key: 'EXPORT_IMPORT', label: t('moreSubExportImport') },
+            ] as const
+          ).map((tab) => (
+            <Button
+              key={tab.key}
+              title={tab.label}
+              selected={subTab === tab.key}
+              secondary={subTab !== tab.key}
+              onPress={() => setSubTab(tab.key)}
+            />
+          ))}
+          {isDev && (
+            <Button
+              title={t('moreDevPaletteAction')}
+              secondary
+              onPress={() => setDevPaletteVisible((v) => !v)}
+            />
+          )}
+        </Row>
+      )}
 
       {isDev && (
         <DevCommandPalette
@@ -345,6 +351,8 @@ export function BoundEcosystemView({
 
       {subTab === 'PRIVACY' && (
         <PrivacyCenterView
+          localOnly={sectionOnly}
+          hideDeletion={hideDeletion}
           locale={locale}
           activeConsents={data.activeConsents}
           onToggleConsent={async (input) => {
@@ -389,14 +397,18 @@ export function BoundEcosystemView({
 
 export function ConnectedEcosystemView({
   initialTab,
+  sectionOnly,
 }: {
+  sectionOnly?: boolean;
   initialTab?: EcosystemSubTab;
 }) {
-  const { ecosystemPlatform } = useServices();
+  const { ecosystemPlatform, authSync } = useServices();
   return (
     <BoundEcosystemView
       ecosystemPlatform={ecosystemPlatform}
       initialTab={initialTab}
+      sectionOnly={sectionOnly}
+      hideDeletion={sectionOnly && Boolean(authSync.auth.getState().session)}
     />
   );
 }

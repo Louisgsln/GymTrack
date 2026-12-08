@@ -10,7 +10,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/useTheme';
 import { spacing } from '../theme/spacing';
-import { radius } from '../theme/radius';
 import { AppText as Text } from './AppText';
 import { fontFace, typography } from '../theme/typography';
 
@@ -121,7 +120,7 @@ export function Button({
       <Text
         style={{
           color: selected ? c.accent : secondary ? c.text : c.accentText,
-          fontSize: 14,
+          fontSize: 15,
           fontWeight: '600',
           textAlign: 'center',
         }}
@@ -134,7 +133,7 @@ export function Button({
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
   const c = useTheme();
   return (
-    <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 72, gap: spacing.xs }}>
+    <View style={{ flexShrink: 1, minWidth: 72, gap: spacing.xs }}>
       <Label muted>{label}</Label>
       <TextInput
         accessibilityLabel={label}
@@ -145,7 +144,7 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
           styles.input,
           {
             color: c.text,
-            backgroundColor: c.raised,
+            backgroundColor: c.surface,
             fontFamily: fontFace(
               '500',
               ['decimal-pad', 'number-pad', 'numeric'].includes(
@@ -173,23 +172,23 @@ export const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   card: {
-    borderRadius: radius.md,
+    borderRadius: 18,
     padding: 16,
     gap: 10,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   button: {
     minHeight: 48,
     padding: spacing.md,
-    borderRadius: radius.sm,
+    borderRadius: 14,
     justifyContent: 'center',
   },
   input: {
     borderWidth: 1,
-    borderRadius: radius.sm,
+    borderRadius: 14,
     padding: spacing.md,
     minHeight: 48,
-    fontSize: typography.body,
+    fontSize: 16,
   },
   row: {
     flexDirection: 'row',

@@ -1,0 +1,31 @@
+appId: app.gymtrack.mobile
+---
+- extendedWaitUntil:
+    visible:
+      id: welcome-screen
+    timeout: 60000
+- takeScreenshot: welcome
+- tapOn:
+    id: welcome-login
+- assertVisible:
+    id: auth-login
+- takeScreenshot: login
+- tapOn:
+    id: auth-forgot
+- assertVisible:
+    id: auth-forgot-screen
+- takeScreenshot: recovery
+- tapOn:
+    id: auth-submit
+- assertVisible: 'Saisissez une adresse e-mail valide.'
+- tapOn: '^Me connecter$'
+- tapOn: '^Créer un compte$'
+- assertVisible:
+    id: auth-register
+- takeScreenshot: register
+- tapOn:
+    id: auth-guest
+- extendedWaitUntil:
+    visible:
+      id: today-screen
+    timeout: 45000

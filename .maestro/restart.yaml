@@ -2,12 +2,13 @@ appId: app.gymtrack.mobile
 ---
 - tapOn:
     id: tab-profile
-- scrollUntilVisible:
-    element:
-      text: '^Ardoise$'
-    direction: DOWN
-    timeout: 30000
+- tapOn:
+    id: profile-preferences
+- tapOn:
+    id: preference-theme
 - tapOn: '^Ardoise$'
+- tapOn:
+    id: preferences-back
 - tapOn:
     id: tab-train
 - tapOn:

@@ -25,12 +25,20 @@ capture() {
   test -s "screenshots/$1.png"
 }
 
+copy_screens() {
+  local flow="$1"
+  shift
+  for screen in "$@"; do
+    file=$(find "$output/$flow" -name "$screen.png" -print -quit)
+    test -n "$file"
+    cp "$file" "screenshots/$screen.png"
+  done
+}
+
+run_flow welcome
+copy_screens welcome welcome login register recovery
 run_flow tabs
-for screen in today diary train progress profile; do
-  file=$(find "$output/tabs" -name "$screen.png" -print -quit)
-  test -n "$file"
-  cp "$file" "screenshots/$screen.png"
-done
+copy_screens tabs today diary train progress profile
 run_flow restart
 capture today-slate
 run_flow resume

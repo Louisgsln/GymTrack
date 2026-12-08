@@ -1,27 +1,36 @@
-import { WorkoutHero } from '../../src/components/WorkoutHero';
+import { router } from 'expo-router';
 import { useState } from 'react';
-import { Page, Label, Card, Field, Button } from '../../src/components/ui';
+import { WorkoutHero } from '../../src/components/WorkoutHero';
+import {
+  Group,
+  Heading,
+  MenuRow,
+  SectionTitle,
+} from '../../src/components/mobile';
+import { Page, Label, Button } from '../../src/components/ui';
 import { useTraining } from '../../src/hooks/useTraining';
 import { useAction } from '../../src/hooks/useAction';
 import { useTranslation } from '../../src/i18n/useTranslation';
+import { usePreferences } from '../../src/store/preferences';
 import { ActiveWorkout } from '../../src/features/training/ActiveWorkout';
-import { router } from 'expo-router';
 import { PlateCalculator } from '../../src/features/calculators/PlateCalculator';
+
 export default function Train() {
-  const t = useTranslation();
-  const { data, training, isError, refetch } = useTraining();
-  const { run, pending, error } = useAction();
-  const [title, setTitle] = useState('');
+  const t = useTranslation(),
+    locale = usePreferences((s) => s.locale),
+    fr = locale === 'fr';
+  const { data, training, isError, refetch } = useTraining(),
+    { run, pending, error } = useAction();
   const [plates, setPlates] = useState(false);
-  const tools = (
-    <>
-      <Button
-        title={t('plateCalculator')}
-        secondary
-        onPress={() => setPlates(true)}
-      />
-      {plates && <PlateCalculator onClose={() => setPlates(false)} />}
-    </>
+  const equipment = (
+    <MenuRow
+      label={t('plateCalculator')}
+      icon="layers"
+      onPress={() => setPlates(true)}
+    />
+  );
+  const calculator = plates && (
+    <PlateCalculator onClose={() => setPlates(false)} />
   );
   if (data?.active)
     return (
@@ -29,56 +38,68 @@ export default function Train() {
         key={data.active.id}
         workout={data.active}
         {...{ data, training }}
-        tools={tools}
+        tools={
+          <>
+            {equipment}
+            {calculator}
+          </>
+        }
       />
     );
+  const latest = data?.history[0];
   return (
     <Page>
-      {!data ? (
+      <Heading title={t('train')} testID="train-screen" />
+      {data ? (
         <>
-          <Label>{t(isError ? 'error' : 'loading')}</Label>
-          {isError && (
-            <Button
-              title={t('retry')}
-              onPress={() => {
-                void refetch();
-              }}
-            />
-          )}
-        </>
-      ) : (
-        <>
-          <Label title>{t('train')}</Label>
-          <WorkoutHero title={t('routines')}>
-            <Button
-              title={t('routines')}
-              secondary
-              onPress={() => router.navigate('/plan')}
-            />
-          </WorkoutHero>
-          <Card>
-            <Field
-              label={t('workoutTitle')}
-              value={title}
-              placeholder={t('defaultWorkout')}
-              onChangeText={setTitle}
-              maxLength={160}
-            />
+          <WorkoutHero training title={fr ? 'Séance libre' : 'Open workout'}>
             <Button
               testID="workout-start"
               title={t('start')}
               disabled={pending}
-              onPress={() => {
-                void run(() =>
-                  training.start(title.trim() || t('defaultWorkout')),
-                );
-              }}
+              onPress={() =>
+                void run(() => training.start(t('defaultWorkout')))
+              }
             />
-          </Card>
+          </WorkoutHero>
+          <SectionTitle>{fr ? 'Préparation' : 'Preparation'}</SectionTitle>
+          <Group>
+            <MenuRow
+              label={t('routines')}
+              icon="notebook"
+              onPress={() => router.navigate('/plan')}
+            />
+            {equipment}
+          </Group>
+          {latest && (
+            <>
+              <SectionTitle>
+                {fr ? 'Dernière séance' : 'Last workout'}
+              </SectionTitle>
+              <Group>
+                <MenuRow
+                  label={latest.title}
+                  icon="dumbbell"
+                  detail={new Date(latest.startedAt).toLocaleDateString(
+                    locale,
+                    { day: 'numeric', month: 'long' },
+                  )}
+                  onPress={() => router.navigate('/history')}
+                />
+              </Group>
+            </>
+          )}
+          {calculator}
           {error && <Label>{t('error')}</Label>}
         </>
+      ) : (
+        <>
+          <Label>{t(isError ? 'error' : 'loading')}</Label>
+          {isError && (
+            <Button title={t('retry')} onPress={() => void refetch()} />
+          )}
+        </>
       )}
-      {tools}
     </Page>
   );
 }

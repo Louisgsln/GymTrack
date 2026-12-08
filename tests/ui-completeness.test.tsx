@@ -225,7 +225,6 @@ describe('TodayDashboard personalization & discovery tips', () => {
       'today-card-HYDRATION',
       'today-card-PROGRESS',
       'today-card-TRAINING',
-      'today-card-STREAKS',
     ]);
 
     // Hidden cards are omitted
@@ -241,6 +240,8 @@ describe('TodayDashboard personalization & discovery tips', () => {
     );
 
     // Discovery tip banner shows top pending tip and dispatches dismiss
+    expect(allText()).not.toContain(tips[0]!.title);
+    await tap('GymTrack tips');
     expect(allText()).toContain(tips[0]!.title);
     expect(allText()).toContain(tips[0]!.description);
     await tap(uiPolishEn['uiPolish.today.discovery.dismiss']);
@@ -279,6 +280,11 @@ describe('TodayDashboard personalization & discovery tips', () => {
       );
 
       await waitFor(
+        () => Boolean(findPressable('GymTrack tips')),
+        'Discovery menu ready',
+      );
+      await tap('GymTrack tips');
+      await waitFor(
         () => allText().includes('Find anything fast'),
         'BoundTodayView loaded discovery tip',
       );
@@ -288,12 +294,13 @@ describe('TodayDashboard personalization & discovery tips', () => {
           typeof n.props.testID === 'string' &&
           n.props.testID.startsWith('today-card-'),
       );
-      expect(cardNodes[0]?.props.testID).toBe('today-card-STREAKS');
+      expect(cardNodes[0]?.props.testID).toBe('today-card-TRAINING');
       expect(cardNodes.map((n) => n.props.testID)).not.toContain(
         'today-card-ACTIVITY',
       );
 
       await tap(uiPolishEn['uiPolish.today.discovery.dismiss']);
+      await tap('GymTrack tips');
       await waitFor(
         () =>
           !allText().includes('Find anything fast') &&
@@ -572,6 +579,11 @@ describe('BoundProgressView scrollable sub-tabs & real reminderStatus', () => {
         </QueryClientProvider>,
       );
 
+      await waitFor(
+        () => Boolean(findPressable(progressEn['progress.reminders.title'])),
+        'Reminders available',
+      );
+      await tap(progressEn['progress.reminders.title']);
       await waitFor(
         () =>
           allText().includes(progressEn['progress.reminders.status.scheduled']),

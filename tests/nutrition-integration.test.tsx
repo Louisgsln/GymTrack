@@ -177,6 +177,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
       );
       expect(allText().toLowerCase()).not.toContain('blanc de poulet');
 
+      await tap('Options · Petit-déjeuner');
       await tap(
         `${nutritionCoreFr['nutrition.diary.slotSameAsYesterday']} · Petit-déjeuner`,
       );
@@ -348,11 +349,12 @@ describe('Nutrition Core end-to-end offline integration', () => {
 
       // 1. Diary displays training-aware goal (2200 + 300 = 2500 kcal, TRAINING)
       await waitFor(
-        () => allText().includes('TRAINING') && allText().includes('2500 kcal'),
+        () => allText().includes('Objectif') && allText().includes('2500 kcal'),
         'training-aware daily goal displayed on Diary',
       );
 
       // 2. Switch to Meals & Recipes -> log Saved Meal (1× = 200 kcal) and Recipe (0.5× = 100 kcal)
+      await tap('Outils du journal');
       await tap(fr.nutritionTabMeals);
       await waitFor(
         () =>
@@ -366,6 +368,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
       await tap(`${fr.log} 0.5×`);
 
       // 3. Switch to Analytics -> verify Dashboard (300 kcal consumed / 2500 target) & Macros by Meal
+      await tap('Outils du journal');
       await tap(fr.nutritionTabAnalytics);
       await waitFor(
         () => allText().includes('300') && allText().includes('2500'),

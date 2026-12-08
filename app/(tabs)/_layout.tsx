@@ -1,4 +1,5 @@
 import { Tabs } from 'expo-router';
+import { useServices } from '../../src/providers/AppProvider';
 import { useWindowDimensions, View } from 'react-native';
 import { Icon } from '../../src/components/Icon';
 import { useTheme } from '../../src/theme/useTheme';
@@ -14,11 +15,13 @@ const tabs = [
 export default function TabNavigation() {
   const c = useTheme(),
     t = useTranslation();
+  const { authSync } = useServices();
   const { width, fontScale } = useWindowDimensions();
   const compact = width / Math.max(1, fontScale) <= 360;
   return (
     <>
       <Tabs
+        key={authSync.ownerId}
         backBehavior="history"
         screenOptions={{
           headerShown: false,
@@ -46,19 +49,20 @@ export default function TabNavigation() {
               tabBarAccessibilityLabel: t(key),
               tabBarButtonTestID: 'tab-' + name,
               tabBarIcon: ({ focused }) => (
-                <View style={{ alignItems: 'center', gap: 2 }}>
+                <View
+                  style={{
+                    width: 42,
+                    height: 27,
+                    borderRadius: 14,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    backgroundColor: focused ? c.soft : 'transparent',
+                  }}
+                >
                   <Icon
                     name={icon}
                     color={focused ? c.accent : c.muted}
                     size={21}
-                  />
-                  <View
-                    style={{
-                      width: 16,
-                      height: 2,
-                      borderRadius: 1,
-                      backgroundColor: focused ? c.accent : 'transparent',
-                    }}
                   />
                 </View>
               ),

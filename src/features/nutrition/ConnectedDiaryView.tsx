@@ -1,4 +1,11 @@
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
+import {
+  Heading,
+  CircleAction,
+  Group,
+  Sheet,
+  MenuRow,
+} from '../../components/mobile';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Label, Row } from '../../components/ui';
@@ -77,6 +84,7 @@ type MealsSubView = 'LIST' | 'RECIPE_EDITOR' | 'IMPORT';
 type SmartLogSubMode = 'VOICE' | 'SCAN';
 
 export interface BoundDiaryViewProps {
+  onOpenPlan?: () => void;
   nutritionCore: NutritionCoreServices;
   nutritionAdvanced?: NutritionAdvancedServices;
   aiSmartHealth?: AiSmartHealthServices;
@@ -174,6 +182,7 @@ export function ConnectedDiaryView(props: ConnectedDiaryViewProps) {
 }
 
 export function BoundDiaryView({
+  onOpenPlan,
   nutritionCore: core,
   nutritionAdvanced: explicitAdvanced,
   aiSmartHealth: explicitAiSmartHealth,
@@ -209,6 +218,7 @@ export function BoundDiaryView({
 
   const resolvedToday = todayDate ?? localDiaryDate(new Date());
   const [date, setDate] = useState(initialDate ?? resolvedToday);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [section, setSection] = useState<NutritionSectionTab>(initialSection);
   const [smartLogMode, setSmartLogMode] = useState<SmartLogSubMode>('VOICE');
   const [lastShareToken, setLastShareToken] = useState<{
@@ -952,44 +962,105 @@ export function BoundDiaryView({
     return <Label>{t('loading')}</Label>;
   }
 
+  if (dayQuery.isError && !dayQuery.data)
+    return (
+      <Button title={t('retry')} onPress={() => void dayQuery.refetch()} />
+    );
   const activeGoal = goalQuery.data?.activeGoal ?? null;
   const computedGoal = goalQuery.data?.computedGoal ?? null;
-  const consumedKcal = dayData?.dayTotals.calories ?? 0;
-
+  const fr = locale === 'fr';
+  const sections: Record<NutritionSectionTab, string> = {
+    DIARY: t('diaryNav'),
+    SMART_LOG: t('nutritionTabSmartLog'),
+    MEALS_RECIPES: t('nutritionTabMeals'),
+    GOALS: t('nutritionTabGoals'),
+    ANALYTICS: t('nutritionTabAnalytics'),
+    SHARING: t('diarySharingAction'),
+  };
+  function open(next: NutritionSectionTab) {
+    setToolsOpen(false);
+    setSection(next);
+    if (next === 'MEALS_RECIPES') {
+      setMealsSubView('LIST');
+      setEditingRecipe(undefined);
+    }
+  }
+  const menuTitle = fr ? 'Outils du journal' : 'Journal tools';
   return (
-    <View style={{ gap: 12 }}>
-      <Label title testID="diary-screen">
-        {t('diaryNav')}
-      </Label>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 6 }}
+    <View style={{ gap: 14 }}>
+      {section !== 'DIARY' && (
+        <CircleAction
+          icon="arrow-left"
+          label={fr ? 'Retour au journal' : 'Back to journal'}
+          onPress={() => open('DIARY')}
+        />
+      )}
+      <Heading
+        testID="diary-screen"
+        title={sections[section]}
+        action={
+          <CircleAction
+            icon="ellipsis"
+            label={menuTitle}
+            testID="diary-tools"
+            onPress={() => setToolsOpen(true)}
+          />
+        }
+      />
+      <Sheet
+        title={menuTitle}
+        visible={toolsOpen}
+        onClose={() => setToolsOpen(false)}
       >
-        {(
-          [
-            { key: 'DIARY', label: t('nutritionTabDiary') },
-            { key: 'SMART_LOG', label: t('nutritionTabSmartLog') },
-            { key: 'MEALS_RECIPES', label: t('nutritionTabMeals') },
-            { key: 'GOALS', label: t('nutritionTabGoals') },
-            { key: 'ANALYTICS', label: t('nutritionTabAnalytics') },
-          ] as const
-        ).map((tab) => (
-          <Button
-            key={tab.key}
-            title={tab.label}
-            selected={section === tab.key}
-            secondary
+        <Group>
+          <MenuRow
+            label={t('smartLogScanAction')}
+            icon="utensils"
             onPress={() => {
-              setSection(tab.key);
-              if (tab.key === 'MEALS_RECIPES') {
-                setMealsSubView('LIST');
-                setEditingRecipe(undefined);
-              }
+              setSmartLogMode('SCAN');
+              open('SMART_LOG');
             }}
           />
-        ))}
-      </ScrollView>
+          <MenuRow
+            label={t('smartLogVoiceAction')}
+            icon="notebook"
+            onPress={() => {
+              setSmartLogMode('VOICE');
+              open('SMART_LOG');
+            }}
+          />
+          <MenuRow
+            label={sections.MEALS_RECIPES}
+            icon="book-open"
+            onPress={() => open('MEALS_RECIPES')}
+          />
+          {onOpenPlan && (
+            <MenuRow
+              label={t('planTabMealPlan')}
+              icon="calendar-days"
+              onPress={() => {
+                setToolsOpen(false);
+                onOpenPlan();
+              }}
+            />
+          )}
+          <MenuRow
+            label={sections.GOALS}
+            icon="activity"
+            onPress={() => open('GOALS')}
+          />
+          <MenuRow
+            label={sections.ANALYTICS}
+            icon="chart-no-axes-column-increasing"
+            onPress={() => open('ANALYTICS')}
+          />
+          <MenuRow
+            label={sections.SHARING}
+            icon="share-2"
+            onPress={() => open('SHARING')}
+          />
+        </Group>
+      </Sheet>
 
       {section === 'DIARY' && (
         <>
@@ -1039,42 +1110,6 @@ export function BoundDiaryView({
             onCreateCustomFood={handleCreateCustomFood}
             onReportFoodError={handleReportFoodError}
           />
-          <Row>
-            <Button
-              title={t('smartLogScanAction')}
-              secondary
-              onPress={() => {
-                setSmartLogMode('SCAN');
-                setSection('SMART_LOG');
-              }}
-            />
-            <Button
-              title={t('smartLogVoiceAction')}
-              secondary
-              onPress={() => {
-                setSmartLogMode('VOICE');
-                setSection('SMART_LOG');
-              }}
-            />
-            <Button
-              title={t('diarySharingAction')}
-              secondary
-              onPress={() => setSection('SHARING')}
-            />
-          </Row>
-          {computedGoal && (
-            <Card>
-              <Label
-                muted
-              >{`${t('nutritionDailyTarget')} · ${computedGoal.dayType}`}</Label>
-              <Label>
-                {`${Number(consumedKcal.toFixed(1))} / ${Number(computedGoal.effectiveCalories.toFixed(1))} kcal · ${t('nutritionRemainingLabel')}: ${Number((computedGoal.effectiveCalories - consumedKcal).toFixed(1))} kcal`}
-              </Label>
-              <Label muted>
-                {`P ${Number(computedGoal.proteinG.toFixed(1))}g · C ${Number(computedGoal.carbsG.toFixed(1))}g · F ${Number(computedGoal.fatG.toFixed(1))}g`}
-              </Label>
-            </Card>
-          )}
         </>
       )}
 

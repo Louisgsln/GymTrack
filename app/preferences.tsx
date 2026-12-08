@@ -1,0 +1,206 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import {
+  CircleAction,
+  Group,
+  Heading,
+  MenuRow,
+  SectionTitle,
+  Sheet,
+} from '../src/components/mobile';
+import { Page, Label, Button } from '../src/components/ui';
+import { useTranslation } from '../src/i18n/useTranslation';
+import { usePreferences, type Preferences } from '../src/store/preferences';
+import { useServices } from '../src/providers/AppProvider';
+import { useAction } from '../src/hooks/useAction';
+import { ConnectedAccountView } from '../src/features/auth/ConnectedAccountView';
+import { ConnectedSocialView } from '../src/features/social/ConnectedSocialView';
+import {
+  ConnectedEcosystemView,
+  type EcosystemSubTab,
+} from '../src/features/platform/ConnectedEcosystemView';
+import { PlateCalculator } from '../src/features/calculators/PlateCalculator';
+
+export default function PreferencesScreen() {
+  const { section = 'settings' } = useLocalSearchParams<{ section?: string }>();
+  const prefs = usePreferences(),
+    fr = prefs.locale === 'fr',
+    t = useTranslation(),
+    { settings } = useServices();
+  const { run, retry, error, pending } = useAction();
+  type Choice = 'theme' | 'locale' | 'weightUnit' | 'effort';
+  const [choice, choose] = useState<Choice | null>(null);
+  const names: Record<Choice, string> = {
+    theme: t('theme'),
+    locale: t('language'),
+    weightUnit: t('units'),
+    effort: t('effort'),
+  };
+  const options = {
+    theme: ['system', 'light', 'dark'],
+    locale: ['fr', 'en'],
+    weightUnit: ['kg', 'lb'],
+    effort: ['RPE', 'RIR', 'OFF'],
+  } as const;
+  const valueLabel = (value: string) => {
+    switch (value) {
+      case 'fr':
+        return t('french');
+      case 'en':
+        return t('english');
+      case 'system':
+      case 'light':
+      case 'dark':
+        return t(value);
+      case 'OFF':
+        return t('off');
+      default:
+        return value;
+    }
+  };
+  async function update(key: Choice, value: string) {
+    const next = { ...usePreferences.getState(), [key]: value } as Preferences;
+    if (
+      await run(async () => {
+        await settings.save(next);
+        usePreferences.setState(next);
+      })
+    )
+      choose(null);
+  }
+  const titles = {
+    settings: fr ? 'Préférences' : 'Preferences',
+    training: fr ? 'Mon profil sportif' : 'Training profile',
+    sync: fr ? 'Synchronisation' : 'Sync',
+    social: fr ? 'Communauté' : 'Community',
+    privacy: fr ? 'Confidentialité et données' : 'Privacy and data',
+    tools: fr ? 'Intégrations et outils' : 'Integrations and tools',
+    plates: t('plateCalculator'),
+    integrations: t('moreSubIntegrations'),
+    subscription: t('moreSubSubscription'),
+    export: t('moreSubExportImport'),
+    consent: t('moreSubPrivacy'),
+  };
+  const go = (next: string) =>
+    router.push({ pathname: '/preferences', params: { section: next } });
+  const back = () =>
+    router.canGoBack() ? router.back() : router.replace('/profile');
+  const ecos: Record<string, EcosystemSubTab> = {
+    integrations: 'INTEGRATIONS',
+    subscription: 'SUBSCRIPTION',
+    export: 'EXPORT_IMPORT',
+    consent: 'PRIVACY',
+  };
+  const prefRow = (key: Choice) => (
+    <MenuRow
+      label={names[key]}
+      trailing={valueLabel(prefs[key])}
+      onPress={() => choose(key)}
+      testID={'preference-' + key}
+    />
+  );
+  return (
+    <Page>
+      <CircleAction
+        testID="preferences-back"
+        icon="arrow-left"
+        label={fr ? 'Retour' : 'Back'}
+        onPress={back}
+      />
+      <Heading
+        title={titles[section as keyof typeof titles] ?? titles.settings}
+      />
+      {section === 'settings' && (
+        <>
+          <SectionTitle>{fr ? 'Application' : 'App'}</SectionTitle>
+          <Group>
+            {prefRow('theme')}
+            {prefRow('locale')}
+          </Group>
+          <SectionTitle>{fr ? 'Entraînement' : 'Training'}</SectionTitle>
+          <Group>
+            {prefRow('weightUnit')}
+            {prefRow('effort')}
+          </Group>
+        </>
+      )}
+      {section === 'training' && (
+        <ConnectedAccountView initialSection="onboarding" sectionOnly />
+      )}
+      {section === 'sync' && (
+        <ConnectedAccountView initialSection="sync" sectionOnly />
+      )}
+      {section === 'social' && <ConnectedSocialView />}
+      {section === 'privacy' && (
+        <Group>
+          <MenuRow
+            label={
+              fr
+                ? 'Autorisations et confidentialité'
+                : 'Permissions and privacy'
+            }
+            icon="lock"
+            onPress={() => go('consent')}
+          />
+          <MenuRow
+            label={titles.export}
+            icon="notebook"
+            onPress={() => go('export')}
+          />
+        </Group>
+      )}
+      {section === 'tools' && (
+        <Group>
+          <MenuRow
+            label={titles.plates}
+            icon="dumbbell"
+            onPress={() => go('plates')}
+          />
+          <MenuRow
+            label={titles.integrations}
+            icon="layers"
+            onPress={() => go('integrations')}
+          />
+          <MenuRow
+            label={titles.subscription}
+            icon="circle-user-round"
+            onPress={() => go('subscription')}
+          />
+        </Group>
+      )}
+      {section === 'plates' && <PlateCalculator onClose={back} />}
+      {ecos[section] && (
+        <ConnectedEcosystemView
+          key={section}
+          initialTab={ecos[section]}
+          sectionOnly
+        />
+      )}
+      <Sheet
+        visible={choice !== null}
+        title={choice ? names[choice] : ''}
+        onClose={() => choose(null)}
+      >
+        {choice && (
+          <Group>
+            {options[choice].map((value) => (
+              <MenuRow
+                key={value}
+                label={valueLabel(value)}
+                selected={value === prefs[choice]}
+                disabled={pending || error}
+                onPress={() => void update(choice, value)}
+              />
+            ))}
+          </Group>
+        )}
+        {error && (
+          <>
+            <Label>{t('error')}</Label>
+            <Button title={t('retry')} onPress={() => void retry()} />
+          </>
+        )}
+      </Sheet>
+    </Page>
+  );
+}

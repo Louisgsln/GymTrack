@@ -396,7 +396,7 @@ describe('TodayDashboard UI (§12)', () => {
 
     const text = allText();
     expect(text).toContain('Training Day');
-    expect(text).toContain('In progress');
+    expect(text).not.toContain('In progress');
     expect(text).toContain(todayEn['today.offlineBanner']);
     expect(text).toContain('Upper Body A');
     expect(text).toContain('5 exercises · 11 completed sets');
@@ -431,9 +431,11 @@ describe('TodayDashboard UI (§12)', () => {
     await tap(todayEn['today.nutrition.openDiary']);
     expect(callbacks.onOpenDiary).toHaveBeenCalledTimes(1);
 
+    await tap('Nutrition options');
     await tap(todayEn['today.nutrition.logFood']);
     expect(callbacks.onLogFood).toHaveBeenCalledTimes(1);
 
+    await tap('Nutrition options');
     await tap(todayEn['today.nutrition.goalsAnalytics']);
     expect(callbacks.onOpenGoalsAnalytics).toHaveBeenCalledTimes(1);
 
@@ -480,22 +482,21 @@ describe('TodayDashboard UI (§12)', () => {
     );
 
     const text = allText();
-    expect(text).toContain('Rest Day');
+    expect(text).not.toContain('Rest Day');
     expect(text).toContain('Day completed');
-    expect(text).toContain(todayEn['today.training.emptyState']);
-    expect(text).toContain(todayEn['today.nutrition.noGoal']);
-    expect(text).toContain(todayEn['today.nutrition.emptyState']);
-    expect(text).toContain(todayEn['today.hydration.noGoal']);
-    expect(text).toContain(todayEn['today.activity.noSteps']);
-    expect(text).toContain(todayEn['today.activity.emptyState']);
+    expect(text).not.toContain(todayEn['today.training.emptyState']);
+    expect(text).not.toContain(todayEn['today.nutrition.noGoal']);
+    expect(text).not.toContain(todayEn['today.nutrition.emptyState']);
+    expect(text).not.toContain(todayEn['today.hydration.noGoal']);
+    expect(text).not.toContain(todayEn['today.activity.noSteps']);
+    expect(text).not.toContain(todayEn['today.activity.emptyState']);
     expect(text).not.toContain(todayEn['today.fasting.title']);
     expect(text).not.toContain(todayEn['today.offlineBanner']);
 
     await tap(todayEn['today.training.startCta']);
     expect(onStartWorkout).toHaveBeenCalledTimes(1);
 
-    await tap(todayEn['today.training.routinesCta']);
-    expect(onOpenRoutines).toHaveBeenCalledTimes(1);
+    expect(text).not.toContain(todayEn['today.training.routinesCta']);
 
     await tap(todayEn['today.streaks.reopenDayCta']);
     expect(onReopenDay).toHaveBeenCalledTimes(1);

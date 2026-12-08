@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { Page, Label, Button, Row } from '../../components/ui';
+import {
+  CircleAction,
+  Group,
+  Heading,
+  MenuRow,
+  Sheet,
+} from '../../components/mobile';
+import { usePreferences } from '../../store/preferences';
+import { Page, Label, Button } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useTraining } from '../../hooks/useTraining';
 import { HistoryBrowser } from './HistoryBrowser';
@@ -23,40 +31,102 @@ export function HistoryScreen({
   const t = useTranslation();
   const [view, setView] = useState<HistoryView>(initialView);
   const { data, isError, refetch } = useTraining();
+  const fr = usePreferences((s) => s.locale) === 'fr',
+    [options, setOptions] = useState(false),
+    [tab, setTab] = useState<ProgressSubTab>(progressTab ?? 'OVERVIEW');
+  const sections = {
+    OVERVIEW: t('progressSubOverview'),
+    BODY: t('progressSubBody'),
+    WATER: t('progressSubWater'),
+    ACTIVITY: t('progressSubActivity'),
+    FASTING: t('progressSubFasting'),
+    PHOTOS: t('progressSubPhotos'),
+    MEDICATION: t('progressSubMedication'),
+  };
+  const toolTitle = fr ? 'Explorer les progrès' : 'Explore progress';
+  function selectView(next: HistoryView) {
+    setView(next);
+    setOptions(false);
+  }
+  function selectTab(next: ProgressSubTab) {
+    setTab(next);
+    selectView('PROGRESS');
+  }
+  const heading =
+    view === 'PROGRESS'
+      ? tab === 'OVERVIEW'
+        ? t('progressNav')
+        : sections[tab]
+      : view === 'HISTORY'
+        ? t('history')
+        : t(view === 'WORKOUT' ? 'workoutStatistics' : 'muscleStatistics');
   return (
     <Page>
-      <Label title testID="progress-screen">
-        {t(initialView === 'PROGRESS' ? 'progressNav' : 'history')}
-      </Label>
-      <Row>
-        <Button
-          title={t('history')}
-          selected={view === 'HISTORY'}
-          secondary={view !== 'HISTORY'}
-          onPress={() => setView('HISTORY')}
+      {(view !== initialView ||
+        (view === 'PROGRESS' && tab !== 'OVERVIEW')) && (
+        <CircleAction
+          icon="arrow-left"
+          label={fr ? 'Retour' : 'Back'}
+          onPress={() => {
+            setTab('OVERVIEW');
+            selectView(initialView);
+          }}
         />
-        <Button
-          title={t('workoutStatistics')}
-          selected={view === 'WORKOUT'}
-          secondary={view !== 'WORKOUT'}
-          onPress={() => setView('WORKOUT')}
-        />
-        <Button
-          title={t('muscleStatistics')}
-          selected={view === 'MUSCLE'}
-          secondary={view !== 'MUSCLE'}
-          onPress={() => setView('MUSCLE')}
-        />
-        <Button
-          title={t('progressTab')}
-          selected={view === 'PROGRESS'}
-          secondary={view !== 'PROGRESS'}
-          onPress={() => setView('PROGRESS')}
-        />
-      </Row>
+      )}
+      <Heading
+        title={heading}
+        testID="progress-screen"
+        action={
+          <CircleAction
+            icon="ellipsis"
+            label={toolTitle}
+            testID="progress-tools"
+            onPress={() => setOptions(true)}
+          />
+        }
+      />
+      <Sheet
+        title={toolTitle}
+        visible={options}
+        onClose={() => setOptions(false)}
+      >
+        <Group>
+          <MenuRow
+            label={sections.OVERVIEW}
+            icon="activity"
+            onPress={() => selectTab('OVERVIEW')}
+          />
+          <MenuRow
+            label={t('history')}
+            icon="notebook"
+            onPress={() => selectView('HISTORY')}
+          />
+          <MenuRow
+            label={t('workoutStatistics')}
+            icon="chart-no-axes-column-increasing"
+            onPress={() => selectView('WORKOUT')}
+          />
+          <MenuRow
+            label={t('muscleStatistics')}
+            icon="dumbbell"
+            onPress={() => selectView('MUSCLE')}
+          />
+          {(Object.keys(sections) as ProgressSubTab[])
+            .filter((key) => key !== 'OVERVIEW')
+            .map((key) => (
+              <MenuRow
+                key={key}
+                label={sections[key]}
+                onPress={() => selectTab(key)}
+              />
+            ))}
+        </Group>
+      </Sheet>
       {view === 'PROGRESS' ? (
         <ConnectedProgressView
-          initialTab={progressTab}
+          key={tab}
+          initialTab={tab}
+          onSelectTab={selectTab}
           referenceDate={referenceDate}
         />
       ) : (

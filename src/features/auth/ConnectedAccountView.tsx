@@ -25,6 +25,7 @@ export type AccountViewSection = 'account' | 'onboarding' | 'sync';
 
 export interface BoundAccountViewProps {
   authSync: AuthSyncServices;
+  sectionOnly?: boolean;
   initialSection?: AccountViewSection;
   locale?: 'fr' | 'en';
   nowDate?: string;
@@ -68,6 +69,7 @@ function extractErrorCode(error: unknown): string {
 export function BoundAccountView({
   authSync,
   initialSection = 'account',
+  sectionOnly = false,
   locale: localeProp,
   nowDate,
   isOnline = true,
@@ -277,23 +279,25 @@ export function BoundAccountView({
 
   return (
     <View style={{ gap: 12 }}>
-      <Row>
-        <Button
-          title={t('profileTabAccount')}
-          secondary={section !== 'account'}
-          onPress={() => setSection('account')}
-        />
-        <Button
-          title={t('profileTabOnboarding')}
-          secondary={section !== 'onboarding'}
-          onPress={() => setSection('onboarding')}
-        />
-        <Button
-          title={t('profileTabSync')}
-          secondary={section !== 'sync'}
-          onPress={() => setSection('sync')}
-        />
-      </Row>
+      {!sectionOnly && (
+        <Row>
+          <Button
+            title={t('profileTabAccount')}
+            secondary={section !== 'account'}
+            onPress={() => setSection('account')}
+          />
+          <Button
+            title={t('profileTabOnboarding')}
+            secondary={section !== 'onboarding'}
+            onPress={() => setSection('onboarding')}
+          />
+          <Button
+            title={t('profileTabSync')}
+            secondary={section !== 'sync'}
+            onPress={() => setSection('sync')}
+          />
+        </Row>
+      )}
 
       {!data ? (
         <Card>

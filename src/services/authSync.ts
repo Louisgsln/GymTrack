@@ -53,6 +53,7 @@ import { DomainError } from '../utils/errors';
 
 export interface AuthSyncServicesOptions {
   authConfig?: SupabaseAuthTransportConfig;
+  auth?: AuthService;
   authTransport?: AuthTransport;
   sessionStore?: SecureSessionStore;
   syncTransport?: BidirectionalSyncTransport | null;
@@ -69,13 +70,15 @@ export function createAuthSyncServices(
     options.authTransport ?? createSupabaseAuthTransport(options.authConfig);
   const sessionStore = options.sessionStore ?? createExpoSecureSessionStore();
 
-  const auth = new AuthService({
-    transport: authTransport,
-    sessionStore,
-    localOwnerId: ownerId,
-    checkUnmigratedLocalData: options.checkUnmigratedLocalData,
-    now: repo.runtime.now,
-  });
+  const auth =
+    options.auth ??
+    new AuthService({
+      transport: authTransport,
+      sessionStore,
+      localOwnerId: ownerId,
+      checkUnmigratedLocalData: options.checkUnmigratedLocalData,
+      now: repo.runtime.now,
+    });
 
   return {
     repo,

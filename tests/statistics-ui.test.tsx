@@ -102,6 +102,7 @@ it('shows primary/secondary/combined muscle work and partial volume offline with
   await session('2026-09-03', bodyweight.id);
   const queue = await services.db.all('SELECT * FROM sync_queue');
   await mount();
+  await tap('Explorer les progrès');
   await tap(fr.muscleStatistics);
   expect(muscleCard('chest')).toContain(`${fr.muscleVolume} : 600 kg·rep`);
   expect(muscleCard('triceps')).toContain(`${fr.muscleVolume} : —`);
@@ -124,6 +125,7 @@ it('applies all muscle periods, preserves role selection and searches normalized
   for (const day of ['2025-09-09', '2026-06-09', '2026-08-10', '2026-09-08'])
     await session(day, exercise.id);
   await mount();
+  await tap('Explorer les progrès');
   await tap(fr.muscleStatistics);
   await tap(fr.muscleSecondary);
   for (const [period, count] of [
@@ -157,6 +159,7 @@ it('paginates muscle lists and clamps the page after data corrections', async ()
   });
   await session('2026-09-08', exercise.id);
   await mount();
+  await tap('Explorer les progrès');
   await tap(fr.muscleStatistics);
   await tap(fr.muscleSecondary);
   expect(muscleCards()).toHaveLength(12);
@@ -186,6 +189,7 @@ it('recovers muscle reads, labels stale results and updates civil periods on for
     .spyOn(services.training, 'state')
     .mockRejectedValueOnce(new Error('SQLITE_BUSY'));
   await mount();
+  await tap('Explorer les progrès');
   await tap(fr.muscleStatistics);
   expect(text()).toContain(fr.statsReadFailed);
   await tap(fr.retry);
@@ -201,6 +205,7 @@ it('recovers muscle reads, labels stale results and updates civil periods on for
   await tap('30D');
   expect(muscleCard('chest')).toBeDefined();
   expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
+  await tap('Explorer les progrès');
   await tap(fr.history);
   expect(native.remove).toHaveBeenCalled();
 });
@@ -270,6 +275,7 @@ async function mount() {
     );
   });
   await settle();
+  await tap('Explorer les progrès');
   await tap(fr.workoutStatistics);
 }
 const nodes = (type: string) =>
@@ -381,6 +387,7 @@ it('offers retry on SQLite errors, refreshes corrected data and recomputes the s
   await act(async () => native.subscribe.mock.calls[0]![1]('active'));
   expect(text()).toContain(`${fr.statsCurrentStreak} : 0`);
   expect(state).toHaveBeenCalled();
+  await tap('Explorer les progrès');
   await tap(fr.history);
   expect(native.remove).toHaveBeenCalled();
 });

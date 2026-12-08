@@ -22,6 +22,7 @@ import type {
 } from '../src/types/healthProgress';
 
 vi.mock('react-native', () => ({
+  Modal: 'Modal',
   Text: 'Text',
   Image: 'Image',
   View: 'View',
@@ -378,15 +379,27 @@ describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
     expect(text).toContain('Current: 6d');
     expect(text).toContain('Best: 14d');
     expect(text).toContain('Weekly digest');
-    expect(text).toContain('Days logged: 6/7');
-    expect(text).toContain('Protein-rich');
-    expect(text).toContain('40%');
-    expect(text).toContain(progressEn['progress.reminders.status.unavailable']);
+    expect(text).not.toContain('Days logged: 6/7');
+    await tap('Weekly digest');
+    expect(allText()).toContain('Days logged: 6/7');
+    expect(allText()).toContain('Protein-rich');
+    expect(allText()).toContain('40%');
+    const closeSheet = () =>
+      act(async () => {
+        nodes('Pressable')
+          .find((n) => n.props.testID === 'sheet-close')!
+          .props.onPress();
+      });
+    await closeSheet();
 
     // Switch period to 7D
     await tap('7D');
     expect(onPeriodChange).toHaveBeenCalledWith('7D');
 
+    await tap(progressEn['progress.reminders.title']);
+    expect(allText()).toContain(
+      progressEn['progress.reminders.status.unavailable'],
+    );
     // Enable reminders, try invalid time first, then valid time
     await tap(progressEn['progress.reminders.enable']);
     await typeInto(progressEn['progress.reminders.lunch'], '25:99');

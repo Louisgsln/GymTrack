@@ -178,3 +178,9 @@ curl -i -X POST "https://<PROJECT_REF>.supabase.co/functions/v1/billing-webhook"
   -H "Content-Type: application/json" \
   -d '{"eventId":"smoke"}'
 ```
+
+### Comptes dans l’application mobile
+
+Dans Supabase Auth, autoriser les redirections `gymtrack://account/login` et `gymtrack://account/recovery`. Activer la connexion par e-mail et configurer l’expéditeur des e-mails de confirmation et de récupération. Appliquer les migrations du dépôt et déployer la fonction `account-delete` sur ce même projet.
+
+Définir `EXPO_PUBLIC_SUPABASE_URL` et `EXPO_PUBLIC_SUPABASE_ANON_KEY` dans l’environnement EAS `production` avant de compiler. La seconde variable accepte la clé publique publishable ou anon du projet. Les aperçus GitHub Actions lisent ces deux noms dans les variables ou les secrets du dépôt.

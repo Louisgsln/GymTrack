@@ -1,5 +1,14 @@
 import type { ExpoConfig } from 'expo/config';
 import BRAND_CONFIG from './brand.json';
+if (
+  process.env.EAS_BUILD_PROFILE === 'production' &&
+  (!process.env.EXPO_PUBLIC_SUPABASE_URL?.startsWith('https://') ||
+    !process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim())
+) {
+  throw new Error(
+    'Production accounts require EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in the EAS production environment.',
+  );
+}
 const config: ExpoConfig = {
   ...BRAND_CONFIG,
   version: '0.1.0',
@@ -50,6 +59,7 @@ const config: ExpoConfig = {
     ],
   ],
   ios: {
+    appleTeamId: process.env.APPLE_TEAM_ID,
     entitlements: {
       'com.apple.security.application-groups': ['group.app.gymtrack.mobile'],
     },

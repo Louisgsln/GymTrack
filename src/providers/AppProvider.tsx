@@ -3,6 +3,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type PropsWithChildren,
 } from 'react';
@@ -15,7 +16,10 @@ import { useTranslation } from '../i18n/useTranslation';
 import { Button, Label, Page } from '../components/ui';
 
 const Context = createContext<Services | null>(null);
-const queryClient = createLocalQueryClient();
+const SessionContext = createContext<{
+  enter(): Promise<void>;
+  reloadAccount(): Promise<void>;
+} | null>(null);
 let initialization: ReturnType<typeof bootstrap> | null = null;
 function initialize() {
   initialization ??= bootstrap().catch((error: unknown) => {
@@ -28,6 +32,8 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [services, setServices] = useState<Services | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [queryClient, setQueryClient] = useState(createLocalQueryClient);
+  const switching = useRef<Promise<void> | null>(null);
   const t = useTranslation();
   useEffect(() => {
     let mounted = true;
@@ -74,11 +80,54 @@ export function AppProvider({ children }: PropsWithChildren) {
         )}
       </Page>
     );
+  const active = services;
+  const enter = async () => {
+    await active.settings.finishWelcome();
+    if (active.needsWelcome) {
+      const next = { ...active, needsWelcome: false };
+      initialization = Promise.resolve(next);
+      setServices(next);
+    }
+  };
+  const reloadAccount = () => {
+    if (!switching.current)
+      switching.current = (async () => {
+        try {
+          await queryClient.cancelQueries();
+          const next = await bootstrap();
+          initialization = Promise.resolve(next);
+          usePreferences.setState(next.preferences);
+          setQueryClient(createLocalQueryClient());
+          setServices(next);
+        } catch (error) {
+          initialization = null;
+          setServices(null);
+          setFailed(true);
+          throw error;
+        } finally {
+          queryClient.clear();
+          void active
+            .close()
+            .catch((error: unknown) => reportError('close-account', error));
+          switching.current = null;
+        }
+      })();
+    return switching.current;
+  };
   return (
     <Context.Provider value={services}>
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      <SessionContext.Provider value={{ enter, reloadAccount }}>
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      </SessionContext.Provider>
     </Context.Provider>
   );
+}
+export function useAppSession() {
+  const value = useContext(SessionContext);
+  if (!value) throw new Error('SERVICES_NOT_READY');
+  return value;
 }
 export function useServices() {
   const services = useContext(Context);

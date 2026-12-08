@@ -1,9 +1,16 @@
 import { WorkoutHero } from '../../components/WorkoutHero';
 import { MetricRing } from '../../components/MetricRing';
 import { Icon } from '../../components/Icon';
+import {
+  CircleAction,
+  Group,
+  Heading,
+  MenuRow,
+  Sheet,
+} from '../../components/mobile';
 import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Label, Row } from '../../components/ui';
 import { tToday, type TodayMessageKey } from '../../i18n/today';
@@ -89,7 +96,6 @@ export function TodayDashboard({
   onResumeWorkout,
   headerActions,
   onStartWorkout,
-  onOpenRoutines,
   onOpenDiary,
   onLogFood,
   onOpenGoalsAnalytics,
@@ -101,6 +107,8 @@ export function TodayDashboard({
   onViewProgress,
 }: TodayDashboardProps) {
   const c = useTheme();
+  const [discoveryOpen, setDiscoveryOpen] = useState(false),
+    [foodTools, setFoodTools] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const quickActions = useMemo(
@@ -248,21 +256,22 @@ export function TodayDashboard({
           : undefined
       }
       title={
-        summary.activeWorkout?.title ?? tToday(locale, 'today.training.title')
+        summary.activeWorkout?.title ??
+        (locale === 'fr' ? 'Votre séance' : 'Your workout')
       }
     >
-      <Text style={{ fontSize: 13, color: c.muted }}>
-        {summary.activeWorkout
-          ? tToday(locale, 'today.training.activeProgress', {
-              exercises: summary.activeWorkout.exerciseCount,
-              sets: summary.activeWorkout.completedSets,
-            })
-          : summary.workoutsCompletedToday > 0
-            ? tToday(locale, 'today.training.completedCount', {
-                count: summary.workoutsCompletedToday,
+      {(summary.activeWorkout || summary.workoutsCompletedToday > 0) && (
+        <Label muted>
+          {summary.activeWorkout
+            ? tToday(locale, 'today.training.activeProgress', {
+                exercises: summary.activeWorkout.exerciseCount,
+                sets: summary.activeWorkout.completedSets,
               })
-            : tToday(locale, 'today.training.emptyState')}
-      </Text>
+            : tToday(locale, 'today.training.completedCount', {
+                count: summary.workoutsCompletedToday,
+              })}
+        </Label>
+      )}
       <Button
         title={tToday(
           locale,
@@ -274,145 +283,147 @@ export function TodayDashboard({
           summary.activeWorkout ? onResumeWorkout?.() : onStartWorkout?.()
         }
       />
-      {!summary.activeWorkout && (
-        <Button
-          secondary
-          title={tToday(locale, 'today.training.routinesCta')}
-          onPress={() => onOpenRoutines?.()}
-        />
-      )}
     </WorkoutHero>
   );
 
-  const nutritionCard = (
-    <Card>
-      <View style={styles.sectionHeader}>
-        <Row>
-          <Icon name="utensils" color={c.muted} size={18} />
-          <Label large>{tToday(locale, 'today.nutrition.title')}</Label>
-        </Row>
-        <Text style={[styles.captionText, { color: c.muted }]}>
-          {tToday(locale, 'today.nutrition.entriesCount', {
-            count: nutrition.entryCount,
-          })}
-        </Text>
-      </View>
-
-      <View style={styles.sectionHeader}>
-        <View style={{ flex: 1, minWidth: 138, gap: 3 }}>
-          <Text
-            style={{
-              fontSize: compact ? 26 : 36,
-              lineHeight: compact ? 34 : 44,
-              fontWeight: '700',
-              color: c.text,
-            }}
-          >
-            {formatTodayNumber(
-              Math.abs(
-                nutrition.caloriesRemaining ?? nutrition.caloriesConsumed,
-              ),
-              0,
-            )}
-          </Text>
-          <Text style={[styles.captionText, { color: c.muted }]}>
-            {nutrition.caloriesRemaining === undefined
-              ? tToday(locale, 'today.nutrition.caloriesLabel')
-              : tToday(
-                  locale,
-                  nutrition.caloriesRemaining >= 0
-                    ? 'today.nutrition.remaining'
-                    : 'today.nutrition.overGoal',
-                  {
-                    value: formatTodayNumber(
-                      Math.abs(nutrition.caloriesRemaining),
-                      0,
-                    ),
-                  },
-                )}
-          </Text>
-          <Text style={[styles.captionText, { color: c.muted }]}>
-            {nutrition.caloriesGoal === undefined
-              ? tToday(locale, 'today.nutrition.noGoal')
-              : tToday(locale, 'today.nutrition.consumedOfGoal', {
-                  consumed: formatTodayNumber(nutrition.caloriesConsumed, 0),
-                  goal: formatTodayNumber(nutrition.caloriesGoal, 0),
-                })}
-          </Text>
-        </View>
-        {caloriePercent !== undefined && (
-          <MetricRing percent={caloriePercent} />
-        )}
-      </View>
-
-      {nutrition.entryCount === 0 ? (
-        <Text style={[styles.captionText, { color: c.muted }]}>
-          {tToday(locale, 'today.nutrition.emptyState')}
-        </Text>
-      ) : null}
-
-      <View style={[styles.macrosColumn, compact && styles.compactGap]}>
-        {macros.map((macro) => {
-          const fillPct =
-            macro.goal !== undefined && macro.goal > 0
-              ? clampPercent((macro.consumed / macro.goal) * 100)
-              : undefined;
-
-          return (
-            <View key={macro.key} style={styles.macroRow}>
-              <View style={styles.macroHeader}>
-                <Text style={[styles.macroLabel, { color: c.text }]}>
-                  {tToday(locale, macro.labelKey)}
-                </Text>
-                <Text style={[styles.captionText, { color: c.muted }]}>
-                  {macro.goal !== undefined
-                    ? tToday(locale, 'today.nutrition.macroWithGoal', {
-                        consumed: formatTodayNumber(macro.consumed, 1),
-                        goal: formatTodayNumber(macro.goal, 0),
-                      })
-                    : tToday(locale, 'today.nutrition.macroOnly', {
-                        consumed: formatTodayNumber(macro.consumed, 1),
-                      })}
-                </Text>
-              </View>
-              {fillPct !== undefined ? (
-                <View
-                  style={[styles.progressTrack, { backgroundColor: c.raised }]}
-                >
-                  <View
-                    style={[
-                      styles.progressFill,
-                      {
-                        backgroundColor: c[macro.key],
-                        width: `${fillPct}%`,
-                      },
-                    ]}
-                  />
-                </View>
-              ) : null}
-            </View>
-          );
-        })}
-      </View>
-
-      <Row>
-        <Button
-          title={tToday(locale, 'today.nutrition.openDiary')}
-          onPress={() => onOpenDiary?.()}
-        />
-        <Button
-          title={tToday(locale, 'today.nutrition.logFood')}
-          secondary
+  const nutritionCard =
+    nutrition.entryCount === 0 && nutrition.caloriesGoal === undefined ? (
+      <Group>
+        <MenuRow
+          icon="utensils"
+          label={tToday(locale, 'today.nutrition.title')}
+          detail={tToday(locale, 'today.nutrition.logFood')}
           onPress={() => onLogFood?.()}
         />
-        <Button
-          title={tToday(locale, 'today.nutrition.goalsAnalytics')}
-          secondary
-          onPress={() => onOpenGoalsAnalytics?.()}
-        />
-      </Row>
-    </Card>
-  );
+      </Group>
+    ) : (
+      <Card>
+        <View style={styles.sectionHeader}>
+          <Row>
+            <Icon name="utensils" color={c.muted} size={18} />
+            <Label large>{tToday(locale, 'today.nutrition.title')}</Label>
+          </Row>
+          <Text style={[styles.captionText, { color: c.muted }]}>
+            {tToday(locale, 'today.nutrition.entriesCount', {
+              count: nutrition.entryCount,
+            })}
+          </Text>
+        </View>
+
+        <View style={styles.sectionHeader}>
+          <View style={{ flex: 1, minWidth: 138, gap: 3 }}>
+            <Text
+              style={{
+                fontSize: compact ? 26 : 36,
+                lineHeight: compact ? 34 : 44,
+                fontWeight: '700',
+                color: c.text,
+              }}
+            >
+              {formatTodayNumber(
+                Math.abs(
+                  nutrition.caloriesRemaining ?? nutrition.caloriesConsumed,
+                ),
+                0,
+              )}
+            </Text>
+            <Text style={[styles.captionText, { color: c.muted }]}>
+              {nutrition.caloriesRemaining === undefined
+                ? tToday(locale, 'today.nutrition.caloriesLabel')
+                : tToday(
+                    locale,
+                    nutrition.caloriesRemaining >= 0
+                      ? 'today.nutrition.remaining'
+                      : 'today.nutrition.overGoal',
+                    {
+                      value: formatTodayNumber(
+                        Math.abs(nutrition.caloriesRemaining),
+                        0,
+                      ),
+                    },
+                  )}
+            </Text>
+            <Text style={[styles.captionText, { color: c.muted }]}>
+              {nutrition.caloriesGoal === undefined
+                ? tToday(locale, 'today.nutrition.noGoal')
+                : tToday(locale, 'today.nutrition.consumedOfGoal', {
+                    consumed: formatTodayNumber(nutrition.caloriesConsumed, 0),
+                    goal: formatTodayNumber(nutrition.caloriesGoal, 0),
+                  })}
+            </Text>
+          </View>
+          {caloriePercent !== undefined && (
+            <MetricRing percent={caloriePercent} />
+          )}
+        </View>
+
+        {nutrition.entryCount === 0 ? (
+          <Text style={[styles.captionText, { color: c.muted }]}>
+            {tToday(locale, 'today.nutrition.emptyState')}
+          </Text>
+        ) : null}
+
+        <View style={[styles.macrosColumn, compact && styles.compactGap]}>
+          {macros.map((macro) => {
+            const fillPct =
+              macro.goal !== undefined && macro.goal > 0
+                ? clampPercent((macro.consumed / macro.goal) * 100)
+                : undefined;
+
+            return (
+              <View key={macro.key} style={styles.macroRow}>
+                <View style={styles.macroHeader}>
+                  <Text style={[styles.macroLabel, { color: c.text }]}>
+                    {tToday(locale, macro.labelKey)}
+                  </Text>
+                  <Text style={[styles.captionText, { color: c.muted }]}>
+                    {macro.goal !== undefined
+                      ? tToday(locale, 'today.nutrition.macroWithGoal', {
+                          consumed: formatTodayNumber(macro.consumed, 1),
+                          goal: formatTodayNumber(macro.goal, 0),
+                        })
+                      : tToday(locale, 'today.nutrition.macroOnly', {
+                          consumed: formatTodayNumber(macro.consumed, 1),
+                        })}
+                  </Text>
+                </View>
+                {fillPct !== undefined ? (
+                  <View
+                    style={[
+                      styles.progressTrack,
+                      { backgroundColor: c.raised },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.progressFill,
+                        {
+                          backgroundColor: c[macro.key],
+                          width: `${fillPct}%`,
+                        },
+                      ]}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+
+        <View style={styles.sectionHeader}>
+          <Button
+            title={tToday(locale, 'today.nutrition.openDiary')}
+            secondary
+            onPress={() => onOpenDiary?.()}
+          />
+          <CircleAction
+            icon="ellipsis"
+            label={locale === 'fr' ? 'Options nutrition' : 'Nutrition options'}
+            onPress={() => setFoodTools(true)}
+          />
+        </View>
+      </Card>
+    );
 
   const hydrationCard = (
     <Card>
@@ -444,12 +455,7 @@ export function TodayDashboard({
             ]}
           />
         </View>
-      ) : (
-        <Text style={[styles.captionText, { color: c.muted }]}>
-          {tToday(locale, 'today.hydration.noGoal')}
-        </Text>
-      )}
-
+      ) : null}
       <Row>
         <Button
           title={tToday(locale, 'today.hydration.add250')}
@@ -465,38 +471,51 @@ export function TodayDashboard({
     </Card>
   );
 
-  const activityCard = (
-    <Card>
-      <Row>
-        <Icon name="footprints" color={c.muted} size={16} />
-        <Label>{tToday(locale, 'today.activity.title')}</Label>
-      </Row>
-      <Text style={[styles.sectionValue, { color: c.text }]}>
-        {activity.steps > 0
-          ? tToday(locale, 'today.activity.steps', {
-              steps: formatTodayNumber(activity.steps, 0),
-            })
-          : tToday(locale, 'today.activity.noSteps')}
-      </Text>
-      <Text style={[styles.captionText, { color: c.muted }]}>
-        {tToday(locale, 'today.activity.exerciseCalories', {
-          calories: formatTodayNumber(activity.deduplicatedExerciseCalories, 0),
-        })}
-      </Text>
-      <Text style={[styles.captionText, { color: c.muted }]}>
-        {activity.activityCount > 0
-          ? tToday(locale, 'today.activity.activityCount', {
-              count: activity.activityCount,
-            })
-          : tToday(locale, 'today.activity.emptyState')}
-      </Text>
-      <Button
-        title={tToday(locale, 'today.activity.logActivity')}
-        secondary
-        onPress={() => onLogActivity?.()}
-      />
-    </Card>
-  );
+  const activityCard =
+    activity.steps === 0 && activity.activityCount === 0 ? (
+      <Group>
+        <MenuRow
+          icon="footprints"
+          label={tToday(locale, 'today.activity.title')}
+          detail={tToday(locale, 'today.activity.logActivity')}
+          onPress={() => onLogActivity?.()}
+        />
+      </Group>
+    ) : (
+      <Card>
+        <Row>
+          <Icon name="footprints" color={c.muted} size={16} />
+          <Label>{tToday(locale, 'today.activity.title')}</Label>
+        </Row>
+        <Text style={[styles.sectionValue, { color: c.text }]}>
+          {activity.steps > 0
+            ? tToday(locale, 'today.activity.steps', {
+                steps: formatTodayNumber(activity.steps, 0),
+              })
+            : tToday(locale, 'today.activity.noSteps')}
+        </Text>
+        <Text style={[styles.captionText, { color: c.muted }]}>
+          {tToday(locale, 'today.activity.exerciseCalories', {
+            calories: formatTodayNumber(
+              activity.deduplicatedExerciseCalories,
+              0,
+            ),
+          })}
+        </Text>
+        <Text style={[styles.captionText, { color: c.muted }]}>
+          {activity.activityCount > 0
+            ? tToday(locale, 'today.activity.activityCount', {
+                count: activity.activityCount,
+              })
+            : tToday(locale, 'today.activity.emptyState')}
+        </Text>
+        <Button
+          title={tToday(locale, 'today.activity.logActivity')}
+          secondary
+          onPress={() => onLogActivity?.()}
+        />
+      </Card>
+    );
 
   const fastingContent = fasting.active ? (
     <View
@@ -569,29 +588,31 @@ export function TodayDashboard({
     <>
       <Label large>{tToday(locale, 'today.streaks.title')}</Label>
       <View style={[styles.streaksGrid, compact && styles.compactGap]}>
-        {streakItems.map((item) => (
-          <View
-            key={item.key}
-            style={[
-              styles.streakTile,
-              compact && styles.streakTileCompact,
-              { backgroundColor: c.raised, borderColor: c.border },
-            ]}
-          >
-            <Text
+        {streakItems
+          .filter((item) => item.days > 0)
+          .map((item) => (
+            <View
+              key={item.key}
               style={[
-                styles.streakValue,
-                compact && styles.metricHeadlineCompact,
-                { color: c.text },
+                styles.streakTile,
+                compact && styles.streakTileCompact,
+                { backgroundColor: c.raised, borderColor: c.border },
               ]}
             >
-              {tToday(locale, 'today.streaks.days', { count: item.days })}
-            </Text>
-            <Text style={[styles.captionText, { color: c.muted }]}>
-              {tToday(locale, item.labelKey)}
-            </Text>
-          </View>
-        ))}
+              <Text
+                style={[
+                  styles.streakValue,
+                  compact && styles.metricHeadlineCompact,
+                  { color: c.text },
+                ]}
+              >
+                {tToday(locale, 'today.streaks.days', { count: item.days })}
+              </Text>
+              <Text style={[styles.captionText, { color: c.muted }]}>
+                {tToday(locale, item.labelKey)}
+              </Text>
+            </View>
+          ))}
       </View>
 
       <Row>
@@ -673,6 +694,8 @@ export function TodayDashboard({
           </View>
         ) : null;
       case 'STREAKS':
+        if (!streakItems.some((item) => item.days > 0) && !summary.dayCompleted)
+          return null;
         return (
           <View key={cardId} testID={`today-card-${cardId}`}>
             <Card>
@@ -681,6 +704,7 @@ export function TodayDashboard({
           </View>
         );
       case 'PROGRESS':
+        if (summary.latestWeightKg === undefined) return null;
         return (
           <View key={cardId} testID={`today-card-${cardId}`}>
             {progressCard}
@@ -694,79 +718,37 @@ export function TodayDashboard({
       testID="today-dashboard-root"
       style={[styles.container, compact && styles.containerCompact]}
     >
-      <View style={{ gap: spacing.sm }}>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-          }}
-        >
-          <Label muted>{formattedDate}</Label>
-          {headerActions}
-        </View>
-        <View style={styles.headerTopRow}>
-          <View style={styles.headerTitleBlock}>
-            <Label title testID="today-screen">
-              {tToday(locale, 'today.title')}
-            </Label>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={tToday(locale, 'today.quickAddButton')}
-            onPress={() => setSheetOpen(true)}
-            style={({ pressed }) => [
-              styles.quickAddFab,
-              {
-                backgroundColor: c.accent,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.quickAddPlus, { color: c.accentText }]}>
-              {tToday(locale, 'today.quickAddPlus')}
-            </Text>
-          </Pressable>
-        </View>
-
-        <Row>
-          <View
-            style={[
-              styles.pill,
-              { backgroundColor: c.raised, borderColor: c.border },
-            ]}
-          >
-            <Text style={[styles.pillText, { color: c.text }]}>
-              {tToday(locale, DAY_TYPE_LABEL_KEYS[nutrition.dayType])}
-            </Text>
-          </View>
-
-          <View
-            style={[
-              styles.pill,
-              {
-                backgroundColor: summary.dayCompleted ? c.accent : c.raised,
-                borderColor: summary.dayCompleted ? c.accent : c.border,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.pillText,
-                { color: summary.dayCompleted ? c.accentText : c.muted },
-              ]}
-            >
-              {tToday(
-                locale,
-                summary.dayCompleted
-                  ? 'today.status.completed'
-                  : 'today.status.open',
-              )}
-            </Text>
-          </View>
-        </Row>
-
+      <View style={{ gap: 6 }}>
+        <Heading
+          title={tToday(locale, 'today.title')}
+          detail={formattedDate}
+          testID="today-screen"
+          action={
+            <View style={{ flexDirection: 'row', gap: 4 }}>
+              {headerActions}
+              <CircleAction
+                icon="plus"
+                primary
+                label={tToday(locale, 'today.quickAddButton')}
+                onPress={() => setSheetOpen(true)}
+              />
+            </View>
+          }
+        />
+        {(summary.dayCompleted || nutrition.caloriesGoal !== undefined) && (
+          <Label muted>
+            {[
+              nutrition.caloriesGoal !== undefined
+                ? tToday(locale, DAY_TYPE_LABEL_KEYS[nutrition.dayType])
+                : null,
+              summary.dayCompleted
+                ? tToday(locale, 'today.status.completed')
+                : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </Label>
+        )}
         {showOfflineBanner ? (
           <View
             style={[
@@ -781,68 +763,60 @@ export function TodayDashboard({
         ) : null}
       </View>
 
-      {/* Top pending Feature Discovery Tip banner (§237) */}
-      {topDiscoveryTip ? (
-        <View testID="today-discovery-banner">
-          <Card>
-            <View style={styles.sectionHeader}>
-              <Text style={[styles.badgeText, { color: c.accent }]}>
-                {tUiPolish(locale, 'uiPolish.today.discovery.badge')}
-              </Text>
+      {(visibleCardIds ?? HOME_CARD_IDS).map(renderOrderedCard)}
+      {topDiscoveryTip && (
+        <>
+          <Group>
+            <MenuRow
+              icon="notebook"
+              label={locale === 'fr' ? 'Astuces GymTrack' : 'GymTrack tips'}
+              onPress={() => setDiscoveryOpen(true)}
+            />
+          </Group>
+          <Sheet
+            title={locale === 'fr' ? 'Astuces GymTrack' : 'GymTrack tips'}
+            visible={discoveryOpen}
+            onClose={() => setDiscoveryOpen(false)}
+          >
+            <View testID="today-discovery-banner" style={{ gap: 10 }}>
+              <Label large>{topDiscoveryTip.title}</Label>
+              <Label muted>{topDiscoveryTip.description}</Label>
               <Button
-                title={tUiPolish(locale, 'uiPolish.today.discovery.dismiss')}
                 secondary
-                onPress={() => onDismissDiscoveryTip?.(topDiscoveryTip.id)}
+                title={tUiPolish(locale, 'uiPolish.today.discovery.dismiss')}
+                onPress={() => {
+                  setDiscoveryOpen(false);
+                  onDismissDiscoveryTip?.(topDiscoveryTip.id);
+                }}
               />
             </View>
-            <Text style={[styles.sectionValue, { color: c.text }]}>
-              {topDiscoveryTip.title}
-            </Text>
-            <Text style={[styles.captionText, { color: c.muted }]}>
-              {topDiscoveryTip.description}
-            </Text>
-          </Card>
-        </View>
-      ) : null}
-
-      {visibleCardIds ? (
-        visibleCardIds.map((cardId, i) => {
-          const next = visibleCardIds[i + 1],
-            previous = visibleCardIds[i - 1];
-          if (
-            (cardId === 'HYDRATION' && previous === 'ACTIVITY') ||
-            (cardId === 'ACTIVITY' && previous === 'HYDRATION')
-          )
-            return null;
-          if (
-            (cardId === 'HYDRATION' && next === 'ACTIVITY') ||
-            (cardId === 'ACTIVITY' && next === 'HYDRATION')
-          )
-            return (
-              <View key={cardId + '-' + next} style={styles.stripRow}>
-                <View style={styles.stripHalf}>
-                  {renderOrderedCard(cardId)}
-                </View>
-                <View style={styles.stripHalf}>{renderOrderedCard(next)}</View>
-              </View>
-            );
-          return renderOrderedCard(cardId);
-        })
-      ) : (
-        <>
-          {trainingCard}
-          {nutritionCard}
-          <View style={styles.stripRow}>
-            <View style={styles.stripHalf}>{hydrationCard}</View>
-            <View style={styles.stripHalf}>{activityCard}</View>
-          </View>
-          <Card>
-            {fastingContent}
-            {renderStreaksSection(true)}
-          </Card>
+          </Sheet>
         </>
       )}
-
+      <Sheet
+        title={locale === 'fr' ? 'Options nutrition' : 'Nutrition options'}
+        visible={foodTools}
+        onClose={() => setFoodTools(false)}
+      >
+        <Group>
+          <MenuRow
+            icon="utensils"
+            label={tToday(locale, 'today.nutrition.logFood')}
+            onPress={() => {
+              setFoodTools(false);
+              onLogFood?.();
+            }}
+          />
+          <MenuRow
+            icon="activity"
+            label={tToday(locale, 'today.nutrition.goalsAnalytics')}
+            onPress={() => {
+              setFoodTools(false);
+              onOpenGoalsAnalytics?.();
+            }}
+          />
+        </Group>
+      </Sheet>
       <QuickActionSheet
         visible={sheetOpen}
         actions={quickActions}

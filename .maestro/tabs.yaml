@@ -18,6 +18,11 @@ appId: app.gymtrack.mobile
     direction: DOWN
     timeout: 15000
 - tapOn:
+    id: meal-options-BREAKFAST
+- assertVisible: '^Ajout rapide · Petit-déjeuner$|^Ajout rapide$'
+- tapOn:
+    id: sheet-close
+- tapOn:
     id: tab-train
 - assertVisible:
     id: workout-start

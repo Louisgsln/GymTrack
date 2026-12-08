@@ -1,0 +1,111 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { afterEach, expect, it, vi } from 'vitest';
+import { SettingsService } from '../src/services/settings';
+import { redirectSystemPath } from '../app/+native-intent';
+import {
+  sendRecovery,
+  finishRecovery,
+} from '../src/features/auth/passwordRecovery';
+import { setup } from './helpers/database';
+
+const mock = vi.hoisted(() => ({
+  store: new Map<string, string>(),
+  send: vi.fn(),
+  exchange: vi.fn(),
+  update: vi.fn(),
+}));
+vi.mock('expo-crypto', () => ({
+  CryptoEncoding: { BASE64: 'base64' },
+  CryptoDigestAlgorithm: { SHA256: 'sha256' },
+  getRandomBytesAsync: async (n: number) => randomBytes(n),
+  digestStringAsync: async (_: string, s: string) =>
+    createHash('sha256').update(s).digest('base64'),
+}));
+vi.mock('../src/providers/supabaseAuth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/providers/supabaseAuth')>()),
+  createExpoSecureSessionStore: () => ({
+    getItem: async (k: string) => mock.store.get(k) ?? null,
+    setItem: async (k: string, v: string) => {
+      mock.store.set(k, v);
+    },
+    deleteItem: async (k: string) => {
+      mock.store.delete(k);
+    },
+  }),
+  createSupabaseAuthTransport: () => ({
+    requestPasswordReset: mock.send,
+    exchangeRecoveryCode: mock.exchange,
+    updatePassword: mock.update,
+  }),
+}));
+afterEach(() => {
+  mock.store.clear();
+  vi.resetAllMocks();
+});
+it('keeps upgraded installations in their diary and persists the welcome choice for new guests', async () => {
+  const app = await setup();
+  try {
+    const settings = new SettingsService(app.db);
+    expect(await settings.shouldShowWelcome()).toBe(false);
+    await app.db.run(
+      "INSERT INTO local_settings(key,value) VALUES ('entry_choice','new')",
+    );
+    expect(await settings.shouldShowWelcome()).toBe(true);
+    await settings.finishWelcome();
+    await settings.finishWelcome();
+    expect(await new SettingsService(app.db).shouldShowWelcome()).toBe(false);
+  } finally {
+    app.close();
+  }
+});
+it('routes confirmation and PKCE recovery links without forwarding unrelated credentials', () => {
+  expect(
+    redirectSystemPath({
+      initial: true,
+      path: 'gymtrack://account/login#access_token=discard',
+    }),
+  ).toBe('/account/login');
+  expect(
+    redirectSystemPath({
+      initial: false,
+      path: 'gymtrack://account/recovery?code=a%2Bb&unused=discard',
+    }),
+  ).toBe('/account/recovery?code=a%2Bb');
+});
+it('binds a recovery exchange to the address and retries a password update without consuming a second code', async () => {
+  const email = 'person@example.com';
+  await sendRecovery(email);
+  const record = JSON.parse([...mock.store.values()][0]!);
+  expect(mock.send).toHaveBeenCalledWith(
+    email,
+    createHash('sha256').update(record.verifier).digest('base64url'),
+  );
+  const session = {
+    accountId: randomUUID(),
+    email,
+    provider: 'EMAIL',
+    emailVerified: true,
+    accessToken: 'local-fixture',
+    refreshToken: null,
+    expiresAt: new Date(Date.now() + 3600000).toISOString(),
+  };
+  mock.exchange
+    .mockResolvedValueOnce({ ...session, email: 'another@example.com' })
+    .mockResolvedValueOnce(session);
+  await expect(
+    finishRecovery('other-code', 'sample-here-123'),
+  ).rejects.toMatchObject({ code: 'AUTH_SESSION_EXPIRED' });
+  expect(mock.update).not.toHaveBeenCalled();
+  mock.update
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(undefined);
+  await expect(finishRecovery('own-code', 'sample-here-123')).rejects.toThrow(
+    'offline',
+  );
+  await finishRecovery('own-code', 'sample-here-123');
+  expect(mock.exchange).toHaveBeenCalledTimes(2);
+  expect(mock.store.size).toBe(0);
+  await expect(
+    finishRecovery('own-code', 'sample-here-123'),
+  ).rejects.toMatchObject({ code: 'AUTH_SESSION_EXPIRED' });
+});

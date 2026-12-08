@@ -125,7 +125,7 @@ describe('Supabase Auth Transport (§10)', () => {
       emailVerified: true,
     });
     expect(fetchMock.mock.calls[0]![0]).toBe(
-      'https://demo.supabase.co/auth/v1/signup',
+      'https://demo.supabase.co/auth/v1/signup?redirect_to=gymtrack%3A%2F%2Faccount%2Flogin',
     );
 
     // 2. Sign in with password

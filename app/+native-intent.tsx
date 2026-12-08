@@ -23,6 +23,17 @@ export function redirectSystemPath({
       url.protocol === 'gymtrack:' && url.hostname
         ? url.hostname
         : url.pathname.replace(/^\//, '').split('/')[0];
+    if (name === 'account') {
+      const mode = url.pathname.split('/').filter(Boolean).at(-1);
+      if (mode === 'recovery') {
+        const code = url.searchParams.get('code');
+        return (
+          '/account/recovery' +
+          (code ? '?code=' + encodeURIComponent(code) : '')
+        );
+      }
+      return '/account/login';
+    }
     if (
       name === 'progress' ||
       name === 'history' ||

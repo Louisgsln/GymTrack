@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Page, Label, Button } from '../../src/components/ui';
 import { useTranslation } from '../../src/i18n/useTranslation';
@@ -8,7 +8,12 @@ import { shareCardFile } from '../../src/features/platform/shareCardFile';
 import { useServices } from '../../src/providers/AppProvider';
 import { usePreferences } from '../../src/store/preferences';
 import { APP_NAME } from '../../src/constants/brand';
-import { IconButton } from '../../src/components/Icon';
+import {
+  CircleAction,
+  Group,
+  Sheet,
+  MenuRow,
+} from '../../src/components/mobile';
 import { View } from 'react-native';
 import { ConnectedTodayView } from '../../src/features/today/ConnectedTodayView';
 import { GlobalSearchModal } from '../../src/features/platform/GlobalSearchModal';
@@ -20,7 +25,9 @@ export default function Today() {
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
   const queryClient = useQueryClient();
-  const { social, ecosystemPlatform, healthProgress } = useServices();
+  const { social, ecosystemPlatform, healthProgress, needsWelcome } =
+    useServices();
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [shareCardOpen, setShareCardOpen] = useState(false);
@@ -66,6 +73,7 @@ export default function Today() {
     }
   };
 
+  if (needsWelcome) return <Redirect href="/welcome" />;
   return (
     <Page>
       <GlobalSearchModal
@@ -138,42 +146,55 @@ export default function Today() {
           </View>
         ))}
 
+      <Sheet
+        title={locale === 'fr' ? 'Options de l’accueil' : 'Home options'}
+        visible={toolsOpen}
+        onClose={() => setToolsOpen(false)}
+      >
+        <Group>
+          <MenuRow
+            label={t('todayGlobalSearchAction')}
+            icon="search"
+            onPress={() => {
+              setToolsOpen(false);
+              setSearchOpen(true);
+            }}
+          />
+          <MenuRow
+            label={t('todayNotificationsBadge')}
+            trailing={unreadCount ? String(unreadCount) : undefined}
+            icon="bell"
+            onPress={() => {
+              setToolsOpen(false);
+              router.navigate('/notifications');
+            }}
+          />
+          <MenuRow
+            label={t('todayCustomizeAction')}
+            icon="sliders-horizontal"
+            onPress={() => {
+              setToolsOpen(false);
+              setCustomizeOpen(true);
+            }}
+          />
+          <MenuRow
+            label={t('todayShareCardAction')}
+            icon="share-2"
+            onPress={() => {
+              setToolsOpen(false);
+              setShareCardOpen(true);
+            }}
+          />
+        </Group>
+      </Sheet>
       <ConnectedTodayView
         ecosystemPlatform={ecosystemPlatform}
         headerActions={
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              justifyContent: 'flex-end',
-            }}
-          >
-            <IconButton
-              name="search"
-              label={t('todayGlobalSearchAction')}
-              onPress={() => setSearchOpen(true)}
-            />
-            <IconButton
-              name="bell"
-              badge={unreadCount}
-              label={
-                unreadCount
-                  ? t('todayNotificationsBadge') + ' (' + unreadCount + ')'
-                  : t('todayNotificationsBadge')
-              }
-              onPress={() => router.navigate('/notifications')}
-            />
-            <IconButton
-              name="sliders-horizontal"
-              label={t('todayCustomizeAction')}
-              onPress={() => setCustomizeOpen(true)}
-            />
-            <IconButton
-              name="share-2"
-              label={t('todayShareCardAction')}
-              onPress={() => setShareCardOpen(true)}
-            />
-          </View>
+          <CircleAction
+            icon="ellipsis"
+            label={locale === 'fr' ? 'Options de l’accueil' : 'Home options'}
+            onPress={() => setToolsOpen(true)}
+          />
         }
         onStartWorkout={() => router.navigate('/train')}
         onResumeWorkout={() => router.navigate('/train')}

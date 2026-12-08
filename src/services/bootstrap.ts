@@ -1,3 +1,9 @@
+import { AuthService } from './auth';
+import { createAccountSyncTransport } from '../providers/accountSync';
+import {
+  createExpoSecureSessionStore,
+  createSupabaseAuthTransport,
+} from '../providers/supabaseAuth';
 import { observeDatabase } from '../database/observed';
 import { installExerciseCatalog } from './exerciseCatalog';
 import { RestTimerService } from './restTimer';
@@ -35,6 +41,7 @@ import { WorkoutSharingService } from './workoutSharing';
 import { WorkoutMediaService, ExerciseMediaService } from './workoutMedia';
 import { WriteQueue } from '../database/connection';
 import {
+  eraseOwnerMedia,
   expoMediaFiles,
   expoExerciseMediaFiles,
   expoMediaPicker,
@@ -48,14 +55,15 @@ import { WarmupCalculatorService } from './warmupCalculator';
 import { WorkoutSummaryService } from './workoutSummary';
 
 export async function bootstrap() {
-  const sqlite = await openDatabaseAsync('gymtrack.db');
+  let sqlite = await openDatabaseAsync('gymtrack.db', {
+    useNewConnection: true,
+  });
   let writer: SQLiteDatabase | null = null;
   try {
     writer = await openDatabaseAsync('gymtrack.db', { useNewConnection: true });
-    const observed = observeDatabase(expoDatabase(sqlite, writer));
-    const db = observed.db;
+    let db = expoDatabase(sqlite, writer);
     await migrate(db);
-    const ownerId = await db.transaction(async (tx) => {
+    const localOwnerId = await db.transaction(async (tx) => {
       const stored = await tx.first<{ value: string }>(
         "SELECT value FROM local_settings WHERE key='local_owner_id'",
       );
@@ -65,8 +73,33 @@ export async function bootstrap() {
         "INSERT INTO local_settings(key,value) VALUES ('local_owner_id',?)",
         [id],
       );
+      await tx.run(
+        "INSERT OR IGNORE INTO local_settings(key,value) VALUES ('entry_choice','new')",
+      );
       return id;
     });
+    const auth = new AuthService({
+      localOwnerId,
+      transport: createSupabaseAuthTransport(),
+      sessionStore: createExpoSecureSessionStore(),
+    });
+    const identity = await auth.initialize();
+    const ownerId = identity.activeOwnerId;
+    if (identity.session) {
+      await writer.closeAsync();
+      writer = null;
+      await sqlite.closeAsync();
+      sqlite = await openDatabaseAsync(identity.databaseName, {
+        useNewConnection: true,
+      });
+      writer = await openDatabaseAsync(identity.databaseName, {
+        useNewConnection: true,
+      });
+      db = expoDatabase(sqlite, writer);
+      await migrate(db);
+    }
+    const observed = observeDatabase(db);
+    db = observed.db;
     const repo = new EntityRepository(db, ownerId, {
       id: randomUUID,
       now: () => new Date().toISOString(),
@@ -83,8 +116,12 @@ export async function bootstrap() {
       nutritionCore.catalog,
     );
     const healthProgress = createHealthProgressServices(repo);
-    const authSync = createAuthSyncServices(repo);
-    await authSync.auth.initialize();
+    const authSync = createAuthSyncServices(repo, {
+      auth,
+      syncTransport: identity.session ? createAccountSyncTransport(auth) : null,
+    });
+    const needsWelcome =
+      !identity.session && (await settings.shouldShowWelcome());
     await nutritionCore.ensureDefaultMealSlots(preferences.locale);
     await healthProgress.ensureDefaultMeasurementTypes(preferences.locale);
     const mediaQueue = new WriteQueue();
@@ -121,13 +158,20 @@ export async function bootstrap() {
     );
     const ecosystemPlatform = createEcosystemPlatformServices(repo, {
       restNotifications,
+      eraseOwnerMedia,
     });
     installRestNotificationHandler((id) => restNotifications.shouldPresent(id));
-    observed.subscribe(() => {
+    const unsubscribe = observed.subscribe(() => {
       void restNotifications.reconcile();
     });
     await restNotifications.reconcile();
     return {
+      needsWelcome,
+      async close() {
+        unsubscribe();
+        await writer?.closeAsync();
+        await sqlite.closeAsync();
+      },
       restTimer: new RestTimerService(repo),
       restNotifications,
       training: new TrainingService(repo),
@@ -156,8 +200,8 @@ export async function bootstrap() {
       preferences,
     };
   } catch (error) {
-    await writer?.closeAsync();
-    await sqlite.closeAsync();
+    await writer?.closeAsync().catch(() => {});
+    await sqlite.closeAsync().catch(() => {});
     throw error;
   }
 }

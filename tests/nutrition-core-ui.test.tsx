@@ -716,11 +716,13 @@ describe('DiaryView UI', () => {
     expect(onChangeDate).toHaveBeenCalledWith('2026-09-16');
 
     // Timestamps hide toggle (§67)
+    await tap('Options du jour');
     await tap(nutritionCoreFr['nutrition.diary.hideTimestamps']);
     expect(onToggleHideTimestamps).toHaveBeenCalledWith(true);
     expect(allText()).not.toContain('08:15');
 
     // Copy from yesterday (§63)
+    await tap(`Options · ${MEAL_SLOTS[0]!.label}`);
     await tap(
       `${nutritionCoreFr['nutrition.diary.slotSameAsYesterday']} · ${MEAL_SLOTS[0]!.label}`,
     );
@@ -735,6 +737,7 @@ describe('DiaryView UI', () => {
     await tap(nutritionCoreFr['nutrition.diary.createSlot']);
     expect(onCreateMealSlot).toHaveBeenCalledWith('Post-entraînement');
 
+    await tap(nutritionCoreFr['nutrition.diary.privateNoteTitle']);
     // Private daily note (§68)
     expect(allText()).toContain(
       nutritionCoreFr['nutrition.diary.privateNoteBadge'],
@@ -747,6 +750,7 @@ describe('DiaryView UI', () => {
     expect(onSaveNote).toHaveBeenCalledWith('Hydratation ok', null);
 
     // Bulk selection mode (§66): actions disabled at 0 selected
+    await tap('Options du jour');
     await tap(nutritionCoreFr['nutrition.diary.bulkSelect']);
     expect(
       findButton(nutritionCoreFr['nutrition.diary.bulkDelete'])?.props.disabled,
@@ -773,6 +777,7 @@ describe('DiaryView UI', () => {
     );
 
     // Bulk delete flow
+    await tap('Options du jour');
     await tap(nutritionCoreFr['nutrition.diary.bulkSelect']);
     await tap(
       `${nutritionCoreFr['nutrition.diary.entrySelect']} · ${SAMPLE_ENTRIES[0]!.name}`,
@@ -820,6 +825,7 @@ describe('DiaryView UI', () => {
     expect(allText()).toContain('12:45');
 
     // Bulk copy
+    await tap('Day options');
     await tap(nutritionCoreEn['nutrition.diary.bulkSelect']);
     await tap(
       `${nutritionCoreEn['nutrition.diary.entrySelect']} · ${SAMPLE_ENTRIES[1]!.name}`,
@@ -837,6 +843,7 @@ describe('DiaryView UI', () => {
     );
 
     // Bulk duplicate
+    await tap('Day options');
     await tap(nutritionCoreEn['nutrition.diary.bulkSelect']);
     await tap(
       `${nutritionCoreEn['nutrition.diary.entrySelect']} · ${SAMPLE_ENTRIES[1]!.name}`,

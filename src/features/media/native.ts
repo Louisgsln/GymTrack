@@ -10,6 +10,14 @@ import {
   type MediaSource,
 } from './model';
 
+export async function eraseOwnerMedia(ownerId: string) {
+  const validated = z.uuid().parse(ownerId);
+  for (const name of ['workout-media', 'exercise-media', 'progress-photos']) {
+    const directory = new Directory(Paths.document, name, validated);
+    if (directory.exists) await directory.delete();
+  }
+}
+
 function owned(
   owner: string,
   id: string,

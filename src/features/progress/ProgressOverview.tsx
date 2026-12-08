@@ -1,6 +1,8 @@
 import { WeightChart } from './WeightChart';
 import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Group, MenuRow, SectionTitle, Sheet } from '../../components/mobile';
+import { Icon } from '../../components/Icon';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tProgress, type ProgressKey } from '../../i18n/progress';
@@ -23,6 +25,8 @@ export type OverviewPeriodOption = '7D' | '30D' | '90D';
 const OVERVIEW_PERIODS: readonly OverviewPeriodOption[] = ['7D', '30D', '90D'];
 
 export interface ProgressOverviewProps {
+  onOpenBody?: () => void;
+  onOpenWater?: () => void;
   locale: 'fr' | 'en';
   weightUnit?: 'kg' | 'lb';
   period?: OverviewPeriodOption;
@@ -47,6 +51,8 @@ function formatSigned(value: number, unit: string): string {
 
 export function ProgressOverview({
   locale,
+  onOpenBody,
+  onOpenWater,
   weightUnit = 'kg',
   period: controlledPeriod,
   onPeriodChange,
@@ -57,7 +63,14 @@ export function ProgressOverview({
   reminderStatus = reminderPrefs.enabled ? 'unavailable' : 'off',
   onSaveReminders,
 }: ProgressOverviewProps) {
-  const theme = useTheme();
+  const theme = useTheme(),
+    fr = locale === 'fr';
+  const [detail, setDetail] = useState<'week' | 'reminders' | null>(null);
+  const localDate = (date: string) =>
+    new Date(date + 'T12:00:00').toLocaleDateString(locale, {
+      day: 'numeric',
+      month: 'short',
+    });
   const [internalPeriod, setInternalPeriod] = useState<OverviewPeriodOption>(
     controlledPeriod ?? '30D',
   );
@@ -166,38 +179,81 @@ export function ProgressOverview({
       label: tProgress(locale, 'progress.streaks.completion'),
       metric: overview.streaks.completion,
     },
-  ];
+  ].filter(
+    (item) => item.metric.longestDays > 0 || item.metric.currentDays > 0,
+  );
 
   return (
     <View style={styles.container}>
-      <Label large>{tProgress(locale, 'progress.overview.title')}</Label>
-
-      {/* Period switcher (§107) */}
-      <Row>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 4,
+          alignSelf: 'flex-start',
+          padding: 3,
+          borderRadius: 14,
+          backgroundColor: theme.raised,
+        }}
+      >
         {OVERVIEW_PERIODS.map((option) => (
-          <Button
+          <Pressable
             key={option}
-            title={tProgress(
+            accessibilityRole="button"
+            accessibilityLabel={tProgress(
               locale,
               `progress.common.period.${option}` as ProgressKey,
             )}
+            accessibilityState={{ selected: activePeriod === option }}
             onPress={() => handlePeriodSelect(option)}
-            secondary={activePeriod !== option}
-            selected={activePeriod === option}
-          />
+            style={{
+              minWidth: 58,
+              minHeight: 44,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 11,
+              backgroundColor:
+                option === activePeriod ? theme.surface : 'transparent',
+            }}
+          >
+            <Text
+              style={{
+                fontWeight: '600',
+                color: option === activePeriod ? theme.accent : theme.muted,
+              }}
+            >
+              {tProgress(
+                locale,
+                `progress.common.period.${option}` as ProgressKey,
+              )}
+            </Text>
+          </Pressable>
         ))}
-      </Row>
-
-      {/* Weight Trend Card (§103 + §107) */}
-      <Card>
-        <Label large>
-          {tProgress(locale, 'progress.overview.weightCardTitle')}
-        </Label>
-        <WeightChart
-          points={overview.weightTrend.points}
-          unit={weightUnit}
-          locale={locale}
-        />
+      </View>
+      <View
+        style={{
+          backgroundColor: theme.soft,
+          borderRadius: 22,
+          padding: 20,
+          gap: 12,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+          <Icon name="scale" color={theme.accent} size={23} />
+          <Text
+            accessibilityRole="header"
+            style={{ color: theme.accent, fontSize: 17, fontWeight: '600' }}
+          >
+            {tProgress(locale, 'progress.overview.weightCardTitle')}
+          </Text>
+        </View>
+        {overview.weightTrend.points.length > 1 && (
+          <WeightChart
+            points={overview.weightTrend.points}
+            unit={weightUnit}
+            locale={locale}
+          />
+        )}
         {overview.weightTrend.latestKg !== null ? (
           <View style={styles.stack}>
             <Text style={[styles.valueLine, { color: theme.text }]}>
@@ -230,209 +286,277 @@ export function ProgressOverview({
             ) : null}
           </View>
         ) : (
-          <Label muted>{tProgress(locale, 'progress.body.weightEmpty')}</Label>
+          <Text
+            style={{
+              color: theme.text,
+              fontWeight: '600',
+              fontSize: 24,
+              lineHeight: 30,
+              letterSpacing: -0.6,
+            }}
+          >
+            {overview.latestWeightKg !== undefined
+              ? fr
+                ? 'Aucune pesée sur la période'
+                : 'No weigh-ins this period'
+              : fr
+                ? 'Votre première pesée'
+                : 'Your first weigh-in'}
+          </Text>
         )}
-
-        <View style={[styles.divider, { borderColor: theme.border }]} />
-        <Label>
-          {tProgress(locale, 'progress.overview.trainingCardTitle')}
-        </Label>
-        <Text style={[styles.valueLine, { color: theme.text }]}>
-          {tProgress(locale, 'progress.overview.workoutsCount', {
-            count: overview.periodWorkoutsCompleted,
-          })}{' '}
-          ·{' '}
-          {tProgress(locale, 'progress.overview.volumeTotal', {
-            volume: formatNum(overview.periodTrainingVolumeKg, 0),
-          })}
-        </Text>
-        {overview.averageCaloriesPeriod !== undefined ? (
-          <Text style={[styles.subLine, { color: theme.muted }]}>
-            {tProgress(locale, 'progress.overview.nutritionAvg', {
-              kcal: formatNum(overview.averageCaloriesPeriod, 0),
-            })}
-            {overview.calorieAdherencePercent !== undefined
-              ? ` (${tProgress(locale, 'progress.overview.adherence', {
-                  percent: formatNum(overview.calorieAdherencePercent, 0),
-                })})`
-              : ''}
-          </Text>
-        ) : null}
-        {overview.averageProteinGPeriod !== undefined ? (
-          <Text style={[styles.subLine, { color: theme.muted }]}>
-            {tProgress(locale, 'progress.overview.proteinAvg', {
-              protein: formatNum(overview.averageProteinGPeriod, 1),
-            })}
-            {overview.proteinAdherencePercent !== undefined
-              ? ` (${tProgress(locale, 'progress.overview.adherence', {
-                  percent: formatNum(overview.proteinAdherencePercent, 0),
-                })})`
-              : ''}
-          </Text>
-        ) : null}
-        {overview.averageWaterMlPeriod !== undefined ? (
-          <Text style={[styles.subLine, { color: theme.muted }]}>
-            {tProgress(locale, 'progress.overview.waterAvg', {
-              ml: formatNum(overview.averageWaterMlPeriod, 0),
-            })}
-          </Text>
-        ) : null}
-      </Card>
+        {onOpenBody && (
+          <Button
+            title={fr ? 'Ajouter une pesée' : 'Log weight'}
+            onPress={onOpenBody}
+          />
+        )}
+      </View>
+      {(overview.periodWorkoutsCompleted > 0 ||
+        overview.averageCaloriesPeriod !== undefined ||
+        overview.averageProteinGPeriod !== undefined ||
+        overview.averageWaterMlPeriod !== undefined) && (
+        <Card>
+          <SectionTitle>
+            {fr ? 'Sur la période' : 'Period summary'}
+          </SectionTitle>
+          {overview.periodWorkoutsCompleted > 0 && (
+            <Text style={[styles.valueLine, { color: theme.text }]}>
+              {tProgress(locale, 'progress.overview.workoutsCount', {
+                count: overview.periodWorkoutsCompleted,
+              })}{' '}
+              ·{' '}
+              {tProgress(locale, 'progress.overview.volumeTotal', {
+                volume: formatNum(overview.periodTrainingVolumeKg, 0),
+              })}
+            </Text>
+          )}
+          {overview.averageCaloriesPeriod !== undefined ? (
+            <Text style={[styles.subLine, { color: theme.muted }]}>
+              {tProgress(locale, 'progress.overview.nutritionAvg', {
+                kcal: formatNum(overview.averageCaloriesPeriod, 0),
+              })}
+              {overview.calorieAdherencePercent !== undefined
+                ? ` (${tProgress(locale, 'progress.overview.adherence', {
+                    percent: formatNum(overview.calorieAdherencePercent, 0),
+                  })})`
+                : ''}
+            </Text>
+          ) : null}
+          {overview.averageProteinGPeriod !== undefined ? (
+            <Text style={[styles.subLine, { color: theme.muted }]}>
+              {tProgress(locale, 'progress.overview.proteinAvg', {
+                protein: formatNum(overview.averageProteinGPeriod, 1),
+              })}
+              {overview.proteinAdherencePercent !== undefined
+                ? ` (${tProgress(locale, 'progress.overview.adherence', {
+                    percent: formatNum(overview.proteinAdherencePercent, 0),
+                  })})`
+                : ''}
+            </Text>
+          ) : null}
+          {overview.averageWaterMlPeriod !== undefined ? (
+            <Text style={[styles.subLine, { color: theme.muted }]}>
+              {tProgress(locale, 'progress.overview.waterAvg', {
+                ml: formatNum(overview.averageWaterMlPeriod, 0),
+              })}
+            </Text>
+          ) : null}
+        </Card>
+      )}
 
       {/* Streaks Card (§111) */}
-      <Card>
-        <Label large>{tProgress(locale, 'progress.streaks.title')}</Label>
-        <View style={styles.badgeGrid}>
-          {streakItems.map((item) => (
-            <View
-              key={item.key}
-              style={[
-                styles.streakBadge,
-                { backgroundColor: theme.raised, borderColor: theme.border },
-              ]}
-            >
-              <Text style={[styles.badgeTitle, { color: theme.text }]}>
-                {item.label}
-              </Text>
-              <Text style={[styles.badgeCurrent, { color: theme.accent }]}>
-                {tProgress(locale, 'progress.streaks.current', {
-                  count: item.metric.currentDays,
-                })}
-              </Text>
-              <Text style={[styles.badgeLongest, { color: theme.muted }]}>
-                {tProgress(locale, 'progress.streaks.longest', {
-                  count: item.metric.longestDays,
-                })}
-              </Text>
-            </View>
-          ))}
-        </View>
-      </Card>
-
-      {/* Weekly Digest Card (§108) */}
-      <Card>
-        <Label large>{tProgress(locale, 'progress.digest.title')}</Label>
-        <Label muted>
-          {tProgress(locale, 'progress.digest.range', {
-            start: weeklyDigest.startDate,
-            end: weeklyDigest.endDate,
-          })}
-        </Label>
-        <Text style={[styles.valueLine, { color: theme.text }]}>
-          {tProgress(locale, 'progress.digest.daysLogged', {
-            count: weeklyDigest.daysLogged,
-          })}{' '}
-          ·{' '}
-          {tProgress(locale, 'progress.digest.daysCompleted', {
-            count: weeklyDigest.daysCompleted,
-          })}
-        </Text>
-        {weeklyDigest.averageCalories !== undefined ? (
-          <Text style={[styles.valueLine, { color: theme.text }]}>
-            {tProgress(locale, 'progress.digest.avgCalories', {
-              kcal: formatNum(weeklyDigest.averageCalories, 0),
-            })}{' '}
-            (
-            {tProgress(locale, 'progress.digest.avgMacros', {
-              protein: formatNum(weeklyDigest.averageProteinG ?? 0, 1),
-              carbs: formatNum(weeklyDigest.averageCarbsG ?? 0, 1),
-              fat: formatNum(weeklyDigest.averageFatG ?? 0, 1),
-            })}
-            )
-          </Text>
-        ) : null}
-        <Text style={[styles.valueLine, { color: theme.text }]}>
-          {tProgress(locale, 'progress.digest.workouts', {
-            count: weeklyDigest.workoutsCompleted,
-            volume: formatNum(weeklyDigest.totalVolumeKg, 0),
-          })}
-        </Text>
-        <Text style={[styles.subLine, { color: theme.muted }]}>
-          {tProgress(locale, 'progress.digest.waterTotal', {
-            ml: formatNum(weeklyDigest.totalWaterMl, 0),
-          })}
-          {weeklyDigest.averageWaterMl !== undefined
-            ? ` · ${tProgress(locale, 'progress.digest.waterAvg', {
-                ml: formatNum(weeklyDigest.averageWaterMl, 0),
-              })}`
-            : ''}
-        </Text>
-        {weeklyDigest.weightStartKg !== undefined &&
-        weeklyDigest.weightEndKg !== undefined &&
-        weeklyDigest.weightChangeKg !== undefined ? (
-          <Text style={[styles.subLine, { color: theme.muted }]}>
-            {tProgress(locale, 'progress.digest.weightChange', {
-              start: `${formatNum(weightForDisplay(weeklyDigest.weightStartKg, weightUnit))} ${weightUnit}`,
-              end: `${formatNum(weightForDisplay(weeklyDigest.weightEndKg, weightUnit))} ${weightUnit}`,
-              delta: formatSigned(
-                weightForDisplay(weeklyDigest.weightChangeKg, weightUnit),
-                weightUnit,
-              ),
-            })}
-          </Text>
-        ) : null}
-        {weeklyDigest.highlights.map((highlight) => (
-          <Text
-            key={highlight.kind}
-            style={[styles.subLine, { color: theme.text }]}
-          >
-            •{' '}
-            {tProgress(
-              locale,
-              `progress.digest.highlight.${highlight.kind}` as ProgressKey,
-              { value: formatNum(highlight.value, 1) },
-            )}
-          </Text>
-        ))}
-      </Card>
-
-      {/* Neutral Food Group Insights (§109) */}
-      <Card>
-        <Label large>{tProgress(locale, 'progress.foodGroups.title')}</Label>
-        <Label muted>{tProgress(locale, 'progress.foodGroups.subtitle')}</Label>
-        {foodGroupInsights.length === 0 ? (
-          <Label muted>{tProgress(locale, 'progress.foodGroups.empty')}</Label>
-        ) : (
-          foodGroupInsights.map((insight) => {
-            const catKey =
-              `progress.foodGroups.category.${insight.category}` as ProgressKey;
-            const categoryLabel =
-              catKey in
-              ({
-                'progress.foodGroups.category.PROTEIN_RICH': true,
-                'progress.foodGroups.category.FIBER_RICH': true,
-                'progress.foodGroups.category.CUSTOM_FOOD': true,
-                'progress.foodGroups.category.WHOLE_STANDARD': true,
-                'progress.foodGroups.category.QUICK_ENTRY': true,
-                'progress.foodGroups.category.PACKAGED_MIXED': true,
-              } as Record<string, boolean>)
-                ? tProgress(locale, catKey)
-                : insight.category;
-            return (
+      {streakItems.length > 0 && (
+        <Card>
+          <Label large>{tProgress(locale, 'progress.streaks.title')}</Label>
+          <View style={styles.badgeGrid}>
+            {streakItems.map((item) => (
               <View
-                key={insight.category}
-                style={[styles.insightRow, { borderColor: theme.border }]}
+                key={item.key}
+                style={[
+                  styles.streakBadge,
+                  { backgroundColor: theme.raised, borderColor: theme.border },
+                ]}
               >
                 <Text style={[styles.badgeTitle, { color: theme.text }]}>
-                  {categoryLabel}
+                  {item.label}
                 </Text>
-                <Text style={[styles.subLine, { color: theme.muted }]}>
-                  {tProgress(locale, 'progress.foodGroups.summary', {
-                    count: insight.entryCount,
-                    kcal: formatNum(insight.totalCalories, 0),
-                    share: formatNum(insight.calorieSharePercent, 1),
-                    protein: formatNum(insight.totalProteinG, 1),
+                <Text style={[styles.badgeCurrent, { color: theme.accent }]}>
+                  {tProgress(locale, 'progress.streaks.current', {
+                    count: item.metric.currentDays,
+                  })}
+                </Text>
+                <Text style={[styles.badgeLongest, { color: theme.muted }]}>
+                  {tProgress(locale, 'progress.streaks.longest', {
+                    count: item.metric.longestDays,
                   })}
                 </Text>
               </View>
-            );
-          })
+            ))}
+          </View>
+        </Card>
+      )}
+
+      {/* Weekly Digest Card (§108) */}
+      <SectionTitle>{fr ? 'Suivi' : 'Tracking'}</SectionTitle>
+      <Group>
+        {onOpenBody && (
+          <MenuRow
+            icon="scale"
+            label={fr ? 'Poids et mesures' : 'Body measurements'}
+            onPress={onOpenBody}
+          />
         )}
-      </Card>
+        {onOpenWater && (
+          <MenuRow
+            icon="droplets"
+            label={fr ? 'Hydratation' : 'Hydration'}
+            onPress={onOpenWater}
+          />
+        )}
+        <MenuRow
+          icon="calendar-days"
+          label={tProgress(locale, 'progress.digest.title')}
+          onPress={() => setDetail('week')}
+        />
+        <MenuRow
+          icon="bell"
+          label={tProgress(locale, 'progress.reminders.title')}
+          onPress={() => setDetail('reminders')}
+        />
+      </Group>
+      <Sheet
+        title={tProgress(locale, 'progress.digest.title')}
+        visible={detail === 'week'}
+        onClose={() => setDetail(null)}
+      >
+        <Card>
+          <Label muted>
+            {tProgress(locale, 'progress.digest.range', {
+              start: localDate(weeklyDigest.startDate),
+              end: localDate(weeklyDigest.endDate),
+            })}
+          </Label>
+          <Text style={[styles.valueLine, { color: theme.text }]}>
+            {tProgress(locale, 'progress.digest.daysLogged', {
+              count: weeklyDigest.daysLogged,
+            })}{' '}
+            ·{' '}
+            {tProgress(locale, 'progress.digest.daysCompleted', {
+              count: weeklyDigest.daysCompleted,
+            })}
+          </Text>
+          {weeklyDigest.averageCalories !== undefined ? (
+            <Text style={[styles.valueLine, { color: theme.text }]}>
+              {tProgress(locale, 'progress.digest.avgCalories', {
+                kcal: formatNum(weeklyDigest.averageCalories, 0),
+              })}{' '}
+              (
+              {tProgress(locale, 'progress.digest.avgMacros', {
+                protein: formatNum(weeklyDigest.averageProteinG ?? 0, 1),
+                carbs: formatNum(weeklyDigest.averageCarbsG ?? 0, 1),
+                fat: formatNum(weeklyDigest.averageFatG ?? 0, 1),
+              })}
+              )
+            </Text>
+          ) : null}
+          <Text style={[styles.valueLine, { color: theme.text }]}>
+            {tProgress(locale, 'progress.digest.workouts', {
+              count: weeklyDigest.workoutsCompleted,
+              volume: formatNum(weeklyDigest.totalVolumeKg, 0),
+            })}
+          </Text>
+          <Text style={[styles.subLine, { color: theme.muted }]}>
+            {tProgress(locale, 'progress.digest.waterTotal', {
+              ml: formatNum(weeklyDigest.totalWaterMl, 0),
+            })}
+            {weeklyDigest.averageWaterMl !== undefined
+              ? ` · ${tProgress(locale, 'progress.digest.waterAvg', {
+                  ml: formatNum(weeklyDigest.averageWaterMl, 0),
+                })}`
+              : ''}
+          </Text>
+          {weeklyDigest.weightStartKg !== undefined &&
+          weeklyDigest.weightEndKg !== undefined &&
+          weeklyDigest.weightChangeKg !== undefined ? (
+            <Text style={[styles.subLine, { color: theme.muted }]}>
+              {tProgress(locale, 'progress.digest.weightChange', {
+                start: `${formatNum(weightForDisplay(weeklyDigest.weightStartKg, weightUnit))} ${weightUnit}`,
+                end: `${formatNum(weightForDisplay(weeklyDigest.weightEndKg, weightUnit))} ${weightUnit}`,
+                delta: formatSigned(
+                  weightForDisplay(weeklyDigest.weightChangeKg, weightUnit),
+                  weightUnit,
+                ),
+              })}
+            </Text>
+          ) : null}
+          {weeklyDigest.highlights.map((highlight) => (
+            <Text
+              key={highlight.kind}
+              style={[styles.subLine, { color: theme.text }]}
+            >
+              •{' '}
+              {tProgress(
+                locale,
+                `progress.digest.highlight.${highlight.kind}` as ProgressKey,
+                { value: formatNum(highlight.value, 1) },
+              )}
+            </Text>
+          ))}
+        </Card>
+
+        {/* Neutral Food Group Insights (§109) */}
+        {foodGroupInsights.length > 0 && (
+          <Card>
+            <Label large>
+              {tProgress(locale, 'progress.foodGroups.title')}
+            </Label>
+            <Label muted>
+              {tProgress(locale, 'progress.foodGroups.subtitle')}
+            </Label>
+            {foodGroupInsights.map((insight) => {
+              const catKey =
+                `progress.foodGroups.category.${insight.category}` as ProgressKey;
+              const categoryLabel =
+                catKey in
+                ({
+                  'progress.foodGroups.category.PROTEIN_RICH': true,
+                  'progress.foodGroups.category.FIBER_RICH': true,
+                  'progress.foodGroups.category.CUSTOM_FOOD': true,
+                  'progress.foodGroups.category.WHOLE_STANDARD': true,
+                  'progress.foodGroups.category.QUICK_ENTRY': true,
+                  'progress.foodGroups.category.PACKAGED_MIXED': true,
+                } as Record<string, boolean>)
+                  ? tProgress(locale, catKey)
+                  : insight.category;
+              return (
+                <View
+                  key={insight.category}
+                  style={[styles.insightRow, { borderColor: theme.border }]}
+                >
+                  <Text style={[styles.badgeTitle, { color: theme.text }]}>
+                    {categoryLabel}
+                  </Text>
+                  <Text style={[styles.subLine, { color: theme.muted }]}>
+                    {tProgress(locale, 'progress.foodGroups.summary', {
+                      count: insight.entryCount,
+                      kcal: formatNum(insight.totalCalories, 0),
+                      share: formatNum(insight.calorieSharePercent, 1),
+                      protein: formatNum(insight.totalProteinG, 1),
+                    })}
+                  </Text>
+                </View>
+              );
+            })}
+          </Card>
+        )}
+      </Sheet>
 
       {/* Logging Reminders Settings Panel (§112) */}
-      <Card>
-        <Label large>{tProgress(locale, 'progress.reminders.title')}</Label>
+      <Sheet
+        title={tProgress(locale, 'progress.reminders.title')}
+        visible={detail === 'reminders'}
+        onClose={() => setDetail(null)}
+      >
         <Text style={[styles.subLine, { color: theme.muted }]}>
           {tProgress(
             locale,
@@ -450,42 +574,46 @@ export function ProgressOverview({
             secondary={enabled}
           />
         </Row>
-        <Field
-          label={tProgress(locale, 'progress.reminders.breakfast')}
-          value={breakfastTime}
-          onChangeText={setBreakfastTime}
-          placeholder="08:00"
-        />
-        <Field
-          label={tProgress(locale, 'progress.reminders.lunch')}
-          value={lunchTime}
-          onChangeText={setLunchTime}
-          placeholder="12:30"
-        />
-        <Field
-          label={tProgress(locale, 'progress.reminders.dinner')}
-          value={dinnerTime}
-          onChangeText={setDinnerTime}
-          placeholder="19:30"
-        />
-        <Field
-          label={tProgress(locale, 'progress.reminders.weighIn')}
-          value={weighInTime}
-          onChangeText={setWeighInTime}
-          placeholder="07:30"
-        />
-        <Field
-          label={tProgress(locale, 'progress.reminders.quietStart')}
-          value={quietStart}
-          onChangeText={setQuietStart}
-          placeholder="22:00"
-        />
-        <Field
-          label={tProgress(locale, 'progress.reminders.quietEnd')}
-          value={quietEnd}
-          onChangeText={setQuietEnd}
-          placeholder="07:00"
-        />
+        {enabled && (
+          <>
+            <Field
+              label={tProgress(locale, 'progress.reminders.breakfast')}
+              value={breakfastTime}
+              onChangeText={setBreakfastTime}
+              placeholder="08:00"
+            />
+            <Field
+              label={tProgress(locale, 'progress.reminders.lunch')}
+              value={lunchTime}
+              onChangeText={setLunchTime}
+              placeholder="12:30"
+            />
+            <Field
+              label={tProgress(locale, 'progress.reminders.dinner')}
+              value={dinnerTime}
+              onChangeText={setDinnerTime}
+              placeholder="19:30"
+            />
+            <Field
+              label={tProgress(locale, 'progress.reminders.weighIn')}
+              value={weighInTime}
+              onChangeText={setWeighInTime}
+              placeholder="07:30"
+            />
+            <Field
+              label={tProgress(locale, 'progress.reminders.quietStart')}
+              value={quietStart}
+              onChangeText={setQuietStart}
+              placeholder="22:00"
+            />
+            <Field
+              label={tProgress(locale, 'progress.reminders.quietEnd')}
+              value={quietEnd}
+              onChangeText={setQuietEnd}
+              placeholder="07:00"
+            />
+          </>
+        )}
         {reminderError ? (
           <Text style={[styles.errorText, { color: theme.danger }]}>
             {reminderError}
@@ -495,7 +623,7 @@ export function ProgressOverview({
           title={tProgress(locale, 'progress.reminders.save')}
           onPress={handleSaveReminders}
         />
-      </Card>
+      </Sheet>
     </View>
   );
 }

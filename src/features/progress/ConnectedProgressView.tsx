@@ -53,6 +53,7 @@ export type ProgressSubTab =
   | 'MEDICATION';
 
 export interface BoundProgressViewProps {
+  onSelectTab?: (tab: ProgressSubTab) => void;
   referenceDate?: string;
   initialTab?: ProgressSubTab;
   healthProgress: HealthProgressServices;
@@ -86,6 +87,7 @@ export function ConnectedProgressView(props: ConnectedProgressViewProps) {
 export function BoundProgressView({
   referenceDate,
   initialTab = 'OVERVIEW',
+  onSelectTab,
   healthProgress,
   planningPhotos,
   aiSmartHealth,
@@ -438,40 +440,44 @@ export function BoundProgressView({
 
   return (
     <View style={{ gap: 12 }}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 8, alignItems: 'center' }}
-      >
-        {(
-          [
-            { key: 'OVERVIEW', label: t('progressSubOverview') },
-            { key: 'BODY', label: t('progressSubBody') },
-            { key: 'WATER', label: t('progressSubWater') },
-            { key: 'ACTIVITY', label: t('progressSubActivity') },
-            { key: 'FASTING', label: t('progressSubFasting') },
-            ...(planningPhotos
-              ? ([{ key: 'PHOTOS', label: t('progressSubPhotos') }] as const)
-              : []),
-            ...(aiSmartHealth
-              ? ([
-                  { key: 'MEDICATION', label: t('progressSubMedication') },
-                ] as const)
-              : []),
-          ] as const
-        ).map((tab) => (
-          <Button
-            key={tab.key}
-            title={tab.label}
-            selected={subTab === tab.key}
-            secondary={subTab !== tab.key}
-            onPress={() => setSubTab(tab.key)}
-          />
-        ))}
-      </ScrollView>
+      {!onSelectTab && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8, alignItems: 'center' }}
+        >
+          {(
+            [
+              { key: 'OVERVIEW', label: t('progressSubOverview') },
+              { key: 'BODY', label: t('progressSubBody') },
+              { key: 'WATER', label: t('progressSubWater') },
+              { key: 'ACTIVITY', label: t('progressSubActivity') },
+              { key: 'FASTING', label: t('progressSubFasting') },
+              ...(planningPhotos
+                ? ([{ key: 'PHOTOS', label: t('progressSubPhotos') }] as const)
+                : []),
+              ...(aiSmartHealth
+                ? ([
+                    { key: 'MEDICATION', label: t('progressSubMedication') },
+                  ] as const)
+                : []),
+            ] as const
+          ).map((tab) => (
+            <Button
+              key={tab.key}
+              title={tab.label}
+              selected={subTab === tab.key}
+              secondary={subTab !== tab.key}
+              onPress={() => setSubTab(tab.key)}
+            />
+          ))}
+        </ScrollView>
+      )}
 
       {subTab === 'OVERVIEW' && (
         <ProgressOverview
+          onOpenBody={() => (onSelectTab ?? setSubTab)('BODY')}
+          onOpenWater={() => (onSelectTab ?? setSubTab)('WATER')}
           locale={locale}
           weightUnit={weightUnit}
           period={period}

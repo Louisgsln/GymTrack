@@ -34,6 +34,8 @@ export interface AccountDeletionFormInput {
 export interface PrivacyCenterViewProps {
   locale: 'fr' | 'en';
   activeConsents: readonly ConsentRecord[];
+  localOnly?: boolean;
+  hideDeletion?: boolean;
   policyVersion?: string;
   isSubmitting?: boolean;
   deletionResult?: AccountDeletionResult | null;
@@ -65,6 +67,8 @@ const RETENTION_RULE_KEY: Record<DataRetentionRule['id'], PrivacyMessageKey> = {
 export function PrivacyCenterView({
   locale,
   activeConsents,
+  localOnly = false,
+  hideDeletion = false,
   policyVersion = DATA_RETENTION_POLICY.version,
   isSubmitting = false,
   deletionResult: externalDeletionResult = null,
@@ -272,128 +276,157 @@ export function PrivacyCenterView({
         ))}
       </Card>
 
-      <Card>
-        <Label large>{t('privacy.deletion.title')}</Label>
-        <Label muted>{t('privacy.deletion.warning')}</Label>
+      {!hideDeletion && (
+        <Card>
+          <Label large>
+            {localOnly
+              ? locale === 'fr'
+                ? 'Données sur cet appareil'
+                : 'Data on this device'
+              : t('privacy.deletion.title')}
+          </Label>
+          <Label muted>{t('privacy.deletion.warning')}</Label>
 
-        {effectiveDeletionResult ? (
-          <View
-            style={[
-              styles.banner,
-              { borderColor: theme.accent, backgroundColor: theme.raised },
-            ]}
-          >
-            <Text
-              style={{
-                color: theme.text,
-                fontSize: typography.body,
-                fontWeight: '600',
-              }}
-            >
-              {t('privacy.deletion.successLocal', {
-                count: effectiveDeletionResult.totalLocalRowsDeleted,
-              })}
-            </Text>
-            <Text style={{ color: theme.muted, fontSize: typography.caption }}>
-              {effectiveDeletionResult.cloudPurgeStatus === 'DELETED'
-                ? t('privacy.deletion.cloudDeleted')
-                : t('privacy.deletion.cloudPending')}
-            </Text>
-          </View>
-        ) : null}
-
-        {!deletionStepOpen ? (
-          <Button
-            secondary
-            disabled={busy}
-            title={t('privacy.deletion.startButton')}
-            onPress={() => {
-              setDeletionError(null);
-              setDeletionStepOpen(true);
-            }}
-          />
-        ) : (
-          <View
-            style={[
-              styles.deletionBox,
-              { borderColor: theme.danger, backgroundColor: theme.background },
-            ]}
-          >
-            <Text
-              style={{
-                color: theme.danger,
-                fontSize: typography.body,
-                fontWeight: '700',
-              }}
-            >
-              {t('privacy.deletion.stepTitle')}
-            </Text>
-
-            <Pressable
-              accessibilityRole="checkbox"
-              accessibilityLabel={t('privacy.deletion.checkboxLabel')}
-              accessibilityState={{
-                checked: deletionConfirmed,
-                disabled: busy,
-              }}
-              disabled={busy}
-              onPress={() => setDeletionConfirmed((prev) => !prev)}
+          {effectiveDeletionResult ? (
+            <View
               style={[
-                styles.checkboxRow,
+                styles.banner,
+                { borderColor: theme.accent, backgroundColor: theme.raised },
+              ]}
+            >
+              <Text
+                style={{
+                  color: theme.text,
+                  fontSize: typography.body,
+                  fontWeight: '600',
+                }}
+              >
+                {t('privacy.deletion.successLocal', {
+                  count: effectiveDeletionResult.totalLocalRowsDeleted,
+                })}
+              </Text>
+              {!localOnly && (
+                <Text
+                  style={{ color: theme.muted, fontSize: typography.caption }}
+                >
+                  {effectiveDeletionResult.cloudPurgeStatus === 'DELETED'
+                    ? t('privacy.deletion.cloudDeleted')
+                    : t('privacy.deletion.cloudPending')}
+                </Text>
+              )}
+            </View>
+          ) : null}
+
+          {!deletionStepOpen ? (
+            <Button
+              secondary
+              disabled={busy}
+              title={
+                localOnly
+                  ? locale === 'fr'
+                    ? 'Effacer mes données locales'
+                    : 'Erase local data'
+                  : t('privacy.deletion.startButton')
+              }
+              onPress={() => {
+                setDeletionError(null);
+                setDeletionStepOpen(true);
+              }}
+            />
+          ) : (
+            <View
+              style={[
+                styles.deletionBox,
                 {
-                  borderColor: deletionConfirmed ? theme.danger : theme.border,
-                  backgroundColor: theme.surface,
+                  borderColor: theme.danger,
+                  backgroundColor: theme.background,
                 },
               ]}
             >
-              <Text style={{ color: theme.text, fontSize: typography.caption }}>
-                {`${deletionConfirmed ? '[x]' : '[ ]'} ${t('privacy.deletion.checkboxLabel')}`}
-              </Text>
-            </Pressable>
-
-            <Field
-              label={t('privacy.deletion.phraseLabel')}
-              placeholder={t('privacy.deletion.phrasePlaceholder')}
-              value={confirmationPhrase}
-              onChangeText={setConfirmationPhrase}
-              autoCapitalize="characters"
-            />
-
-            {deletionError ? (
               <Text
-                style={{ color: theme.danger, fontSize: typography.caption }}
+                style={{
+                  color: theme.danger,
+                  fontSize: typography.body,
+                  fontWeight: '700',
+                }}
               >
-                {deletionError}
+                {t('privacy.deletion.stepTitle')}
               </Text>
-            ) : null}
 
-            <Row>
-              <Button
-                secondary
-                disabled={busy}
-                title={t('privacy.deletion.cancelButton')}
-                onPress={() => {
-                  setDeletionStepOpen(false);
-                  setDeletionConfirmed(false);
-                  setConfirmationPhrase('');
-                  setDeletionError(null);
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityLabel={t('privacy.deletion.checkboxLabel')}
+                accessibilityState={{
+                  checked: deletionConfirmed,
+                  disabled: busy,
                 }}
-              />
-              <Button
                 disabled={busy}
-                title={
-                  busy
-                    ? t('privacy.deletion.submitting')
-                    : t('privacy.deletion.confirmButton')
-                }
-                onPress={() => {
-                  void handleSubmitDeletion();
-                }}
+                onPress={() => setDeletionConfirmed((prev) => !prev)}
+                style={[
+                  styles.checkboxRow,
+                  {
+                    borderColor: deletionConfirmed
+                      ? theme.danger
+                      : theme.border,
+                    backgroundColor: theme.surface,
+                  },
+                ]}
+              >
+                <Text
+                  style={{ color: theme.text, fontSize: typography.caption }}
+                >
+                  {`${deletionConfirmed ? '[x]' : '[ ]'} ${t('privacy.deletion.checkboxLabel')}`}
+                </Text>
+              </Pressable>
+
+              <Field
+                label={t('privacy.deletion.phraseLabel')}
+                placeholder={t('privacy.deletion.phrasePlaceholder')}
+                value={confirmationPhrase}
+                onChangeText={setConfirmationPhrase}
+                autoCapitalize="characters"
               />
-            </Row>
-          </View>
-        )}
-      </Card>
+
+              {deletionError ? (
+                <Text
+                  style={{ color: theme.danger, fontSize: typography.caption }}
+                >
+                  {deletionError}
+                </Text>
+              ) : null}
+
+              <Row>
+                <Button
+                  secondary
+                  disabled={busy}
+                  title={t('privacy.deletion.cancelButton')}
+                  onPress={() => {
+                    setDeletionStepOpen(false);
+                    setDeletionConfirmed(false);
+                    setConfirmationPhrase('');
+                    setDeletionError(null);
+                  }}
+                />
+                <Button
+                  disabled={busy}
+                  title={
+                    busy
+                      ? t('privacy.deletion.submitting')
+                      : localOnly
+                        ? locale === 'fr'
+                          ? 'Effacer définitivement'
+                          : 'Erase permanently'
+                        : t('privacy.deletion.confirmButton')
+                  }
+                  onPress={() => {
+                    void handleSubmitDeletion();
+                  }}
+                />
+              </Row>
+            </View>
+          )}
+        </Card>
+      )}
     </View>
   );
 }
