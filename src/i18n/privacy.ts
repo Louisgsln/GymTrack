@@ -73,6 +73,10 @@ export const privacyFr = {
   'privacy.export.workoutsCsvButton': 'Exporter les séances (CSV)',
   'privacy.export.working': 'Export en cours…',
   'privacy.export.ready': 'Export prêt ({format}, {chars} caractères).',
+  'privacy.export.shared':
+    'Fichier {filename} prêt et partagé ({format}, {chars} caractères).',
+  'privacy.export.savedLocal':
+    'Fichier {filename} enregistré localement ({format}, partage OS indisponible).',
   'privacy.export.error': 'L’export a échoué. Réessayez.',
 
   // Printable Report (§183)
@@ -84,6 +88,8 @@ export const privacyFr = {
   'privacy.report.generateButton': 'Générer le rapport imprimable',
   'privacy.report.generating': 'Génération…',
   'privacy.report.previewTitle': 'Aperçu du rapport prêt à imprimer',
+  'privacy.report.shareButton': 'Partager le rapport (HTML)',
+  'privacy.report.shared': 'Rapport HTML partagé ({filename}).',
   'privacy.report.errorDate':
     'Dates invalides. Utilisez le format AAAA-MM-JJ avec une date de début antérieure ou égale à la fin.',
   'privacy.report.errorGeneric':
@@ -186,6 +192,10 @@ export const privacyEn: Record<PrivacyMessageKey, string> = {
   'privacy.export.workoutsCsvButton': 'Export Workouts CSV',
   'privacy.export.working': 'Exporting…',
   'privacy.export.ready': 'Export ready ({format}, {chars} characters).',
+  'privacy.export.shared':
+    'File {filename} exported and shared ({format}, {chars} characters).',
+  'privacy.export.savedLocal':
+    'File {filename} saved locally ({format}, OS share sheet unavailable).',
   'privacy.export.error': 'Export failed. Please try again.',
 
   // Printable Report (§183)
@@ -197,6 +207,8 @@ export const privacyEn: Record<PrivacyMessageKey, string> = {
   'privacy.report.generateButton': 'Generate Printable Report',
   'privacy.report.generating': 'Generating…',
   'privacy.report.previewTitle': 'Printable Report Preview Ready',
+  'privacy.report.shareButton': 'Share Report (HTML)',
+  'privacy.report.shared': 'HTML report shared ({filename}).',
   'privacy.report.errorDate':
     'Invalid date range. Use YYYY-MM-DD with start date on or before end date.',
   'privacy.report.errorGeneric':

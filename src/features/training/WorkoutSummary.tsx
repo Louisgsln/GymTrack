@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Modal } from 'react-native';
+import { Modal, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Field, Label, Page, Row } from '../../components/ui';
 import { useServices } from '../../providers/AppProvider';
@@ -18,9 +18,11 @@ import { parseWarmupNumber } from '../calculators/warmups';
 export function WorkoutSummary({
   workoutId,
   onClose,
+  inline = false,
 }: {
   workoutId: string;
   onClose(): void;
+  inline?: boolean;
 }) {
   const t = useTranslation();
   const { workoutSummary } = useServices();
@@ -41,49 +43,53 @@ export function WorkoutSummary({
     gcTime: 0,
     staleTime: Infinity,
   });
-  return (
-    <Modal visible animationType="slide" onRequestClose={close}>
-      <Page>
-        <Label large>{t('summaryTitle')}</Label>
-        <Button
-          title={t('summaryBack')}
-          disabled={pending || mediaPending}
-          onPress={close}
-        />
-        {query.isPending && <Label>{t('loading')}</Label>}
-        {query.isError && (
-          <>
-            <Label>{t('error')}</Label>
-            <Button
-              title={t('retry')}
-              onPress={() => {
-                void query.refetch();
-              }}
-            />
-          </>
-        )}
-        {query.data && (
-          <Editor
-            initial={query.data}
-            pending={pending}
-            setPending={setPending}
-            busyRef={busyRef}
-            mediaBusyRef={mediaBusyRef}
-            mediaPending={mediaPending}
-            onClose={onClose}
-          />
-        )}
-        {query.data && (
-          <WorkoutMedia
-            workoutId={workoutId}
-            disabled={pending}
-            onPendingChange={(value) => {
-              mediaBusyRef.current = value;
-              setMediaPending(value);
+  const content = (
+    <>
+      <Label large>{t('summaryTitle')}</Label>
+      <Button
+        title={t('summaryBack')}
+        disabled={pending || mediaPending}
+        onPress={close}
+      />
+      {query.isPending && <Label>{t('loading')}</Label>}
+      {query.isError && (
+        <>
+          <Label>{t('error')}</Label>
+          <Button
+            title={t('retry')}
+            onPress={() => {
+              void query.refetch();
             }}
           />
-        )}
-      </Page>
+        </>
+      )}
+      {query.data && (
+        <Editor
+          initial={query.data}
+          pending={pending}
+          setPending={setPending}
+          busyRef={busyRef}
+          mediaBusyRef={mediaBusyRef}
+          mediaPending={mediaPending}
+          onClose={onClose}
+        />
+      )}
+      {query.data && (
+        <WorkoutMedia
+          workoutId={workoutId}
+          disabled={pending}
+          onPendingChange={(value) => {
+            mediaBusyRef.current = value;
+            setMediaPending(value);
+          }}
+        />
+      )}
+    </>
+  );
+  if (inline) return <View style={{ gap: 10 }}>{content}</View>;
+  return (
+    <Modal visible animationType="slide" onRequestClose={close}>
+      <Page>{content}</Page>
     </Modal>
   );
 }

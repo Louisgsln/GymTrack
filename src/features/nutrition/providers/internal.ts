@@ -1,11 +1,14 @@
 import {
+  EXTENDED_FOOD_SEEDS,
+  type InternalFoodSeed,
+} from '../../../data/foodCatalogExtended';
+import {
   canonicalFoodItemSchema,
   type CanonicalFoodItem,
-  type FoodServingOption,
-  type Nutrients,
 } from '../../../types/nutrition';
 import { computeFoodQuality } from '../quality';
 import {
+  normalizeBarcode,
   normalizeFoodSearchText,
   type FoodProvider,
   type ProviderLookupOptions,
@@ -14,18 +17,6 @@ import {
 } from './types';
 
 const CATALOG_TIMESTAMP = '2026-01-01T00:00:00.000Z';
-
-interface InternalFoodSeed {
-  id: string;
-  name: string;
-  aliases: string[];
-  category: string;
-  baseUnit?: 'g' | 'ml';
-  nutrients: Nutrients;
-  servings: FoodServingOption[];
-  allergens?: string[];
-  dietaryTags?: string[];
-}
 
 function kcal(value: number) {
   return { value, unit: 'kcal' as const };
@@ -49,14 +40,18 @@ function buildInternalItem(seed: InternalFoodSeed): CanonicalFoodItem {
     baseUnit,
     nutrients: seed.nutrients,
     servings: seed.servings,
+    brand: seed.brand,
     category: seed.category,
+    barcode: seed.barcode,
   });
 
   return canonicalFoodItemSchema.parse({
     id: `internal:${seed.id}`,
     externalId: seed.id,
     provider: 'INTERNAL',
+    ...(seed.barcode ? { barcode: seed.barcode } : {}),
     name: seed.name,
+    ...(seed.brand ? { brand: seed.brand } : {}),
     aliases: seed.aliases,
     category: seed.category,
     language: 'fr',
@@ -525,6 +520,8 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
     id: 'white-rice-cooked',
     name: 'Riz blanc cuit',
     aliases: [
+      'Riz',
+      'Rice',
       'Cooked white rice',
       'Basmati rice cooked',
       'Riz basmati cuit',
@@ -1183,8 +1180,13 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
   },
 ];
 
+const ALL_INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
+  ...INTERNAL_FOOD_SEEDS,
+  ...EXTENDED_FOOD_SEEDS,
+];
+
 export const INTERNAL_FOOD_CATALOG: readonly CanonicalFoodItem[] =
-  INTERNAL_FOOD_SEEDS.map(buildInternalItem);
+  ALL_INTERNAL_FOOD_SEEDS.map(buildInternalItem);
 
 export function getInternalFoodCatalog(): CanonicalFoodItem[] {
   return INTERNAL_FOOD_CATALOG.map((item) => ({
@@ -1201,7 +1203,7 @@ export function getInternalFoodCatalog(): CanonicalFoodItem[] {
 
 export class InternalFoodProvider implements FoodProvider {
   readonly id = 'INTERNAL' as const;
-  readonly supportsBarcode = false;
+  readonly supportsBarcode = true;
 
   async search(
     query: string,
@@ -1225,7 +1227,9 @@ export class InternalFoodProvider implements FoodProvider {
       const haystacks = [
         normalizeFoodSearchText(item.name),
         ...(item.aliases ?? []).map(normalizeFoodSearchText),
+        item.brand ? normalizeFoodSearchText(item.brand) : '',
         item.category ? normalizeFoodSearchText(item.category) : '',
+        item.barcode ?? '',
       ].filter(Boolean);
       return queryTokens.every((token) =>
         haystacks.some((h) => h.includes(token)),
@@ -1240,13 +1244,26 @@ export class InternalFoodProvider implements FoodProvider {
   }
 
   async lookupBarcode(
-    _barcode: string,
+    barcode: string,
     _options?: ProviderLookupOptions,
   ): Promise<ProviderResult<CanonicalFoodItem | null>> {
+    const trimmed = barcode.trim();
+    if (!trimmed) {
+      return { provider: this.id, status: 'OK', data: null };
+    }
+    let normalized = trimmed.replace(/[\s-]+/g, '');
+    try {
+      normalized = normalizeBarcode(trimmed);
+    } catch {
+      // Allow direct raw string match when called with unvalidated digits.
+    }
+    const found =
+      getInternalFoodCatalog().find((item) => item.barcode === normalized) ??
+      null;
     return {
       provider: this.id,
       status: 'OK',
-      data: null,
+      data: found,
     };
   }
 

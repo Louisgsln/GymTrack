@@ -15,9 +15,12 @@ import {
 import { SubscriptionView } from '../subscriptions/SubscriptionView';
 import { PrivacyCenterView } from '../privacy/PrivacyCenterView';
 import {
+  deliverMobileExportFile,
   ExportImportView,
   type ImportFormat,
   type ImportPreviewSummary,
+  type MobileExportDeliveryResult,
+  type MobileExportFileInput,
 } from '../privacy/ExportImportView';
 import { DevCommandPalette } from './DevCommandPalette';
 import type { ParsedDeepLink } from '../../services/personalization';
@@ -35,6 +38,9 @@ export interface BoundEcosystemViewProps {
   hideDeletion?: boolean;
   sectionOnly?: boolean;
   initialTab?: EcosystemSubTab;
+  onShareFile?: (
+    input: MobileExportFileInput,
+  ) => Promise<MobileExportDeliveryResult> | MobileExportDeliveryResult;
 }
 
 function navigateForDeepLink(parsed: ParsedDeepLink): void {
@@ -63,11 +69,15 @@ export function BoundEcosystemView({
   initialTab = 'INTEGRATIONS',
   sectionOnly = false,
   hideDeletion = false,
+  onShareFile,
 }: BoundEcosystemViewProps) {
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
   const queryClient = useQueryClient();
   const todayDate = localDiaryDate(new Date());
+  const [defaultExportStartDate] = useState(() =>
+    localDiaryDate(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)),
+  );
   const [subTab, setSubTab] = useState<EcosystemSubTab>(initialTab);
   const [devPaletteVisible, setDevPaletteVisible] = useState(false);
 
@@ -375,7 +385,9 @@ export function BoundEcosystemView({
       {subTab === 'EXPORT_IMPORT' && (
         <ExportImportView
           locale={locale}
+          defaultStartDate={defaultExportStartDate}
           defaultEndDate={todayDate}
+          onShareFile={onShareFile ?? deliverMobileExportFile}
           onExportJson={async (opts) => {
             const payload = await ecosystemPlatform.dataExport.exportJson(opts);
             return JSON.stringify(payload, null, 2);

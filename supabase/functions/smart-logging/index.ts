@@ -1,18 +1,31 @@
 import {
   assertSafePublicHttpsUrl,
+  authenticateBearerRequest,
   corsPreflightResponse,
+  enforceRateLimit,
   errorResponse,
-  extractBearerToken,
+  InMemoryRateLimiter,
   jsonResponse,
   registerEdgeHandler,
   SsrfGuardError,
   type EnvRecord,
+  type TokenVerifier,
 } from '../_shared/http';
 
 export type SmartLogMode = 'MEAL_SCAN' | 'VOICE';
 
+export const MEAL_SCAN_TEMP_BUCKET = 'meal-scan-temp';
 const DEFAULT_TIMEOUT_MS = 12_000;
 const MAX_BASE64_PAYLOAD_CHARS = 10 * 1024 * 1024; // ~7.5 MB binary
+
+const defaultSmartLoggingRateLimiter = new InMemoryRateLimiter({
+  maxRequests: 30,
+  windowMs: 60_000,
+});
+
+export function resetSmartLoggingRateLimiter(): void {
+  defaultSmartLoggingRateLimiter.reset();
+}
 
 export interface SmartLogItemProposal {
   name: string;
@@ -44,9 +57,18 @@ export type SmartLogProviderClient = (
   req: SmartLogProviderRequest,
 ) => Promise<SmartLogProviderResponse>;
 
+export type EphemeralMediaDeleter = (
+  storageObjectPath: string,
+  ownerId: string,
+) => Promise<boolean>;
+
 export interface SmartLoggingDeps {
   providerClient?: SmartLogProviderClient;
   fetchFn?: typeof fetch;
+  authFetchFn?: typeof fetch;
+  verifyToken?: TokenVerifier;
+  deleteEphemeralMedia?: EphemeralMediaDeleter;
+  rateLimiter?: InMemoryRateLimiter;
   timeoutMs?: number;
 }
 
@@ -128,29 +150,86 @@ function validateModePayload(
   return null;
 }
 
+function isOwnedStorageObjectPath(path: string, ownerId: string): boolean {
+  if (
+    path.length === 0 ||
+    path.startsWith('/') ||
+    path.includes('..') ||
+    path.includes('\\')
+  ) {
+    return false;
+  }
+  return path.startsWith(`${ownerId}/`) && path.length > ownerId.length + 1;
+}
+
+function createDefaultDeleteEphemeralMedia(
+  env: EnvRecord,
+  fetchFn: typeof fetch,
+): EphemeralMediaDeleter {
+  return async (storageObjectPath: string, ownerId: string) => {
+    if (!isOwnedStorageObjectPath(storageObjectPath, ownerId)) {
+      return false;
+    }
+    const supabaseUrl = env.SUPABASE_URL?.trim().replace(/\/+$/, '') ?? '';
+    const serviceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? '';
+    if (supabaseUrl.length === 0 || serviceRoleKey.length === 0) {
+      return false;
+    }
+    try {
+      const res = await fetchFn(
+        `${supabaseUrl}/storage/v1/object/${encodeURIComponent(MEAL_SCAN_TEMP_BUCKET)}`,
+        {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: serviceRoleKey,
+            Authorization: `Bearer ${serviceRoleKey}`,
+          },
+          body: JSON.stringify({ prefixes: [storageObjectPath] }),
+        },
+      );
+      return res.ok;
+    } catch {
+      return false;
+    }
+  };
+}
+
 export async function handleSmartLoggingRequest(
   request: Request,
   env: EnvRecord,
   deps?: SmartLoggingDeps,
 ): Promise<Response> {
+  const cors = { request, env };
   if (request.method === 'OPTIONS') {
-    return corsPreflightResponse();
+    return corsPreflightResponse(request, env);
   }
   if (request.method !== 'POST') {
     return errorResponse(
       405,
       'METHOD_NOT_ALLOWED',
       'Only POST requests are supported.',
+      undefined,
+      cors,
     );
   }
 
-  const token = extractBearerToken(request);
-  if (!token) {
-    return errorResponse(
-      401,
-      'UNAUTHORIZED',
-      'A valid Bearer token is required.',
-    );
+  const auth = await authenticateBearerRequest(request, env, {
+    verifyToken: deps?.verifyToken,
+    authFetchFn: deps?.authFetchFn,
+  });
+  if (!auth.ok) {
+    return auth.response;
+  }
+
+  const rateLimited = enforceRateLimit(
+    deps?.rateLimiter ?? defaultSmartLoggingRateLimiter,
+    request,
+    env,
+    auth.ownerId,
+  );
+  if (rateLimited) {
+    return rateLimited;
   }
 
   let body: unknown;
@@ -161,6 +240,8 @@ export async function handleSmartLoggingRequest(
       400,
       'INVALID_JSON',
       'Request body must be valid JSON.',
+      undefined,
+      cors,
     );
   }
 
@@ -169,6 +250,8 @@ export async function handleSmartLoggingRequest(
       400,
       'INVALID_BODY',
       'Request body must be a JSON object.',
+      undefined,
+      cors,
     );
   }
 
@@ -178,6 +261,8 @@ export async function handleSmartLoggingRequest(
       400,
       'INVALID_MODE',
       'mode must be either "MEAL_SCAN" or "VOICE".',
+      undefined,
+      cors,
     );
   }
 
@@ -186,12 +271,31 @@ export async function handleSmartLoggingRequest(
       400,
       'INVALID_PAYLOAD',
       'payload must be a JSON object.',
+      undefined,
+      cors,
     );
   }
 
   const payloadError = validateModePayload(mode, body.payload);
   if (payloadError) {
-    return errorResponse(400, 'INVALID_PAYLOAD', payloadError);
+    return errorResponse(400, 'INVALID_PAYLOAD', payloadError, undefined, cors);
+  }
+
+  const storageObjectPath =
+    mode === 'MEAL_SCAN' && typeof body.payload.storageObjectPath === 'string'
+      ? body.payload.storageObjectPath.trim()
+      : '';
+  if (
+    storageObjectPath.length > 0 &&
+    !isOwnedStorageObjectPath(storageObjectPath, auth.ownerId)
+  ) {
+    return errorResponse(
+      403,
+      'FORBIDDEN',
+      'storageObjectPath must be scoped to the authenticated user prefix.',
+      undefined,
+      cors,
+    );
   }
 
   const providerUrl = env.SMART_LOG_PROVIDER_URL?.trim() ?? '';
@@ -201,6 +305,8 @@ export async function handleSmartLoggingRequest(
       503,
       'CONFIG_REQUIRED',
       'Smart logging provider credentials are not configured on the server.',
+      undefined,
+      cors,
     );
   }
 
@@ -216,6 +322,22 @@ export async function handleSmartLoggingRequest(
     locale,
   };
 
+  const fetchFn = deps?.fetchFn ?? fetch;
+  const deleteEphemeralMedia =
+    deps?.deleteEphemeralMedia ??
+    createDefaultDeleteEphemeralMedia(env, fetchFn);
+
+  const purgeStorageIfNeeded = async (): Promise<boolean> => {
+    if (storageObjectPath.length === 0) {
+      return true;
+    }
+    try {
+      return await deleteEphemeralMedia(storageObjectPath, auth.ownerId);
+    } catch {
+      return false;
+    }
+  };
+
   try {
     let providerResponse: SmartLogProviderResponse;
 
@@ -223,7 +345,6 @@ export async function handleSmartLoggingRequest(
       providerResponse = await deps.providerClient(providerRequest);
     } else {
       const safeProviderUrl = assertSafePublicHttpsUrl(providerUrl);
-      const fetchFn = deps?.fetchFn ?? fetch;
       const timeoutMs = deps?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
       const upstream = await fetchFn(safeProviderUrl.toString(), {
         method: 'POST',
@@ -237,10 +358,13 @@ export async function handleSmartLoggingRequest(
       });
 
       if (!upstream.ok) {
+        await purgeStorageIfNeeded();
         return errorResponse(
           502,
           'UPSTREAM_ERROR',
           `Smart logging provider returned HTTP ${upstream.status}.`,
+          undefined,
+          cors,
         );
       }
 
@@ -248,43 +372,54 @@ export async function handleSmartLoggingRequest(
     }
 
     const items = normalizeProposalItems(providerResponse.items);
+    const ephemeralMediaDeleted = await purgeStorageIfNeeded();
 
     // Non-negotiable product & privacy invariants (§76–§81, §179):
     // Smart logging NEVER auto-logs, ALWAYS marks results as estimates requiring confirmation,
-    // and ALWAYS confirms ephemeral media deletion.
-    return jsonResponse(200, {
-      mode,
-      provider:
-        typeof providerResponse.provider === 'string' &&
-        providerResponse.provider.trim().length > 0
-          ? providerResponse.provider.trim()
-          : 'configured_smart_log_provider',
-      transcript:
-        mode === 'VOICE'
-          ? typeof providerResponse.transcript === 'string'
-            ? providerResponse.transcript
-            : typeof body.payload.transcript === 'string'
-              ? body.payload.transcript
-              : null
-          : null,
-      items,
-      requiresConfirmation: true,
-      isEstimate: true,
-      ephemeralMediaDeleted: true,
-      autoLogged: false,
-    });
+    // and honestly reports whether ephemeral Storage media was deleted.
+    return jsonResponse(
+      200,
+      {
+        mode,
+        provider:
+          typeof providerResponse.provider === 'string' &&
+          providerResponse.provider.trim().length > 0
+            ? providerResponse.provider.trim()
+            : 'configured_smart_log_provider',
+        transcript:
+          mode === 'VOICE'
+            ? typeof providerResponse.transcript === 'string'
+              ? providerResponse.transcript
+              : typeof body.payload.transcript === 'string'
+                ? body.payload.transcript
+                : null
+            : null,
+        items,
+        requiresConfirmation: true,
+        isEstimate: true,
+        ephemeralMediaDeleted,
+        autoLogged: false,
+      },
+      undefined,
+      cors,
+    );
   } catch (err) {
+    await purgeStorageIfNeeded();
     if (err instanceof SsrfGuardError) {
       return errorResponse(
         503,
         'CONFIG_INVALID',
         'Configured SMART_LOG_PROVIDER_URL failed SSRF validation.',
+        undefined,
+        cors,
       );
     }
     return errorResponse(
       502,
       'UPSTREAM_UNAVAILABLE',
       'Smart logging provider request failed.',
+      undefined,
+      cors,
     );
   }
 }

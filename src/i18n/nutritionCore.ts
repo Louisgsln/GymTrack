@@ -191,6 +191,21 @@ export const nutritionCoreFr = {
   'nutrition.diary.privateNoteSaved': 'Note enregistrée.',
   'nutrition.diary.dayHasEntries': 'Entrées enregistrées',
   'nutrition.diary.invalidDate': 'Format de date invalide (AAAA-MM-JJ).',
+  'nutrition.import.unmatchedWarning':
+    'Recette importée ({kcal} kcal/portion). {count} ingrédient(s) non reconnu(s) exclu(s) du total : {names}.',
+  'nutrition.import.matchedSuccess':
+    'Recette importée avec succès ({kcal} kcal/portion).',
+  'nutrition.smartLog.photoSourceCamera': 'Caméra',
+  'nutrition.smartLog.photoSourceGallery': 'Galerie',
+  'nutrition.smartLog.cameraPermissionDenied':
+    'Permission caméra refusée. Autorisez la caméra ou choisissez une photo depuis la galerie.',
+  'nutrition.smartLog.galleryPermissionDenied':
+    'Permission galerie refusée. Autorisez l’accès aux photos dans les réglages.',
+  'nutrition.smartLog.photoPickerUnavailable':
+    'Sélecteur photo indisponible sur cet appareil. Utilisez la recherche ou le code-barres.',
+  'nutrition.smartLog.voiceDictationHint':
+    'Micro cloud non configuré : utilisez la dictée clavier dans le champ texte ci-dessous (analyse 100 % hors ligne).',
+  'nutrition.smartLog.fallbackSearchCta': 'Rechercher un aliment',
 } as const;
 
 export type NutritionCoreKey = keyof typeof nutritionCoreFr;
@@ -385,6 +400,21 @@ export const nutritionCoreEn: Record<NutritionCoreKey, string> = {
   'nutrition.diary.privateNoteSaved': 'Note saved.',
   'nutrition.diary.dayHasEntries': 'Logged entries',
   'nutrition.diary.invalidDate': 'Invalid date format (YYYY-MM-DD).',
+  'nutrition.import.unmatchedWarning':
+    'Recipe imported ({kcal} kcal/serving). {count} unmatched ingredient(s) omitted from totals: {names}.',
+  'nutrition.import.matchedSuccess':
+    'Recipe imported successfully ({kcal} kcal/serving).',
+  'nutrition.smartLog.photoSourceCamera': 'Camera',
+  'nutrition.smartLog.photoSourceGallery': 'Gallery',
+  'nutrition.smartLog.cameraPermissionDenied':
+    'Camera permission denied. Enable camera access or choose a photo from your library.',
+  'nutrition.smartLog.galleryPermissionDenied':
+    'Photo library permission denied. Allow photo access in device settings.',
+  'nutrition.smartLog.photoPickerUnavailable':
+    'Photo picker unavailable on this device. Use food search or barcode lookup.',
+  'nutrition.smartLog.voiceDictationHint':
+    'Cloud microphone STT not configured: use keyboard dictation in the text box below (100% offline parsing).',
+  'nutrition.smartLog.fallbackSearchCta': 'Search food catalog',
 };
 
 export function tNutrition(

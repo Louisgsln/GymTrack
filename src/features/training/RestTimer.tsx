@@ -3,7 +3,13 @@ import { CircleAction, Sheet } from '../../components/mobile';
 import { usePreferences } from '../../store/preferences';
 import { useTheme } from '../../theme/useTheme';
 import { IconButton } from '../../components/Icon';
-import { type ReactNode, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Field, Label, Page, Row } from '../../components/ui';
 import { useServices } from '../../providers/AppProvider';
@@ -40,6 +46,13 @@ export function RestTimer({
     settingsTitle = fr ? 'Réglages du repos' : 'Rest settings';
   const [settingsOpen, setSettingsOpen] = useState(false);
   const busy = useRef(false);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   const [submitted, setSubmitted] = useState(false);
   const locked = pending || submitted;
   const execute = (action: () => Promise<unknown>) => {
@@ -50,9 +63,9 @@ export function RestTimer({
       busy.current = true;
       try {
         await action();
-        setSubmitted(false);
       } finally {
         busy.current = false;
+        if (mounted.current) setSubmitted(false);
       }
     });
   };

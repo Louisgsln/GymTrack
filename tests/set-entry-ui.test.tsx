@@ -6,6 +6,7 @@ import {
   onlineManager,
   type QueryClient,
 } from '@tanstack/react-query';
+import { Alert } from 'react-native';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import Train from '../app/(tabs)/train';
 import PreferencesScreen from '../app/preferences';
@@ -281,4 +282,46 @@ it('shows previous RIR or RPE according to preference and no invented bodyweight
   await act(async () => usePreferences.setState({ effort: 'OFF' }));
   await settle();
   expect(text()).not.toContain('RIR');
+});
+
+it('validates 0-rep completion inline without locking Finish workout and clears set errors on edit/delete (P0 #1)', async () => {
+  const { set } = await startWithSet(services);
+  await mount();
+  const completeSpy = vi.spyOn(services.training, 'completeSet');
+  await tap(fr.complete);
+  expect(completeSpy).not.toHaveBeenCalled();
+  expect(text()).toContain(fr.setNeedMinReps);
+  expect(button(fr.finish).props.disabled).toBe(false);
+
+  // Edit reps clears inline hint and allows completion
+  await type(fr.reps, '10');
+  expect(text()).not.toContain(fr.setNeedMinReps);
+
+  // Even if completeSet throws a transient error, Finish workout stays enabled and editing/deleting purges the error
+  completeSpy.mockRejectedValueOnce(new Error('TRANSIENT_FAILURE'));
+  await tap(fr.complete);
+  expect(text()).toContain(fr.error);
+  expect(button(fr.finish).props.disabled).toBe(false);
+
+  // Editing the set clears the stale complete-${set.id} error
+  await type(fr.reps, '12');
+  expect(text()).not.toContain(fr.error);
+  await tap(fr.complete);
+  expect(
+    (await services.training.state()).sets.find((s) => s.id === set.id)
+      ?.completedAt,
+  ).not.toBeNull();
+});
+
+it('removes an exercise directly from an active workout after confirmation (P0 #4)', async () => {
+  const { exercise } = await startWithSet(services);
+  await mount();
+  const alertSpy = vi.mocked(Alert.alert);
+  alertSpy.mockImplementationOnce((_title, _body, buttons) => {
+    const destructive = buttons?.find((b) => b.style === 'destructive');
+    destructive?.onPress?.();
+  });
+  await tap(`${fr.removeExercise} · ${exercise.name}`);
+  expect((await services.training.state()).workoutExercises).toHaveLength(0);
+  expect((await services.training.state()).sets).toHaveLength(0);
 });

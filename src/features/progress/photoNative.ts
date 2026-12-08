@@ -16,6 +16,13 @@ import {
   type ProgressPhotoPicker,
   type ProgressPhotoSource,
 } from '../../services/progressPhotos';
+import {
+  sanitizeAndValidateImageBytes,
+  stripImageMetadata,
+  stripJpegMetadata,
+  stripPngMetadata,
+  stripWebpMetadata,
+} from '../media/native';
 import { DomainError } from '../../utils/errors';
 
 export {
@@ -24,6 +31,11 @@ export {
   PROGRESS_PHOTO_MAX_BYTES,
   detectProgressPhoto,
   progressPhotoSourceSchema,
+  sanitizeAndValidateImageBytes,
+  stripImageMetadata,
+  stripJpegMetadata,
+  stripPngMetadata,
+  stripWebpMetadata,
   validateProgressPhotoMimeAndSize,
   type ProgressPhotoCopyResult,
   type ProgressPhotoExtension,
@@ -115,17 +127,32 @@ export const expoProgressPhotoFileStore: ProgressPhotoFileStore = {
       throw new DomainError('MEDIA_UNSUPPORTED');
     }
 
+    const sourceFile = new File(sourceUri);
+    const sourceHandle = sourceFile.open(FileMode.ReadOnly);
+    let rawBytes: Uint8Array;
+    try {
+      rawBytes = await sourceHandle.readBytes(sourceInfo.size);
+    } finally {
+      sourceHandle.close();
+    }
+
+    const sanitized = sanitizeAndValidateImageBytes(
+      rawBytes,
+      detected.mimeType,
+      PROGRESS_PHOTO_MAX_BYTES,
+    );
+
     const destination = ownedProgressPhotoFile(ownerId, photoId, extension);
     new Directory(Paths.document, PROGRESS_PHOTO_DIRECTORY, ownerId).create({
       intermediates: true,
       idempotent: true,
     });
 
-    await new File(sourceUri).copy(destination);
+    await destination.write(sanitized);
 
     const copiedInfo = await this.inspect(destination.uri);
     if (
-      copiedInfo.size !== sourceInfo.size ||
+      copiedInfo.size !== sanitized.byteLength ||
       detectProgressPhoto(copiedInfo.header, copiedInfo.size).mimeType !==
         detected.mimeType
     ) {

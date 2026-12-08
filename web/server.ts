@@ -1,6 +1,11 @@
 import { getBrowserScript } from './browser-assets';
 import { webFontData } from '../src/theme/webTypography';
-import { randomUUID } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto';
 import {
   createServer,
   type IncomingMessage,
@@ -21,10 +26,20 @@ import { shiftDiaryDate } from '../src/features/nutrition/diaryOperations';
 import { createMemorySessionStore } from '../src/providers/supabaseAuth';
 import { EntityRepository } from '../src/repositories/entities';
 import {
+  assignAdminRole,
+  contentCatalogActionSchema,
+  disableFood,
   getActiveAdminRole,
   listAdminAuditLogs,
   listAdminFoodOverrides,
   listAdminRoles,
+  mergeDuplicateFoods,
+  moderateAbuseReport,
+  recordContentCatalogAction,
+  recordUserSuspension,
+  resolveFoodReport,
+  revokeAdminRole,
+  verifyFood,
 } from '../src/services/adminService';
 import { createAuthSyncServices } from '../src/services/authSync';
 import { serializeUserDataExportJson } from '../src/services/dataExport';
@@ -39,14 +54,27 @@ import { TrainingService } from '../src/services/training';
 import {
   ADMIN_ACTION_TYPES,
   WEB_COMPANION_ROUTES,
+  adminRoleSchema,
   roleHasAdminCapability,
   type AdminActionType,
+  type AdminFoodOverride,
+  type AdminRole,
   type WebCompanionRoute,
 } from '../src/types/adminAudit';
-import { foodReportSchema, type FoodReport } from '../src/types/nutrition';
+import {
+  foodProviderIdSchema,
+  foodReportSchema,
+  userFoodSchema,
+  type FoodProviderId,
+  type FoodReport,
+} from '../src/types/nutrition';
 import { reportSchema, type Report } from '../src/types/social';
 import { DomainError } from '../src/utils/errors';
-import { ADMIN_WEB_TABS, type AdminWebTab } from './admin/AdminWebApp';
+import {
+  ADMIN_WEB_TABS,
+  type AdminFoodItemRow,
+  type AdminWebTab,
+} from './admin/AdminWebApp';
 import { renderAdminWebDocument, type AdminWebTheme } from './admin/render';
 import {
   loadWebCompanionSnapshot,
@@ -65,6 +93,7 @@ export interface GymTrackWebServerOptions {
   dbPath?: string;
   ownerId?: string;
   actorId?: string;
+  authToken?: string;
   port?: number;
   host?: string;
   locale?: WebCompanionLocale;
@@ -88,18 +117,259 @@ export interface NodeSqliteHandle {
   close: () => void;
 }
 
+export const SESSION_COOKIE_NAME = 'gymtrack_web_session';
+export const CSRF_HEADER_NAME = 'x-gymtrack-csrf';
+const MAX_JSON_BODY_BYTES = 64 * 1024;
+
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy':
+    'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
   'Content-Security-Policy':
-    "default-src 'self'; style-src 'unsafe-inline'; font-src 'self' data:; frame-src 'self'",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
   'Cache-Control': 'no-store',
 };
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+export function isLoopbackHost(host: string): boolean {
+  return LOOPBACK_HOSTS.has(host.trim().toLowerCase());
+}
 
 const DEFAULT_DEMO_OWNER_ID = '00000000-0000-4000-8000-000000000001';
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const uuidSchema = z.uuid();
+
+const verifyOrDisableFoodBodySchema = z.object({
+  foodId: z.string().trim().min(1).max(160),
+  provider: foodProviderIdSchema,
+  reason: z.string().trim().min(1).max(1000),
+});
+
+const mergeFoodsBodySchema = z.object({
+  duplicateFoodId: z.string().trim().min(1).max(160),
+  canonicalFoodId: z.string().trim().min(1).max(160),
+  provider: foodProviderIdSchema,
+  reason: z.string().trim().min(1).max(1000),
+});
+
+const resolveFoodReportBodySchema = z.object({
+  reportId: z.uuid(),
+  resolutionStatus: z.enum(['RESOLVED', 'SUBMITTED']),
+  reason: z.string().trim().min(1).max(1000),
+});
+
+const contentActionBodySchema = z.object({
+  action: contentCatalogActionSchema,
+  targetId: z.string().trim().min(1).max(160),
+  reason: z.string().trim().min(1).max(1000),
+  details: z.record(z.string(), z.unknown()).default({}),
+});
+
+const moderateReportBodySchema = z.object({
+  reportId: z.uuid(),
+  decision: z.enum(['REVIEWED', 'ACTIONED', 'DISMISSED']),
+  reason: z.string().trim().min(1).max(1000),
+});
+
+const suspendUserBodySchema = z.object({
+  targetUserId: z.uuid(),
+  reason: z.string().trim().min(1).max(1000),
+  durationDays: z.number().int().min(1).max(3650).optional(),
+});
+
+const assignRoleBodySchema = z.object({
+  targetUserId: z.uuid(),
+  role: adminRoleSchema,
+  reason: z.string().trim().min(1).max(1000),
+});
+
+const revokeRoleBodySchema = z.object({
+  targetUserId: z.uuid(),
+  reason: z.string().trim().min(1).max(1000),
+});
+
+const authSessionBodySchema = z.object({
+  token: z.string().min(1),
+});
+
+const ADMIN_POST_ROUTES = new Set([
+  '/api/admin/verify-food',
+  '/api/admin/disable-food',
+  '/api/admin/merge-foods',
+  '/api/admin/resolve-food-report',
+  '/api/admin/content-action',
+  '/api/admin/moderate-report',
+  '/api/admin/suspend-user',
+  '/api/admin/assign-role',
+  '/api/admin/revoke-role',
+]);
+
+function constantTimeEquals(a: string, b: string): boolean {
+  const hashA = createHash('sha256').update(a, 'utf8').digest();
+  const hashB = createHash('sha256').update(b, 'utf8').digest();
+  return timingSafeEqual(hashA, hashB);
+}
+
+function deriveSessionCookieValue(authToken: string): string {
+  return createHmac('sha256', authToken)
+    .update('gymtrack-web-session:v1')
+    .digest('hex');
+}
+
+function parseCookies(headerValue: string | undefined): Record<string, string> {
+  if (!headerValue) return {};
+  const cookies: Record<string, string> = {};
+  for (const part of headerValue.split(';')) {
+    const eqIndex = part.indexOf('=');
+    if (eqIndex <= 0) continue;
+    const key = part.slice(0, eqIndex).trim();
+    const val = part.slice(eqIndex + 1).trim();
+    if (key) {
+      cookies[key] = val;
+    }
+  }
+  return cookies;
+}
+
+function buildSessionCookieHeader(
+  authToken: string,
+  req: IncomingMessage,
+): string {
+  const value = deriveSessionCookieValue(authToken);
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  const isSecure =
+    (typeof forwardedProto === 'string' &&
+      forwardedProto.split(',')[0]?.trim().toLowerCase() === 'https') ||
+    false;
+  return `${SESSION_COOKIE_NAME}=${value}; Path=/; HttpOnly; SameSite=Strict${isSecure ? '; Secure' : ''}`;
+}
+
+function buildClearSessionCookieHeader(): string {
+  return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`;
+}
+
+function extractBearerToken(req: IncomingMessage): string | undefined {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader !== 'string') return undefined;
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  return match?.[1]?.trim() || undefined;
+}
+
+function verifyRequestAuth(
+  req: IncomingMessage,
+  authToken: string,
+): { authorized: boolean; viaBearer: boolean } {
+  const bearer = extractBearerToken(req);
+  if (bearer && constantTimeEquals(bearer, authToken)) {
+    return { authorized: true, viaBearer: true };
+  }
+
+  const cookies = parseCookies(req.headers.cookie);
+  const sessionCookie = cookies[SESSION_COOKIE_NAME];
+  if (sessionCookie) {
+    const expectedDerived = deriveSessionCookieValue(authToken);
+    if (
+      constantTimeEquals(sessionCookie, expectedDerived) ||
+      constantTimeEquals(sessionCookie, authToken)
+    ) {
+      return { authorized: true, viaBearer: false };
+    }
+  }
+
+  return { authorized: false, viaBearer: false };
+}
+
+function checkCsrfProtection(
+  req: IncomingMessage,
+): { ok: true } | { ok: false; status: number; error: string } {
+  const csrfHeader = req.headers[CSRF_HEADER_NAME];
+  if (csrfHeader !== '1') {
+    return { ok: false, status: 403, error: 'CSRF_TOKEN_REQUIRED' };
+  }
+
+  const secFetchSite = req.headers['sec-fetch-site'];
+  if (
+    typeof secFetchSite === 'string' &&
+    secFetchSite !== 'same-origin' &&
+    secFetchSite !== 'none'
+  ) {
+    return { ok: false, status: 403, error: 'CSRF_ORIGIN_MISMATCH' };
+  }
+
+  const hostHeader = req.headers.host?.trim().toLowerCase();
+  const originHeader =
+    typeof req.headers.origin === 'string'
+      ? req.headers.origin.trim()
+      : undefined;
+  const refererHeader =
+    typeof req.headers.referer === 'string'
+      ? req.headers.referer.trim()
+      : undefined;
+
+  if (originHeader) {
+    try {
+      const originHost = new URL(originHeader).host.toLowerCase();
+      if (!hostHeader || originHost !== hostHeader) {
+        return { ok: false, status: 403, error: 'CSRF_ORIGIN_MISMATCH' };
+      }
+    } catch {
+      return { ok: false, status: 403, error: 'CSRF_ORIGIN_MISMATCH' };
+    }
+  } else if (refererHeader) {
+    try {
+      const refererHost = new URL(refererHeader).host.toLowerCase();
+      if (!hostHeader || refererHost !== hostHeader) {
+        return { ok: false, status: 403, error: 'CSRF_ORIGIN_MISMATCH' };
+      }
+    } catch {
+      return { ok: false, status: 403, error: 'CSRF_ORIGIN_MISMATCH' };
+    }
+  }
+
+  const contentType = req.headers['content-type'] ?? '';
+  if (!contentType.toLowerCase().startsWith('application/json')) {
+    return { ok: false, status: 415, error: 'UNSUPPORTED_MEDIA_TYPE' };
+  }
+
+  return { ok: true };
+}
+
+class HttpBodyError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+  ) {
+    super(code);
+    this.name = 'HttpBodyError';
+  }
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+
+  for await (const chunk of req) {
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
+    totalBytes += buf.byteLength;
+    if (totalBytes > MAX_JSON_BODY_BYTES) {
+      throw new HttpBodyError(413, 'PAYLOAD_TOO_LARGE');
+    }
+    chunks.push(buf);
+  }
+
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  if (!raw) {
+    return {};
+  }
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    throw new HttpBodyError(400, 'INVALID_JSON');
+  }
+}
 
 /**
  * Open a Node built-in `node:sqlite` (`DatabaseSync`) database wrapped in GymTrack's
@@ -199,6 +469,38 @@ function writeHtml(
     'text/html; charset=utf-8',
     html,
     extraHeaders,
+    isHead,
+  );
+}
+
+function writeUnauthorized(
+  res: ServerResponse,
+  pathname: string,
+  isHead: boolean,
+): void {
+  const headers = { 'WWW-Authenticate': 'Bearer realm="GymTrack"' };
+  if (pathname.startsWith('/api/')) {
+    writeJson(res, 401, { error: 'UNAUTHORIZED' }, headers, isHead);
+    return;
+  }
+  writeHtml(
+    res,
+    401,
+    `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GymTrack — Authentication Required</title>
+</head>
+<body>
+  <main role="alert">
+    <h1>Authentication Required</h1>
+    <p>Provide a valid <code>Authorization: Bearer &lt;token&gt;</code> header or authenticated session cookie to access this GymTrack instance.</p>
+  </main>
+</body>
+</html>`,
+    headers,
     isHead,
   );
 }
@@ -363,6 +665,117 @@ async function listActiveAbuseReports(db: Database): Promise<Report[]> {
   return reports;
 }
 
+async function listAdminFoods(
+  db: Database,
+  foodOverrides: readonly AdminFoodOverride[],
+  foodReports: readonly FoodReport[],
+): Promise<AdminFoodItemRow[]> {
+  const byKey = new Map<string, AdminFoodItemRow>();
+
+  const addItem = (item: AdminFoodItemRow) => {
+    const key = `${item.provider}:${item.foodId}`;
+    if (!byKey.has(key)) {
+      byKey.set(key, item);
+    }
+  };
+
+  const cachedRows = await db.all<{
+    provider: string;
+    external_id: string;
+    name: string;
+    brand: string | null;
+  }>(
+    `SELECT provider, external_id, name, brand
+     FROM food_cache
+     ORDER BY last_synced_at DESC
+     LIMIT 200`,
+  );
+  for (const row of cachedRows) {
+    const provider = foodProviderIdSchema.safeParse(row.provider);
+    if (!provider.success) continue;
+    addItem({
+      foodId: row.external_id,
+      name: row.name,
+      provider: provider.data,
+      brand: row.brand ?? undefined,
+    });
+  }
+
+  const userFoodRows = await db.all<{ payload: string }>(
+    `SELECT payload
+     FROM user_foods
+     WHERE deleted_at IS NULL
+     ORDER BY updated_at DESC
+     LIMIT 200`,
+  );
+  for (const row of userFoodRows) {
+    const parsed = userFoodSchema.safeParse(JSON.parse(row.payload));
+    if (!parsed.success || parsed.data.deletedAt) continue;
+    addItem({
+      foodId: parsed.data.externalId ?? parsed.data.id,
+      name: parsed.data.name,
+      provider: parsed.data.provider,
+      brand: parsed.data.brand,
+    });
+  }
+
+  for (const report of foodReports) {
+    addItem({
+      foodId: report.externalId,
+      name: report.foodName,
+      provider: report.provider,
+    });
+  }
+
+  for (const override of foodOverrides) {
+    addItem({
+      foodId: override.foodId,
+      name: override.foodId,
+      provider: override.provider as FoodProviderId,
+    });
+  }
+
+  return Array.from(byKey.values());
+}
+
+async function loadAdminConsoleState(
+  db: Database,
+  actorId: string,
+  actorRole: AdminRole,
+) {
+  const canInspectFoods = roleHasAdminCapability(actorRole, 'FOOD_INSPECT');
+  const [foodOverrides, foodReports, abuseReports, auditLogs, adminRoles] =
+    await Promise.all([
+      canInspectFoods ? listAdminFoodOverrides(db) : Promise.resolve([]),
+      canInspectFoods ? listActiveFoodReports(db) : Promise.resolve([]),
+      roleHasAdminCapability(actorRole, 'MODERATION_REVIEW_REPORTS')
+        ? listActiveAbuseReports(db)
+        : Promise.resolve([]),
+      roleHasAdminCapability(actorRole, 'AUDIT_LOG_READ')
+        ? listAdminAuditLogs(db, {
+            actorId,
+            limit: 100,
+          })
+        : Promise.resolve([]),
+      roleHasAdminCapability(actorRole, 'ROLE_MANAGE')
+        ? listAdminRoles(db, { includeRevoked: true })
+        : Promise.resolve([]),
+    ]);
+
+  const foods = canInspectFoods
+    ? await listAdminFoods(db, foodOverrides, foodReports)
+    : [];
+
+  return {
+    foods,
+    foodOverrides,
+    foodReports,
+    abuseReports,
+    auditLogs,
+    adminRoles,
+  };
+}
+
 /**
  * Create and start a local GymTrack HTTP server backed by real SQLite v18
  * for either the Web Companion (`mode: 'companion'`, §184) or Admin Web Console
@@ -377,6 +790,20 @@ export async function createGymTrackWebServer(
   const requestedPort = options.port ?? (mode === 'admin' ? 4174 : 4173);
   const defaultLocale: WebCompanionLocale =
     options.locale === 'fr' ? 'fr' : 'en';
+
+  const envToken =
+    mode === 'admin'
+      ? (process.env.GYMTRACK_ADMIN_TOKEN ?? process.env.GYMTRACK_WEB_TOKEN)
+      : (process.env.GYMTRACK_WEB_TOKEN ?? process.env.GYMTRACK_ADMIN_TOKEN);
+  const authToken = (options.authToken ?? envToken)?.trim() || undefined;
+
+  if (!isLoopbackHost(host) && !authToken) {
+    const error = new Error(
+      `AUTH_REQUIRED_FOR_NON_LOOPBACK: Refusing to bind to non-loopback host "${host}" without an auth token (--token, GYMTRACK_WEB_TOKEN, or GYMTRACK_ADMIN_TOKEN).`,
+    ) as Error & { code: string };
+    error.code = 'AUTH_REQUIRED_FOR_NON_LOOPBACK';
+    throw error;
+  }
 
   const sqliteHandle = openNodeSqlite(options.dbPath ?? ':memory:');
   let resolvedOwnerId: string;
@@ -406,22 +833,96 @@ export async function createGymTrackWebServer(
   ): Promise<void> => {
     const method = (req.method ?? 'GET').toUpperCase();
     const isHead = method === 'HEAD';
-    if (method !== 'GET' && !isHead) {
-      writeJson(
-        res,
-        405,
-        { error: 'METHOD_NOT_ALLOWED' },
-        { Allow: 'GET, HEAD' },
-        isHead,
-      );
-      return;
-    }
+    const isGetOrHead = method === 'GET' || isHead;
+    const isPost = method === 'POST';
 
     const parsedUrl = new URL(req.url ?? '/', `http://${host}`);
     const pathname = parsedUrl.pathname;
     const searchParams = parsedUrl.searchParams;
 
+    if (!isGetOrHead && !isPost) {
+      writeJson(
+        res,
+        405,
+        { error: 'METHOD_NOT_ALLOWED' },
+        { Allow: 'GET, HEAD, POST' },
+        isHead,
+      );
+      return;
+    }
+
+    // Session login/logout endpoints (when token auth is configured)
+    if (pathname === '/api/auth/session') {
+      if (!isPost) {
+        writeJson(
+          res,
+          405,
+          { error: 'METHOD_NOT_ALLOWED' },
+          { Allow: 'POST' },
+          isHead,
+        );
+        return;
+      }
+      if (!authToken) {
+        writeJson(res, 200, { ok: true, authRequired: false });
+        return;
+      }
+      const bearer = extractBearerToken(req);
+      let candidateToken = bearer;
+      if (!candidateToken) {
+        const body = authSessionBodySchema.parse(await readJsonBody(req));
+        candidateToken = body.token;
+      }
+      if (!constantTimeEquals(candidateToken, authToken)) {
+        writeJson(
+          res,
+          401,
+          { error: 'UNAUTHORIZED' },
+          { 'WWW-Authenticate': 'Bearer realm="GymTrack"' },
+        );
+        return;
+      }
+      writeJson(
+        res,
+        200,
+        { ok: true },
+        { 'Set-Cookie': buildSessionCookieHeader(authToken, req) },
+      );
+      return;
+    }
+
+    if (pathname === '/api/auth/logout') {
+      if (!isPost) {
+        writeJson(
+          res,
+          405,
+          { error: 'METHOD_NOT_ALLOWED' },
+          { Allow: 'POST' },
+          isHead,
+        );
+        return;
+      }
+      writeJson(
+        res,
+        200,
+        { ok: true },
+        { 'Set-Cookie': buildClearSessionCookieHeader() },
+      );
+      return;
+    }
+
+    // Public static assets & healthcheck (GET/HEAD only)
     if (pathname === '/assets/print.js') {
+      if (!isGetOrHead) {
+        writeJson(
+          res,
+          405,
+          { error: 'METHOD_NOT_ALLOWED' },
+          { Allow: 'GET, HEAD' },
+          isHead,
+        );
+        return;
+      }
       writeResponse(
         res,
         200,
@@ -433,11 +934,31 @@ export async function createGymTrackWebServer(
       return;
     }
     if (pathname === '/favicon.ico') {
-      res.writeHead(204);
+      if (!isGetOrHead) {
+        writeJson(
+          res,
+          405,
+          { error: 'METHOD_NOT_ALLOWED' },
+          { Allow: 'GET, HEAD' },
+          isHead,
+        );
+        return;
+      }
+      res.writeHead(204, { ...SECURITY_HEADERS });
       res.end();
       return;
     }
     if (pathname === '/assets/gymtrack.js') {
+      if (!isGetOrHead) {
+        writeJson(
+          res,
+          405,
+          { error: 'METHOD_NOT_ALLOWED' },
+          { Allow: 'GET, HEAD' },
+          isHead,
+        );
+        return;
+      }
       writeResponse(
         res,
         200,
@@ -452,6 +973,16 @@ export async function createGymTrackWebServer(
       pathname,
     )?.[1];
     if (requestedFont && Object.hasOwn(webFontData, requestedFont)) {
+      if (!isGetOrHead) {
+        writeJson(
+          res,
+          405,
+          { error: 'METHOD_NOT_ALLOWED' },
+          { Allow: 'GET, HEAD' },
+          isHead,
+        );
+        return;
+      }
       const data = webFontData[requestedFont as keyof typeof webFontData];
       writeResponse(
         res,
@@ -465,11 +996,47 @@ export async function createGymTrackWebServer(
     }
 
     if (pathname === '/api/health') {
+      if (!isGetOrHead) {
+        writeJson(
+          res,
+          405,
+          { error: 'METHOD_NOT_ALLOWED' },
+          { Allow: 'GET, HEAD' },
+          isHead,
+        );
+        return;
+      }
       writeJson(res, 200, { ok: true, mode, schemaVersion }, {}, isHead);
       return;
     }
 
+    // Enforce Bearer or HttpOnly SameSite=Strict cookie authentication on all private routes
+    let authResponseHeaders: Record<string, string> = {};
+    if (authToken) {
+      const authResult = verifyRequestAuth(req, authToken);
+      if (!authResult.authorized) {
+        writeUnauthorized(res, pathname, isHead);
+        return;
+      }
+      if (authResult.viaBearer && pathname === '/') {
+        authResponseHeaders = {
+          'Set-Cookie': buildSessionCookieHeader(authToken, req),
+        };
+      }
+    }
+
     if (mode === 'companion' && companionServices) {
+      if (!isGetOrHead) {
+        writeJson(
+          res,
+          405,
+          { error: 'METHOD_NOT_ALLOWED' },
+          { Allow: 'GET, HEAD' },
+          isHead,
+        );
+        return;
+      }
+
       const locale = parseLocaleParam(
         searchParams.get('lang') ?? searchParams.get('locale'),
         defaultLocale,
@@ -494,7 +1061,7 @@ export async function createGymTrackWebServer(
           locale,
           theme,
         });
-        writeHtml(res, 200, html, {}, isHead);
+        writeHtml(res, 200, html, authResponseHeaders, isHead);
         return;
       }
 
@@ -592,6 +1159,165 @@ export async function createGymTrackWebServer(
       ? await getActiveAdminRole(sqliteHandle.db, configuredActorId)
       : null;
 
+    if (ADMIN_POST_ROUTES.has(pathname)) {
+      if (!isPost) {
+        writeJson(
+          res,
+          405,
+          { error: 'METHOD_NOT_ALLOWED' },
+          { Allow: 'POST' },
+          isHead,
+        );
+        return;
+      }
+
+      const csrf = checkCsrfProtection(req);
+      if (!csrf.ok) {
+        writeJson(res, csrf.status, { error: csrf.error });
+        return;
+      }
+
+      if (!configuredActorId || !actorRole) {
+        writeJson(res, 403, { error: 'ADMIN_ROLE_REQUIRED' });
+        return;
+      }
+
+      const rawBody = await readJsonBody(req);
+      const createAdminRepo = () =>
+        new EntityRepository(sqliteHandle.db, configuredActorId, {
+          id: randomUUID,
+          now: () => new Date().toISOString(),
+        });
+
+      if (pathname === '/api/admin/verify-food') {
+        const input = verifyOrDisableFoodBodySchema.parse(rawBody);
+        const result = await verifyFood(sqliteHandle.db, {
+          actorId: configuredActorId,
+          foodId: input.foodId,
+          provider: input.provider,
+          reason: input.reason,
+        });
+        writeJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/admin/disable-food') {
+        const input = verifyOrDisableFoodBodySchema.parse(rawBody);
+        const result = await disableFood(sqliteHandle.db, {
+          actorId: configuredActorId,
+          foodId: input.foodId,
+          provider: input.provider,
+          reason: input.reason,
+        });
+        writeJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/admin/merge-foods') {
+        const input = mergeFoodsBodySchema.parse(rawBody);
+        const result = await mergeDuplicateFoods(sqliteHandle.db, {
+          actorId: configuredActorId,
+          duplicateFoodId: input.duplicateFoodId,
+          canonicalFoodId: input.canonicalFoodId,
+          provider: input.provider,
+          reason: input.reason,
+        });
+        writeJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/admin/resolve-food-report') {
+        const input = resolveFoodReportBodySchema.parse(rawBody);
+        const result = await resolveFoodReport(
+          sqliteHandle.db,
+          createAdminRepo(),
+          {
+            actorId: configuredActorId,
+            reportId: input.reportId,
+            resolutionStatus: input.resolutionStatus,
+            reason: input.reason,
+          },
+        );
+        writeJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/admin/content-action') {
+        const input = contentActionBodySchema.parse(rawBody);
+        const auditLog = await recordContentCatalogAction(sqliteHandle.db, {
+          actorId: configuredActorId,
+          action: input.action,
+          targetId: input.targetId,
+          reason: input.reason,
+          details: input.details,
+        });
+        writeJson(res, 200, { auditLog });
+        return;
+      }
+
+      if (pathname === '/api/admin/moderate-report') {
+        const input = moderateReportBodySchema.parse(rawBody);
+        const result = await moderateAbuseReport(
+          sqliteHandle.db,
+          createAdminRepo(),
+          {
+            actorId: configuredActorId,
+            reportId: input.reportId,
+            decision: input.decision,
+            reason: input.reason,
+          },
+        );
+        writeJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/admin/suspend-user') {
+        const input = suspendUserBodySchema.parse(rawBody);
+        const auditLog = await recordUserSuspension(sqliteHandle.db, {
+          actorId: configuredActorId,
+          targetUserId: input.targetUserId,
+          reason: input.reason,
+          durationDays: input.durationDays,
+        });
+        writeJson(res, 200, { auditLog });
+        return;
+      }
+
+      if (pathname === '/api/admin/assign-role') {
+        const input = assignRoleBodySchema.parse(rawBody);
+        const result = await assignAdminRole(sqliteHandle.db, {
+          actorId: configuredActorId,
+          targetUserId: input.targetUserId,
+          role: input.role,
+          reason: input.reason,
+        });
+        writeJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/admin/revoke-role') {
+        const input = revokeRoleBodySchema.parse(rawBody);
+        const result = await revokeAdminRole(sqliteHandle.db, {
+          actorId: configuredActorId,
+          targetUserId: input.targetUserId,
+          reason: input.reason,
+        });
+        writeJson(res, 200, result);
+        return;
+      }
+    }
+
+    if (!isGetOrHead) {
+      writeJson(
+        res,
+        405,
+        { error: 'METHOD_NOT_ALLOWED' },
+        { Allow: 'GET, HEAD' },
+        isHead,
+      );
+      return;
+    }
+
     if (pathname === '/') {
       const theme: AdminWebTheme = parseThemeParam(searchParams.get('theme'));
 
@@ -603,47 +1329,51 @@ export async function createGymTrackWebServer(
           },
           { theme },
         );
-        writeHtml(res, 403, deniedHtml, {}, isHead);
+        writeHtml(res, 403, deniedHtml, authResponseHeaders, isHead);
         return;
       }
 
       const initialTab = parseAdminTabParam(searchParams.get('tab'));
-      const [foodOverrides, foodReports, abuseReports, auditLogs, adminRoles] =
-        await Promise.all([
-          roleHasAdminCapability(actorRole, 'FOOD_INSPECT')
-            ? listAdminFoodOverrides(sqliteHandle.db)
-            : Promise.resolve([]),
-          roleHasAdminCapability(actorRole, 'FOOD_INSPECT')
-            ? listActiveFoodReports(sqliteHandle.db)
-            : Promise.resolve([]),
-          roleHasAdminCapability(actorRole, 'MODERATION_REVIEW_REPORTS')
-            ? listActiveAbuseReports(sqliteHandle.db)
-            : Promise.resolve([]),
-          roleHasAdminCapability(actorRole, 'AUDIT_LOG_READ')
-            ? listAdminAuditLogs(sqliteHandle.db, {
-                actorId: configuredActorId,
-                limit: 100,
-              })
-            : Promise.resolve([]),
-          roleHasAdminCapability(actorRole, 'ROLE_MANAGE')
-            ? listAdminRoles(sqliteHandle.db, { includeRevoked: true })
-            : Promise.resolve([]),
-        ]);
+      const state = await loadAdminConsoleState(
+        sqliteHandle.db,
+        configuredActorId,
+        actorRole,
+      );
 
       const html = renderAdminWebDocument(
         {
           actorId: configuredActorId,
           actorRole,
           initialTab,
-          foodOverrides,
-          foodReports,
-          abuseReports,
-          auditLogs,
-          adminRoles,
+          ...state,
         },
         { theme },
       );
-      writeHtml(res, 200, html, {}, isHead);
+      writeHtml(res, 200, html, authResponseHeaders, isHead);
+      return;
+    }
+
+    if (pathname === '/api/admin/state') {
+      if (!configuredActorId || !actorRole) {
+        writeJson(res, 403, { error: 'ADMIN_ROLE_REQUIRED' }, {}, isHead);
+        return;
+      }
+      const state = await loadAdminConsoleState(
+        sqliteHandle.db,
+        configuredActorId,
+        actorRole,
+      );
+      writeJson(
+        res,
+        200,
+        {
+          actorId: configuredActorId,
+          actorRole,
+          ...state,
+        },
+        {},
+        isHead,
+      );
       return;
     }
 
@@ -714,14 +1444,26 @@ export async function createGymTrackWebServer(
         res.end();
         return;
       }
+      if (error instanceof HttpBodyError) {
+        writeJson(res, error.status, { error: error.code });
+        return;
+      }
+      if (error instanceof z.ZodError) {
+        writeJson(res, 400, { error: 'INVALID_REQUEST' });
+        return;
+      }
       if (error instanceof DomainError) {
         const status =
           error.code === 'ADMIN_ROLE_REQUIRED' ||
           error.code === 'ADMIN_PERMISSION_DENIED'
             ? 403
-            : error.code === 'INVALID_DATE_RANGE'
-              ? 400
-              : 500;
+            : error.code === 'ADMIN_TARGET_NOT_FOUND' ||
+                error.code === 'NOT_FOUND'
+              ? 404
+              : error.code === 'INVALID_DATE_RANGE' ||
+                  error.code === 'SELF_ACTION_NOT_ALLOWED'
+                ? 400
+                : 500;
         writeJson(res, status, { error: error.code });
         return;
       }
@@ -750,7 +1492,9 @@ export async function createGymTrackWebServer(
 
   const address = server.address() as AddressInfo | null;
   const boundPort = address?.port ?? requestedPort;
-  const url = `http://${host}:${boundPort}`;
+  const urlHost =
+    host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  const url = `http://${urlHost}:${boundPort}`;
 
   let closePromise: Promise<void> | null = null;
   const close = (): Promise<void> => {
@@ -789,12 +1533,13 @@ export interface ParsedWebCliArgs {
   dbPath?: string;
   ownerId?: string;
   actorId?: string;
+  authToken?: string;
   locale?: WebCompanionLocale;
 }
 
 /**
  * Parse direct CLI arguments (`--mode=companion|admin`, `--port=...`, `--host=...`,
- * `--db=...`, `--owner=...`, `--actor=...`, `--lang=fr|en`).
+ * `--db=...`, `--owner=...`, `--actor=...`, `--token=...`, `--lang=fr|en`).
  */
 export function parseWebServerCliArgs(
   argv: readonly string[],
@@ -805,6 +1550,7 @@ export function parseWebServerCliArgs(
   let dbPath: string | undefined;
   let ownerId: string | undefined;
   let actorId: string | undefined;
+  let authToken: string | undefined;
   let locale: WebCompanionLocale | undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -838,6 +1584,8 @@ export function parseWebServerCliArgs(
       ownerId = value;
     } else if (key === 'actor') {
       actorId = value;
+    } else if (key === 'token') {
+      authToken = value;
     } else if (
       (key === 'lang' || key === 'locale') &&
       (value === 'fr' || value === 'en')
@@ -846,6 +1594,11 @@ export function parseWebServerCliArgs(
     }
   }
 
+  const envToken =
+    mode === 'admin'
+      ? (process.env.GYMTRACK_ADMIN_TOKEN ?? process.env.GYMTRACK_WEB_TOKEN)
+      : (process.env.GYMTRACK_WEB_TOKEN ?? process.env.GYMTRACK_ADMIN_TOKEN);
+
   return {
     mode,
     port,
@@ -853,6 +1606,7 @@ export function parseWebServerCliArgs(
     dbPath: dbPath ?? process.env.GYMTRACK_WEB_DB ?? './gymtrack-demo.sqlite',
     ownerId: ownerId ?? process.env.GYMTRACK_OWNER_ID,
     actorId: actorId ?? process.env.GYMTRACK_ADMIN_ACTOR_ID,
+    authToken: authToken ?? envToken,
     locale,
   };
 }

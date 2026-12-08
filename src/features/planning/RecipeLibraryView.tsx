@@ -19,6 +19,11 @@ import {
   filterRecipeLibrary,
   type RecipeLibraryFilter,
 } from '../../services/recipeLibrary';
+import {
+  searchExternalRecipes,
+  type ExternalRecipeLibraryItem,
+  type ExternalRecipeSearchResult,
+} from '../../services/externalRecipeDb';
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
@@ -44,6 +49,12 @@ export interface RecipeLibraryViewProps {
   initialFilter?: RecipeLibraryFilter;
   onSelectRecipe?: (recipe: RecipeLibraryItem) => void;
   onUseInPlan?: (recipe: RecipeLibraryItem) => void;
+  onSearchExternalRecipes?: (
+    query: string,
+  ) => Promise<ExternalRecipeSearchResult>;
+  onImportExternalRecipe?: (
+    recipe: ExternalRecipeLibraryItem,
+  ) => Promise<void> | void;
 }
 
 function formatMetric(value: number | undefined, dash: string): string {
@@ -71,6 +82,8 @@ export function RecipeLibraryView({
   initialFilter,
   onSelectRecipe,
   onUseInPlan,
+  onSearchExternalRecipes,
+  onImportExternalRecipe,
 }: RecipeLibraryViewProps) {
   const c = useTheme();
   const t = (key: MealPlannerKey, params?: Record<string, string | number>) =>
@@ -95,6 +108,47 @@ export function RecipeLibraryView({
     ...(initialFilter?.allergensExcluded ?? []),
   ]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [onlineRecipes, setOnlineRecipes] = useState<
+    ExternalRecipeLibraryItem[]
+  >([]);
+  const [onlineLoading, setOnlineLoading] = useState(false);
+  const [onlineNotice, setOnlineNotice] = useState<string | null>(null);
+  const [importedIds, setImportedIds] = useState<Record<string, boolean>>({});
+
+  const handleOnlineSearch = async () => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setOnlineNotice(t('mealPlanner.library.onlineQueryRequired'));
+      return;
+    }
+    setOnlineLoading(true);
+    setOnlineNotice(null);
+    try {
+      const result = onSearchExternalRecipes
+        ? await onSearchExternalRecipes(trimmed)
+        : await searchExternalRecipes(trimmed);
+      setOnlineRecipes(result.recipes);
+      if (result.status === 'OFFLINE') {
+        setOnlineNotice(t('mealPlanner.library.onlineOffline'));
+      } else if (result.status === 'UNAVAILABLE') {
+        setOnlineNotice(t('mealPlanner.library.onlineUnavailable'));
+      } else if (result.recipes.length === 0) {
+        setOnlineNotice(t('mealPlanner.library.onlineEmpty'));
+      }
+    } catch {
+      setOnlineRecipes([]);
+      setOnlineNotice(t('mealPlanner.library.onlineUnavailable'));
+    } finally {
+      setOnlineLoading(false);
+    }
+  };
+
+  const handleImportOnline = async (recipe: ExternalRecipeLibraryItem) => {
+    if (onImportExternalRecipe) {
+      await onImportExternalRecipe(recipe);
+    }
+    setImportedIds((prev) => ({ ...prev, [recipe.id]: true }));
+  };
 
   const parsedMaxPrep = useMemo(() => {
     const trimmed = maxPrepText.trim();
@@ -136,6 +190,8 @@ export function RecipeLibraryView({
     setMaxPrepText('');
     setDietaryPreferences([]);
     setAllergensExcluded([]);
+    setOnlineRecipes([]);
+    setOnlineNotice(null);
   };
 
   const dash = t('mealPlanner.dash');
@@ -254,12 +310,82 @@ export function RecipeLibraryView({
             })}
           </Label>
           <Button
+            title={
+              onlineLoading
+                ? t('mealPlanner.library.onlineSearching')
+                : t('mealPlanner.library.onlineSearchButton')
+            }
+            disabled={onlineLoading}
+            onPress={() => {
+              void handleOnlineSearch();
+            }}
+          />
+          <Button
             title={t('mealPlanner.library.resetFilters')}
             secondary
             onPress={resetFilters}
           />
         </Row>
+        {onlineNotice ? <Label muted>{onlineNotice}</Label> : null}
       </Card>
+
+      {onlineRecipes.length > 0 ? (
+        <View style={styles.section}>
+          <Label large>
+            {t('mealPlanner.library.onlineResultsTitle', {
+              count: onlineRecipes.length,
+            })}
+          </Label>
+          {onlineRecipes.map((recipe) => {
+            const perServing = nutrientsToNutrientValues(
+              recipe.nutrientsPerServing,
+            );
+            const isImported = Boolean(importedIds[recipe.id]);
+            return (
+              <Card key={recipe.id}>
+                <View style={styles.headerBlock}>
+                  <Label muted>{t('mealPlanner.library.onlineBadge')}</Label>
+                  <Label large>{recipe.title}</Label>
+                  <Label muted>
+                    {locale === 'fr'
+                      ? recipe.descriptionFr
+                      : recipe.descriptionEn}
+                  </Label>
+                  <Label muted>
+                    {formatMetric(perServing.calories, dash)}{' '}
+                    {t('mealPlanner.kcal')} · {t('mealPlanner.shortProtein')}{' '}
+                    {formatMetric(perServing.proteinG, dash)}g ·{' '}
+                    {t('mealPlanner.shortCarbs')}{' '}
+                    {formatMetric(perServing.carbsG, dash)}g ·{' '}
+                    {t('mealPlanner.shortFat')}{' '}
+                    {formatMetric(perServing.fatG, dash)}g
+                  </Label>
+                </View>
+                <Row>
+                  <Button
+                    title={
+                      isImported
+                        ? t('mealPlanner.library.onlineImportedBadge')
+                        : `${t('mealPlanner.library.onlineImportButton')} — ${recipe.title}`
+                    }
+                    disabled={isImported}
+                    onPress={() => {
+                      void handleImportOnline(recipe);
+                    }}
+                  />
+                  {onUseInPlan ? (
+                    <Button
+                      title={`${t('mealPlanner.library.useInPlan')} — ${recipe.title}`}
+                      secondary
+                      onPress={() => onUseInPlan(recipe)}
+                    />
+                  ) : null}
+                </Row>
+              </Card>
+            );
+          })}
+        </View>
+      ) : null}
 
       {filteredRecipes.length === 0 ? (
         <Card>

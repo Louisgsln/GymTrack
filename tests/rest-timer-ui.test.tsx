@@ -217,3 +217,16 @@ it('blocks duplicate taps and editing during a delayed timer command', async () 
   await settle();
   expect(text()).toContain(`${fr.rest} · 0:15`);
 });
+
+it('does not deadlock timer controls when a command fails (P0 #3)', async () => {
+  await startWithSet(services);
+  await mount();
+  vi.spyOn(services.restTimer, 'command').mockRejectedValueOnce(
+    new Error('CMD_FAIL'),
+  );
+  await tap(fr.startRest);
+  expect(button(fr.startRest).props.disabled).toBe(false);
+  expect(button(fr.plus15).props.disabled).toBe(false);
+  await tap(fr.startRest);
+  expect((await services.training.state()).active!.restEndsAt).not.toBeNull();
+});

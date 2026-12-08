@@ -41,9 +41,9 @@ afterEach(() => {
 });
 
 describe('Curated Recipe Library (§118)', () => {
-  it('contains 24 valid FR/EN recipes with ingredient-recalculated macros and full coverage', () => {
-    expect(RECIPE_LIBRARY_ITEMS).toHaveLength(24);
-    expect(listRecipeLibrary()).toHaveLength(24);
+  it('contains 60+ valid FR/EN recipes with ingredient-recalculated macros and full coverage', () => {
+    expect(RECIPE_LIBRARY_ITEMS.length).toBeGreaterThanOrEqual(60);
+    expect(listRecipeLibrary().length).toBeGreaterThanOrEqual(60);
 
     const ids = new Set<string>();
     const slots = new Set<string>();

@@ -10,12 +10,18 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
+import { tNutrition } from '../../i18n/nutritionCore';
 import { usePreferences } from '../../store/preferences';
 import { useServices } from '../../providers/AppProvider';
-import { getWeekDates, type ProjectedFoodHistoryItem } from './diaryOperations';
+import {
+  getWeekDates,
+  scaleNutrients,
+  type ProjectedFoodHistoryItem,
+} from './diaryOperations';
 import { localDiaryDate } from './calculations';
 import { userFoodToCanonical } from './providers/custom';
 import type { ProviderStatus } from './providers/types';
+import type { ParsedIngredientProposal } from './recipes';
 import { getFoodKey } from '../../services/foodCatalog';
 import { mealSlotLabel } from '../../services/mealSlots';
 import type { NutritionCoreServices } from '../../services/nutritionCore';
@@ -83,6 +89,14 @@ type AnalyticsSubTab = 'DASHBOARD' | 'DAILY' | 'ANALYSIS' | 'MEALS';
 type MealsSubView = 'LIST' | 'RECIPE_EDITOR' | 'IMPORT';
 type SmartLogSubMode = 'VOICE' | 'SCAN';
 
+export type MealPhotoSourceMode = 'CAMERA' | 'GALLERY';
+
+export interface PickedMealPhoto {
+  uri: string;
+  mimeType: string;
+  byteSize: number;
+}
+
 export interface BoundDiaryViewProps {
   onOpenPlan?: () => void;
   nutritionCore: NutritionCoreServices;
@@ -97,6 +111,12 @@ export interface BoundDiaryViewProps {
   initialSection?: NutritionSectionTab;
   searchDebounceMs?: number;
   includeRemoteSearch?: boolean;
+  pickMealPhoto?: (
+    source: MealPhotoSourceMode,
+  ) => Promise<PickedMealPhoto | null>;
+  captureVoiceAudio?: (options: {
+    locale: 'fr' | 'en';
+  }) => Promise<string | null>;
 }
 export type ConnectedDiaryViewProps = Omit<
   BoundDiaryViewProps,
@@ -166,12 +186,160 @@ function favoriteRefToCanonical(
   return catalogMap.get(key) ?? recentMap.get(key) ?? null;
 }
 
+function estimateProposalBaseAmount(
+  proposal: ParsedIngredientProposal,
+  food: CanonicalFoodItem,
+): { amount: number; servingDescription: string } {
+  const qty = proposal.parsedQuantity;
+  const unit = proposal.parsedUnit?.toLowerCase() ?? null;
+  const defaultServing =
+    food.servings.find((s) => s.isDefault) ?? food.servings[0];
+  const defaultWeight =
+    defaultServing?.gramWeight ?? defaultServing?.mlVolume ?? food.baseQuantity;
+
+  if (qty === null || !Number.isFinite(qty) || qty <= 0) {
+    return {
+      amount: defaultWeight > 0 ? defaultWeight : 100,
+      servingDescription: defaultServing?.label ?? `100 ${food.baseUnit}`,
+    };
+  }
+
+  const label = unit ? `${qty} ${unit}` : `${qty} ×`;
+
+  if (unit === 'g' || unit === 'ml') {
+    return { amount: qty, servingDescription: `${qty} ${unit}` };
+  }
+  if (unit === 'kg' || unit === 'l') {
+    return { amount: qty * 1000, servingDescription: `${qty} ${unit}` };
+  }
+  if (unit === 'cl') {
+    return { amount: qty * 10, servingDescription: `${qty} cl` };
+  }
+  if (unit === 'oz') {
+    return { amount: qty * 28.3495, servingDescription: `${qty} oz` };
+  }
+
+  const unitServing = unit
+    ? food.servings.find((s) => s.unit.toLowerCase() === unit)
+    : food.servings.find(
+        (s) => s.isDefault && (s.unit === 'piece' || s.unit === 'serving'),
+      );
+  if (unitServing) {
+    const perUnit =
+      (unitServing.gramWeight ?? unitServing.mlVolume ?? food.baseQuantity) /
+      Math.max(unitServing.amount, 0.0001);
+    return {
+      amount: qty * perUnit,
+      servingDescription: label,
+    };
+  }
+
+  if (unit === 'tbsp') {
+    return { amount: qty * 15, servingDescription: `${qty} tbsp` };
+  }
+  if (unit === 'tsp') {
+    return { amount: qty * 5, servingDescription: `${qty} tsp` };
+  }
+  if (unit === 'cup') {
+    return { amount: qty * 150, servingDescription: `${qty} cup` };
+  }
+  if (unit === 'piece') {
+    return {
+      amount: qty * (defaultWeight > 0 ? defaultWeight : 100),
+      servingDescription: label,
+    };
+  }
+
+  // Unitless quantity: small counts (e.g. "2 oeufs") multiply default piece/serving weight;
+  // larger values (e.g. "150 poulet") are interpreted directly in base unit.
+  const unitlessWeight =
+    qty < 15 && defaultWeight > 0 && defaultWeight !== 100
+      ? qty * defaultWeight
+      : qty;
+  return {
+    amount: unitlessWeight,
+    servingDescription: `${qty} ${food.baseUnit}`,
+  };
+}
+
+/**
+ * Convert a parsed & catalog-matched recipe import proposal into a `RecipeIngredientDraft`
+ * with real nutrients scaled from `proposal.matchedFood` (`amount / baseQuantity`).
+ * Unmatched lines keep empty `{}` nutrients so totals are never distorted by fake `0 kcal`.
+ */
+export function computeProposalIngredientDraft(
+  proposal: ParsedIngredientProposal,
+  position: number,
+): { draft: RecipeIngredientDraft; unmatched: boolean } {
+  const matched = proposal.matchedFood;
+  if (!matched || proposal.confidence === 'UNMATCHED') {
+    const fallbackQty =
+      proposal.parsedQuantity !== null &&
+      Number.isFinite(proposal.parsedQuantity) &&
+      proposal.parsedQuantity > 0
+        ? proposal.parsedQuantity
+        : undefined;
+    return {
+      unmatched: true,
+      draft: {
+        position,
+        rawText: proposal.rawLine,
+        foodProvider: 'INTERNAL',
+        foodExternalId: proposal.matchedFoodId,
+        foodName: proposal.matchedFoodName ?? proposal.parsedName,
+        servingDescription:
+          fallbackQty !== undefined && proposal.parsedUnit
+            ? `${fallbackQty} ${proposal.parsedUnit}`
+            : fallbackQty !== undefined
+              ? `${fallbackQty} g`
+              : '100 g',
+        servings: 1,
+        gramWeight: fallbackQty,
+        nutrients: {},
+      },
+    };
+  }
+
+  const { amount, servingDescription } = estimateProposalBaseAmount(
+    proposal,
+    matched,
+  );
+  const baseQty = matched.baseQuantity > 0 ? matched.baseQuantity : 100;
+  const factor = amount > 0 ? amount / baseQty : 1;
+  const scaledNutrients = scaleNutrients(matched.nutrients, factor);
+
+  return {
+    unmatched: false,
+    draft: {
+      position,
+      rawText: proposal.rawLine,
+      foodProvider: matched.provider,
+      foodExternalId: matched.externalId ?? matched.id,
+      foodBarcode: matched.barcode,
+      foodName: matched.name,
+      foodBrand: matched.brand,
+      servingDescription,
+      servings: 1,
+      gramWeight: Number(amount.toFixed(2)),
+      nutrients: scaledNutrients,
+    },
+  };
+}
+
+function inferMimeFromUri(uri: string): string {
+  const lower = uri.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+}
+
 export function ConnectedDiaryView(props: ConnectedDiaryViewProps) {
   const { nutritionCore, nutritionAdvanced, aiSmartHealth, social, authSync } =
     useServices();
   return (
     <BoundDiaryView
       {...props}
+      includeRemoteSearch={props.includeRemoteSearch ?? true}
       nutritionCore={nutritionCore}
       nutritionAdvanced={nutritionAdvanced}
       aiSmartHealth={aiSmartHealth}
@@ -195,6 +363,8 @@ export function BoundDiaryView({
   initialSection = 'DIARY',
   searchDebounceMs = 200,
   includeRemoteSearch = false,
+  pickMealPhoto: explicitPickMealPhoto,
+  captureVoiceAudio: explicitCaptureVoiceAudio,
 }: BoundDiaryViewProps) {
   const advanced = useMemo(
     () =>
@@ -221,6 +391,10 @@ export function BoundDiaryView({
   const [toolsOpen, setToolsOpen] = useState(false);
   const [section, setSection] = useState<NutritionSectionTab>(initialSection);
   const [smartLogMode, setSmartLogMode] = useState<SmartLogSubMode>('VOICE');
+  const [smartLogPhotoSource, setSmartLogPhotoSource] =
+    useState<MealPhotoSourceMode>('GALLERY');
+  const [smartLogNotice, setSmartLogNotice] = useState<string | null>(null);
+  const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const [lastShareToken, setLastShareToken] = useState<{
     linkId: string;
     rawToken: string;
@@ -797,23 +971,17 @@ export function BoundDiaryView({
 
   const handleConfirmImportedRecipe = useCallback(
     async (payload: ConfirmedBulkImportPayload) => {
-      const ingredients: RecipeIngredientDraft[] = payload.proposals.map(
-        (proposal, position) => ({
-          position,
-          rawText: proposal.rawLine,
-          foodProvider: 'INTERNAL',
-          foodExternalId: proposal.matchedFoodId,
-          foodName: proposal.matchedFoodName ?? proposal.parsedName,
-          servingDescription:
-            proposal.parsedQuantity !== null && proposal.parsedUnit
-              ? `${proposal.parsedQuantity} ${proposal.parsedUnit}`
-              : '100 g',
-          servings: 1,
-          gramWeight: proposal.parsedQuantity ?? undefined,
-          nutrients: { energy_kcal: { value: 0, unit: 'kcal' } },
-        }),
+      const built = payload.proposals.map((proposal, position) =>
+        computeProposalIngredientDraft(proposal, position),
       );
-      await advanced.confirmAndCreateImportedRecipe({
+      const ingredients: RecipeIngredientDraft[] = built.map(
+        (item) => item.draft,
+      );
+      const unmatchedNames = built
+        .filter((item) => item.unmatched)
+        .map((item) => item.draft.foodName);
+
+      const created = await advanced.confirmAndCreateImportedRecipe({
         confirmed: true,
         name: payload.recipeName,
         description: payload.description,
@@ -825,10 +993,27 @@ export function BoundDiaryView({
         sourceType: payload.sourceType,
         ingredients,
       });
+
+      const perServingKcal = Number(
+        (created.nutrition.perServingNutrients.energy_kcal?.value ?? 0).toFixed(
+          1,
+        ),
+      );
+      setImportFeedback(
+        unmatchedNames.length > 0
+          ? tNutrition(locale, 'nutrition.import.unmatchedWarning', {
+              kcal: perServingKcal,
+              count: unmatchedNames.length,
+              names: unmatchedNames.join(', '),
+            })
+          : tNutrition(locale, 'nutrition.import.matchedSuccess', {
+              kcal: perServingKcal,
+            }),
+      );
       setMealsSubView('LIST');
       await invalidateNutrition();
     },
-    [advanced, invalidateNutrition],
+    [advanced, invalidateNutrition, locale],
   );
 
   const handleSaveGoal = useCallback(
@@ -837,6 +1022,151 @@ export function BoundDiaryView({
       await invalidateNutrition();
     },
     [advanced, invalidateNutrition],
+  );
+
+  const defaultPickMealPhoto = useCallback(
+    async (source: MealPhotoSourceMode): Promise<PickedMealPhoto | null> => {
+      try {
+        const ImagePicker = await import('expo-image-picker');
+        if (source === 'CAMERA') {
+          if (typeof ImagePicker.requestCameraPermissionsAsync === 'function') {
+            const perm = await ImagePicker.requestCameraPermissionsAsync();
+            if (!perm.granted) {
+              setSmartLogNotice(t('nutrition.smartLog.cameraPermissionDenied'));
+              return null;
+            }
+          }
+          const result = await ImagePicker.launchCameraAsync({
+            mediaTypes: ['images'],
+            allowsEditing: false,
+            exif: false,
+            base64: false,
+            quality: 0.85,
+          });
+          if (result.canceled || !result.assets?.[0]) return null;
+          const asset = result.assets[0];
+          return {
+            uri: asset.uri,
+            mimeType: asset.mimeType ?? inferMimeFromUri(asset.uri),
+            byteSize:
+              asset.fileSize && asset.fileSize > 0 ? asset.fileSize : 1024,
+          };
+        }
+
+        if (
+          typeof ImagePicker.requestMediaLibraryPermissionsAsync === 'function'
+        ) {
+          const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+          if (!perm.granted) {
+            setSmartLogNotice(t('nutrition.smartLog.galleryPermissionDenied'));
+            return null;
+          }
+        }
+        const result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          allowsMultipleSelection: false,
+          allowsEditing: false,
+          exif: false,
+          base64: false,
+          quality: 0.85,
+        });
+        if (result.canceled || !result.assets?.[0]) return null;
+        const asset = result.assets[0];
+        let byteSize =
+          asset.fileSize && asset.fileSize > 0 ? asset.fileSize : 0;
+        if (byteSize <= 0) {
+          try {
+            const fs = await import('expo-file-system');
+            const f = new fs.File(asset.uri);
+            if (f.exists && f.size > 0) byteSize = f.size;
+          } catch {
+            // Fallback size when File API is unavailable in test/web environments
+          }
+        }
+        return {
+          uri: asset.uri,
+          mimeType: asset.mimeType ?? inferMimeFromUri(asset.uri),
+          byteSize: byteSize > 0 ? byteSize : 1024,
+        };
+      } catch {
+        setSmartLogNotice(t('nutrition.smartLog.photoPickerUnavailable'));
+        return null;
+      }
+    },
+    [t],
+  );
+
+  const handlePickOrScanPhoto = useCallback(
+    async (options: {
+      keepExplicit: boolean;
+      diaryDate: string;
+      mealSlotId?: string | null;
+    }) => {
+      setSmartLogNotice(null);
+      const picked = explicitPickMealPhoto
+        ? await explicitPickMealPhoto(smartLogPhotoSource)
+        : await defaultPickMealPhoto(smartLogPhotoSource);
+      if (!picked) return null;
+
+      return smartHealth.smartLogging.scanMealPhoto({
+        image: {
+          localUri: picked.uri,
+          mimeType: picked.mimeType,
+          byteSize: picked.byteSize,
+        },
+        diaryDate: options.diaryDate,
+        mealSlotId: options.mealSlotId,
+        locale,
+        keepExplicit: options.keepExplicit,
+      });
+    },
+    [
+      defaultPickMealPhoto,
+      explicitPickMealPhoto,
+      locale,
+      smartHealth,
+      smartLogPhotoSource,
+    ],
+  );
+
+  const handleRecordVoice = useCallback(
+    async (options: {
+      locale: 'fr' | 'en';
+      diaryDate: string;
+      mealSlotId?: string | null;
+    }) => {
+      setSmartLogNotice(null);
+      if (explicitCaptureVoiceAudio) {
+        const audioUri = await explicitCaptureVoiceAudio({
+          locale: options.locale,
+        });
+        if (!audioUri) return null;
+        return smartHealth.smartLogging.transcribeAndParseVoice({
+          audioUri,
+          locale: options.locale,
+          diaryDate: options.diaryDate,
+          mealSlotId: options.mealSlotId,
+        });
+      }
+
+      if (!smartHealth.smartLogging.speechProvider.isConfigured()) {
+        setSmartLogNotice(t('nutrition.smartLog.voiceDictationHint'));
+        return smartHealth.smartLogging.transcribeAndParseVoice({
+          audioUri: 'local://voice-capture-unconfigured',
+          locale: options.locale,
+          diaryDate: options.diaryDate,
+          mealSlotId: options.mealSlotId,
+        });
+      }
+
+      return smartHealth.smartLogging.transcribeAndParseVoice({
+        audioUri: 'local://voice-recording',
+        locale: options.locale,
+        diaryDate: options.diaryDate,
+        mealSlotId: options.mealSlotId,
+      });
+    },
+    [explicitCaptureVoiceAudio, smartHealth, t],
   );
 
   const handleConfirmMealScan = useCallback(
@@ -1120,20 +1450,55 @@ export function BoundDiaryView({
               title={t('smartLogVoiceAction')}
               selected={smartLogMode === 'VOICE'}
               secondary={smartLogMode !== 'VOICE'}
-              onPress={() => setSmartLogMode('VOICE')}
+              onPress={() => {
+                setSmartLogNotice(null);
+                setSmartLogMode('VOICE');
+              }}
             />
             <Button
               title={t('smartLogScanAction')}
               selected={smartLogMode === 'SCAN'}
               secondary={smartLogMode !== 'SCAN'}
-              onPress={() => setSmartLogMode('SCAN')}
+              onPress={() => {
+                setSmartLogNotice(null);
+                setSmartLogMode('SCAN');
+              }}
             />
           </Row>
+          {smartLogMode === 'SCAN' && (
+            <Row>
+              <Button
+                title={t('nutrition.smartLog.photoSourceGallery')}
+                selected={smartLogPhotoSource === 'GALLERY'}
+                secondary={smartLogPhotoSource !== 'GALLERY'}
+                onPress={() => setSmartLogPhotoSource('GALLERY')}
+              />
+              <Button
+                title={t('nutrition.smartLog.photoSourceCamera')}
+                selected={smartLogPhotoSource === 'CAMERA'}
+                secondary={smartLogPhotoSource !== 'CAMERA'}
+                onPress={() => setSmartLogPhotoSource('CAMERA')}
+              />
+            </Row>
+          )}
+          {smartLogNotice ? (
+            <Card>
+              <Label>{smartLogNotice}</Label>
+              <Button
+                title={t('nutrition.smartLog.fallbackSearchCta')}
+                secondary
+                onPress={() => setSection('DIARY')}
+              />
+            </Card>
+          ) : null}
           {smartLogMode === 'SCAN' ? (
             <MealScanView
               locale={locale}
               diaryDate={date}
+              mealSlotId={mealSlots[0]?.id ?? null}
+              mealName={mealSlots[0]?.label}
               provider={smartHealth.smartLogging.mealVisionProvider}
+              onPickOrScanPhoto={handlePickOrScanPhoto}
               onConfirmLog={handleConfirmMealScan}
               onCancel={() => setSection('DIARY')}
             />
@@ -1141,7 +1506,10 @@ export function BoundDiaryView({
             <VoiceLogView
               locale={locale}
               diaryDate={date}
+              mealSlotId={mealSlots[0]?.id ?? null}
+              mealName={mealSlots[0]?.label}
               speechProvider={smartHealth.smartLogging.speechProvider}
+              onRecordVoice={handleRecordVoice}
               onParseTranscript={handleParseVoiceTranscript}
               onConfirmLog={handleConfirmVoiceLog}
               onCancel={() => setSection('DIARY')}
@@ -1180,6 +1548,7 @@ export function BoundDiaryView({
           />
           <Card>
             <Label large>{t('nutritionRecipesSection')}</Label>
+            {importFeedback ? <Label muted>{importFeedback}</Label> : null}
             <Row>
               <Button
                 title={t('nutritionNewRecipe')}

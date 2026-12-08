@@ -289,12 +289,23 @@ describe('AdminWebApp RBAC-gated console (§185–§188)', () => {
       />,
     );
 
-    // Update food audit reason
+    // Food audit reason defaults to empty so Disable never sends a stale Verify message
     const reasonInput = findByAriaLabel(
       'input',
       'Food moderation audit reason',
     );
     expect(reasonInput).toBeDefined();
+    expect(reasonInput!.props.value).toBe('');
+
+    await act(async () => {
+      await findByTestId('disable-food-off-100')!.props.onClick();
+    });
+    expect(onDisableFood).not.toHaveBeenCalled();
+    expect(collectText(findByTestId('admin-error')!)).toContain(
+      'Audit reason is required.',
+    );
+
+    // Update food audit reason
     await act(async () => {
       reasonInput!.props.onChange({ target: { value: 'Label audit Q3' } });
     });

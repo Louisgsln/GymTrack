@@ -11,6 +11,12 @@ import type {
 import type { AuthSyncServices } from '../../services/authSync';
 import type { GenerateMealPlanInput } from '../../services/mealPlanner';
 import type { PlanningPhotosServices } from '../../services/planningPhotos';
+import { createRecipe } from '../../services/recipes';
+import {
+  searchExternalRecipes,
+  type ExternalRecipeLibraryItem,
+} from '../../services/externalRecipeDb';
+import type { RecipeLibraryItem } from '../../types/planningPhotos';
 import { usePreferences } from '../../store/preferences';
 import { localDiaryDate } from '../nutrition/calculations';
 import { GroceryListView } from './GroceryListView';
@@ -62,10 +68,13 @@ export function BoundPlanningView({
     string | null
   >(null);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
+  const [importedExternalRecipes, setImportedExternalRecipes] = useState<
+    RecipeLibraryItem[]
+  >([]);
 
   const recipes = useMemo(
-    () => planningPhotos.recipeLibrary.list(),
-    [planningPhotos],
+    () => [...importedExternalRecipes, ...planningPhotos.recipeLibrary.list()],
+    [importedExternalRecipes, planningPhotos],
   );
 
   const profileQuery = useQuery({
@@ -247,6 +256,67 @@ export function BoundPlanningView({
     [invalidatePlanning, planningPhotos],
   );
 
+  const handleImportExternalRecipe = useCallback(
+    async (recipe: ExternalRecipeLibraryItem) => {
+      await createRecipe(
+        planningPhotos.db,
+        planningPhotos.repo,
+        planningPhotos.ownerId,
+        {
+          name: recipe.title,
+          description:
+            locale === 'fr' ? recipe.descriptionFr : recipe.descriptionEn,
+          totalServings: recipe.totalServings,
+          prepMinutes: recipe.prepMinutes,
+          cookMinutes: recipe.cookMinutes,
+          instructions:
+            locale === 'fr'
+              ? [...recipe.instructionsFr]
+              : [...recipe.instructionsEn],
+          sourceUrl: recipe.sourceUrl,
+          sourceType: 'WEB_JSONLD',
+          tags: [
+            ...recipe.dietaryTags,
+            ...recipe.mealSlots.map((s) => s.toLowerCase()),
+          ],
+          ingredients: recipe.ingredients.map((ing, position) => ({
+            position,
+            foodProvider: 'INTERNAL' as const,
+            foodName: ing.name,
+            servingDescription: `${ing.quantity} ${ing.unit}`,
+            servings: 1,
+            gramWeight: ing.gramWeight,
+            nutrients: ing.nutrients ?? {},
+          })),
+        },
+      );
+      setImportedExternalRecipes((prev) =>
+        prev.some((r) => r.id === recipe.id) ? prev : [recipe, ...prev],
+      );
+      setBannerMessage(
+        locale === 'fr'
+          ? `Recette « ${recipe.title} » importée depuis TheMealDB.`
+          : `Recipe "${recipe.title}" imported from TheMealDB.`,
+      );
+      await invalidatePlanning();
+      await queryClient.invalidateQueries({ queryKey: ['nutrition'] });
+    },
+    [invalidatePlanning, locale, planningPhotos, queryClient],
+  );
+
+  const handleUseRecipeInPlan = useCallback(
+    (recipe: RecipeLibraryItem) => {
+      const title = locale === 'fr' ? recipe.titleFr : recipe.titleEn;
+      setBannerMessage(
+        locale === 'fr'
+          ? `Recette « ${title} » prête pour votre plan repas.`
+          : `Recipe "${title}" ready for your meal plan.`,
+      );
+      setSubTab('PLANNER');
+    },
+    [locale],
+  );
+
   if (planningQuery.isPending && !planningQuery.data) {
     return <Label>{t('loading')}</Label>;
   }
@@ -322,6 +392,9 @@ export function BoundPlanningView({
           recipes={recipes}
           userAllergens={resolvedUserAllergens}
           locale={locale}
+          onUseInPlan={handleUseRecipeInPlan}
+          onSearchExternalRecipes={(q) => searchExternalRecipes(q)}
+          onImportExternalRecipe={handleImportExternalRecipe}
         />
       )}
 

@@ -1,10 +1,13 @@
 import {
+  authenticateBearerRequest,
   corsPreflightResponse,
+  enforceRateLimit,
   errorResponse,
-  extractBearerToken,
+  InMemoryRateLimiter,
   jsonResponse,
   registerEdgeHandler,
   type EnvRecord,
+  type TokenVerifier,
 } from '../_shared/http';
 
 export const USDA_FDC_BASE_URL = 'https://api.nal.usda.gov/fdc/v1';
@@ -13,6 +16,15 @@ const MIN_PAGE_SIZE = 1;
 const MAX_PAGE_SIZE = 25;
 const MAX_QUERY_LENGTH = 120;
 const DEFAULT_TIMEOUT_MS = 8_000;
+
+const defaultUsdaProxyRateLimiter = new InMemoryRateLimiter({
+  maxRequests: 60,
+  windowMs: 60_000,
+});
+
+export function resetUsdaProxyRateLimiter(): void {
+  defaultUsdaProxyRateLimiter.reset();
+}
 
 interface UsdaRawNutrient {
   nutrientId?: number;
@@ -69,6 +81,9 @@ export interface NormalizedUsdaFood {
 
 export interface UsdaProxyDeps {
   fetchFn?: typeof fetch;
+  authFetchFn?: typeof fetch;
+  verifyToken?: TokenVerifier;
+  rateLimiter?: InMemoryRateLimiter;
   timeoutMs?: number;
 }
 
@@ -253,24 +268,36 @@ export async function handleUsdaProxyRequest(
   env: EnvRecord,
   deps?: UsdaProxyDeps,
 ): Promise<Response> {
+  const cors = { request, env };
   if (request.method === 'OPTIONS') {
-    return corsPreflightResponse();
+    return corsPreflightResponse(request, env);
   }
   if (request.method !== 'GET') {
     return errorResponse(
       405,
       'METHOD_NOT_ALLOWED',
       'Only GET requests are supported.',
+      undefined,
+      cors,
     );
   }
 
-  const token = extractBearerToken(request);
-  if (!token) {
-    return errorResponse(
-      401,
-      'UNAUTHORIZED',
-      'A valid Bearer token is required.',
-    );
+  const auth = await authenticateBearerRequest(request, env, {
+    verifyToken: deps?.verifyToken,
+    authFetchFn: deps?.authFetchFn,
+  });
+  if (!auth.ok) {
+    return auth.response;
+  }
+
+  const rateLimited = enforceRateLimit(
+    deps?.rateLimiter ?? defaultUsdaProxyRateLimiter,
+    request,
+    env,
+    auth.ownerId,
+  );
+  if (rateLimited) {
+    return rateLimited;
   }
 
   const apiKey = env.USDA_API_KEY?.trim() ?? '';
@@ -279,6 +306,8 @@ export async function handleUsdaProxyRequest(
       503,
       'CONFIG_REQUIRED',
       'USDA FoodData Central API key is not configured on the server.',
+      undefined,
+      cors,
     );
   }
 
@@ -286,7 +315,13 @@ export async function handleUsdaProxyRequest(
   try {
     parsedUrl = new URL(request.url);
   } catch {
-    return errorResponse(400, 'INVALID_URL', 'Malformed request URL.');
+    return errorResponse(
+      400,
+      'INVALID_URL',
+      'Malformed request URL.',
+      undefined,
+      cors,
+    );
   }
 
   const fdcIdParam = parsedUrl.searchParams.get('fdcId')?.trim() ?? '';
@@ -300,6 +335,8 @@ export async function handleUsdaProxyRequest(
         400,
         'INVALID_PARAMETER',
         'fdcId must be a positive integer.',
+        undefined,
+        cors,
       );
     }
 
@@ -318,6 +355,8 @@ export async function handleUsdaProxyRequest(
           404,
           'NOT_FOUND',
           'Food item not found in USDA FoodData Central.',
+          undefined,
+          cors,
         );
       }
       if (!upstreamResponse.ok) {
@@ -325,6 +364,8 @@ export async function handleUsdaProxyRequest(
           502,
           'UPSTREAM_ERROR',
           `USDA FoodData Central returned HTTP ${upstreamResponse.status}.`,
+          undefined,
+          cors,
         );
       }
 
@@ -335,18 +376,27 @@ export async function handleUsdaProxyRequest(
           502,
           'UPSTREAM_INVALID_PAYLOAD',
           'Unable to normalize USDA food item.',
+          undefined,
+          cors,
         );
       }
 
-      return jsonResponse(200, {
-        provider: 'usda_fdc',
-        item,
-      });
+      return jsonResponse(
+        200,
+        {
+          provider: 'usda_fdc',
+          item,
+        },
+        undefined,
+        cors,
+      );
     } catch {
       return errorResponse(
         502,
         'UPSTREAM_UNAVAILABLE',
         'Unable to reach USDA FoodData Central.',
+        undefined,
+        cors,
       );
     }
   }
@@ -356,6 +406,8 @@ export async function handleUsdaProxyRequest(
       400,
       'INVALID_QUERY',
       `Provide either a non-empty "q" (max ${MAX_QUERY_LENGTH} chars) or "fdcId" parameter.`,
+      undefined,
+      cors,
     );
   }
 
@@ -365,6 +417,8 @@ export async function handleUsdaProxyRequest(
       400,
       'INVALID_PARAMETER',
       `pageSize must be an integer between ${MIN_PAGE_SIZE} and ${MAX_PAGE_SIZE}.`,
+      undefined,
+      cors,
     );
   }
 
@@ -385,6 +439,8 @@ export async function handleUsdaProxyRequest(
         502,
         'UPSTREAM_ERROR',
         `USDA FoodData Central returned HTTP ${upstreamResponse.status}.`,
+        undefined,
+        cors,
       );
     }
 
@@ -398,21 +454,28 @@ export async function handleUsdaProxyRequest(
       }
     }
 
-    return jsonResponse(200, {
-      provider: 'usda_fdc',
-      query: queryParam,
-      pageSize,
-      totalHits:
-        typeof payload.totalHits === 'number'
-          ? payload.totalHits
-          : items.length,
-      items,
-    });
+    return jsonResponse(
+      200,
+      {
+        provider: 'usda_fdc',
+        query: queryParam,
+        pageSize,
+        totalHits:
+          typeof payload.totalHits === 'number'
+            ? payload.totalHits
+            : items.length,
+        items,
+      },
+      undefined,
+      cors,
+    );
   } catch {
     return errorResponse(
       502,
       'UPSTREAM_UNAVAILABLE',
       'Unable to reach USDA FoodData Central.',
+      undefined,
+      cors,
     );
   }
 }

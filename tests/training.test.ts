@@ -175,4 +175,77 @@ describe('durable training on real SQLite', () => {
       s.close();
     }
   });
+  it('removes an active workout exercise with its sets, reindexes siblings, dissolves orphan supersets and enqueues sync', async () => {
+    const s = await setup();
+    try {
+      const { workout, item: first } = await startWithSet(s);
+      const ex2 = await s.training.createExercise({
+        name: 'Barbell Squat',
+        primaryMuscle: 'quadriceps',
+        secondaryMuscles: ['glutes'],
+        equipment: 'barbell',
+        trackingType: 'WEIGHT_REPS',
+        instructions: 'Squat down.',
+        defaultRestSeconds: 90,
+      });
+      const ex3 = await s.training.createExercise({
+        name: 'Cable Curl',
+        primaryMuscle: 'biceps',
+        secondaryMuscles: ['forearms'],
+        equipment: 'cable',
+        trackingType: 'WEIGHT_REPS',
+        instructions: 'Curl up.',
+        defaultRestSeconds: 60,
+      });
+      const second = await s.training.addExercise(workout.id, ex2.id);
+      const third = await s.training.addExercise(workout.id, ex3.id);
+      await s.supersets.create(
+        { workoutId: workout.id },
+        [first.id, second.id],
+        90,
+      );
+      await s.training.adjustRest(workout.id, 60);
+
+      await s.training.removeExercise(first.id);
+
+      const state = await s.training.state();
+      expect(state.workoutExercises.map((e) => e.id)).toEqual([
+        second.id,
+        third.id,
+      ]);
+      expect(state.workoutExercises.map((e) => e.position)).toEqual([0, 1]);
+      expect(state.workoutExercises[0]!.supersetGroupId).toBeNull();
+      expect(state.groups).toHaveLength(0);
+      expect(state.active?.restEndsAt).toBeNull();
+      expect(state.sets.some((set) => set.workoutExerciseId === first.id)).toBe(
+        false,
+      );
+
+      const outbox = await s.db.all<{
+        entity_type: string;
+        entity_id: string;
+        payload: string;
+      }>(
+        "SELECT entity_type, entity_id, payload FROM sync_queue WHERE entity_type = 'workout_exercises' AND entity_id = ?",
+        [first.id],
+      );
+      expect(outbox.some((row) => JSON.parse(row.payload).deletedAt)).toBe(
+        true,
+      );
+
+      // Ownership and closed-workout guards
+      const other = new TrainingService(
+        new EntityRepository(s.db, randomUUID(), s.repo.runtime),
+      );
+      await expect(other.removeExercise(second.id)).rejects.toThrow(
+        'NOT_FOUND',
+      );
+      await s.training.finish(workout.id);
+      await expect(s.training.removeExercise(second.id)).rejects.toThrow(
+        'WORKOUT_CLOSED',
+      );
+    } finally {
+      s.close();
+    }
+  });
 });

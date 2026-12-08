@@ -5,7 +5,11 @@ import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { setup, exerciseInput } from './helpers/database';
 import { installExerciseCatalog } from '../src/services/exerciseCatalog';
-import { exerciseCatalog } from '../src/features/training/catalog';
+import {
+  coreExerciseCatalog,
+  exerciseCatalog,
+} from '../src/features/training/catalog';
+import { exerciseCatalogExtended } from '../src/data/exerciseCatalogExtended';
 import { exerciseSchema, exerciseTypes } from '../src/types/entities';
 import { EntityRepository } from '../src/repositories/entities';
 import { parseExerciseAliases } from '../src/features/training/aliases';
@@ -15,16 +19,34 @@ import {
 } from '../src/features/training/exerciseSearch';
 import { muscles, equipment } from '../src/features/training/taxonomy';
 
-it('ships original definitions covering every tracking type with known taxonomy and searchable French aliases', () => {
-  expect(exerciseCatalog).toHaveLength(11);
-  expect(new Set(exerciseCatalog.map((e) => e.name)).size).toBe(11);
+it('ships original definitions covering every tracking type, all 19 muscles and 13 equipment types with searchable French aliases', () => {
+  expect(coreExerciseCatalog).toHaveLength(11);
+  expect(exerciseCatalogExtended.length).toBeGreaterThanOrEqual(100);
+  expect(exerciseCatalog).toHaveLength(
+    coreExerciseCatalog.length + exerciseCatalogExtended.length,
+  );
+  // Preserves all 11 historical exercises verbatim at the front of the catalog
+  expect(exerciseCatalog.slice(0, 11)).toEqual(coreExerciseCatalog);
+  expect(new Set(exerciseCatalog.map((e) => e.name)).size).toBe(
+    exerciseCatalog.length,
+  );
+  expect(new Set(exerciseCatalogExtended.map((e) => e.id)).size).toBe(
+    exerciseCatalogExtended.length,
+  );
   expect(new Set(exerciseCatalog.map((e) => e.trackingType))).toEqual(
     new Set(exerciseTypes),
+  );
+  expect(new Set(exerciseCatalog.map((e) => e.primaryMuscle))).toEqual(
+    new Set(muscles.map((m) => m.id)),
+  );
+  expect(new Set(exerciseCatalog.map((e) => e.equipment))).toEqual(
+    new Set(equipment.map((e) => e.id)),
   );
   for (const entry of exerciseCatalog) {
     expect(entry.source).toBe('GYMTRACK');
     expect(entry.aliases?.length).toBeGreaterThan(0);
     expect(entry.instructions).toContain(' / ');
+    expect(entry.secondaryMuscles).not.toContain(entry.primaryMuscle);
     for (const id of [entry.primaryMuscle, ...entry.secondaryMuscles])
       expect(muscles.some((m) => m.id === id)).toBe(true);
     expect(equipment.some((e) => e.id === entry.equipment)).toBe(true);
@@ -49,7 +71,9 @@ it('installs atomically once per owner, survives reopen and preserves existing s
       installExerciseCatalog(s.repo),
     ]);
     expect(ids).toEqual(again);
-    expect(await s.repo.list('exercises')).toHaveLength(12);
+    expect(await s.repo.list('exercises')).toHaveLength(
+      exerciseCatalog.length + 1,
+    );
     expect(await s.repo.get('exercises', custom.id)).toEqual(custom);
     expect((await s.training.state()).sets).toEqual(before.sets);
     const queue = await s.db.all('SELECT * FROM sync_queue');
@@ -60,8 +84,10 @@ it('installs atomically once per owner, survives reopen and preserves existing s
     const other = new EntityRepository(s.db, randomUUID(), s.repo.runtime);
     const otherIds = await installExerciseCatalog(other);
     expect(otherIds.some((id) => ids.includes(id))).toBe(false);
-    expect(await other.list('exercises')).toHaveLength(11);
-    expect(await s.repo.list('exercises')).toHaveLength(12);
+    expect(await other.list('exercises')).toHaveLength(exerciseCatalog.length);
+    expect(await s.repo.list('exercises')).toHaveLength(
+      exerciseCatalog.length + 1,
+    );
   } finally {
     s.close();
     rmSync(directory, { recursive: true, force: true });
@@ -78,7 +104,9 @@ it('rolls back every definition and outbox operation when the installation recei
     expect(await s.repo.list('exercises')).toEqual([]);
     expect(await s.db.all('SELECT * FROM sync_queue')).toEqual([]);
     await s.db.exec('DROP TRIGGER reject_catalog');
-    expect(await installExerciseCatalog(s.repo)).toHaveLength(11);
+    expect(await installExerciseCatalog(s.repo)).toHaveLength(
+      exerciseCatalog.length,
+    );
   } finally {
     s.close();
   }
@@ -139,11 +167,11 @@ it('finds catalog entries through aliases and combines custom/source, muscle, eq
       equipment: 'barbell',
       trackingType: 'WEIGHT_REPS' as const,
     };
-    expect(
-      filterExercises(records, filters, state)
-        .map((e) => e.name)
-        .sort(),
-    ).toEqual(['Barbell Bench Press', custom.name]);
+    const matchedNames = filterExercises(records, filters, state).map(
+      (e) => e.name,
+    );
+    expect(matchedNames).toContain('Barbell Bench Press');
+    expect(matchedNames).toContain(custom.name);
     expect(
       filterExercises(records, { ...filters, custom: true }, state).map(
         (e) => e.id,

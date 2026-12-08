@@ -1,6 +1,7 @@
 import { exerciseSchema } from '../../types/entities';
+import { exerciseCatalogExtended } from '../../data/exerciseCatalogExtended';
 
-// Original GymTrack descriptions, authored for this repository. No external dataset or media.
+// Original GymTrack definitions, authored for this repository. No external dataset or media.
 // Names are English; French names and common variants are searchable aliases.
 const entries = [
   [
@@ -104,7 +105,15 @@ const entries = [
   ],
 ] as const;
 
-export const exerciseCatalog = entries.map(
+const catalogDefinitionSchema = exerciseSchema.omit({
+  id: true,
+  ownerId: true,
+  revision: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const coreExerciseCatalog = entries.map(
   ([
     name,
     aliases,
@@ -114,15 +123,33 @@ export const exerciseCatalog = entries.map(
     trackingType,
     instructions,
   ]) =>
-    exerciseSchema
-      .omit({
-        id: true,
-        ownerId: true,
-        revision: true,
-        createdAt: true,
-        updatedAt: true,
-      })
-      .parse({
+    catalogDefinitionSchema.parse({
+      name,
+      aliases,
+      primaryMuscle,
+      secondaryMuscles,
+      equipment,
+      trackingType,
+      instructions,
+      source: 'GYMTRACK',
+      defaultRestSeconds: 90,
+    }),
+);
+
+export const exerciseCatalog = [
+  ...coreExerciseCatalog,
+  ...exerciseCatalogExtended.map(
+    ({
+      name,
+      aliases,
+      primaryMuscle,
+      secondaryMuscles,
+      equipment,
+      trackingType,
+      instructions,
+      defaultRestSeconds,
+    }) =>
+      catalogDefinitionSchema.parse({
         name,
         aliases,
         primaryMuscle,
@@ -131,6 +158,7 @@ export const exerciseCatalog = entries.map(
         trackingType,
         instructions,
         source: 'GYMTRACK',
-        defaultRestSeconds: 90,
+        defaultRestSeconds,
       }),
-);
+  ),
+];

@@ -266,35 +266,47 @@ async function persistViaSupabaseRest(
     throw new Error('SUPABASE_NOT_CONFIGURED');
   }
 
-  const headers = {
-    'Content-Type': 'application/json',
-    apikey: serviceRoleKey,
-    Authorization: `Bearer ${serviceRoleKey}`,
-    Prefer: 'return=minimal',
-  };
+  const res = await fetchFn(
+    `${supabaseUrl}/rest/v1/rpc/apply_billing_webhook_event`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+      },
+      body: JSON.stringify({
+        p_event_id: crypto.randomUUID(),
+        p_owner_id: input.event.ownerId,
+        p_billing_provider: input.subscription.billingProvider,
+        p_event_type: input.event.eventType,
+        p_external_event_id: input.event.eventId,
+        p_event_payload: input.event,
+        p_tier: input.subscription.tier,
+        p_status: input.subscription.status,
+        p_current_period_end: input.subscription.currentPeriodEnd,
+        p_cancel_at_period_end: input.subscription.cancelAtPeriodEnd,
+        p_verified_at: input.subscription.verifiedAt,
+        p_entitlements: input.entitlements,
+      }),
+    },
+  );
 
-  const eventRes = await fetchFn(`${supabaseUrl}/rest/v1/subscription_events`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      id: crypto.randomUUID(),
-      owner_id: input.event.ownerId,
-      billing_provider: input.subscription.billingProvider,
-      event_type: input.event.eventType,
-      external_event_id: input.event.eventId,
-      payload: input.event,
-      received_at: input.subscription.verifiedAt,
-    }),
-  });
-
-  if (eventRes.status === 409) {
+  if (res.status === 409) {
     return { status: 'DUPLICATE' };
   }
-  if (!eventRes.ok) {
-    throw new Error(`SUBSCRIPTION_EVENT_PERSIST_FAILED_${eventRes.status}`);
+  if (!res.ok) {
+    throw new Error(`SUBSCRIPTION_EVENT_PERSIST_FAILED_${res.status}`);
   }
 
-  return { status: 'APPLIED' };
+  const rpcOutcome = (await res.json()) as unknown;
+  if (rpcOutcome === 'DUPLICATE') {
+    return { status: 'DUPLICATE' };
+  }
+  if (rpcOutcome === 'APPLIED') {
+    return { status: 'APPLIED' };
+  }
+  throw new Error('SUBSCRIPTION_EVENT_PERSIST_INVALID_OUTCOME');
 }
 
 export async function handleBillingWebhookRequest(
@@ -302,14 +314,17 @@ export async function handleBillingWebhookRequest(
   env: EnvRecord,
   deps?: BillingWebhookDeps,
 ): Promise<Response> {
+  const cors = { request, env };
   if (request.method === 'OPTIONS') {
-    return corsPreflightResponse();
+    return corsPreflightResponse(request, env);
   }
   if (request.method !== 'POST') {
     return errorResponse(
       405,
       'METHOD_NOT_ALLOWED',
       'Only POST requests are supported.',
+      undefined,
+      cors,
     );
   }
 
@@ -319,6 +334,8 @@ export async function handleBillingWebhookRequest(
       503,
       'CONFIG_REQUIRED',
       'BILLING_WEBHOOK_SECRET is not configured on the server.',
+      undefined,
+      cors,
     );
   }
 
@@ -334,6 +351,8 @@ export async function handleBillingWebhookRequest(
       401,
       'INVALID_SIGNATURE',
       'Missing or invalid x-gymtrack-signature header.',
+      undefined,
+      cors,
     );
   }
 
@@ -345,12 +364,20 @@ export async function handleBillingWebhookRequest(
       400,
       'INVALID_JSON',
       'Webhook body must be valid JSON.',
+      undefined,
+      cors,
     );
   }
 
   const validated = parseWebhookPayload(parsedBody);
   if (!validated.ok) {
-    return errorResponse(400, 'INVALID_PAYLOAD', validated.message);
+    return errorResponse(
+      400,
+      'INVALID_PAYLOAD',
+      validated.message,
+      undefined,
+      cors,
+    );
   }
 
   const event = validated.event;
@@ -387,28 +414,37 @@ export async function handleBillingWebhookRequest(
       ? await deps.persistBillingEvent(persistInput)
       : await persistViaSupabaseRest(env, persistInput, deps?.fetchFn ?? fetch);
 
-    return jsonResponse(200, {
-      processed: true,
-      idempotentDuplicate: persistResult.status === 'DUPLICATE',
-      eventId: event.eventId,
-      ownerId: event.ownerId,
-      serverVerified: true,
-      source: 'SERVER_WEBHOOK',
-      subscription,
-      entitlements,
-    });
+    return jsonResponse(
+      200,
+      {
+        processed: true,
+        idempotentDuplicate: persistResult.status === 'DUPLICATE',
+        eventId: event.eventId,
+        ownerId: event.ownerId,
+        serverVerified: true,
+        source: 'SERVER_WEBHOOK',
+        subscription,
+        entitlements,
+      },
+      undefined,
+      cors,
+    );
   } catch (err) {
     if (err instanceof Error && err.message === 'SUPABASE_NOT_CONFIGURED') {
       return errorResponse(
         503,
         'CONFIG_REQUIRED',
         'Supabase service role credentials are not configured for webhook persistence.',
+        undefined,
+        cors,
       );
     }
     return errorResponse(
       500,
       'PERSISTENCE_FAILED',
       'Failed to persist verified billing webhook event.',
+      undefined,
+      cors,
     );
   }
 }

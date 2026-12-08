@@ -8,7 +8,10 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLocalQueryClient } from '../src/providers/localQueryClient';
-import { BoundDiaryView } from '../src/features/nutrition/ConnectedDiaryView';
+import {
+  BoundDiaryView,
+  computeProposalIngredientDraft,
+} from '../src/features/nutrition/ConnectedDiaryView';
 import { fr } from '../src/i18n/messages';
 import { mealsRecipesFr } from '../src/i18n/mealsRecipes';
 import { nutritionCoreFr } from '../src/i18n/nutritionCore';
@@ -396,6 +399,123 @@ describe('Nutrition Core end-to-end offline integration', () => {
         await s.nutritionAdvanced.resolveDailyNutritionGoal('2026-09-05');
       expect(resolvedGoalAfter?.dayType).toBe('TRAINING');
       expect(resolvedGoalAfter?.effectiveCalories).toBe(2500);
+    } finally {
+      s.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('scales matched nutrients accurately on bulk recipe import (never 0 kcal) and wires Smart Logging photo/voice buttons', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gymtrack-p0-import-smartlog-'));
+    const dbPath = join(dir, 'p0.db');
+    const ownerId = randomUUID();
+    const s = await setup(dbPath, ownerId);
+
+    try {
+      await s.nutritionCore.ensureDefaultMealSlots('fr');
+
+      // 1. Verify computeProposalIngredientDraft scales nutrients from matchedFood & handles UNMATCHED cleanly
+      const proposals = await s.nutritionAdvanced.matchBulkIngredients(
+        '200 g blanc de poulet\n150 g riz blanc cuit\n50 g poudre mystere inconnue',
+      );
+      expect(proposals).toHaveLength(3);
+      const chickenDraft = computeProposalIngredientDraft(proposals[0]!, 0);
+      expect(chickenDraft.unmatched).toBe(false);
+      expect(chickenDraft.draft.nutrients.energy_kcal?.value).toBeCloseTo(
+        330,
+        1,
+      );
+      expect(chickenDraft.draft.nutrients.protein?.value).toBeCloseTo(62, 1);
+
+      const riceDraft = computeProposalIngredientDraft(proposals[1]!, 1);
+      expect(riceDraft.unmatched).toBe(false);
+      expect(riceDraft.draft.nutrients.energy_kcal?.value).toBeCloseTo(195, 1);
+
+      const unknownDraft = computeProposalIngredientDraft(proposals[2]!, 2);
+      expect(unknownDraft.unmatched).toBe(true);
+      expect(unknownDraft.draft.nutrients).toEqual({});
+
+      // 2. End-to-end UI bulk import in BoundDiaryView -> persists real scaled kcal (> 0)
+      const pickMealPhoto = vi.fn(async () => ({
+        uri: 'file:///cache/meal.jpg',
+        mimeType: 'image/jpeg',
+        byteSize: 4096,
+      }));
+      const client = createLocalQueryClient();
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={client}>
+            <BoundDiaryView
+              nutritionCore={s.nutritionCore}
+              nutritionAdvanced={s.nutritionAdvanced}
+              initialDate="2026-09-05"
+              todayDate="2026-09-05"
+              searchDebounceMs={0}
+              pickMealPhoto={pickMealPhoto}
+            />
+          </QueryClientProvider>,
+        );
+      });
+
+      await waitFor(() => allText().includes('Petit-déjeuner'), 'diary loaded');
+
+      // Open Meals & Recipes -> Import
+      await tap('Outils du journal');
+      await tap(fr.nutritionTabMeals);
+      await tap(fr.nutritionImportRecipe);
+      await typeText(
+        mealsRecipesFr['mealsRecipes.import.bulkInput'],
+        '200 g blanc de poulet\n150 g riz blanc cuit',
+      );
+      await tap(mealsRecipesFr['mealsRecipes.import.parseAction']);
+      await waitFor(
+        () =>
+          Boolean(
+            findButton(mealsRecipesFr['mealsRecipes.import.confirmToggle']),
+          ),
+        'bulk proposals parsed',
+      );
+      await typeText(
+        mealsRecipesFr['mealsRecipes.import.recipeName'],
+        'Bol poulet riz importé',
+      );
+      await tap(mealsRecipesFr['mealsRecipes.import.confirmToggle']);
+      await tap(mealsRecipesFr['mealsRecipes.import.confirmAction']);
+
+      await waitFor(
+        () => allText().includes('Bol poulet riz importé'),
+        'imported recipe rendered in list',
+      );
+      const savedRecipes = await s.nutritionAdvanced.listRecipes();
+      expect(savedRecipes).toHaveLength(1);
+      expect(
+        savedRecipes[0]!.nutrition.perServingNutrients.energy_kcal?.value,
+      ).toBeCloseTo(525, 1);
+      expect(
+        savedRecipes[0]!.nutrition.perServingNutrients.protein?.value,
+      ).toBeCloseTo(66.05, 1);
+
+      // 3. Open Smart Logging -> Scan Photo button is wired & enabled, triggers picker & honest CONFIG_REQUIRED
+      await tap('Outils du journal');
+      await tap(fr.smartLogScanAction);
+      await waitFor(
+        () => Boolean(findButton('Scanner une photo de repas')),
+        'meal scan button rendered',
+      );
+      await tap('Scanner une photo de repas');
+      expect(pickMealPhoto).toHaveBeenCalledWith('GALLERY');
+
+      // Switch to Voice Log -> Record Voice button is wired & enabled
+      await tap(fr.smartLogVoiceAction);
+      await waitFor(
+        () => Boolean(findButton('Dicter un repas')),
+        'voice record button rendered',
+      );
+      await tap('Dicter un repas');
+      await waitFor(
+        () => allText().includes('Micro cloud non configuré'),
+        'honest voice dictation guidance rendered',
+      );
     } finally {
       s.close();
       rmSync(dir, { recursive: true, force: true });

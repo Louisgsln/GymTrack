@@ -1,7 +1,7 @@
 import { TaxonomyPicker } from './TaxonomyPicker';
 import { muscles, equipment, taxonomyLabel } from './taxonomy';
 import { usePreferences } from '../../store/preferences';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, View } from 'react-native';
 import { CircleAction } from '../../components/mobile';
 import { AppText } from '../../components/AppText';
@@ -13,14 +13,27 @@ import { useServices } from '../../providers/AppProvider';
 import { exerciseTypes, type Exercise } from '../../types/entities';
 import type { TrainingService } from '../../services/training';
 import { ExerciseDetailsButton } from './ExerciseDetails';
-import { emptyExerciseFilters, filterExercises } from './exerciseSearch';
+import {
+  emptyExerciseFilters,
+  filterExercises,
+  normalizeExerciseSearch,
+  type ExerciseFilters,
+} from './exerciseSearch';
+import {
+  searchWgerExercises,
+  type WgerExerciseResult,
+  type WgerSearchStatus,
+} from './wgerProvider';
 
 export type ExerciseLibraryProps = {
   exercises: Exercise[];
   training: TrainingService;
   onAddMany(ids: string[], requestId: string): Promise<unknown>;
-  run(action: () => Promise<unknown>): Promise<boolean>;
+  run(action: () => Promise<unknown>, key?: string): Promise<boolean>;
   pending: boolean;
+  onOpenDetails?(exercise: Exercise): void;
+  filters?: ExerciseFilters;
+  onFiltersChange?(next: ExerciseFilters): void;
 };
 
 function ExerciseThumbnail({ exercise }: { exercise: Exercise }) {
@@ -68,18 +81,42 @@ export function ExerciseLibrary({
   onAddMany,
   run,
   pending,
+  onOpenDetails,
+  filters: controlledFilters,
+  onFiltersChange,
 }: ExerciseLibraryProps) {
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
   const c = useTheme();
-  const [filters, setFilters] = useState(emptyExerciseFilters);
+  const [internalFilters, setInternalFilters] = useState(emptyExerciseFilters);
+  const filters = controlledFilters ?? internalFilters;
+  const setFilters = (
+    updater: ExerciseFilters | ((prev: ExerciseFilters) => ExerciseFilters),
+  ) => {
+    const next = typeof updater === 'function' ? updater(filters) : updater;
+    if (onFiltersChange) onFiltersChange(next);
+    else setInternalFilters(next);
+  };
   const [expanded, setExpanded] = useState(false);
   const [page, setPage] = useState(0);
   const [multiple, setMultiple] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [lastAdded, setLastAdded] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
+  const [failedSubmit, setFailedSubmit] = useState(false);
+  const [wgerLoading, setWgerLoading] = useState(false);
+  const [wgerStatus, setWgerStatus] = useState<WgerSearchStatus | null>(null);
+  const [wgerResults, setWgerResults] = useState<WgerExerciseResult[]>([]);
+  const [wgerImportedIds, setWgerImportedIds] = useState<number[]>([]);
+  const [wgerSearchedTerm, setWgerSearchedTerm] = useState('');
   const busy = useRef(false);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   const query = useQuery({
     queryKey: ['exerciseLibrary', training.library.ownerId],
     queryFn: () => training.library.state(),
@@ -89,24 +126,71 @@ export function ExerciseLibrary({
   const results = filterExercises(exercises, filters, state);
   const lastPage = Math.max(0, Math.ceil(results.length / 30) - 1);
   const visiblePage = Math.min(page, lastPage);
-  const filter = (patch: Partial<typeof filters>) => {
+  const localNormalizedNames = new Set(
+    exercises.map((e) => normalizeExerciseSearch(e.name)),
+  );
+  const filter = (patch: Partial<ExerciseFilters>) => {
     setFilters((value) => ({ ...value, ...patch }));
     setPage(0);
+    if (patch.search !== undefined && patch.search !== wgerSearchedTerm) {
+      setWgerStatus(null);
+      setWgerResults([]);
+    }
   };
   const submit = (ids: string[]) => {
     if (busy.current || locked || !ids.length) return;
     const requestId = training.newExerciseId();
     setSubmitted(true);
+    setFailedSubmit(false);
     void run(async () => {
       if (busy.current) return;
       busy.current = true;
       try {
         await onAddMany(ids, requestId);
-        setLastAdded(ids);
-        setSelected([]);
-        setSubmitted(false);
+        if (mounted.current) {
+          setLastAdded(ids);
+          setSelected([]);
+          setFailedSubmit(false);
+        }
+      } catch (cause) {
+        if (mounted.current) setFailedSubmit(true);
+        throw cause;
       } finally {
         busy.current = false;
+        if (mounted.current) setSubmitted(false);
+      }
+    });
+  };
+  const runWgerSearch = async () => {
+    const term = filters.search.trim();
+    if (term.length < 2 || wgerLoading) return;
+    setWgerLoading(true);
+    setWgerSearchedTerm(term);
+    try {
+      const outcome = await searchWgerExercises(term, { locale });
+      if (!mounted.current) return;
+      setWgerStatus(outcome.status);
+      setWgerResults(outcome.items);
+    } finally {
+      if (mounted.current) setWgerLoading(false);
+    }
+  };
+  const importWgerExercise = (item: WgerExerciseResult) => {
+    if (busy.current || locked) return;
+    setSubmitted(true);
+    void run(async () => {
+      if (busy.current) return;
+      busy.current = true;
+      try {
+        await training.createExercise(item.definition);
+        if (mounted.current) {
+          setWgerImportedIds((prev) =>
+            prev.includes(item.wgerId) ? prev : [...prev, item.wgerId],
+          );
+        }
+      } finally {
+        busy.current = false;
+        if (mounted.current) setSubmitted(false);
       }
     });
   };
@@ -200,6 +284,8 @@ export function ExerciseLibrary({
             onPress={() => {
               setFilters(emptyExerciseFilters);
               setPage(0);
+              setWgerStatus(null);
+              setWgerResults([]);
             }}
           />
         </Card>
@@ -224,6 +310,7 @@ export function ExerciseLibrary({
         onPress={() => {
           setMultiple((value) => !value);
           setSelected([]);
+          setFailedSubmit(false);
         }}
       />
       {multiple && (
@@ -235,16 +322,20 @@ export function ExerciseLibrary({
               title={`${t('deselectExercise')} · ${index + 1} · ${exercises.find((e) => e.id === id)?.name ?? id}`}
               secondary
               disabled={locked}
-              onPress={() =>
-                setSelected((ids) => ids.filter((value) => value !== id))
-              }
+              onPress={() => {
+                setSelected((ids) => ids.filter((value) => value !== id));
+                setFailedSubmit(false);
+              }}
             />
           ))}
           <Button
             title={t('clearExerciseSelection')}
             secondary
             disabled={locked || !selected.length}
-            onPress={() => setSelected([])}
+            onPress={() => {
+              setSelected([]);
+              setFailedSubmit(false);
+            }}
           />
           <Button
             title={`${t('addSelectedExercises')} · ${selected.length}`}
@@ -253,7 +344,7 @@ export function ExerciseLibrary({
           />
         </Card>
       )}
-      {submitted && (
+      {(submitted || failedSubmit) && (
         <Label>{pending ? t('saving') : t('exerciseSelectionRetry')}</Label>
       )}
       <Label muted>{`${t('exerciseResults')} · ${results.length}`}</Label>
@@ -305,6 +396,7 @@ export function ExerciseLibrary({
                 compact
                 exercise={exercise}
                 disabled={locked}
+                onOpen={onOpenDetails}
               />
               <CircleAction
                 icon={
@@ -324,13 +416,14 @@ export function ExerciseLibrary({
                     !selected.includes(exercise.id))
                 }
                 onPress={() => {
-                  if (multiple)
+                  if (multiple) {
                     setSelected((ids) =>
                       ids.includes(exercise.id)
                         ? ids.filter((id) => id !== exercise.id)
                         : [...ids, exercise.id],
                     );
-                  else submit([exercise.id]);
+                    setFailedSubmit(false);
+                  } else submit([exercise.id]);
                 }}
               />
             </View>
@@ -361,6 +454,70 @@ export function ExerciseLibrary({
             onPress={() => setPage(visiblePage + 1)}
           />
         </Row>
+      )}
+      {filters.search.trim().length >= 2 && (
+        <Card>
+          <Label>{t('wgerResultsTitle')}</Label>
+          <Button
+            title={wgerLoading ? t('wgerSearching') : t('wgerSearchButton')}
+            secondary
+            disabled={locked || wgerLoading}
+            onPress={() => {
+              void runWgerSearch();
+            }}
+          />
+          {wgerStatus === 'offline' && <Label muted>{t('wgerOffline')}</Label>}
+          {wgerStatus === 'timeout' && <Label muted>{t('wgerTimeout')}</Label>}
+          {wgerStatus === 'error' && <Label muted>{t('wgerError')}</Label>}
+          {wgerStatus === 'ok' && wgerResults.length === 0 && (
+            <Label muted>{t('wgerNoResults')}</Label>
+          )}
+          {wgerResults.map((item) => {
+            const alreadyLocal =
+              wgerImportedIds.includes(item.wgerId) ||
+              localNormalizedNames.has(normalizeExerciseSearch(item.name));
+            return (
+              <View
+                key={`${item.wgerId}-${item.name}`}
+                style={{
+                  paddingVertical: 6,
+                  borderTopWidth: 1,
+                  borderColor: c.border,
+                  gap: 4,
+                }}
+              >
+                <AppText
+                  style={{ fontWeight: '600', color: c.text, fontSize: 15 }}
+                >
+                  {item.name}
+                </AppText>
+                <AppText style={{ color: c.muted, fontSize: 13 }}>
+                  {taxonomyLabel(
+                    muscles,
+                    item.definition.primaryMuscle,
+                    locale,
+                  )}{' '}
+                  ·{' '}
+                  {taxonomyLabel(equipment, item.definition.equipment, locale)}
+                </AppText>
+                {alreadyLocal ? (
+                  <Label muted>
+                    {wgerImportedIds.includes(item.wgerId)
+                      ? t('wgerImported')
+                      : t('wgerAlreadyInLibrary')}
+                  </Label>
+                ) : (
+                  <Button
+                    title={`${t('wgerImport')} · ${item.name}`}
+                    secondary
+                    disabled={locked}
+                    onPress={() => importWgerExercise(item)}
+                  />
+                )}
+              </View>
+            );
+          })}
+        </Card>
       )}
     </>
   );

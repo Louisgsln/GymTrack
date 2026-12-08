@@ -32,5 +32,10 @@ export function useAction() {
   const retry = useCallback(async () => {
     for (const [key, action] of [...failed.current]) await run(action, key);
   }, [run]);
-  return { run, retry, pending: pending > 0, error };
+  const clearError = useCallback((key?: string) => {
+    if (key === undefined) failed.current.clear();
+    else failed.current.delete(key);
+    setError(failed.current.size > 0);
+  }, []);
+  return { run, retry, clearError, pending: pending > 0, error };
 }

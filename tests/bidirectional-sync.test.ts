@@ -2,8 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { observeDatabase } from '../src/database/observed';
+import {
+  createAccountSyncTransport,
+  SyncRpcError,
+} from '../src/providers/accountSync';
+import type { AuthService } from '../src/services/auth';
 import {
   diffConflictPayloads,
   getSyncConflict,
@@ -13,10 +18,15 @@ import {
 import {
   compactSyncedOperations,
   deriveSyncDisplayStatus,
+  getSharedSyncEngine,
   getSyncStatusSummary,
   syncBidirectional,
 } from '../src/sync/coordinator';
-import type { SyncOperation } from '../src/sync/engine';
+import {
+  computeBackoffDelayMs,
+  SyncEngine,
+  type SyncOperation,
+} from '../src/sync/engine';
 import {
   getSyncCursor,
   listSyncCursors,
@@ -790,7 +800,7 @@ describe('Bidirectional Sync Engine (§163–§165)', () => {
     }
   });
 
-  it('handles PERMANENT_ERROR from transport without creating fake conflicts and halts FIFO', async () => {
+  it('handles PERMANENT_ERROR from transport without creating fake conflicts and does not block subsequent operations', async () => {
     const ownerId = randomUUID();
     const server = new ReferenceSyncServer();
     const device = await setup(':memory:', ownerId);
@@ -811,15 +821,288 @@ describe('Bidirectional Sync Engine (§163–§165)', () => {
         now: () => device.clock.value,
       });
       expect(res.pushedPermanentErrors).toBe(1);
+      expect(res.pushedApplied).toBe(1);
       expect(res.pushedConflicts).toBe(0);
       expect(res.unresolvedConflictCount).toBe(0);
-      expect(res.pendingCount).toBe(1);
+      expect(res.pendingCount).toBe(0);
 
       const summary = await getSyncStatusSummary(device.db, ownerId);
       expect(summary.permanentError).toBe(1);
-      expect(summary.pending).toBe(1);
+      expect(summary.synced).toBe(1);
+      expect(summary.pending).toBe(0);
       expect(summary.conflict).toBe(0);
       expect(await listOpenSyncConflicts(device.db, ownerId)).toHaveLength(0);
+    } finally {
+      device.close();
+    }
+  });
+
+  it('maps HTTP 400/403/422 and permanent PG codes to PERMANENT_ERROR while preserving 401 AUTH_SESSION_EXPIRED and 5xx SYNC_TRANSPORT', async () => {
+    const ownerId = randomUUID();
+    const fakeAuth = {
+      getState: () => ({
+        session: {
+          accountId: ownerId,
+          accessToken: 'jwt-valid',
+          refreshToken: 'ref',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        },
+      }),
+      refreshSession: async () => fakeAuth.getState(),
+    } as unknown as AuthService;
+
+    const sampleOp: SyncOperation = {
+      operation_id: randomUUID(),
+      owner_id: ownerId,
+      entity_type: 'water_logs',
+      entity_id: randomUUID(),
+      payload: JSON.stringify({ id: randomUUID(), ownerId, revision: 1 }),
+      base_revision: 0,
+      retry_count: 0,
+    };
+
+    const permanentResponses: {
+      status: number;
+      body: Record<string, unknown>;
+    }[] = [
+      {
+        status: 400,
+        body: { code: '23514', message: 'check constraint failed' },
+      },
+      { status: 403, body: { code: '42501', message: 'PULL_ONLY_ENTITY' } },
+      { status: 403, body: { code: '42501', message: 'INVALID_PAYLOAD' } },
+      { status: 403, body: { code: '42501', message: 'OPERATION_ID_REUSED' } },
+      { status: 422, body: { code: 'P0001', message: 'Unprocessable' } },
+    ];
+
+    for (const fixture of permanentResponses) {
+      const transport = createAccountSyncTransport(
+        fakeAuth,
+        'https://proj.supabase.co',
+        'anon-key',
+        async () =>
+          new Response(JSON.stringify(fixture.body), {
+            status: fixture.status,
+          }),
+      );
+      expect(await transport.applyOperation(sampleOp)).toBe('PERMANENT_ERROR');
+    }
+
+    // 401 and PG AUTH_REQUIRED MUST map to AUTH_SESSION_EXPIRED (never PERMANENT_ERROR)
+    for (const authFixture of [
+      { status: 401, body: { message: 'JWT expired' } },
+      { status: 403, body: { code: '42501', message: 'AUTH_REQUIRED' } },
+    ]) {
+      const transport = createAccountSyncTransport(
+        fakeAuth,
+        'https://proj.supabase.co',
+        'anon-key',
+        async () =>
+          new Response(JSON.stringify(authFixture.body), {
+            status: authFixture.status,
+          }),
+      );
+      await expect(transport.applyOperation(sampleOp)).rejects.toMatchObject({
+        code: 'AUTH_SESSION_EXPIRED',
+        httpStatus: authFixture.status,
+      });
+    }
+
+    // 503 MUST throw SyncRpcError('SYNC_TRANSPORT') preserving HTTP status & server code
+    const serverErrTransport = createAccountSyncTransport(
+      fakeAuth,
+      'https://proj.supabase.co',
+      'anon-key',
+      async () =>
+        new Response(
+          JSON.stringify({ code: '57P03', message: 'service unavailable' }),
+          { status: 503 },
+        ),
+    );
+    try {
+      await serverErrTransport.applyOperation(sampleOp);
+      expect.unreachable('expected SYNC_TRANSPORT error');
+    } catch (err) {
+      expect(err).toBeInstanceOf(SyncRpcError);
+      expect((err as SyncRpcError).code).toBe('SYNC_TRANSPORT');
+      expect((err as SyncRpcError).httpStatus).toBe(503);
+      expect((err as SyncRpcError).serverCode).toBe('57P03');
+    }
+  });
+
+  it('stops cleanly on AUTH_SESSION_EXPIRED without incrementing retry_count or advancing lastSyncedAt, and caps retries with jittered backoff', async () => {
+    const ownerId = randomUUID();
+    const device = await setup(':memory:', ownerId);
+    try {
+      await device.repo.db.transaction((tx) =>
+        device.repo.save('water_logs', waterLogInput(device.repo), tx),
+      );
+
+      // 1. AUTH_SESSION_EXPIRED leaves op PENDING with retry_count=0 and does not advance lastSyncedAt
+      const expiredTransport: BidirectionalSyncTransport = {
+        applyOperation: async () => {
+          throw new DomainError('AUTH_SESSION_EXPIRED');
+        },
+        pullOwnerChanges: async () => ({ rows: [], hasMore: false }),
+        getRemoteEntity: async () => null,
+      };
+      await expect(
+        syncBidirectional(device.db, ownerId, expiredTransport, {
+          now: () => device.clock.value,
+        }),
+      ).rejects.toThrow(new DomainError('AUTH_SESSION_EXPIRED'));
+
+      const rowAfterAuth = await device.db.first<{
+        status: string;
+        retry_count: number;
+        error_code: string | null;
+      }>('SELECT status, retry_count, error_code FROM sync_queue LIMIT 1');
+      expect(rowAfterAuth).toEqual({
+        status: 'PENDING',
+        retry_count: 0,
+        error_code: 'AUTH_SESSION_EXPIRED',
+      });
+      expect(
+        (await getSyncStatusSummary(device.db, ownerId)).lastSyncedAt,
+      ).toBeNull();
+
+      // 2. Bounded backoff with jitter never exceeds maxBackoffMs
+      const low = computeBackoffDelayMs(8, {
+        baseBackoffMs: 1000,
+        maxBackoffMs: 60_000,
+        jitterRatio: 0.25,
+        random: () => 0,
+      });
+      const high = computeBackoffDelayMs(8, {
+        baseBackoffMs: 1000,
+        maxBackoffMs: 60_000,
+        jitterRatio: 0.25,
+        random: () => 1,
+      });
+      expect(low).toBe(45_000);
+      expect(high).toBe(60_000);
+
+      // 3. Max retries cap transitions clearly to ERROR / MAX_RETRIES_EXCEEDED without blocking next ops
+      await device.repo.db.transaction((tx) =>
+        device.repo.save('water_logs', waterLogInput(device.repo), tx),
+      );
+      let failFirstOnly = true;
+      const ops = await device.db.all<SyncOperation>(
+        'SELECT * FROM sync_queue ORDER BY rowid ASC',
+      );
+      const firstId = ops[0]!.operation_id;
+      const engine = new SyncEngine(
+        device.db,
+        {
+          push: async (op) => {
+            if (op.operation_id === firstId && failFirstOnly) {
+              throw new DomainError('SYNC_TRANSPORT');
+            }
+            return 'APPLIED';
+          },
+        },
+        ownerId,
+        () => device.clock.value,
+        {
+          maxRetries: 2,
+          baseBackoffMs: 1000,
+          maxBackoffMs: 5000,
+          random: () => 1,
+        },
+      );
+
+      // Attempt 1 -> PENDING retry_count=1
+      const r1 = await engine.flushWithReport();
+      expect(r1.transportErrors).toBe(1);
+      expect(r1.maxRetriesExceeded).toBe(0);
+
+      // Attempt 2 after backoff -> ERROR MAX_RETRIES_EXCEEDED
+      device.clock.value = '2026-09-05T12:01:00.000Z';
+      const r2 = await engine.flushWithReport();
+      expect(r2.maxRetriesExceeded).toBe(1);
+
+      // Attempt 3 -> second op is NOT blocked by first op's MAX_RETRIES_EXCEEDED!
+      failFirstOnly = false;
+      const r3 = await engine.flushWithReport();
+      expect(r3.applied).toBe(1);
+
+      const finalRows = await device.db.all<{
+        operation_id: string;
+        status: string;
+        error_code: string | null;
+      }>(
+        'SELECT operation_id, status, error_code FROM sync_queue ORDER BY rowid ASC',
+      );
+      expect(finalRows).toEqual([
+        {
+          operation_id: firstId,
+          status: 'ERROR',
+          error_code: 'MAX_RETRIES_EXCEEDED',
+        },
+        {
+          operation_id: ops[1]!.operation_id,
+          status: 'SYNCED',
+          error_code: null,
+        },
+      ]);
+    } finally {
+      device.close();
+    }
+  });
+
+  it('shares a singleton SyncEngine mutex per account, coalesces concurrent syncs, and does not advance lastSyncedAt on transport error', async () => {
+    const ownerId = randomUUID();
+    const device = await setup(':memory:', ownerId);
+    try {
+      await device.repo.db.transaction((tx) =>
+        device.repo.save('water_logs', waterLogInput(device.repo), tx),
+      );
+
+      // Transport error during push MUST NOT advance lastSyncedAt
+      const failingPushTransport: BidirectionalSyncTransport = {
+        applyOperation: async () => {
+          throw new DomainError('SYNC_TRANSPORT');
+        },
+        pullOwnerChanges: async () => ({ rows: [], hasMore: false }),
+        getRemoteEntity: async () => null,
+      };
+      await syncBidirectional(device.db, ownerId, failingPushTransport, {
+        now: () => device.clock.value,
+      });
+      const engineRef1 = getSharedSyncEngine(device.db, ownerId);
+      expect(engineRef1).not.toBeNull();
+      expect(
+        (await getSyncStatusSummary(device.db, ownerId)).lastSyncedAt,
+      ).toBeNull();
+
+      // Concurrent syncBidirectional calls coalesce onto the shared mutex/engine
+      device.clock.value = '2026-09-05T12:10:00.000Z';
+      const applySpy = vi.fn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return 'APPLIED' as const;
+      });
+      const slowOkTransport: BidirectionalSyncTransport = {
+        applyOperation: applySpy,
+        pullOwnerChanges: async () => ({ rows: [], hasMore: false }),
+        getRemoteEntity: async () => null,
+      };
+
+      const [res1, res2] = await Promise.all([
+        syncBidirectional(device.db, ownerId, slowOkTransport, {
+          now: () => device.clock.value,
+        }),
+        syncBidirectional(device.db, ownerId, slowOkTransport, {
+          now: () => device.clock.value,
+        }),
+      ]);
+
+      expect(applySpy).toHaveBeenCalledTimes(1);
+      expect(res1.pushedApplied).toBe(1);
+      expect(res2.pushedApplied).toBe(1);
+      expect(getSharedSyncEngine(device.db, ownerId)).toBe(engineRef1);
+      expect(
+        (await getSyncStatusSummary(device.db, ownerId)).lastSyncedAt,
+      ).toBe('2026-09-05T12:10:00.000Z');
     } finally {
       device.close();
     }

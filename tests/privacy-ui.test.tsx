@@ -2,7 +2,10 @@ import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExportImportView } from '../src/features/privacy/ExportImportView';
+import {
+  deliverMobileExportFile,
+  ExportImportView,
+} from '../src/features/privacy/ExportImportView';
 import { PrivacyCenterView } from '../src/features/privacy/PrivacyCenterView';
 import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
 import { privacyEn, privacyFr, tPrivacy } from '../src/i18n/privacy';
@@ -282,5 +285,98 @@ describe('ExportImportView UI', () => {
     await tap('Confirm Import');
     expect(onConfirmImport).toHaveBeenCalledTimes(1);
     expect(allText()).toContain('Atomic import complete: 2 item(s) saved.');
+  });
+
+  it('writes generated JSON/CSV/HTML exports to temporary files and opens the native share sheet (with SAVED_LOCAL fallback)', async () => {
+    const written = new Map<string, string>();
+    const shareUri = vi.fn(async () => {});
+    const delivered = await deliverMobileExportFile(
+      {
+        filename: 'gymtrack-export-2026-09-05.json',
+        content: '{"schemaVersion":1,"ok":true}',
+        mimeType: 'application/json',
+        dialogTitle: 'JSON',
+        uti: 'public.json',
+      },
+      {
+        writeTempFile: async (filename, content) => {
+          const uri = `file:///cache/${filename}`;
+          written.set(uri, content);
+          return uri;
+        },
+        isSharingAvailable: async () => true,
+        shareUri,
+      },
+    );
+    expect(delivered.status).toBe('SHARED');
+    expect(delivered.fileUri).toBe(
+      'file:///cache/gymtrack-export-2026-09-05.json',
+    );
+    expect(written.get(delivered.fileUri!)).toBe(
+      '{"schemaVersion":1,"ok":true}',
+    );
+    expect(shareUri).toHaveBeenCalledWith(
+      'file:///cache/gymtrack-export-2026-09-05.json',
+      {
+        mimeType: 'application/json',
+        dialogTitle: 'JSON',
+        UTI: 'public.json',
+      },
+    );
+
+    const savedOnly = await deliverMobileExportFile(
+      {
+        filename: 'gymtrack-report.html',
+        content: '<!DOCTYPE html><html></html>',
+        mimeType: 'text/html',
+      },
+      {
+        writeTempFile: async (filename) => `file:///cache/${filename}`,
+        isSharingAvailable: async () => false,
+        shareUri,
+      },
+    );
+    expect(savedOnly.status).toBe('SAVED_LOCAL');
+
+    const onShareFile = vi.fn(async (input) => ({
+      status: 'SHARED' as const,
+      fileUri: `file:///cache/${input.filename}`,
+      bytes: input.content.length,
+    }));
+    await mount(
+      <ExportImportView
+        locale="fr"
+        defaultStartDate="2026-08-06"
+        defaultEndDate="2026-09-05"
+        onShareFile={onShareFile}
+        onExportJson={async () => '{"schemaVersion":1}'}
+        onExportDiaryCsv={async () => 'date,kcal\n2026-09-05,2100'}
+        onExportWorkoutsCsv={async () => 'date,title\n2026-09-05,Push'}
+        onGenerateReportHtml={async () =>
+          '<!DOCTYPE html><html><body>Rapport</body></html>'
+        }
+        onPreviewImport={() => ({ validCount: 0, errorRows: [] })}
+        onConfirmImport={() => ({ importedCount: 0 })}
+      />,
+    );
+
+    await tap('Exporter en JSON');
+    expect(onShareFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filename: 'gymtrack-export-2026-09-05.json',
+        content: '{"schemaVersion":1}',
+        mimeType: 'application/json',
+      }),
+    );
+    expect(allText()).toContain('gymtrack-export-2026-09-05.json');
+
+    await tap('Générer le rapport imprimable');
+    expect(onShareFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filename: 'gymtrack-report-2026-08-06-2026-09-05.html',
+        mimeType: 'text/html',
+      }),
+    );
+    expect(findPressable('Partager le rapport (HTML)')).toBeDefined();
   });
 });

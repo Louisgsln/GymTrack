@@ -15,6 +15,7 @@ import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import { usePreferences } from '../src/store/preferences';
 import { fr, en } from '../src/i18n/messages';
 import { installExerciseCatalog } from '../src/services/exerciseCatalog';
+import { exerciseCatalog } from '../src/features/training/catalog';
 let services: Awaited<ReturnType<typeof setup>>;
 let root: ReactTestRenderer | undefined;
 let client: QueryClient;
@@ -104,11 +105,14 @@ it('finds a seeded exercise by French alias, shows provenance and adds it offlin
   await openForm();
   await type(fr.search, 'developpe couche');
   await tap(`${fr.exerciseDetails} · Barbell Bench Press`);
+  // P0 #2: ExerciseDetails renders inline inside the picker Sheet — never 2 nested Modals
+  expect(nodes('Modal')).toHaveLength(1);
   expect(text()).toContain(fr.sourceGymTrack);
   expect(text()).toContain('Développé couché à la barre');
   await act(async () => usePreferences.setState({ locale: 'en' }));
   expect(text()).toContain(en.sourceGymTrack);
   await tap(en.closeExerciseDetails);
+  expect(nodes('Modal')).toHaveLength(1);
   await tap(`${en.addExercise} · Barbell Bench Press`);
   expect((await services.training.state()).workoutExercises).toHaveLength(1);
   expect((await services.training.state()).sets).toHaveLength(1);
@@ -123,12 +127,15 @@ it('validates and stores custom aliases, clears the draft and excludes catalog e
   await type(fr.equipment, 'barbell');
   await type(fr.exerciseAliases, 'x'.repeat(121));
   expect(button(fr.createExercise).props.disabled).toBe(true);
-  expect(await services.repo.list('exercises')).toHaveLength(11);
+  expect(await services.repo.list('exercises')).toHaveLength(
+    exerciseCatalog.length,
+  );
   await type(
     fr.exerciseAliases,
     'Développé maison; developpe maison; PERSONAL PRESS',
   );
   await tap(fr.createExercise);
+  expect(nodes('Modal')).toHaveLength(1);
   expect(text()).toContain(fr.sourceCustom);
   await tap(fr.closeExerciseDetails);
   expect(field(fr.exerciseAliases).props.value).toBe('');

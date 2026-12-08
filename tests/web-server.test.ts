@@ -5,14 +5,20 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { SeedDemoWorkspaceResult } from '../scripts/seed';
-import { bootstrapSuperAdmin, verifyFood } from '../src/services/adminService';
+import {
+  assignAdminRole,
+  bootstrapSuperAdmin,
+  verifyFood,
+} from '../src/services/adminService';
 import type { UserDataExportJson } from '../src/services/dataExport';
 import { renderAdminWebDocument } from '../web/admin/render';
+import { BROWSER_BUNDLE_PATH, getBrowserScript } from '../web/browser-assets';
 import type { WebCompanionSnapshot } from '../web/companion/model';
 import { renderWebCompanionDocument } from '../web/companion/render';
 import {
   SECURITY_HEADERS,
   createGymTrackWebServer,
+  isLoopbackHost,
   parseWebServerCliArgs,
 } from '../web/server';
 import { exerciseInput, setup } from './helpers/database';
@@ -26,6 +32,9 @@ function expectSecurityHeaders(response: Response): void {
   );
   expect(response.headers.get('referrer-policy')).toBe(
     SECURITY_HEADERS['Referrer-Policy'],
+  );
+  expect(response.headers.get('permissions-policy')).toBe(
+    SECURITY_HEADERS['Permissions-Policy'],
   );
   expect(response.headers.get('content-security-policy')).toBe(
     SECURITY_HEADERS['Content-Security-Policy'],
@@ -284,6 +293,24 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       });
       expect(methodRes.status).toBe(405);
       expectSecurityHeaders(methodRes);
+
+      // 7. /favicon.ico and hardened CSP directives
+      const faviconRes = await fetch(`${serverHandle.url}/favicon.ico`);
+      expect(faviconRes.status).toBe(204);
+      expectSecurityHeaders(faviconRes);
+      const csp = faviconRes.headers.get('content-security-policy') ?? '';
+      expect(csp).toContain("frame-ancestors 'none'");
+      expect(csp).toContain("object-src 'none'");
+      expect(csp).toContain("base-uri 'self'");
+      expect(csp).toContain("form-action 'self'");
+      expect(faviconRes.headers.get('permissions-policy')).toBeTruthy();
+
+      // 8. Pre-built browser asset served cleanly from web/dist/gymtrack.js
+      const scriptRes = await fetch(`${serverHandle.url}/assets/gymtrack.js`);
+      expect(scriptRes.status).toBe(200);
+      expectSecurityHeaders(scriptRes);
+      const scriptBody = await scriptRes.text();
+      expect(scriptBody.length).toBeGreaterThan(1000);
     } finally {
       if (serverHandle) {
         await serverHandle.close();
@@ -472,11 +499,418 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
     });
 
     expect(
-      parseWebServerCliArgs(['--mode', 'companion', '--port', '4173']),
+      parseWebServerCliArgs([
+        '--mode',
+        'companion',
+        '--port',
+        '4173',
+        '--token=secret-cli-token',
+      ]),
     ).toMatchObject({
       mode: 'companion',
       port: 4173,
+      authToken: 'secret-cli-token',
     });
+  });
+
+  it('refuses non-loopback bind without auth token and enforces Bearer / HttpOnly cookie auth when token is configured', async () => {
+    expect(isLoopbackHost('127.0.0.1')).toBe(true);
+    expect(isLoopbackHost('localhost')).toBe(true);
+    expect(isLoopbackHost('::1')).toBe(true);
+    expect(isLoopbackHost('0.0.0.0')).toBe(false);
+    expect(isLoopbackHost('192.168.1.50')).toBe(false);
+
+    await expect(
+      createGymTrackWebServer({
+        mode: 'companion',
+        host: '0.0.0.0',
+        port: 0,
+        dbPath: ':memory:',
+      }),
+    ).rejects.toThrow(/AUTH_REQUIRED_FOR_NON_LOOPBACK/);
+
+    // Production browser-assets guard refuses to import vite if pre-built bundle is missing
+    await expect(
+      getBrowserScript({
+        bundlePath: join(tmpdir(), `missing-gymtrack-${randomUUID()}.js`),
+        nodeEnv: 'production',
+      }),
+    ).rejects.toThrow(/WEB_BUNDLE_MISSING/);
+    expect(BROWSER_BUNDLE_PATH).toContain('gymtrack.js');
+
+    const authToken = 'super-secret-web-token-2026';
+    const serverHandle = await createGymTrackWebServer({
+      mode: 'companion',
+      host: '127.0.0.1',
+      port: 0,
+      dbPath: ':memory:',
+      authToken,
+    });
+
+    try {
+      // Public healthcheck remains accessible
+      const healthRes = await fetch(`${serverHandle.url}/api/health`);
+      expect(healthRes.status).toBe(200);
+      expectSecurityHeaders(healthRes);
+
+      // Private endpoints reject unauthenticated requests with 401
+      const unauthRoot = await fetch(`${serverHandle.url}/`);
+      expect(unauthRoot.status).toBe(401);
+      expect(unauthRoot.headers.get('www-authenticate')).toContain('Bearer');
+      expectSecurityHeaders(unauthRoot);
+
+      const unauthSnapshot = await fetch(`${serverHandle.url}/api/snapshot`);
+      expect(unauthSnapshot.status).toBe(401);
+      expectSecurityHeaders(unauthSnapshot);
+
+      const unauthExport = await fetch(`${serverHandle.url}/api/export/json`);
+      expect(unauthExport.status).toBe(401);
+
+      const wrongTokenRes = await fetch(`${serverHandle.url}/api/snapshot`, {
+        headers: { Authorization: 'Bearer wrong-token' },
+      });
+      expect(wrongTokenRes.status).toBe(401);
+
+      // Valid Bearer token succeeds and sets HttpOnly SameSite=Strict cookie on /
+      const authedRoot = await fetch(`${serverHandle.url}/`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      expect(authedRoot.status).toBe(200);
+      expectSecurityHeaders(authedRoot);
+      const setCookie = authedRoot.headers.get('set-cookie') ?? '';
+      expect(setCookie).toContain('gymtrack_web_session=');
+      expect(setCookie).toContain('HttpOnly');
+      expect(setCookie).toContain('SameSite=Strict');
+
+      // Extracted session cookie authenticates /api/snapshot and /api/export/json
+      const cookiePair = setCookie.split(';')[0] ?? '';
+      const cookieSnapshot = await fetch(`${serverHandle.url}/api/snapshot`, {
+        headers: { Cookie: cookiePair },
+      });
+      expect(cookieSnapshot.status).toBe(200);
+
+      const cookieExport = await fetch(`${serverHandle.url}/api/export/json`, {
+        headers: { Cookie: cookiePair },
+      });
+      expect(cookieExport.status).toBe(200);
+    } finally {
+      await serverHandle.close();
+    }
+  });
+
+  it('loads SQLite foods into AdminWebApp and executes CSRF + RBAC-protected POST admin mutations with immutable audit logs', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'gymtrack-admin-mutations-'));
+    const dbPath = join(tempDir, 'admin-mutations.sqlite');
+    const superAdminId = randomUUID();
+    const supportAdminId = randomUUID();
+    const targetUserId = randomUUID();
+    const reporterId = randomUUID();
+    const abuseReportId = randomUUID();
+    const authToken = 'admin-token-secure-99';
+
+    let superAdminServer:
+      Awaited<ReturnType<typeof createGymTrackWebServer>> | undefined;
+    let supportServer:
+      Awaited<ReturnType<typeof createGymTrackWebServer>> | undefined;
+
+    try {
+      const seeded = await setup(dbPath, reporterId);
+      try {
+        await bootstrapSuperAdmin(seeded.db, {
+          userId: superAdminId,
+          reason: 'Bootstrap SUPER_ADMIN for mutation test',
+          nowIso: '2026-09-10T08:00:00.000Z',
+        });
+        await assignAdminRole(seeded.db, {
+          actorId: superAdminId,
+          targetUserId: supportAdminId,
+          role: 'SUPPORT',
+          reason: 'Grant SUPPORT role for RBAC test',
+          nowIso: '2026-09-10T08:05:00.000Z',
+        });
+
+        // Seed a custom food in user_foods so AdminWebApp loads real SQLite foods
+        await seeded.nutritionCore.customFoods.createUserFood({
+          name: 'Skyr Nature 0%',
+          brand: 'Nordic Dairy',
+          baseQuantity: 100,
+          baseUnit: 'g',
+          nutrients: {
+            energy_kcal: { value: 63, unit: 'kcal' },
+            protein: { value: 11, unit: 'g' },
+            carbohydrates: { value: 4, unit: 'g' },
+            fat: { value: 0.2, unit: 'g' },
+          },
+          servings: [
+            {
+              id: '100g',
+              label: '100 g',
+              unit: 'g',
+              amount: 100,
+              gramWeight: 100,
+            },
+          ],
+        });
+
+        // Seed an abuse report in reports table
+        const reportPayload = {
+          id: abuseReportId,
+          ownerId: reporterId,
+          revision: 1,
+          createdAt: '2026-09-10T08:10:00.000Z',
+          updatedAt: '2026-09-10T08:10:00.000Z',
+          reporterId,
+          targetType: 'POST',
+          targetId: randomUUID(),
+          reason: 'SPAM',
+          details: 'Spam link in workout post',
+          status: 'OPEN',
+          deletedAt: null,
+        };
+        await seeded.db.run(
+          `INSERT INTO reports (id, owner_id, revision, payload, updated_at)
+           VALUES (?, ?, 1, ?, ?)`,
+          [
+            abuseReportId,
+            reporterId,
+            JSON.stringify(reportPayload),
+            reportPayload.updatedAt,
+          ],
+        );
+      } finally {
+        seeded.close();
+      }
+
+      // 1. SUPER_ADMIN server
+      superAdminServer = await createGymTrackWebServer({
+        mode: 'admin',
+        dbPath,
+        actorId: superAdminId,
+        authToken,
+        host: '127.0.0.1',
+        port: 0,
+      });
+
+      const authHeaders = {
+        Authorization: `Bearer ${authToken}`,
+      };
+      const postHeaders = {
+        ...authHeaders,
+        'Content-Type': 'application/json',
+        'X-GymTrack-CSRF': '1',
+        Origin: superAdminServer.url,
+      };
+
+      // Admin HTML loads real SQLite foods (no "No food items loaded.")
+      const pageRes = await fetch(`${superAdminServer.url}/?tab=FOOD`, {
+        headers: authHeaders,
+      });
+      expect(pageRes.status).toBe(200);
+      const pageHtml = await pageRes.text();
+      expect(pageHtml).toContain('Skyr Nature 0%');
+      expect(pageHtml).not.toContain('No food items loaded.');
+
+      // CSRF check: missing X-GymTrack-CSRF header -> 403
+      const missingCsrf = await fetch(
+        `${superAdminServer.url}/api/admin/verify-food`,
+        {
+          method: 'POST',
+          headers: {
+            ...authHeaders,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            foodId: 'off-12345',
+            provider: 'OPEN_FOOD_FACTS',
+            reason: 'Missing CSRF header',
+          }),
+        },
+      );
+      expect(missingCsrf.status).toBe(403);
+      expect(await missingCsrf.json()).toEqual({
+        error: 'CSRF_TOKEN_REQUIRED',
+      });
+
+      // CSRF check: mismatched Origin -> 403
+      const badOrigin = await fetch(
+        `${superAdminServer.url}/api/admin/verify-food`,
+        {
+          method: 'POST',
+          headers: {
+            ...postHeaders,
+            Origin: 'https://evil.example',
+          },
+          body: JSON.stringify({
+            foodId: 'off-12345',
+            provider: 'OPEN_FOOD_FACTS',
+            reason: 'Cross-origin attempt',
+          }),
+        },
+      );
+      expect(badOrigin.status).toBe(403);
+      expect(await badOrigin.json()).toEqual({ error: 'CSRF_ORIGIN_MISMATCH' });
+
+      // POST /api/admin/verify-food
+      const verifyRes = await fetch(
+        `${superAdminServer.url}/api/admin/verify-food`,
+        {
+          method: 'POST',
+          headers: postHeaders,
+          body: JSON.stringify({
+            foodId: 'off-12345',
+            provider: 'OPEN_FOOD_FACTS',
+            reason: 'Verified against manufacturer label',
+          }),
+        },
+      );
+      expect(verifyRes.status).toBe(200);
+      const verifyJson = (await verifyRes.json()) as {
+        override: { status: string };
+        auditLog: { action: string };
+      };
+      expect(verifyJson.override.status).toBe('VERIFIED');
+      expect(verifyJson.auditLog.action).toBe('VERIFY_FOOD');
+
+      // POST /api/admin/disable-food
+      const disableRes = await fetch(
+        `${superAdminServer.url}/api/admin/disable-food`,
+        {
+          method: 'POST',
+          headers: postHeaders,
+          body: JSON.stringify({
+            foodId: 'off-12345',
+            provider: 'OPEN_FOOD_FACTS',
+            reason: 'Product recalled / invalid macros',
+          }),
+        },
+      );
+      expect(disableRes.status).toBe(200);
+      const disableJson = (await disableRes.json()) as {
+        override: { status: string };
+        auditLog: { action: string };
+      };
+      expect(disableJson.override.status).toBe('DISABLED');
+      expect(disableJson.auditLog.action).toBe('DISABLE_FOOD');
+
+      // POST /api/admin/moderate-report
+      const moderateRes = await fetch(
+        `${superAdminServer.url}/api/admin/moderate-report`,
+        {
+          method: 'POST',
+          headers: postHeaders,
+          body: JSON.stringify({
+            reportId: abuseReportId,
+            decision: 'ACTIONED',
+            reason: 'Removed spam post per community guidelines',
+          }),
+        },
+      );
+      expect(moderateRes.status).toBe(200);
+      const moderateJson = (await moderateRes.json()) as {
+        report: { status: string };
+        auditLog: { action: string };
+      };
+      expect(moderateJson.report.status).toBe('ACTIONED');
+      expect(moderateJson.auditLog.action).toBe('MODERATE_REPORT');
+
+      // POST /api/admin/suspend-user
+      const suspendRes = await fetch(
+        `${superAdminServer.url}/api/admin/suspend-user`,
+        {
+          method: 'POST',
+          headers: postHeaders,
+          body: JSON.stringify({
+            targetUserId,
+            durationDays: 14,
+            reason: 'Repeated spam violations',
+          }),
+        },
+      );
+      expect(suspendRes.status).toBe(200);
+      const suspendJson = (await suspendRes.json()) as {
+        auditLog: { action: string; targetId: string };
+      };
+      expect(suspendJson.auditLog.action).toBe('SUSPEND_USER');
+      expect(suspendJson.auditLog.targetId).toBe(targetUserId);
+
+      // POST /api/admin/assign-role
+      const assignRes = await fetch(
+        `${superAdminServer.url}/api/admin/assign-role`,
+        {
+          method: 'POST',
+          headers: postHeaders,
+          body: JSON.stringify({
+            targetUserId,
+            role: 'MODERATOR',
+            reason: 'Onboarded community moderator',
+          }),
+        },
+      );
+      expect(assignRes.status).toBe(200);
+      const assignJson = (await assignRes.json()) as {
+        assignment: { role: string };
+        auditLog: { action: string };
+      };
+      expect(assignJson.assignment.role).toBe('MODERATOR');
+      expect(assignJson.auditLog.action).toBe('ASSIGN_ADMIN_ROLE');
+
+      // Verify all mutations wrote immutable audit log records
+      const auditRes = await fetch(`${superAdminServer.url}/api/audit-logs`, {
+        headers: authHeaders,
+      });
+      expect(auditRes.status).toBe(200);
+      const auditPayload = (await auditRes.json()) as {
+        auditLogs: { action: string }[];
+      };
+      const actions = auditPayload.auditLogs.map((entry) => entry.action);
+      expect(actions).toEqual(
+        expect.arrayContaining([
+          'VERIFY_FOOD',
+          'DISABLE_FOOD',
+          'MODERATE_REPORT',
+          'SUSPEND_USER',
+          'ASSIGN_ADMIN_ROLE',
+        ]),
+      );
+
+      // 2. Server-side RBAC check: SUPPORT actor cannot verify food or assign roles
+      supportServer = await createGymTrackWebServer({
+        mode: 'admin',
+        dbPath,
+        actorId: supportAdminId,
+        host: '127.0.0.1',
+        port: 0,
+      });
+
+      const forbiddenVerify = await fetch(
+        `${supportServer.url}/api/admin/verify-food`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-GymTrack-CSRF': '1',
+            Origin: supportServer.url,
+          },
+          body: JSON.stringify({
+            foodId: 'off-12345',
+            provider: 'OPEN_FOOD_FACTS',
+            reason: 'Unauthorized verify attempt',
+          }),
+        },
+      );
+      expect(forbiddenVerify.status).toBe(403);
+      expect(await forbiddenVerify.json()).toEqual({
+        error: 'ADMIN_PERMISSION_DENIED',
+      });
+    } finally {
+      if (superAdminServer) {
+        await superAdminServer.close();
+      }
+      if (supportServer) {
+        await supportServer.close();
+      }
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 
   it('executes scripts/seed.ts and web/server.ts (companion) via real Node 24 CLI subprocesses', async () => {

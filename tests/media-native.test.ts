@@ -47,6 +47,14 @@ vi.mock('expo-file-system', () => {
       await mocks.copy();
       mocks.objects.set(destination.uri, mocks.objects.get(this.uri)!.slice());
     }
+    async write(content: Uint8Array | string) {
+      await mocks.copy();
+      const bytes =
+        typeof content === 'string'
+          ? new TextEncoder().encode(content)
+          : content.slice();
+      mocks.objects.set(this.uri, bytes);
+    }
     delete() {
       mocks.objects.delete(this.uri);
     }
@@ -104,13 +112,11 @@ it('reads a bounded header read-only and always closes the native handle', async
 it('awaits copies to private UUID paths, rejects traversal and never removes the library original', async () => {
   const owner = randomUUID(),
     id = randomUUID();
-  let resolve: () => void = () => {};
-  mocks.copy.mockImplementationOnce(
-    () =>
-      new Promise<void>((done) => {
-        resolve = done;
-      }),
-  );
+  let resolve!: () => void;
+  const gate = new Promise<void>((done) => {
+    resolve = done;
+  });
+  mocks.copy.mockImplementationOnce(() => gate);
   const operation = expoMediaFiles.copy(photoSource.uri, owner, id, 'png');
   expect(await expoMediaFiles.get(owner, id, 'png')).toBeNull();
   resolve();
@@ -165,4 +171,40 @@ it('maps native selection and Android recovery without requesting EXIF/base64, h
   await expect(expoMediaPicker.pending()).rejects.toThrow(
     'MEDIA_PICKER_FAILED',
   );
+});
+it('strips EXIF/GPS metadata and rejects active polyglots when copying workout images', async () => {
+  const { hasExifMetadata } = await import('../src/services/storageSecurity');
+  const owner = randomUUID();
+  const id = randomUUID();
+
+  const jpegWithExif = Uint8Array.from([
+    0xff, 0xd8, 0xff, 0xe1, 0x00, 0x0e, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00,
+    0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0xff, 0xd9,
+  ]);
+  mocks.objects.set('file:///library/workout-exif.jpg', jpegWithExif);
+  await expoMediaFiles.copy(
+    'file:///library/workout-exif.jpg',
+    owner,
+    id,
+    'jpg',
+  );
+
+  const stored = mocks.objects.get(
+    `file:///documents/workout-media/${owner}/${id}.jpg`,
+  )!;
+  expect(stored).toBeDefined();
+  expect(hasExifMetadata(stored, 'image/jpeg')).toBe(false);
+
+  // Polyglot image rejected before write
+  const badId = randomUUID();
+  const script = new TextEncoder().encode('<svg onload=alert(1)>');
+  const polyglot = new Uint8Array(pngHeader.length + script.length);
+  polyglot.set(pngHeader, 0);
+  polyglot.set(script, pngHeader.length);
+  mocks.objects.set('file:///library/bad.png', polyglot);
+
+  await expect(
+    expoMediaFiles.copy('file:///library/bad.png', owner, badId, 'png'),
+  ).rejects.toMatchObject({ code: 'UNSAFE_IMAGE_PAYLOAD' });
+  expect(await expoMediaFiles.get(owner, badId, 'png')).toBeNull();
 });

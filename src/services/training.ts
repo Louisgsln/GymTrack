@@ -16,6 +16,7 @@ import { summarizeSets } from '../features/training/calculations';
 import { buildPerformance } from '../features/training/performance';
 import { completedRound } from '../features/training/supersets';
 import { assertPermutation } from '../features/routines/model';
+import { SupersetService } from './supersets';
 
 export class TrainingService {
   readonly library: ExerciseLibraryService;
@@ -237,6 +238,92 @@ export class TrainingService {
       const item = await this.repo.get('workout_exercises', id, tx);
       await this.active(item.workoutId, tx);
       return this.repo.save('workout_exercises', { ...item, notes }, tx);
+    });
+  }
+  removeExercise(workoutExerciseId: string) {
+    z.uuid().parse(workoutExerciseId);
+    return this.repo.db.transaction(async (tx) => {
+      const item = await this.repo.get(
+        'workout_exercises',
+        workoutExerciseId,
+        tx,
+      );
+      const workout = await this.active(item.workoutId, tx);
+      if (item.supersetGroupId) {
+        const groupMembers = (
+          await this.repo.list('workout_exercises', tx)
+        ).filter(
+          (e) =>
+            e.workoutId === item.workoutId &&
+            e.supersetGroupId === item.supersetGroupId,
+        );
+        if (groupMembers.length <= 2) {
+          await new SupersetService(this.repo).dissolveInTransaction(
+            item.supersetGroupId,
+            tx,
+          );
+        } else if (workout.restEndsAt) {
+          await this.repo.save(
+            'workouts',
+            { ...workout, restEndsAt: null },
+            tx,
+          );
+        }
+      }
+      const current = await this.repo.get(
+        'workout_exercises',
+        workoutExerciseId,
+        tx,
+      );
+      const deletedAt = this.repo.runtime.now();
+      const sets = (await this.repo.list('workout_sets', tx)).filter(
+        (s) => s.workoutExerciseId === workoutExerciseId,
+      );
+      for (const set of sets) {
+        if (!set.deletedAt) {
+          await this.repo.save('workout_sets', { ...set, deletedAt }, tx);
+        }
+      }
+      await tx.run(
+        'DELETE FROM workout_sets WHERE workout_exercise_id = ? AND owner_id = ?',
+        [workoutExerciseId, this.repo.ownerId],
+      );
+      await tx.run(
+        'DELETE FROM workout_exercises WHERE id = ? AND owner_id = ?',
+        [workoutExerciseId, this.repo.ownerId],
+      );
+      const tombstone = {
+        ...current,
+        revision: current.revision + 1,
+        updatedAt: deletedAt,
+        deletedAt,
+      };
+      await tx.run(
+        `INSERT INTO sync_queue(operation_id, owner_id, entity_type, entity_id, operation, payload, base_revision, created_at, next_attempt_at)
+        VALUES (?,?,?,?, 'UPSERT',?,?,?,?)`,
+        [
+          this.repo.runtime.id(),
+          this.repo.ownerId,
+          'workout_exercises',
+          current.id,
+          JSON.stringify(tombstone),
+          current.revision,
+          deletedAt,
+          deletedAt,
+        ],
+      );
+      const remaining = (await this.repo.list('workout_exercises', tx))
+        .filter((e) => e.workoutId === item.workoutId)
+        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+      for (const [position, sibling] of remaining.entries()) {
+        if (sibling.position !== position) {
+          await this.repo.save(
+            'workout_exercises',
+            { ...sibling, position },
+            tx,
+          );
+        }
+      }
     });
   }
   private async validateCompleted(

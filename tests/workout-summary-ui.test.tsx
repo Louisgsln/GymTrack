@@ -157,7 +157,10 @@ it('handles empty workouts with no calories estimate and translates the summary 
   usePreferences.setState({ locale: 'en', weightUnit: 'lb' });
   await mount();
   await tap('Workout options');
+  expect(nodes('Modal')).toHaveLength(1);
   await tap(en.finish);
+  // P0 #2: Opening WorkoutSummary from Options Sheet closes Sheet so at most 1 Modal is open
+  expect(nodes('Modal')).toHaveLength(1);
   expect(text()).toContain(en.summaryNoRecords);
   expect(text()).toContain(`${en.summaryExercises} · 0`);
   expect(field(en.summaryCalories).props.value).toBe('');
@@ -268,4 +271,16 @@ it('waits for an in-flight native media selection before permitting finalization
   await settle();
   expect(button(fr.summarySave).props.disabled).toBe(false);
   await tap(fr.summarySave);
+});
+
+it('opens PlateCalculator from Workout options without nesting two Modals (P0 #2)', async () => {
+  await working();
+  await mount();
+  await tap('Options de la séance');
+  expect(nodes('Modal')).toHaveLength(1);
+  await tap(fr.plateCalculator);
+  expect(nodes('Modal')).toHaveLength(1);
+  expect(text()).toContain(fr.plateClose);
+  await tap(fr.plateClose);
+  expect(nodes('Modal')).toHaveLength(1);
 });

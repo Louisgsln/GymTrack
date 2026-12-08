@@ -1,10 +1,14 @@
 import {
+  authenticateBearerRequest,
+  computeSha256Hex,
   corsPreflightResponse,
+  enforceRateLimit,
   errorResponse,
-  extractBearerToken,
+  InMemoryRateLimiter,
   jsonResponse,
   registerEdgeHandler,
   type EnvRecord,
+  type TokenVerifier,
 } from '../_shared/http';
 
 export const ACCOUNT_DELETE_BUCKETS = [
@@ -23,15 +27,13 @@ export type DeletionRequestStatus =
 
 export interface AccountDeletionRequestRecord {
   id: string;
-  ownerId: string;
+  ownerId: string | null;
+  ownerIdHash: string;
   status: DeletionRequestStatus;
   requestedAt: string;
   completedAt: string | null;
 }
 
-export type TokenVerifier = (
-  token: string,
-) => Promise<{ ownerId: string } | null>;
 export type DeletionRequestRecorder = (
   record: AccountDeletionRequestRecord,
 ) => Promise<void>;
@@ -48,9 +50,24 @@ export interface AccountDeleteDeps {
   recordDeletionRequest?: DeletionRequestRecorder;
   purgeStorageBucket?: StorageBucketPurger;
   deleteAccountCascade?: DatabaseCascadeDeleter;
+  rateLimiter?: InMemoryRateLimiter;
+  storageListPageSize?: number;
   now?: () => string;
   generateId?: () => string;
   fetchFn?: typeof fetch;
+}
+
+const DEFAULT_STORAGE_LIST_PAGE_SIZE = 1000;
+const MAX_STORAGE_DELETE_BATCH = 1000;
+const MAX_STORAGE_DIRECTORIES = 500;
+
+const defaultAccountDeleteRateLimiter = new InMemoryRateLimiter({
+  maxRequests: 5,
+  windowMs: 15 * 60_000,
+});
+
+export function resetAccountDeleteRateLimiter(): void {
+  defaultAccountDeleteRateLimiter.reset();
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -67,33 +84,6 @@ function getSupabaseAdminConfig(env: EnvRecord): {
     return null;
   }
   return { supabaseUrl, serviceRoleKey };
-}
-
-function createDefaultVerifyToken(
-  env: EnvRecord,
-  fetchFn: typeof fetch,
-): TokenVerifier {
-  return async (token: string) => {
-    const cfg = getSupabaseAdminConfig(env);
-    if (!cfg) {
-      throw new Error('SUPABASE_NOT_CONFIGURED');
-    }
-    const res = await fetchFn(`${cfg.supabaseUrl}/auth/v1/user`, {
-      method: 'GET',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${token}`,
-      },
-    });
-    if (!res.ok) {
-      return null;
-    }
-    const user = (await res.json()) as { id?: unknown };
-    if (typeof user.id !== 'string' || user.id.trim().length === 0) {
-      return null;
-    }
-    return { ownerId: user.id.trim() };
-  };
 }
 
 function createDefaultRecordDeletionRequest(
@@ -118,6 +108,7 @@ function createDefaultRecordDeletionRequest(
         body: JSON.stringify({
           id: record.id,
           owner_id: record.ownerId,
+          owner_id_hash: record.ownerIdHash,
           status: record.status,
           requested_at: record.requestedAt,
           completed_at: record.completedAt,
@@ -130,59 +121,130 @@ function createDefaultRecordDeletionRequest(
   };
 }
 
-function createDefaultPurgeStorageBucket(
+interface StorageListEntry {
+  name?: string;
+  id?: string | null;
+  metadata?: unknown;
+}
+
+function isDirectoryEntry(entry: StorageListEntry): boolean {
+  if (typeof entry.name !== 'string') {
+    return false;
+  }
+  if (entry.name.endsWith('/')) {
+    return true;
+  }
+  // Supabase Storage returns folder placeholders with `id: null`.
+  return entry.id === null;
+}
+
+export function createDefaultPurgeStorageBucket(
   env: EnvRecord,
   fetchFn: typeof fetch,
+  pageSize: number = DEFAULT_STORAGE_LIST_PAGE_SIZE,
 ): StorageBucketPurger {
+  const effectivePageSize = Math.max(
+    1,
+    Math.min(DEFAULT_STORAGE_LIST_PAGE_SIZE, Math.floor(pageSize)),
+  );
+
   return async (ownerId: string, bucket: AccountDeleteBucket) => {
     const cfg = getSupabaseAdminConfig(env);
     if (!cfg) {
       throw new Error('SUPABASE_NOT_CONFIGURED');
     }
-    const listRes = await fetchFn(
-      `${cfg.supabaseUrl}/storage/v1/object/list/${encodeURIComponent(bucket)}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: cfg.serviceRoleKey,
-          Authorization: `Bearer ${cfg.serviceRoleKey}`,
-        },
-        body: JSON.stringify({
-          prefix: `${ownerId}/`,
-          limit: 1000,
-          offset: 0,
-        }),
-      },
-    );
-    if (!listRes.ok) {
-      throw new Error(`STORAGE_LIST_FAILED_${bucket}_${listRes.status}`);
+
+    const prefixQueue: string[] = [`${ownerId}/`];
+    const visitedPrefixes = new Set<string>();
+    const filesToDelete: string[] = [];
+
+    while (prefixQueue.length > 0) {
+      const currentPrefix = prefixQueue.shift()!;
+      if (visitedPrefixes.has(currentPrefix)) {
+        continue;
+      }
+      if (visitedPrefixes.size >= MAX_STORAGE_DIRECTORIES) {
+        throw new Error(`STORAGE_TRAVERSAL_LIMIT_EXCEEDED_${bucket}`);
+      }
+      visitedPrefixes.add(currentPrefix);
+
+      let offset = 0;
+      while (true) {
+        const listRes = await fetchFn(
+          `${cfg.supabaseUrl}/storage/v1/object/list/${encodeURIComponent(bucket)}`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: cfg.serviceRoleKey,
+              Authorization: `Bearer ${cfg.serviceRoleKey}`,
+            },
+            body: JSON.stringify({
+              prefix: currentPrefix,
+              limit: effectivePageSize,
+              offset,
+            }),
+          },
+        );
+        if (!listRes.ok) {
+          throw new Error(`STORAGE_LIST_FAILED_${bucket}_${listRes.status}`);
+        }
+        const rawObjects = (await listRes.json()) as StorageListEntry[];
+        const objects = Array.isArray(rawObjects) ? rawObjects : [];
+
+        for (const obj of objects) {
+          const rawName = typeof obj.name === 'string' ? obj.name.trim() : '';
+          if (
+            rawName.length === 0 ||
+            rawName === '.emptyFolderPlaceholder' ||
+            rawName.includes('..')
+          ) {
+            continue;
+          }
+          const cleanedName = rawName.replace(/^\/+/, '');
+          if (isDirectoryEntry(obj)) {
+            const folderName = cleanedName.replace(/\/+$/, '');
+            if (folderName.length > 0) {
+              prefixQueue.push(`${currentPrefix}${folderName}/`);
+            }
+          } else {
+            filesToDelete.push(`${currentPrefix}${cleanedName}`);
+          }
+        }
+
+        if (objects.length < effectivePageSize) {
+          break;
+        }
+        offset += effectivePageSize;
+      }
     }
-    const objects = (await listRes.json()) as { name?: string }[];
-    const prefixes = objects
-      .map((obj) =>
-        typeof obj.name === 'string' ? `${ownerId}/${obj.name}` : '',
-      )
-      .filter((path) => path.length > 0);
-    if (prefixes.length === 0) {
+
+    if (filesToDelete.length === 0) {
       return { deletedCount: 0 };
     }
-    const delRes = await fetchFn(
-      `${cfg.supabaseUrl}/storage/v1/object/${encodeURIComponent(bucket)}`,
-      {
-        method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: cfg.serviceRoleKey,
-          Authorization: `Bearer ${cfg.serviceRoleKey}`,
+
+    let deletedCount = 0;
+    for (let i = 0; i < filesToDelete.length; i += MAX_STORAGE_DELETE_BATCH) {
+      const batch = filesToDelete.slice(i, i + MAX_STORAGE_DELETE_BATCH);
+      const delRes = await fetchFn(
+        `${cfg.supabaseUrl}/storage/v1/object/${encodeURIComponent(bucket)}`,
+        {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: cfg.serviceRoleKey,
+            Authorization: `Bearer ${cfg.serviceRoleKey}`,
+          },
+          body: JSON.stringify({ prefixes: batch }),
         },
-        body: JSON.stringify({ prefixes }),
-      },
-    );
-    if (!delRes.ok) {
-      throw new Error(`STORAGE_DELETE_FAILED_${bucket}_${delRes.status}`);
+      );
+      if (!delRes.ok) {
+        throw new Error(`STORAGE_DELETE_FAILED_${bucket}_${delRes.status}`);
+      }
+      deletedCount += batch.length;
     }
-    return { deletedCount: prefixes.length };
+
+    return { deletedCount };
   };
 }
 
@@ -217,55 +279,38 @@ export async function handleAccountDeleteRequest(
   env: EnvRecord,
   deps?: AccountDeleteDeps,
 ): Promise<Response> {
+  const cors = { request, env };
   if (request.method === 'OPTIONS') {
-    return corsPreflightResponse();
+    return corsPreflightResponse(request, env);
   }
   if (request.method !== 'POST') {
     return errorResponse(
       405,
       'METHOD_NOT_ALLOWED',
       'Only POST requests are supported.',
-    );
-  }
-
-  const token = extractBearerToken(request);
-  if (!token) {
-    return errorResponse(
-      401,
-      'UNAUTHORIZED',
-      'A valid Bearer token is required.',
+      undefined,
+      cors,
     );
   }
 
   const fetchFn = deps?.fetchFn ?? fetch;
-  const verifyToken =
-    deps?.verifyToken ?? createDefaultVerifyToken(env, fetchFn);
-
-  let verifiedUser: { ownerId: string } | null;
-  try {
-    verifiedUser = await verifyToken(token);
-  } catch (err) {
-    if (err instanceof Error && err.message === 'SUPABASE_NOT_CONFIGURED') {
-      return errorResponse(
-        503,
-        'CONFIG_REQUIRED',
-        'Supabase admin credentials are not configured on the server.',
-      );
-    }
-    return errorResponse(
-      401,
-      'INVALID_TOKEN',
-      'Unable to verify Bearer token.',
-    );
+  const auth = await authenticateBearerRequest(request, env, {
+    verifyToken: deps?.verifyToken,
+    authFetchFn: fetchFn,
+  });
+  if (!auth.ok) {
+    return auth.response;
   }
 
-  const ownerId = verifiedUser?.ownerId?.trim() ?? '';
-  if (ownerId.length === 0) {
-    return errorResponse(
-      401,
-      'INVALID_TOKEN',
-      'Bearer token is invalid or expired.',
-    );
+  const ownerId = auth.ownerId;
+  const rateLimited = enforceRateLimit(
+    deps?.rateLimiter ?? defaultAccountDeleteRateLimiter,
+    request,
+    env,
+    ownerId,
+  );
+  if (rateLimited) {
+    return rateLimited;
   }
 
   let body: unknown;
@@ -276,6 +321,8 @@ export async function handleAccountDeleteRequest(
       400,
       'INVALID_JSON',
       'Request body must be valid JSON.',
+      undefined,
+      cors,
     );
   }
 
@@ -288,26 +335,33 @@ export async function handleAccountDeleteRequest(
       400,
       'CONFIRMATION_REQUIRED',
       'Explicit confirmation { confirmed: true, confirmationPhrase: "DELETE" } is required.',
+      undefined,
+      cors,
     );
   }
 
   const now = deps?.now ?? (() => new Date().toISOString());
   const requestId = deps?.generateId ? deps.generateId() : crypto.randomUUID();
   const requestedAt = now();
+  const ownerIdHash = await computeSha256Hex(ownerId);
 
   const recordDeletionRequest =
     deps?.recordDeletionRequest ??
     createDefaultRecordDeletionRequest(env, fetchFn);
   const purgeStorageBucket =
-    deps?.purgeStorageBucket ?? createDefaultPurgeStorageBucket(env, fetchFn);
+    deps?.purgeStorageBucket ??
+    createDefaultPurgeStorageBucket(env, fetchFn, deps?.storageListPageSize);
   const deleteAccountCascade =
     deps?.deleteAccountCascade ??
     createDefaultDeleteAccountCascade(env, fetchFn);
+
+  let cascadeDeleted = false;
 
   try {
     await recordDeletionRequest({
       id: requestId,
       ownerId,
+      ownerIdHash,
       status: 'REQUESTED',
       requestedAt,
       completedAt: null,
@@ -316,6 +370,7 @@ export async function handleAccountDeleteRequest(
     await recordDeletionRequest({
       id: requestId,
       ownerId,
+      ownerIdHash,
       status: 'PROCESSING',
       requestedAt,
       completedAt: null,
@@ -341,40 +396,53 @@ export async function handleAccountDeleteRequest(
     if (!cascadeResult.deletedUser) {
       throw new Error('CASCADE_DELETE_NOT_CONFIRMED');
     }
+    cascadeDeleted = true;
 
     const completedAt = now();
+    // auth.users row is now deleted (ON DELETE SET NULL on account_deletion_requests.owner_id),
+    // so COMPLETED audit record stores ownerId: null alongside SHA-256 ownerIdHash.
     await recordDeletionRequest({
       id: requestId,
-      ownerId,
+      ownerId: null,
+      ownerIdHash,
       status: 'COMPLETED',
       requestedAt,
       completedAt,
     });
 
-    return jsonResponse(200, {
-      deleted: true,
-      requestId,
-      ownerId,
-      status: 'COMPLETED',
-      requestedAt,
-      completedAt,
-      bucketsPurged: [...ACCOUNT_DELETE_BUCKETS],
-      purgedBuckets,
-      totalFilesPurged,
-    });
+    return jsonResponse(
+      200,
+      {
+        deleted: true,
+        requestId,
+        ownerId,
+        ownerIdHash,
+        status: 'COMPLETED',
+        requestedAt,
+        completedAt,
+        bucketsPurged: [...ACCOUNT_DELETE_BUCKETS],
+        purgedBuckets,
+        totalFilesPurged,
+      },
+      undefined,
+      cors,
+    );
   } catch (err) {
     if (err instanceof Error && err.message === 'SUPABASE_NOT_CONFIGURED') {
       return errorResponse(
         503,
         'CONFIG_REQUIRED',
         'Supabase admin credentials are not configured on the server.',
+        undefined,
+        cors,
       );
     }
 
     try {
       await recordDeletionRequest({
         id: requestId,
-        ownerId,
+        ownerId: cascadeDeleted ? null : ownerId,
+        ownerIdHash,
         status: 'FAILED',
         requestedAt,
         completedAt: null,
@@ -387,6 +455,8 @@ export async function handleAccountDeleteRequest(
       500,
       'DELETION_FAILED',
       'Account deletion failed before completion. No partial completion was acknowledged.',
+      undefined,
+      cors,
     );
   }
 }

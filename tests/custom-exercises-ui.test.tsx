@@ -111,7 +111,7 @@ it.each(exerciseTypes)(
     await fill();
     await tap(fr[trackingType]);
     await tap(fr.createExercise);
-    expect(nodes('Modal')).toHaveLength(2);
+    expect(nodes('Modal')).toHaveLength(1);
     expect(text()).toContain('Move slowly');
     expect(text()).toContain(`${fr.exerciseTracking} · ${fr[trackingType]}`);
     const exercise = (await services.training.state()).exercises[0]!;
@@ -164,11 +164,11 @@ it('validates rest and retries a lost creation acknowledgement with the same ide
   );
   await tap(fr.createExercise);
   expect(field(fr.exerciseInstructions).props.value).toBe('Move slowly');
-  expect(field(fr.exerciseName).props.editable).toBe(false);
+  expect(field(fr.exerciseName).props.editable).toBe(true);
   expect((await services.training.state()).exercises).toHaveLength(1);
   const queue = await services.db.all('SELECT * FROM sync_queue');
   await tap(fr.retry);
-  expect(nodes('Modal')).toHaveLength(2);
+  expect(nodes('Modal')).toHaveLength(1);
   expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
 });
 it('adds durable exercise media, retries selection failure and blocks closing while the picker is pending', async () => {

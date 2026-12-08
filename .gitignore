@@ -8,6 +8,10 @@ coverage/
 *.db
 *.db-shm
 *.db-wal
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+web/dist/
 /android/
 /ios/
 *.log

@@ -1,7 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { beforeAll, afterAll, it, expect } from 'vitest';
+import { schemas } from '../src/types/entities';
 import { setup, startWithSet, exerciseInput } from './helpers/database';
 import type { SyncOperation } from '../src/sync/engine';
 import { SyncEngine } from '../src/sync/engine';
@@ -20,6 +21,7 @@ import type {
 import { photoSource, pngHeader } from './helpers/media';
 import { defaultWarmupConfiguration } from '../src/features/calculators/warmups';
 import { installExerciseCatalog } from '../src/services/exerciseCatalog';
+import { exerciseCatalog } from '../src/features/training/catalog';
 
 it('syncs catalog metadata, accepts legacy payloads and rejects invalid aliases/source through the owner RPC', async () => {
   const owner = randomUUID();
@@ -39,10 +41,10 @@ it('syncs catalog metadata, accepts legacy payloads and rejects invalid aliases/
     const rows = await pg.query<{
       payload: { aliases?: string[]; source?: string };
     }>('SELECT payload FROM public.exercises');
-    expect(rows.rows).toHaveLength(12);
+    expect(rows.rows).toHaveLength(exerciseCatalog.length + 1);
     expect(
       rows.rows.filter((row) => row.payload.source === 'GYMTRACK'),
-    ).toHaveLength(11);
+    ).toHaveLength(exerciseCatalog.length);
     for (const metadata of [
       { aliases: null },
       { aliases: [1] },
@@ -3537,6 +3539,207 @@ it('enforces Wave 10 AI Coach removal (PG #19): drops public.ai_* tables, reject
         ),
       ).rejects.toThrow('INVALID_ENTITY');
     }
+  } finally {
+    await pg.exec('reset role');
+  }
+});
+
+it('Sprint 0 GDPR & Billing hardening (PG #20): survives auth.users delete without FK 23503 and atomically persists billing webhook subscriptions + entitlements', async () => {
+  const owner = randomUUID();
+  const ownerHash = createHash('sha256').update(owner).digest('hex');
+  const reqId = randomUUID();
+
+  await pg.exec('reset role');
+  await pg.query('insert into auth.users(id) values ($1)', [owner]);
+
+  try {
+    // 1. Transactional apply_billing_webhook_event creates subscription_events + subscriptions + all 10 entitlements
+    const entitlementsProPlus = [
+      'MEAL_SCAN',
+      'VOICE_LOGGING',
+      'MEAL_PLANNER',
+      'ADVANCED_ANALYTICS',
+      'UNLIMITED_ROUTINES',
+      'DATA_EXPORT',
+      'SOCIAL_LEADERBOARDS',
+      'HEALTH_INTEGRATIONS',
+      'GLP1_TRACKING',
+      'WEB_COMPANION',
+    ].map((featureKey) => ({
+      featureKey,
+      enabled: true,
+      sourceTier: 'PRO_PLUS',
+      expiresAt: '2027-06-01T00:00:00.000Z',
+      verifiedAt: '2026-12-08T10:00:00.000Z',
+    }));
+
+    const res1 = await pg.query<{ outcome: string }>(
+      `select public.apply_billing_webhook_event(
+         $1::uuid, $2::uuid, 'STRIPE', 'BILLING_ACTIVE', 'evt_s0_001',
+         $3::jsonb, 'PRO_PLUS', 'ACTIVE', '2027-06-01T00:00:00.000Z'::timestamptz,
+         false, '2026-12-08T10:00:00.000Z'::timestamptz, $4::jsonb
+       ) as outcome`,
+      [
+        randomUUID(),
+        owner,
+        JSON.stringify({ eventId: 'evt_s0_001', tier: 'PRO_PLUS' }),
+        JSON.stringify(entitlementsProPlus),
+      ],
+    );
+    expect(res1.rows[0]?.outcome).toBe('APPLIED');
+
+    // Replay same external_event_id -> DUPLICATE without bumping revisions
+    const resDup = await pg.query<{ outcome: string }>(
+      `select public.apply_billing_webhook_event(
+         $1::uuid, $2::uuid, 'STRIPE', 'BILLING_ACTIVE', 'evt_s0_001',
+         $3::jsonb, 'PRO_PLUS', 'ACTIVE', '2027-06-01T00:00:00.000Z'::timestamptz,
+         false, '2026-12-08T10:00:05.000Z'::timestamptz, $4::jsonb
+       ) as outcome`,
+      [
+        randomUUID(),
+        owner,
+        JSON.stringify({ eventId: 'evt_s0_001', tier: 'PRO_PLUS' }),
+        JSON.stringify(entitlementsProPlus),
+      ],
+    );
+    expect(resDup.rows[0]?.outcome).toBe('DUPLICATE');
+
+    // Second event (EXPIRED) increments revisions to 2 and disables paid entitlements
+    const entitlementsFree = entitlementsProPlus.map((e) => ({
+      ...e,
+      enabled:
+        e.featureKey === 'DATA_EXPORT' ||
+        e.featureKey === 'SOCIAL_LEADERBOARDS' ||
+        e.featureKey === 'HEALTH_INTEGRATIONS',
+      sourceTier: 'FREE',
+      expiresAt: null,
+      verifiedAt: '2026-12-08T11:00:00.000Z',
+    }));
+    const res2 = await pg.query<{ outcome: string }>(
+      `select public.apply_billing_webhook_event(
+         $1::uuid, $2::uuid, 'STRIPE', 'BILLING_EXPIRED', 'evt_s0_002',
+         $3::jsonb, 'PRO_PLUS', 'EXPIRED', '2026-12-08T11:00:00.000Z'::timestamptz,
+         true, '2026-12-08T11:00:00.000Z'::timestamptz, $4::jsonb
+       ) as outcome`,
+      [
+        randomUUID(),
+        owner,
+        JSON.stringify({ eventId: 'evt_s0_002', status: 'EXPIRED' }),
+        JSON.stringify(entitlementsFree),
+      ],
+    );
+    expect(res2.rows[0]?.outcome).toBe('APPLIED');
+
+    // Authenticated client CANNOT invoke apply_billing_webhook_event directly
+    await pg.exec('set role authenticated');
+    await pg.query("select set_config('request.jwt.claim.sub',$1,false)", [
+      owner,
+    ]);
+    await expect(
+      pg.query(
+        `select public.apply_billing_webhook_event(
+           $1::uuid, $2::uuid, 'STRIPE', 'HACK', 'evt_hack',
+           '{}'::jsonb, 'PRO_PLUS', 'ACTIVE', null, false, now(), '[]'::jsonb
+         )`,
+        [randomUUID(), owner],
+      ),
+    ).rejects.toThrow('permission denied');
+
+    // Authenticated client CAN pull valid server-verified subscriptions & entitlements
+    const pulledSubs = await pg.query<{
+      revision: string;
+      payload: Record<string, unknown>;
+    }>(
+      "select revision, payload from public.pull_owner_changes('subscriptions', null, null, 10)",
+    );
+    expect(pulledSubs.rows).toHaveLength(1);
+    expect(Number(pulledSubs.rows[0]?.revision)).toBe(2);
+    const parsedSub = schemas.subscriptions.parse(pulledSubs.rows[0]?.payload);
+    expect(parsedSub.status).toBe('EXPIRED');
+    expect(parsedSub.cancelAtPeriodEnd).toBe(true);
+
+    const pulledEnts = await pg.query<{
+      revision: string;
+      payload: Record<string, unknown>;
+    }>(
+      "select revision, payload from public.pull_owner_changes('entitlements', null, null, 20)",
+    );
+    expect(pulledEnts.rows).toHaveLength(10);
+    for (const row of pulledEnts.rows) {
+      expect(Number(row.revision)).toBe(2);
+      const parsedEnt = schemas.entitlements.parse(row.payload);
+      if (parsedEnt.featureKey === 'MEAL_SCAN') {
+        expect(parsedEnt.enabled).toBe(false);
+      }
+      if (parsedEnt.featureKey === 'DATA_EXPORT') {
+        expect(parsedEnt.enabled).toBe(true);
+      }
+    }
+
+    // 2. GDPR account_deletion_requests survives auth.users deletion (ON DELETE SET NULL)
+    //    and accepts COMPLETED upsert with owner_id = null + SHA-256 owner_id_hash without FK 23503!
+    await pg.exec('reset role');
+    await pg.query(
+      `insert into public.account_deletion_requests(id, owner_id, owner_id_hash, status)
+       values ($1::uuid, $2::uuid, $3, 'PROCESSING')`,
+      [reqId, owner, ownerHash],
+    );
+
+    await pg.query('delete from auth.users where id = $1::uuid', [owner]);
+
+    const afterDelete = await pg.query<{
+      id: string;
+      owner_id: string | null;
+      owner_id_hash: string | null;
+      status: string;
+    }>(
+      'select id, owner_id, owner_id_hash, status from public.account_deletion_requests where id = $1::uuid',
+      [reqId],
+    );
+    expect(afterDelete.rows).toEqual([
+      {
+        id: reqId,
+        owner_id: null,
+        owner_id_hash: ownerHash,
+        status: 'PROCESSING',
+      },
+    ]);
+
+    // Upserting COMPLETED with owner_id = null succeeds without FK violation 23503
+    await pg.query(
+      `insert into public.account_deletion_requests(id, owner_id, owner_id_hash, status, completed_at)
+       values ($1::uuid, null, $2, 'COMPLETED', now())
+       on conflict (id) do update
+         set owner_id = excluded.owner_id,
+             owner_id_hash = excluded.owner_id_hash,
+             status = excluded.status,
+             completed_at = excluded.completed_at`,
+      [reqId, ownerHash],
+    );
+    const completed = await pg.query<{
+      owner_id: string | null;
+      owner_id_hash: string | null;
+      status: string;
+      completed_at: string | null;
+    }>(
+      'select owner_id, owner_id_hash, status, completed_at from public.account_deletion_requests where id = $1::uuid',
+      [reqId],
+    );
+    expect(completed.rows[0]?.owner_id).toBeNull();
+    expect(completed.rows[0]?.owner_id_hash).toBe(ownerHash);
+    expect(completed.rows[0]?.status).toBe('COMPLETED');
+    expect(completed.rows[0]?.completed_at).not.toBeNull();
+
+    // Authenticated users cannot read anonymized (owner_id IS NULL) deletion audit records
+    await pg.exec('set role authenticated');
+    await pg.query("select set_config('request.jwt.claim.sub',$1,false)", [
+      ownerA,
+    ]);
+    const visibleToOther = await pg.query(
+      'select * from public.account_deletion_requests where id = $1::uuid',
+      [reqId],
+    );
+    expect(visibleToOther.rows).toHaveLength(0);
   } finally {
     await pg.exec('reset role');
   }

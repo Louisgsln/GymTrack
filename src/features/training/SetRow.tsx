@@ -4,16 +4,58 @@ import { useTheme } from '../../theme/useTheme';
 import { type ReactNode, useState } from 'react';
 import { Button, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
+import type { MessageKey } from '../../i18n/messages';
 import type { WorkoutSet, Exercise } from '../../types/entities';
 import type { TrainingService } from '../../services/training';
 import { SetTargetFields } from './SetTargetFields';
 import { WarmupCalculator } from '../calculators/WarmupCalculator';
+
+const SET_FIELD_KEYS = [
+  'weightKg',
+  'reps',
+  'rpe',
+  'rir',
+  'durationSeconds',
+  'distanceMeters',
+  'type',
+] as const;
+
+export function setCompletionError(
+  set: WorkoutSet,
+  trackingType: Exercise['trackingType'],
+): MessageKey | null {
+  if (
+    ['WEIGHT_REPS', 'BODYWEIGHT_REPS', 'ASSISTED_BODYWEIGHT'].includes(
+      trackingType,
+    ) &&
+    set.reps <= 0
+  ) {
+    return 'setNeedMinReps';
+  }
+  if (
+    ['WEIGHT_DURATION', 'DURATION', 'DISTANCE_DURATION'].includes(
+      trackingType,
+    ) &&
+    !(set.durationSeconds && set.durationSeconds > 0)
+  ) {
+    return 'setNeedDuration';
+  }
+  if (
+    ['DISTANCE', 'DISTANCE_DURATION'].includes(trackingType) &&
+    !(set.distanceMeters && set.distanceMeters > 0)
+  ) {
+    return 'setNeedDistance';
+  }
+  return null;
+}
+
 export function SetRow({
   set,
   options,
   index,
   training,
   run,
+  clearError,
   pending,
   onValidity,
   trackingType,
@@ -25,13 +67,21 @@ export function SetRow({
   pending: boolean;
   trackingType: Exercise['trackingType'];
   run(action: () => Promise<unknown>, key?: string): Promise<boolean>;
+  clearError?(key?: string): void;
   onValidity(id: string, valid: boolean): void;
 }) {
   const t = useTranslation(),
     c = useTheme();
   const [expanded, setExpanded] = useState(false);
   const [valid, setValid] = useState(true);
+  const [completionHint, setCompletionHint] = useState<MessageKey | null>(null);
   const [warmupOpen, setWarmupOpen] = useState(false);
+  const invalidReason = setCompletionError(set, trackingType);
+  const visibleCompletionHint = invalidReason ? completionHint : null;
+  const purgeSetErrors = () => {
+    clearError?.(`complete-${set.id}`);
+    for (const field of SET_FIELD_KEYS) clearError?.(`${set.id}-${field}`);
+  };
   return (
     <>
       <View
@@ -64,7 +114,15 @@ export function SetRow({
               label={`${set.completedAt ? '✓ ' : ''}${t(set.completedAt ? 'uncomplete' : 'complete')}`}
               disabled={pending || !valid}
               onPress={() => {
-                void run(() => training.completeSet(set.id, !set.completedAt));
+                if (!set.completedAt && invalidReason) {
+                  setCompletionHint(invalidReason);
+                  return;
+                }
+                setCompletionHint(null);
+                void run(
+                  () => training.completeSet(set.id, !set.completedAt),
+                  `complete-${set.id}`,
+                );
               }}
             />
           </View>
@@ -77,12 +135,15 @@ export function SetRow({
           onValidity(set.id, value);
         }}
         onChange={(patch, field) => {
+          setCompletionHint(null);
+          clearError?.(`complete-${set.id}`);
           void run(
             () => training.updateSet(set.id, patch),
             `${set.id}-${field}`,
           );
         }}
       />
+      {visibleCompletionHint && <Label>{t(visibleCompletionHint)}</Label>}
       {expanded && (
         <>
           {options}
@@ -100,9 +161,12 @@ export function SetRow({
               secondary
               disabled={pending}
               onPress={() => {
+                setCompletionHint(null);
+                purgeSetErrors();
                 void run(async () => {
                   await training.deleteSet(set.id);
                   onValidity(set.id, true);
+                  purgeSetErrors();
                 });
               }}
             />

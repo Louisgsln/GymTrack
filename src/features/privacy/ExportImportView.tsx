@@ -17,11 +17,133 @@ export interface ImportPreviewSummary {
   errorRows: ImportRowError[];
 }
 
+export interface MobileExportFileInput {
+  filename: string;
+  content: string;
+  mimeType: string;
+  dialogTitle?: string;
+  uti?: string;
+}
+
+export interface MobileExportDeliveryResult {
+  status: 'SHARED' | 'SAVED_LOCAL' | 'DOWNLOADED' | 'UNAVAILABLE';
+  fileUri?: string;
+  bytes: number;
+}
+
+function sanitizeExportFilename(raw: string): string {
+  return (
+    raw.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 120) || 'gymtrack-export.txt'
+  );
+}
+
+export interface MobileExportFileDeps {
+  writeTempFile?: (filename: string, content: string) => Promise<string>;
+  isSharingAvailable?: () => Promise<boolean>;
+  shareUri?: (
+    uri: string,
+    options: { mimeType: string; dialogTitle?: string; UTI?: string },
+  ) => Promise<void>;
+}
+
+/**
+ * Persists an exported GDPR payload (JSON / CSV / HTML) to a temporary cache file
+ * via `expo-file-system` and opens the native OS share sheet via `expo-sharing`,
+ * with clean browser-download and Node/Vitest fallbacks.
+ */
+export async function deliverMobileExportFile(
+  input: MobileExportFileInput,
+  deps?: MobileExportFileDeps,
+): Promise<MobileExportDeliveryResult> {
+  const safeName = sanitizeExportFilename(input.filename);
+  const bytes = input.content.length;
+
+  try {
+    let fileUri: string | null = null;
+    if (deps?.writeTempFile) {
+      fileUri = await deps.writeTempFile(safeName, input.content);
+    } else {
+      const fs = await import('expo-file-system');
+      if (fs?.File && fs?.Paths?.cache) {
+        const targetFile = new fs.File(fs.Paths.cache, safeName);
+        if (typeof targetFile.write === 'function') {
+          await targetFile.write(input.content);
+          fileUri = targetFile.uri;
+        }
+      }
+    }
+
+    if (fileUri) {
+      let available = false;
+      let shareFn = deps?.shareUri;
+      if (deps?.isSharingAvailable) {
+        available = await deps.isSharingAvailable();
+      } else {
+        const Sharing = await import('expo-sharing');
+        available =
+          typeof Sharing?.isAvailableAsync === 'function'
+            ? await Sharing.isAvailableAsync()
+            : false;
+        if (!shareFn && typeof Sharing?.shareAsync === 'function') {
+          shareFn = (uri, opts) => Sharing.shareAsync(uri, opts);
+        }
+      }
+      if (available && shareFn) {
+        await shareFn(fileUri, {
+          mimeType: input.mimeType,
+          dialogTitle: input.dialogTitle ?? safeName,
+          ...(input.uti ? { UTI: input.uti } : {}),
+        });
+        return { status: 'SHARED', fileUri, bytes };
+      }
+      return { status: 'SAVED_LOCAL', fileUri, bytes };
+    }
+  } catch {
+    // Fall through to web download or Node/headless fallback below
+  }
+
+  const g = globalThis as {
+    document?: {
+      createElement?: (tag: string) => {
+        href: string;
+        download: string;
+        click: () => void;
+      };
+    };
+  };
+  if (
+    typeof Blob !== 'undefined' &&
+    typeof URL !== 'undefined' &&
+    typeof URL.createObjectURL === 'function' &&
+    typeof g.document?.createElement === 'function'
+  ) {
+    try {
+      const blob = new Blob([input.content], { type: input.mimeType });
+      const href = URL.createObjectURL(blob);
+      const anchor = g.document.createElement('a');
+      anchor.href = href;
+      anchor.download = safeName;
+      anchor.click();
+      if (typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(href);
+      }
+      return { status: 'DOWNLOADED', bytes };
+    } catch {
+      // Ignore DOM fallback errors in non-browser environments
+    }
+  }
+
+  return { status: 'UNAVAILABLE', bytes };
+}
+
 export interface ExportImportViewProps {
   locale: 'fr' | 'en';
   defaultStartDate?: string;
   defaultEndDate?: string;
   isSubmitting?: boolean;
+  onShareFile?: (
+    input: MobileExportFileInput,
+  ) => Promise<MobileExportDeliveryResult> | MobileExportDeliveryResult;
   onExportJson(options: {
     includeSensitiveHealth: boolean;
     includePrivateNotes: boolean;
@@ -63,6 +185,7 @@ export function ExportImportView({
   defaultStartDate = '2026-08-06',
   defaultEndDate = '2026-09-05',
   isSubmitting = false,
+  onShareFile,
   onExportJson,
   onExportDiaryCsv,
   onExportWorkoutsCsv,
@@ -87,6 +210,7 @@ export function ExportImportView({
   const [reportHtmlPreview, setReportHtmlPreview] = useState<string | null>(
     null,
   );
+  const [reportStatus, setReportStatus] = useState<string | null>(null);
   const [reportError, setReportError] = useState<string | null>(null);
 
   const [importFormat, setImportFormat] =
@@ -100,8 +224,15 @@ export function ExportImportView({
 
   const busy = isSubmitting || busyLocal;
 
+  const shareFile = onShareFile ?? deliverMobileExportFile;
+
   const runExport = async (
-    formatLabel: string,
+    spec: {
+      formatLabel: string;
+      filename: string;
+      mimeType: string;
+      uti: string;
+    },
     work: () => Promise<string | void> | string | void,
   ) => {
     if (busy) return;
@@ -111,9 +242,39 @@ export function ExportImportView({
     try {
       const output = await work();
       const chars = typeof output === 'string' ? output.length : 0;
-      setExportStatus(
-        t('privacy.export.ready', { format: formatLabel, chars }),
-      );
+      if (typeof output === 'string' && output.length > 0) {
+        const delivery = await shareFile({
+          filename: spec.filename,
+          content: output,
+          mimeType: spec.mimeType,
+          dialogTitle: spec.formatLabel,
+          uti: spec.uti,
+        });
+        if (delivery.status === 'SHARED' || delivery.status === 'DOWNLOADED') {
+          setExportStatus(
+            t('privacy.export.shared', {
+              format: spec.formatLabel,
+              filename: spec.filename,
+              chars,
+            }),
+          );
+        } else if (delivery.status === 'SAVED_LOCAL') {
+          setExportStatus(
+            t('privacy.export.savedLocal', {
+              format: spec.formatLabel,
+              filename: spec.filename,
+            }),
+          );
+        } else {
+          setExportStatus(
+            t('privacy.export.ready', { format: spec.formatLabel, chars }),
+          );
+        }
+      } else {
+        setExportStatus(
+          t('privacy.export.ready', { format: spec.formatLabel, chars }),
+        );
+      }
     } catch {
       setExportError(t('privacy.export.error'));
     } finally {
@@ -121,9 +282,28 @@ export function ExportImportView({
     }
   };
 
+  const shareReportHtml = async (html: string) => {
+    const filename = `gymtrack-report-${startDate.trim()}-${endDate.trim()}.html`;
+    const delivery = await shareFile({
+      filename,
+      content: html,
+      mimeType: 'text/html',
+      dialogTitle: t('privacy.report.title'),
+      uti: 'public.html',
+    });
+    if (delivery.status === 'SHARED' || delivery.status === 'DOWNLOADED') {
+      setReportStatus(t('privacy.report.shared', { filename }));
+    } else if (delivery.status === 'SAVED_LOCAL') {
+      setReportStatus(
+        t('privacy.export.savedLocal', { format: 'HTML', filename }),
+      );
+    }
+  };
+
   const handleGenerateReport = async () => {
     if (busy) return;
     setReportError(null);
+    setReportStatus(null);
     setBusyLocal(true);
     try {
       const html = await onGenerateReportHtml({
@@ -133,6 +313,7 @@ export function ExportImportView({
       });
       if (typeof html === 'string') {
         setReportHtmlPreview(html);
+        await shareReportHtml(html);
       }
     } catch (err) {
       if (err instanceof DomainError && err.code === 'INVALID_DATE_RANGE') {
@@ -252,30 +433,53 @@ export function ExportImportView({
                 ? t('privacy.export.working')
                 : t('privacy.export.jsonButton')
             }
-            onPress={() => {
-              void runExport('JSON', () =>
-                onExportJson({
-                  includeSensitiveHealth,
-                  includePrivateNotes,
-                }),
-              );
-            }}
+            onPress={() =>
+              runExport(
+                {
+                  formatLabel: 'JSON',
+                  filename: `gymtrack-export-${endDate.trim() || 'data'}.json`,
+                  mimeType: 'application/json',
+                  uti: 'public.json',
+                },
+                () =>
+                  onExportJson({
+                    includeSensitiveHealth,
+                    includePrivateNotes,
+                  }),
+              )
+            }
           />
           <Button
             secondary
             disabled={busy}
             title={t('privacy.export.diaryCsvButton')}
-            onPress={() => {
-              void runExport('Diary CSV', onExportDiaryCsv);
-            }}
+            onPress={() =>
+              runExport(
+                {
+                  formatLabel: 'Diary CSV',
+                  filename: `gymtrack-diary-${endDate.trim() || 'data'}.csv`,
+                  mimeType: 'text/csv',
+                  uti: 'public.comma-separated-values-text',
+                },
+                onExportDiaryCsv,
+              )
+            }
           />
           <Button
             secondary
             disabled={busy}
             title={t('privacy.export.workoutsCsvButton')}
-            onPress={() => {
-              void runExport('Workouts CSV', onExportWorkoutsCsv);
-            }}
+            onPress={() =>
+              runExport(
+                {
+                  formatLabel: 'Workouts CSV',
+                  filename: `gymtrack-workouts-${endDate.trim() || 'data'}.csv`,
+                  mimeType: 'text/csv',
+                  uti: 'public.comma-separated-values-text',
+                },
+                onExportWorkoutsCsv,
+              )
+            }
           />
         </Row>
 
@@ -313,9 +517,7 @@ export function ExportImportView({
               ? t('privacy.report.generating')
               : t('privacy.report.generateButton')
           }
-          onPress={() => {
-            void handleGenerateReport();
-          }}
+          onPress={() => handleGenerateReport()}
         />
         {reportError ? (
           <Text style={{ color: theme.danger, fontSize: typography.caption }}>
@@ -338,9 +540,22 @@ export function ExportImportView({
             >
               {t('privacy.report.previewTitle')}
             </Text>
+            {reportStatus ? (
+              <Text
+                style={{ color: theme.accent, fontSize: typography.caption }}
+              >
+                {reportStatus}
+              </Text>
+            ) : null}
             <Text style={{ color: theme.muted, fontSize: typography.caption }}>
               {reportHtmlPreview.slice(0, 240)}
             </Text>
+            <Button
+              secondary
+              disabled={busy}
+              title={t('privacy.report.shareButton')}
+              onPress={() => shareReportHtml(reportHtmlPreview)}
+            />
           </View>
         ) : null}
       </Card>

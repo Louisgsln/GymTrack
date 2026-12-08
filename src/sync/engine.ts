@@ -1,5 +1,11 @@
 import type { Database } from '../database/connection';
 import type { EntityType } from '../types/entities';
+import { DomainError } from '../utils/errors';
+
+export const DEFAULT_MAX_SYNC_RETRIES = 10;
+export const DEFAULT_BASE_BACKOFF_MS = 1_000;
+export const DEFAULT_MAX_BACKOFF_MS = 300_000;
+export const DEFAULT_JITTER_RATIO = 0.25;
 
 export interface SyncOperation {
   operation_id: string;
@@ -10,27 +16,117 @@ export interface SyncOperation {
   base_revision: number;
   retry_count: number;
 }
+
+export type RemotePushResult =
+  'APPLIED' | 'DUPLICATE' | 'CONFLICT' | 'PERMANENT_ERROR';
+
 export interface RemoteRepository {
-  push(operation: SyncOperation): Promise<'APPLIED' | 'DUPLICATE' | 'CONFLICT'>;
+  push(operation: SyncOperation): Promise<RemotePushResult>;
 }
+
+export interface SyncEngineOptions {
+  maxRetries?: number;
+  baseBackoffMs?: number;
+  maxBackoffMs?: number;
+  jitterRatio?: number;
+  random?: () => number;
+}
+
+export interface SyncFlushReport {
+  applied: number;
+  duplicates: number;
+  conflicts: number;
+  permanentErrors: number;
+  transportErrors: number;
+  maxRetriesExceeded: number;
+  authExpired: boolean;
+}
+
+export function computeBackoffDelayMs(
+  retryCount: number,
+  options?: Pick<
+    SyncEngineOptions,
+    'baseBackoffMs' | 'maxBackoffMs' | 'jitterRatio' | 'random'
+  >,
+): number {
+  const baseMs = Math.max(1, options?.baseBackoffMs ?? DEFAULT_BASE_BACKOFF_MS);
+  const maxMs = Math.max(
+    baseMs,
+    options?.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS,
+  );
+  const jitterRatio = Math.min(
+    1,
+    Math.max(0, options?.jitterRatio ?? DEFAULT_JITTER_RATIO),
+  );
+  const rand = Math.min(1, Math.max(0, (options?.random ?? Math.random)()));
+
+  const exp = Math.min(Math.max(0, retryCount), 10);
+  const rawDelay = Math.min(maxMs, baseMs * 2 ** exp);
+  const minFactor = Math.max(0, 1 - jitterRatio);
+  const jittered = Math.round(rawDelay * (minFactor + rand * jitterRatio));
+  return Math.min(maxMs, Math.max(1, jittered));
+}
+
 export class SyncEngine {
-  private running: Promise<void> | null = null;
+  private running: Promise<SyncFlushReport> | null = null;
+  private readonly maxRetries: number;
+  private readonly baseBackoffMs: number;
+  private readonly maxBackoffMs: number;
+  private readonly jitterRatio: number;
+  private readonly random: () => number;
+
   constructor(
     private readonly db: Database,
     private readonly remote: RemoteRepository,
     private readonly ownerId: string,
     private readonly now: () => string,
-  ) {}
+    options?: SyncEngineOptions,
+  ) {
+    this.maxRetries = Math.max(
+      1,
+      Math.floor(options?.maxRetries ?? DEFAULT_MAX_SYNC_RETRIES),
+    );
+    this.baseBackoffMs = Math.max(
+      1,
+      options?.baseBackoffMs ?? DEFAULT_BASE_BACKOFF_MS,
+    );
+    this.maxBackoffMs = Math.max(
+      this.baseBackoffMs,
+      options?.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS,
+    );
+    this.jitterRatio = Math.min(
+      1,
+      Math.max(0, options?.jitterRatio ?? DEFAULT_JITTER_RATIO),
+    );
+    this.random = options?.random ?? Math.random;
+  }
 
   /** One engine per account/database. Retries reuse operation_id after ambiguous responses. */
   flush(): Promise<void> {
-    if (!this.running)
+    return this.flushWithReport().then(() => undefined);
+  }
+
+  /** Flushes pending outbox operations and returns a structured report. */
+  flushWithReport(): Promise<SyncFlushReport> {
+    if (!this.running) {
       this.running = this.perform().finally(() => {
         this.running = null;
       });
+    }
     return this.running;
   }
-  private async perform() {
+
+  private async perform(): Promise<SyncFlushReport> {
+    const report: SyncFlushReport = {
+      applied: 0,
+      duplicates: 0,
+      conflicts: 0,
+      permanentErrors: 0,
+      transportErrors: 0,
+      maxRetriesExceeded: 0,
+      authExpired: false,
+    };
+
     // Recovery after process death while a request was in flight.
     await this.db.transaction((tx) =>
       tx.run(
@@ -38,13 +134,26 @@ export class SyncEngine {
         [this.ownerId],
       ),
     );
+
     while (true) {
       const operation = await this.db.transaction(async (tx) => {
-        // Global ordering preserves foreign keys and stops descendants behind conflicts.
+        // Global FIFO ordering preserves foreign keys and stops descendants behind
+        // unresolved CONFLICT rows, while permanently failed / dead-lettered rows
+        // (PERMANENT_ERROR, MAX_RETRIES_EXCEEDED) do NOT deadlock subsequent ops.
         const row = await tx.first<
-          SyncOperation & { next_attempt_at: string; status: string }
+          SyncOperation & {
+            next_attempt_at: string;
+            status: string;
+            error_code: string | null;
+          }
         >(
-          "SELECT * FROM sync_queue WHERE owner_id=? AND status!='SYNCED' ORDER BY rowid LIMIT 1",
+          `SELECT * FROM sync_queue
+           WHERE owner_id = ?
+             AND (
+               status IN ('PENDING', 'SYNCING')
+               OR (status = 'ERROR' AND error_code = 'CONFLICT')
+             )
+           ORDER BY rowid LIMIT 1`,
           [this.ownerId],
         );
         if (!row || row.status === 'ERROR' || row.next_attempt_at > this.now())
@@ -55,23 +164,75 @@ export class SyncEngine {
         );
         return row;
       });
-      if (!operation) return;
+
+      if (!operation) return report;
+
       try {
         const result = await this.remote.push(operation);
+        if (result === 'CONFLICT') {
+          report.conflicts += 1;
+          await this.db.transaction((tx) =>
+            tx.run(
+              "UPDATE sync_queue SET status='ERROR', error_code='CONFLICT' WHERE operation_id=?",
+              [operation.operation_id],
+            ),
+          );
+          return report;
+        }
+        if (result === 'PERMANENT_ERROR') {
+          report.permanentErrors += 1;
+          await this.db.transaction((tx) =>
+            tx.run(
+              "UPDATE sync_queue SET status='ERROR', error_code='PERMANENT_ERROR' WHERE operation_id=?",
+              [operation.operation_id],
+            ),
+          );
+          // Do not block subsequent operations in the outbox.
+          continue;
+        }
+        if (result === 'DUPLICATE') {
+          report.duplicates += 1;
+        } else {
+          report.applied += 1;
+        }
         await this.db.transaction((tx) =>
           tx.run(
-            'UPDATE sync_queue SET status=?, error_code=? WHERE operation_id=?',
-            [
-              result === 'CONFLICT' ? 'ERROR' : 'SYNCED',
-              result === 'CONFLICT' ? 'CONFLICT' : null,
-              operation.operation_id,
-            ],
+            "UPDATE sync_queue SET status='SYNCED', error_code=NULL WHERE operation_id=?",
+            [operation.operation_id],
           ),
         );
-        if (result === 'CONFLICT') return;
-      } catch {
+      } catch (err) {
+        if (err instanceof DomainError && err.code === 'AUTH_SESSION_EXPIRED') {
+          // Stop cleanly without incrementing retry_count or deadlocking the outbox.
+          report.authExpired = true;
+          await this.db.transaction((tx) =>
+            tx.run(
+              "UPDATE sync_queue SET status='PENDING', error_code='AUTH_SESSION_EXPIRED' WHERE operation_id=?",
+              [operation.operation_id],
+            ),
+          );
+          return report;
+        }
+
+        report.transportErrors += 1;
         const retry = operation.retry_count + 1;
-        const delay = Math.min(300000, 1000 * 2 ** Math.min(retry, 8));
+        if (retry >= this.maxRetries) {
+          report.maxRetriesExceeded += 1;
+          await this.db.transaction((tx) =>
+            tx.run(
+              "UPDATE sync_queue SET status='ERROR', retry_count=?, error_code='MAX_RETRIES_EXCEEDED' WHERE operation_id=?",
+              [retry, operation.operation_id],
+            ),
+          );
+          return report;
+        }
+
+        const delay = computeBackoffDelayMs(retry, {
+          baseBackoffMs: this.baseBackoffMs,
+          maxBackoffMs: this.maxBackoffMs,
+          jitterRatio: this.jitterRatio,
+          random: this.random,
+        });
         await this.db.transaction((tx) =>
           tx.run(
             "UPDATE sync_queue SET status='PENDING', retry_count=?, next_attempt_at=?, error_code='TRANSPORT' WHERE operation_id=?",
@@ -82,7 +243,7 @@ export class SyncEngine {
             ],
           ),
         );
-        return;
+        return report;
       }
     }
   }

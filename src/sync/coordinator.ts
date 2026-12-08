@@ -4,10 +4,12 @@ import type {
   RemoteEntityRow,
 } from '../types/authSync';
 import type { EntityType } from '../types/entities';
+import { DomainError } from '../utils/errors';
 import { isSyncableEntityType, upsertSyncConflict } from './conflicts';
 import {
   SyncEngine,
   type RemoteRepository,
+  type SyncEngineOptions,
   type SyncOperation,
 } from './engine';
 import {
@@ -40,6 +42,7 @@ export interface SyncBidirectionalOptions {
   compact?: boolean;
   retainLatestSynced?: number;
   onApplied?: PullRemoteChangesOptions['onApplied'];
+  engineOptions?: SyncEngineOptions;
 }
 
 interface QueueCountRow {
@@ -57,7 +60,70 @@ interface UnrecordedConflictOpRow {
   base_revision: number;
 }
 
+interface SharedAccountSyncState {
+  engine: SyncEngine;
+  activeRemote: RemoteRepository | null;
+  activeNow: () => string;
+  inFlight: Promise<BidirectionalSyncSummary> | null;
+}
+
 const LAST_SYNCED_KEY_PREFIX = 'sync-last-at:';
+
+/**
+ * Shared singleton SyncEngine + mutex per (Database, ownerId).
+ * WeakMap keyed by Database ensures closed databases are garbage-collected automatically.
+ */
+const sharedAccountEngines = new WeakMap<
+  Database,
+  Map<string, SharedAccountSyncState>
+>();
+
+function getOrCreateSharedSyncState(
+  db: Database,
+  ownerId: string,
+  engineOptions?: SyncEngineOptions,
+): SharedAccountSyncState {
+  let byOwner = sharedAccountEngines.get(db);
+  if (!byOwner) {
+    byOwner = new Map<string, SharedAccountSyncState>();
+    sharedAccountEngines.set(db, byOwner);
+  }
+  let state = byOwner.get(ownerId);
+  if (!state) {
+    const holder: SharedAccountSyncState = {
+      engine: null as unknown as SyncEngine,
+      activeRemote: null,
+      activeNow: () => new Date().toISOString(),
+      inFlight: null,
+    };
+    const delegatingRemote: RemoteRepository = {
+      push: (operation) => {
+        if (!holder.activeRemote) {
+          throw new DomainError('SYNC_TRANSPORT');
+        }
+        return holder.activeRemote.push(operation);
+      },
+    };
+    holder.engine = new SyncEngine(
+      db,
+      delegatingRemote,
+      ownerId,
+      () => holder.activeNow(),
+      engineOptions,
+    );
+    byOwner.set(ownerId, holder);
+    state = holder;
+  }
+  return state;
+}
+
+/** Exposes the shared SyncEngine instance for an account database (for diagnostics/tests). */
+export function getSharedSyncEngine(
+  db: Database,
+  ownerId: string,
+): SyncEngine | null {
+  return sharedAccountEngines.get(db)?.get(ownerId)?.engine ?? null;
+}
 
 function lastSyncedKey(ownerId: string): string {
   return `${LAST_SYNCED_KEY_PREFIX}${ownerId}`;
@@ -250,10 +316,11 @@ async function recordPushConflict(
   });
 }
 
-export async function syncBidirectional(
+async function runSyncBidirectionalCycle(
   db: Database,
   ownerId: string,
   transport: BidirectionalSyncTransport,
+  sharedState: SharedAccountSyncState,
   options?: SyncBidirectionalOptions,
 ): Promise<BidirectionalSyncSummary> {
   const now = options?.now ?? (() => new Date().toISOString());
@@ -264,7 +331,6 @@ export async function syncBidirectional(
   let pushedPermanentErrors = 0;
   const captured = {
     conflict: null as SyncOperation | null,
-    permanentError: null as SyncOperation | null,
   };
 
   const remoteAdapter: RemoteRepository = {
@@ -284,25 +350,18 @@ export async function syncBidirectional(
         return 'CONFLICT';
       }
       pushedPermanentErrors++;
-      captured.permanentError = operation;
-      // Signal SyncEngine to mark ERROR and halt FIFO without retry backoff;
-      // we refine error_code to PERMANENT_ERROR immediately after flush().
-      return 'CONFLICT';
+      return 'PERMANENT_ERROR';
     },
   };
 
-  // 1. Push pending local outbox operations in strict FIFO order.
-  const engine = new SyncEngine(db, remoteAdapter, ownerId, now);
-  await engine.flush();
+  sharedState.activeRemote = remoteAdapter;
+  sharedState.activeNow = now;
 
-  if (captured.permanentError) {
-    const opId = captured.permanentError.operation_id;
-    await db.transaction((tx) =>
-      tx.run(
-        "UPDATE sync_queue SET status = 'ERROR', error_code = 'PERMANENT_ERROR' WHERE operation_id = ? AND owner_id = ?",
-        [opId, ownerId],
-      ),
-    );
+  // 1. Push pending local outbox operations using the shared per-account SyncEngine.
+  const flushReport = await sharedState.engine.flushWithReport();
+
+  if (flushReport.authExpired) {
+    throw new DomainError('AUTH_SESSION_EXPIRED');
   }
 
   if (captured.conflict) {
@@ -355,13 +414,16 @@ export async function syncBidirectional(
   }
 
   const syncedAt = now();
-  await db.transaction((tx) =>
-    tx.run(
-      `INSERT INTO local_settings(key, value) VALUES (?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      [lastSyncedKey(ownerId), syncedAt],
-    ),
-  );
+  // Only advance lastSyncedAt when the push+pull cycle completed with zero transport errors.
+  if (flushReport.transportErrors === 0 && !flushReport.authExpired) {
+    await db.transaction((tx) =>
+      tx.run(
+        `INSERT INTO local_settings(key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        [lastSyncedKey(ownerId), syncedAt],
+      ),
+    );
+  }
 
   const statusSummary = await getSyncStatusSummary(db, ownerId);
 
@@ -374,6 +436,34 @@ export async function syncBidirectional(
     compactedSyncedOps,
     pendingCount: statusSummary.pending + statusSummary.syncing,
     unresolvedConflictCount: statusSummary.openConflicts,
-    syncedAt,
+    syncedAt: statusSummary.lastSyncedAt ?? syncedAt,
   };
+}
+
+export async function syncBidirectional(
+  db: Database,
+  ownerId: string,
+  transport: BidirectionalSyncTransport,
+  options?: SyncBidirectionalOptions,
+): Promise<BidirectionalSyncSummary> {
+  const sharedState = getOrCreateSharedSyncState(
+    db,
+    ownerId,
+    options?.engineOptions,
+  );
+  if (sharedState.inFlight) {
+    return sharedState.inFlight;
+  }
+  const run = runSyncBidirectionalCycle(
+    db,
+    ownerId,
+    transport,
+    sharedState,
+    options,
+  ).finally(() => {
+    sharedState.inFlight = null;
+    sharedState.activeRemote = null;
+  });
+  sharedState.inFlight = run;
+  return run;
 }

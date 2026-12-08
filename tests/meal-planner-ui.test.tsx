@@ -397,7 +397,7 @@ describe('RecipeLibraryView UI', () => {
       />,
     );
 
-    expect(allText()).toContain('24 recipe(s)');
+    expect(allText()).toContain(`${RECIPE_LIBRARY_ITEMS.length} recipe(s)`);
     expect(allText()).toContain('Berry Protein Oatmeal');
 
     // Exclude dairy -> Berry Protein Oatmeal (contains dairy) must disappear
@@ -418,8 +418,8 @@ describe('RecipeLibraryView UI', () => {
     expect(onUseInPlan).toHaveBeenCalledTimes(1);
     expect(onUseInPlan.mock.calls[0]![0].id).toBe('lib-chicken-quinoa-bowl');
 
-    // Reset restores all 24 recipes
+    // Reset restores all catalog recipes
     await tap('Reset filters');
-    expect(allText()).toContain('24 recipe(s)');
+    expect(allText()).toContain(`${RECIPE_LIBRARY_ITEMS.length} recipe(s)`);
   });
 });

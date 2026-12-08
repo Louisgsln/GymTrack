@@ -1,4 +1,18 @@
 plugins { id 'com.android.application' }
+
+def wearVersionCode = (project.findProperty('GYMTRACK_VERSION_CODE') ?: System.getenv('GYMTRACK_VERSION_CODE') ?: '1').toString().toInteger()
+def wearVersionName = (project.findProperty('GYMTRACK_VERSION_NAME') ?: System.getenv('GYMTRACK_VERSION_NAME') ?: '0.1.0').toString()
+def wearKeystorePath = System.getenv('WEAR_KEYSTORE_PATH')
+def wearKeystorePassword = System.getenv('WEAR_KEYSTORE_PASSWORD')
+def wearKeyAlias = System.getenv('WEAR_KEY_ALIAS')
+def wearKeyPassword = System.getenv('WEAR_KEY_PASSWORD')
+def hasReleaseSigning = [
+  wearKeystorePath,
+  wearKeystorePassword,
+  wearKeyAlias,
+  wearKeyPassword,
+].every { it != null && !it.trim().isEmpty() }
+
 android {
   namespace 'app.gymtrack.wear'
   compileSdk rootProject.ext.compileSdkVersion
@@ -6,12 +20,31 @@ android {
     applicationId 'app.gymtrack.mobile'
     minSdk 30
     targetSdk rootProject.ext.targetSdkVersion
-    versionCode 1
-    versionName '0.1.0'
+    versionCode wearVersionCode
+    versionName wearVersionName
   }
-  signingConfigs { debug { storeFile rootProject.file('app/debug.keystore') } }
-  buildTypes { release { signingConfig signingConfigs.debug } }
+  signingConfigs {
+    debug {
+      storeFile rootProject.file('app/debug.keystore')
+    }
+    if (hasReleaseSigning) {
+      release {
+        storeFile file(wearKeystorePath)
+        storePassword wearKeystorePassword
+        keyAlias wearKeyAlias
+        keyPassword wearKeyPassword
+      }
+    }
+  }
+  buildTypes {
+    release {
+      if (hasReleaseSigning) {
+        signingConfig signingConfigs.release
+      }
+    }
+  }
   sourceSets.main.java.srcDir file('../companions/android-shared/java')
   sourceSets.main.res.srcDir file('../companions/android-shared/res')
 }
+
 dependencies { implementation 'com.google.android.gms:play-services-wearable:19.0.0' }

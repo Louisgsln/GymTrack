@@ -1,13 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   assertSafePublicHttpsUrl,
+  assertSafePublicHttpsUrlWithDns,
+  AuthConfigError,
   computeHmacSha256Hex,
+  computeSha256Hex,
+  corsPreflightResponse,
   extractBearerToken,
+  InMemoryRateLimiter,
+  resolveCorsHeaders,
   SsrfGuardError,
   verifyHmacSha256Signature,
+  verifySupabaseJwt,
 } from '../supabase/functions/_shared/http';
 import {
   ACCOUNT_DELETE_BUCKETS,
+  createDefaultPurgeStorageBucket,
   handleAccountDeleteRequest,
   type AccountDeleteBucket,
   type AccountDeletionRequestRecord,
@@ -25,6 +33,10 @@ import { handleUsdaProxyRequest } from '../supabase/functions/usda-proxy/index';
 
 const AUTH_HEADER = { Authorization: 'Bearer test-jwt-token' };
 const OWNER_UUID = '11111111-2222-4333-8444-555555555555';
+const mockVerifyToken = async () => ({ ownerId: OWNER_UUID });
+const mockPublicDns = async () => ['93.184.216.34'] as const;
+const freshLimiter = (maxRequests = 100) =>
+  new InMemoryRateLimiter({ maxRequests, windowMs: 60_000 });
 
 describe('supabase/functions/_shared/http', () => {
   it('extracts valid Bearer tokens and rejects missing/malformed headers', () => {
@@ -127,25 +139,162 @@ describe('supabase/functions/_shared/http', () => {
     );
     expect(await verifyHmacSha256Signature(payload, sig, '')).toBe(false);
   });
+
+  it('verifies Supabase JWT via /auth/v1/user and fails closed without credentials', async () => {
+    await expect(verifySupabaseJwt('tok', {})).rejects.toThrow(AuthConfigError);
+
+    const okFetch: typeof fetch = vi.fn(async (input, init) => {
+      expect(String(input)).toBe('https://proj.supabase.co/auth/v1/user');
+      expect((init?.headers as Record<string, string>).Authorization).toBe(
+        'Bearer real-jwt',
+      );
+      return new Response(JSON.stringify({ id: OWNER_UUID }), { status: 200 });
+    });
+    expect(
+      await verifySupabaseJwt(
+        'real-jwt',
+        { SUPABASE_URL: 'https://proj.supabase.co', SUPABASE_ANON_KEY: 'anon' },
+        okFetch,
+      ),
+    ).toEqual({ ownerId: OWNER_UUID });
+
+    const invalidFetch: typeof fetch = vi.fn(
+      async () => new Response('Unauthorized', { status: 401 }),
+    );
+    expect(
+      await verifySupabaseJwt(
+        'forged-jwt',
+        { SUPABASE_URL: 'https://proj.supabase.co', SUPABASE_ANON_KEY: 'anon' },
+        invalidFetch,
+      ),
+    ).toBeNull();
+  });
+
+  it('enforces strict ALLOWED_ORIGINS CORS policy without wildcard and blocks unknown origins on preflight', async () => {
+    const env = {
+      ALLOWED_ORIGINS: 'https://gymtrack.app, *, https://app.gymtrack.app/',
+    };
+    const allowedReq = new Request('https://gymtrack.app/functions/v1/test', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://app.gymtrack.app' },
+    });
+    const allowedHeaders = resolveCorsHeaders(allowedReq, env);
+    expect(allowedHeaders['Access-Control-Allow-Origin']).toBe(
+      'https://app.gymtrack.app',
+    );
+    expect(allowedHeaders.Vary).toBe('Origin');
+    expect(corsPreflightResponse(allowedReq, env).status).toBe(204);
+
+    const evilReq = new Request('https://gymtrack.app/functions/v1/test', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.attacker.com' },
+    });
+    const evilHeaders = resolveCorsHeaders(evilReq, env);
+    expect(evilHeaders['Access-Control-Allow-Origin']).toBeUndefined();
+    expect(corsPreflightResponse(evilReq, env).status).toBe(403);
+  });
+
+  it('blocks DNS rebinding targets (private/loopback/link-local/empty) via assertSafePublicHttpsUrlWithDns', async () => {
+    const ok = await assertSafePublicHttpsUrlWithDns(
+      'https://recipes.example.com/oats',
+      async () => ['93.184.216.34'],
+    );
+    expect(ok.hostname).toBe('recipes.example.com');
+
+    for (const badResolved of [
+      [],
+      ['127.0.0.1'],
+      ['169.254.169.254'],
+      ['10.0.0.4'],
+      ['::1'],
+      ['fe80::1'],
+      ['93.184.216.34', '169.254.169.254'],
+    ]) {
+      await expect(
+        assertSafePublicHttpsUrlWithDns(
+          'https://rebind.example.com/recipe',
+          async () => badResolved,
+        ),
+      ).rejects.toThrow(SsrfGuardError);
+    }
+  });
 });
 
 describe('supabase/functions/usda-proxy', () => {
-  it('requires Bearer authentication and returns 503 CONFIG_REQUIRED when USDA_API_KEY is absent', async () => {
+  it('verifies Bearer JWT, rejects forged tokens, enforces rate limits, and returns 503 CONFIG_REQUIRED when USDA_API_KEY is absent', async () => {
     const unauth = await handleUsdaProxyRequest(
       new Request('https://gymtrack.app/functions/v1/usda-proxy?q=chicken'),
       { USDA_API_KEY: 'secret-key' },
     );
     expect(unauth.status).toBe(401);
 
+    // Forged Bearer token rejected via /auth/v1/user
+    const forgedAuthFetch: typeof fetch = vi.fn(
+      async () => new Response('Invalid JWT', { status: 401 }),
+    );
+    const forged = await handleUsdaProxyRequest(
+      new Request('https://gymtrack.app/functions/v1/usda-proxy?q=chicken', {
+        headers: { Authorization: 'Bearer x' },
+      }),
+      {
+        USDA_API_KEY: 'secret-key',
+        SUPABASE_URL: 'https://proj.supabase.co',
+        SUPABASE_ANON_KEY: 'anon-key',
+      },
+      { authFetchFn: forgedAuthFetch, rateLimiter: freshLimiter() },
+    );
+    expect(forged.status).toBe(401);
+    expect(
+      ((await forged.json()) as { error: { code: string } }).error.code,
+    ).toBe('INVALID_TOKEN');
+
     const missingKey = await handleUsdaProxyRequest(
       new Request('https://gymtrack.app/functions/v1/usda-proxy?q=chicken', {
         headers: AUTH_HEADER,
       }),
       {},
+      { verifyToken: mockVerifyToken, rateLimiter: freshLimiter() },
     );
     expect(missingKey.status).toBe(503);
     const body = (await missingKey.json()) as { error: { code: string } };
     expect(body.error.code).toBe('CONFIG_REQUIRED');
+
+    // Rate limiter returns 429 RATE_LIMITED with Retry-After
+    const tightLimiter = freshLimiter(1);
+    const okFetch: typeof fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ totalHits: 0, foods: [] }), {
+          status: 200,
+        }),
+    );
+    const first = await handleUsdaProxyRequest(
+      new Request('https://gymtrack.app/functions/v1/usda-proxy?q=oats', {
+        headers: { ...AUTH_HEADER, 'x-forwarded-for': '203.0.113.5' },
+      }),
+      { USDA_API_KEY: 'key' },
+      {
+        verifyToken: mockVerifyToken,
+        fetchFn: okFetch,
+        rateLimiter: tightLimiter,
+      },
+    );
+    expect(first.status).toBe(200);
+    const second = await handleUsdaProxyRequest(
+      new Request('https://gymtrack.app/functions/v1/usda-proxy?q=oats', {
+        headers: { ...AUTH_HEADER, 'x-forwarded-for': '203.0.113.5' },
+      }),
+      { USDA_API_KEY: 'key' },
+      {
+        verifyToken: mockVerifyToken,
+        fetchFn: okFetch,
+        rateLimiter: tightLimiter,
+      },
+    );
+    expect(second.status).toBe(429);
+    expect(Number(second.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+    expect(
+      ((await second.json()) as { error: { code: string } }).error.code,
+    ).toBe('RATE_LIMITED');
   });
 
   it('proxies search queries to api.nal.usda.gov and returns normalized foods without leaking USDA_API_KEY', async () => {
@@ -182,7 +331,7 @@ describe('supabase/functions/usda-proxy', () => {
         { headers: AUTH_HEADER },
       ),
       { USDA_API_KEY: secretApiKey },
-      { fetchFn },
+      { fetchFn, verifyToken: mockVerifyToken, rateLimiter: freshLimiter() },
     );
 
     expect(res.status).toBe(200);
@@ -238,7 +387,11 @@ describe('supabase/functions/usda-proxy', () => {
         headers: AUTH_HEADER,
       }),
       { USDA_API_KEY: secretApiKey },
-      { fetchFn: okFetch },
+      {
+        fetchFn: okFetch,
+        verifyToken: mockVerifyToken,
+        rateLimiter: freshLimiter(),
+      },
     );
     expect(okRes.status).toBe(200);
     const okJson = (await okRes.json()) as { item: { fdcId: number } };
@@ -252,7 +405,11 @@ describe('supabase/functions/usda-proxy', () => {
         headers: AUTH_HEADER,
       }),
       { USDA_API_KEY: secretApiKey },
-      { fetchFn: failingFetch },
+      {
+        fetchFn: failingFetch,
+        verifyToken: mockVerifyToken,
+        rateLimiter: freshLimiter(),
+      },
     );
     expect(failRes.status).toBe(502);
     expect(await failRes.text()).not.toContain(secretApiKey);
@@ -267,13 +424,14 @@ describe('supabase/functions/usda-proxy', () => {
         },
       ),
       { USDA_API_KEY: 'key' },
+      { verifyToken: mockVerifyToken, rateLimiter: freshLimiter() },
     );
     expect(res.status).toBe(400);
   });
 });
 
 describe('supabase/functions/recipe-import', () => {
-  it('blocks private/internal/metadata URLs with 400 SSRF_BLOCKED (including redirects)', async () => {
+  it('blocks private/internal/metadata URLs and DNS rebinding with 400 SSRF_BLOCKED (including redirects)', async () => {
     const fetchSpy = vi.fn();
     for (const badUrl of [
       'http://example.com/recipe',
@@ -289,19 +447,44 @@ describe('supabase/functions/recipe-import', () => {
           body: JSON.stringify({ url: badUrl }),
         }),
         {},
-        { fetchFn: fetchSpy },
+        {
+          fetchFn: fetchSpy,
+          verifyToken: mockVerifyToken,
+          resolveHostAddresses: mockPublicDns,
+          rateLimiter: freshLimiter(),
+        },
       );
       expect(res.status).toBe(400);
       const body = (await res.json()) as { error: { code: string } };
       expect(body.error.code).toBe('SSRF_BLOCKED');
     }
+
+    // DNS rebinding on initial hostname must be blocked before fetch
+    const rebindRes = await handleRecipeImportRequest(
+      new Request('https://gymtrack.app/functions/v1/recipe-import', {
+        method: 'POST',
+        headers: { ...AUTH_HEADER, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://rebind.attacker.example/recipe' }),
+      }),
+      {},
+      {
+        fetchFn: fetchSpy,
+        verifyToken: mockVerifyToken,
+        resolveHostAddresses: async () => ['169.254.169.254'],
+        rateLimiter: freshLimiter(),
+      },
+    );
+    expect(rebindRes.status).toBe(400);
+    expect(
+      ((await rebindRes.json()) as { error: { code: string } }).error.code,
+    ).toBe('SSRF_BLOCKED');
     expect(fetchSpy).not.toHaveBeenCalled();
 
-    // Redirect to internal metadata IP must also be blocked
+    // Redirect to internal metadata IP or domain resolving to private IP must also be blocked
     const redirectFetch: typeof fetch = vi.fn(async () => {
       return new Response(null, {
         status: 302,
-        headers: { Location: 'https://169.254.169.254/latest/meta-data/' },
+        headers: { Location: 'https://internal-hop.example.com/meta' },
       });
     });
     const redirectRes = await handleRecipeImportRequest(
@@ -313,13 +496,71 @@ describe('supabase/functions/recipe-import', () => {
         }),
       }),
       {},
-      { fetchFn: redirectFetch },
+      {
+        fetchFn: redirectFetch,
+        verifyToken: mockVerifyToken,
+        resolveHostAddresses: async (hostname) =>
+          hostname === 'internal-hop.example.com'
+            ? ['10.0.0.15']
+            : ['93.184.216.34'],
+        rateLimiter: freshLimiter(),
+      },
     );
     expect(redirectRes.status).toBe(400);
     const redirectBody = (await redirectRes.json()) as {
       error: { code: string };
     };
     expect(redirectBody.error.code).toBe('SSRF_BLOCKED');
+    expect(redirectFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects forged JWT and enforces rate limits on recipe-import', async () => {
+    const fetchSpy = vi.fn();
+    const forged = await handleRecipeImportRequest(
+      new Request('https://gymtrack.app/functions/v1/recipe-import', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer forged',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ url: 'https://recipes.example.com/oats' }),
+      }),
+      {
+        SUPABASE_URL: 'https://proj.supabase.co',
+        SUPABASE_ANON_KEY: 'anon',
+      },
+      {
+        authFetchFn: async () => new Response('Unauthorized', { status: 401 }),
+        fetchFn: fetchSpy,
+        resolveHostAddresses: mockPublicDns,
+        rateLimiter: freshLimiter(),
+      },
+    );
+    expect(forged.status).toBe(401);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const tightLimiter = freshLimiter(1);
+    const r1 = await handleRecipeImportRequest(
+      new Request('https://gymtrack.app/functions/v1/recipe-import', {
+        method: 'POST',
+        headers: { ...AUTH_HEADER, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'http://bad.example.com' }),
+      }),
+      {},
+      { verifyToken: mockVerifyToken, rateLimiter: tightLimiter },
+    );
+    expect(r1.status).toBe(400);
+    const r2 = await handleRecipeImportRequest(
+      new Request('https://gymtrack.app/functions/v1/recipe-import', {
+        method: 'POST',
+        headers: { ...AUTH_HEADER, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://recipes.example.com/oats' }),
+      }),
+      {},
+      { verifyToken: mockVerifyToken, rateLimiter: tightLimiter },
+    );
+    expect(r2.status).toBe(429);
+    expect(r2.headers.get('Retry-After')).toBeTruthy();
   });
 
   it('extracts schema.org/Recipe JSON-LD (including @graph) and always requires confirmation', async () => {
@@ -369,7 +610,12 @@ describe('supabase/functions/recipe-import', () => {
         }),
       }),
       {},
-      { fetchFn },
+      {
+        fetchFn,
+        verifyToken: mockVerifyToken,
+        resolveHostAddresses: mockPublicDns,
+        rateLimiter: freshLimiter(),
+      },
     );
 
     expect(res.status).toBe(200);
@@ -421,7 +667,12 @@ describe('supabase/functions/recipe-import', () => {
         body: JSON.stringify({ url: 'https://recipes.example.com/huge' }),
       }),
       {},
-      { fetchFn: oversizedHeaderFetch },
+      {
+        fetchFn: oversizedHeaderFetch,
+        verifyToken: mockVerifyToken,
+        resolveHostAddresses: mockPublicDns,
+        rateLimiter: freshLimiter(),
+      },
     );
     expect(headerRes.status).toBe(413);
 
@@ -444,14 +695,20 @@ describe('supabase/functions/recipe-import', () => {
         }),
       }),
       {},
-      { fetchFn: streamFetch, maxBytes: 1000 },
+      {
+        fetchFn: streamFetch,
+        maxBytes: 1000,
+        verifyToken: mockVerifyToken,
+        resolveHostAddresses: mockPublicDns,
+        rateLimiter: freshLimiter(),
+      },
     );
     expect(streamRes.status).toBe(413);
   });
 });
 
 describe('supabase/functions/smart-logging', () => {
-  it('requires Bearer JWT and returns 503 CONFIG_REQUIRED when server provider env vars are absent', async () => {
+  it('requires verified Bearer JWT and returns 503 CONFIG_REQUIRED when server provider env vars are absent', async () => {
     const unauth = await handleSmartLoggingRequest(
       new Request('https://gymtrack.app/functions/v1/smart-logging', {
         method: 'POST',
@@ -468,6 +725,31 @@ describe('supabase/functions/smart-logging', () => {
     );
     expect(unauth.status).toBe(401);
 
+    const forged = await handleSmartLoggingRequest(
+      new Request('https://gymtrack.app/functions/v1/smart-logging', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer forged',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          mode: 'VOICE',
+          payload: { transcript: '2 eggs' },
+        }),
+      }),
+      {
+        SMART_LOG_PROVIDER_URL: 'https://vision.example.com/parse',
+        SMART_LOG_API_KEY: 'key',
+        SUPABASE_URL: 'https://proj.supabase.co',
+        SUPABASE_ANON_KEY: 'anon',
+      },
+      {
+        authFetchFn: async () => new Response('Unauthorized', { status: 401 }),
+        rateLimiter: freshLimiter(),
+      },
+    );
+    expect(forged.status).toBe(401);
+
     const unconfigured = await handleSmartLoggingRequest(
       new Request('https://gymtrack.app/functions/v1/smart-logging', {
         method: 'POST',
@@ -478,13 +760,14 @@ describe('supabase/functions/smart-logging', () => {
         }),
       }),
       {},
+      { verifyToken: mockVerifyToken, rateLimiter: freshLimiter() },
     );
     expect(unconfigured.status).toBe(503);
     const body = (await unconfigured.json()) as { error: { code: string } };
     expect(body.error.code).toBe('CONFIG_REQUIRED');
   });
 
-  it('forces requiresConfirmation, isEstimate, and ephemeralMediaDeleted to true even if provider tries to override them', async () => {
+  it('forces requiresConfirmation, isEstimate, and ephemeralMediaDeleted to true for inline payloads even if provider tries to override them', async () => {
     const providerClient = vi.fn(async () => ({
       provider: 'mock-vision-v1',
       items: [
@@ -517,7 +800,11 @@ describe('supabase/functions/smart-logging', () => {
         SMART_LOG_PROVIDER_URL: 'https://vision.example.com/analyze',
         SMART_LOG_API_KEY: 'secret-provider-key',
       },
-      { providerClient },
+      {
+        providerClient,
+        verifyToken: mockVerifyToken,
+        rateLimiter: freshLimiter(),
+      },
     );
 
     expect(res.status).toBe(200);
@@ -537,6 +824,108 @@ describe('supabase/functions/smart-logging', () => {
     expect(json.autoLogged).toBe(false);
     expect(json.items[0]?.name).toBe('Grilled Salmon');
     expect(json.items[0]?.calories).toBe(374);
+  });
+
+  it('deletes storageObjectPath from meal-scan-temp via Supabase Storage DELETE and honestly reports failure', async () => {
+    const deletedCalls: { url: string; method: string; body: string }[] = [];
+    const storageDeleteFetch: typeof fetch = vi.fn(async (input, init) => {
+      deletedCalls.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        body: String(init?.body ?? ''),
+      });
+      return new Response(JSON.stringify([{ name: 'scan.jpg' }]), {
+        status: 200,
+      });
+    });
+
+    const storagePath = `${OWNER_UUID}/scan-123.jpg`;
+    const okRes = await handleSmartLoggingRequest(
+      new Request('https://gymtrack.app/functions/v1/smart-logging', {
+        method: 'POST',
+        headers: { ...AUTH_HEADER, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'MEAL_SCAN',
+          payload: { storageObjectPath: storagePath },
+        }),
+      }),
+      {
+        SMART_LOG_PROVIDER_URL: 'https://vision.example.com/analyze',
+        SMART_LOG_API_KEY: 'secret-provider-key',
+        SUPABASE_URL: 'https://proj.supabase.co',
+        SUPABASE_SERVICE_ROLE_KEY: 'svc-key',
+      },
+      {
+        verifyToken: mockVerifyToken,
+        providerClient: async () => ({ items: [] }),
+        fetchFn: storageDeleteFetch,
+        rateLimiter: freshLimiter(),
+      },
+    );
+    expect(okRes.status).toBe(200);
+    const okJson = (await okRes.json()) as { ephemeralMediaDeleted: boolean };
+    expect(okJson.ephemeralMediaDeleted).toBe(true);
+    expect(deletedCalls).toEqual([
+      {
+        url: 'https://proj.supabase.co/storage/v1/object/meal-scan-temp',
+        method: 'DELETE',
+        body: JSON.stringify({ prefixes: [storagePath] }),
+      },
+    ]);
+
+    // When storage DELETE fails, ephemeralMediaDeleted MUST be honestly false
+    const failingDeleteFetch: typeof fetch = vi.fn(
+      async () => new Response('storage error', { status: 500 }),
+    );
+    const failRes = await handleSmartLoggingRequest(
+      new Request('https://gymtrack.app/functions/v1/smart-logging', {
+        method: 'POST',
+        headers: { ...AUTH_HEADER, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'MEAL_SCAN',
+          payload: { storageObjectPath: storagePath },
+        }),
+      }),
+      {
+        SMART_LOG_PROVIDER_URL: 'https://vision.example.com/analyze',
+        SMART_LOG_API_KEY: 'secret-provider-key',
+        SUPABASE_URL: 'https://proj.supabase.co',
+        SUPABASE_SERVICE_ROLE_KEY: 'svc-key',
+      },
+      {
+        verifyToken: mockVerifyToken,
+        providerClient: async () => ({ items: [] }),
+        fetchFn: failingDeleteFetch,
+        rateLimiter: freshLimiter(),
+      },
+    );
+    expect(failRes.status).toBe(200);
+    const failJson = (await failRes.json()) as {
+      ephemeralMediaDeleted: boolean;
+    };
+    expect(failJson.ephemeralMediaDeleted).toBe(false);
+
+    // Cross-owner storageObjectPath MUST be rejected with 403 FORBIDDEN
+    const crossOwnerRes = await handleSmartLoggingRequest(
+      new Request('https://gymtrack.app/functions/v1/smart-logging', {
+        method: 'POST',
+        headers: { ...AUTH_HEADER, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'MEAL_SCAN',
+          payload: { storageObjectPath: 'other-user-uuid/scan.jpg' },
+        }),
+      }),
+      {
+        SMART_LOG_PROVIDER_URL: 'https://vision.example.com/analyze',
+        SMART_LOG_API_KEY: 'secret-provider-key',
+      },
+      {
+        verifyToken: mockVerifyToken,
+        providerClient: async () => ({ items: [] }),
+        rateLimiter: freshLimiter(),
+      },
+    );
+    expect(crossOwnerRes.status).toBe(403);
   });
 
   it('supports VOICE mode and rejects invalid modes or payloads', async () => {
@@ -569,7 +958,11 @@ describe('supabase/functions/smart-logging', () => {
         SMART_LOG_PROVIDER_URL: 'https://voice.example.com/parse',
         SMART_LOG_API_KEY: 'secret',
       },
-      { providerClient },
+      {
+        providerClient,
+        verifyToken: mockVerifyToken,
+        rateLimiter: freshLimiter(),
+      },
     );
     expect(voiceRes.status).toBe(200);
     const voiceJson = (await voiceRes.json()) as {
@@ -593,6 +986,7 @@ describe('supabase/functions/smart-logging', () => {
         SMART_LOG_PROVIDER_URL: 'https://voice.example.com/parse',
         SMART_LOG_API_KEY: 'secret',
       },
+      { verifyToken: mockVerifyToken, rateLimiter: freshLimiter() },
     );
     expect(badModeRes.status).toBe(400);
   });
@@ -746,6 +1140,78 @@ describe('supabase/functions/billing-webhook', () => {
       json.entitlements.find((e) => e.featureKey === 'DATA_EXPORT')?.enabled,
     ).toBe(true);
   });
+
+  it('persists subscription_events, subscriptions, and entitlements via transactional apply_billing_webhook_event RPC', async () => {
+    const rpcCalls: { url: string; body: Record<string, unknown> }[] = [];
+    const seen = new Set<string>();
+    const fetchFn: typeof fetch = vi.fn(async (input, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<
+        string,
+        unknown
+      >;
+      rpcCalls.push({ url: String(input), body });
+      const extId = String(body.p_external_event_id ?? '');
+      if (seen.has(extId)) {
+        return new Response(JSON.stringify('DUPLICATE'), { status: 200 });
+      }
+      seen.add(extId);
+      return new Response(JSON.stringify('APPLIED'), { status: 200 });
+    });
+
+    const rawBody = JSON.stringify({
+      eventId: 'stripe_rpc_001',
+      ownerId: OWNER_UUID,
+      tier: 'PRO',
+      status: 'ACTIVE',
+      provider: 'STRIPE',
+      periodEnd: '2027-03-01T00:00:00.000Z',
+    });
+    const signature = await computeHmacSha256Hex(rawBody, secret);
+    const env = {
+      BILLING_WEBHOOK_SECRET: secret,
+      SUPABASE_URL: 'https://proj.supabase.co',
+      SUPABASE_SERVICE_ROLE_KEY: 'svc-role-key',
+    };
+
+    const res1 = await handleBillingWebhookRequest(
+      new Request('https://gymtrack.app/functions/v1/billing-webhook', {
+        method: 'POST',
+        headers: { 'x-gymtrack-signature': signature },
+        body: rawBody,
+      }),
+      env,
+      { fetchFn, now: () => '2026-12-08T10:00:00.000Z' },
+    );
+    expect(res1.status).toBe(200);
+    expect(
+      ((await res1.json()) as { idempotentDuplicate: boolean })
+        .idempotentDuplicate,
+    ).toBe(false);
+    expect(rpcCalls).toHaveLength(1);
+    expect(rpcCalls[0]?.url).toBe(
+      'https://proj.supabase.co/rest/v1/rpc/apply_billing_webhook_event',
+    );
+    expect(rpcCalls[0]?.body.p_owner_id).toBe(OWNER_UUID);
+    expect(rpcCalls[0]?.body.p_tier).toBe('PRO');
+    expect(rpcCalls[0]?.body.p_status).toBe('ACTIVE');
+    expect(Array.isArray(rpcCalls[0]?.body.p_entitlements)).toBe(true);
+    expect((rpcCalls[0]?.body.p_entitlements as unknown[]).length).toBe(10);
+
+    const res2 = await handleBillingWebhookRequest(
+      new Request('https://gymtrack.app/functions/v1/billing-webhook', {
+        method: 'POST',
+        headers: { 'x-gymtrack-signature': signature },
+        body: rawBody,
+      }),
+      env,
+      { fetchFn, now: () => '2026-12-08T10:00:05.000Z' },
+    );
+    expect(res2.status).toBe(200);
+    expect(
+      ((await res2.json()) as { idempotentDuplicate: boolean })
+        .idempotentDuplicate,
+    ).toBe(true);
+  });
 });
 
 describe('supabase/functions/account-delete', () => {
@@ -756,6 +1222,7 @@ describe('supabase/functions/account-delete', () => {
         body: JSON.stringify({ confirmed: true, confirmationPhrase: 'DELETE' }),
       }),
       {},
+      { rateLimiter: freshLimiter() },
     );
     expect(noAuth.status).toBe(401);
 
@@ -766,7 +1233,7 @@ describe('supabase/functions/account-delete', () => {
         body: JSON.stringify({ confirmed: true, confirmationPhrase: 'DELETE' }),
       }),
       {},
-      { verifyToken: async () => null },
+      { verifyToken: async () => null, rateLimiter: freshLimiter() },
     );
     expect(invalidToken.status).toBe(401);
 
@@ -777,14 +1244,17 @@ describe('supabase/functions/account-delete', () => {
         body: JSON.stringify({ confirmed: true, confirmationPhrase: 'delete' }),
       }),
       {},
-      { verifyToken: async () => ({ ownerId: OWNER_UUID }) },
+      {
+        verifyToken: async () => ({ ownerId: OWNER_UUID }),
+        rateLimiter: freshLimiter(),
+      },
     );
     expect(wrongPhrase.status).toBe(400);
     const wrongJson = (await wrongPhrase.json()) as { error: { code: string } };
     expect(wrongJson.error.code).toBe('CONFIRMATION_REQUIRED');
   });
 
-  it('records account_deletion_requests, purges all 6 private buckets, and executes DB cascade delete', async () => {
+  it('records account_deletion_requests with owner_id: null + SHA-256 hash on COMPLETED, purges all 6 private buckets, and executes DB cascade delete', async () => {
     const recordedStatuses: AccountDeletionRequestRecord[] = [];
     const purgedBuckets: AccountDeleteBucket[] = [];
     const cascadeDeletedOwners: string[] = [];
@@ -798,6 +1268,7 @@ describe('supabase/functions/account-delete', () => {
       {},
       {
         verifyToken: async () => ({ ownerId: OWNER_UUID }),
+        rateLimiter: freshLimiter(),
         generateId: () => '99999999-8888-4777-8666-555555555555',
         now: () => '2026-12-07T22:10:00.000Z',
         recordDeletionRequest: async (record) => {
@@ -816,10 +1287,12 @@ describe('supabase/functions/account-delete', () => {
     );
 
     expect(res.status).toBe(200);
+    const expectedHash = await computeSha256Hex(OWNER_UUID);
     const json = (await res.json()) as {
       deleted: boolean;
       requestId: string;
       ownerId: string;
+      ownerIdHash: string;
       status: string;
       bucketsPurged: string[];
       totalFilesPurged: number;
@@ -827,6 +1300,7 @@ describe('supabase/functions/account-delete', () => {
     expect(json.deleted).toBe(true);
     expect(json.requestId).toBe('99999999-8888-4777-8666-555555555555');
     expect(json.ownerId).toBe(OWNER_UUID);
+    expect(json.ownerIdHash).toBe(expectedHash);
     expect(json.status).toBe('COMPLETED');
     expect(json.bucketsPurged).toEqual([...ACCOUNT_DELETE_BUCKETS]);
     expect(json.totalFilesPurged).toBe(12);
@@ -845,6 +1319,80 @@ describe('supabase/functions/account-delete', () => {
       'PROCESSING',
       'COMPLETED',
     ]);
+    expect(recordedStatuses[0]?.ownerId).toBe(OWNER_UUID);
+    expect(recordedStatuses[1]?.ownerId).toBe(OWNER_UUID);
+    expect(recordedStatuses[2]?.ownerId).toBeNull();
+    expect(recordedStatuses.every((r) => r.ownerIdHash === expectedHash)).toBe(
+      true,
+    );
+  });
+
+  it('paginates storage/v1/object/list beyond 1000 objects and recurses into subdirectories', async () => {
+    const rootItems = [
+      ...Array.from({ length: 1005 }, (_, i) => ({
+        id: `file-${i}`,
+        name: `photo-${i}.jpg`,
+      })),
+      { id: null, name: '2026' }, // Subdirectory placeholder returned by Supabase Storage
+    ];
+    const subItems = [
+      { id: 'sub-1', name: 'front.jpg' },
+      { id: 'sub-2', name: 'side.jpg' },
+    ];
+    const listCalls: { prefix: string; limit: number; offset: number }[] = [];
+    const deletedBatches: string[][] = [];
+
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/storage/v1/object/list/')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          prefix: string;
+          limit: number;
+          offset: number;
+        };
+        listCalls.push(body);
+        const source =
+          body.prefix === `${OWNER_UUID}/`
+            ? rootItems
+            : body.prefix === `${OWNER_UUID}/2026/`
+              ? subItems
+              : [];
+        return new Response(
+          JSON.stringify(source.slice(body.offset, body.offset + body.limit)),
+          { status: 200 },
+        );
+      }
+      if (init?.method === 'DELETE' && url.includes('/storage/v1/object/')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          prefixes: string[];
+        };
+        deletedBatches.push(body.prefixes);
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+
+    const purger = createDefaultPurgeStorageBucket(
+      {
+        SUPABASE_URL: 'https://proj.supabase.co',
+        SUPABASE_SERVICE_ROLE_KEY: 'svc-key',
+      },
+      mockFetch,
+      1000,
+    );
+
+    const result = await purger(OWNER_UUID, 'progress-photos');
+    expect(result.deletedCount).toBe(1007);
+    expect(listCalls).toEqual([
+      { prefix: `${OWNER_UUID}/`, limit: 1000, offset: 0 },
+      { prefix: `${OWNER_UUID}/`, limit: 1000, offset: 1000 },
+      { prefix: `${OWNER_UUID}/2026/`, limit: 1000, offset: 0 },
+    ]);
+    expect(deletedBatches).toHaveLength(2);
+    expect(deletedBatches[0]).toHaveLength(1000);
+    expect(deletedBatches[1]).toHaveLength(7);
+    expect(deletedBatches[1]).toContain(`${OWNER_UUID}/2026/front.jpg`);
+    expect(deletedBatches[1]).toContain(`${OWNER_UUID}/2026/side.jpg`);
   });
 
   it('records FAILED status and returns 500 when storage purge fails', async () => {
@@ -858,6 +1406,7 @@ describe('supabase/functions/account-delete', () => {
       {},
       {
         verifyToken: async () => ({ ownerId: OWNER_UUID }),
+        rateLimiter: freshLimiter(),
         recordDeletionRequest: async (record) => {
           statuses.push(record.status);
         },

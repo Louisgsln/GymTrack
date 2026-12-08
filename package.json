@@ -23,6 +23,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "seed": "node --no-warnings=ExperimentalWarning scripts/run-ts.mjs scripts/seed.ts",
+    "build:web": "node scripts/build-web.mjs",
     "web:companion": "node --no-warnings=ExperimentalWarning scripts/run-ts.mjs web/server.ts --mode=companion",
     "web:admin": "node --no-warnings=ExperimentalWarning scripts/run-ts.mjs web/server.ts --mode=admin",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test"

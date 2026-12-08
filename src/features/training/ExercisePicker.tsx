@@ -7,18 +7,23 @@ import {
   taxonomyLabel,
 } from './taxonomy';
 import { usePreferences } from '../../store/preferences';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { exerciseTypes, type Exercise } from '../../types/entities';
 import { parseSecondaryMuscles } from './muscles';
 import { ExerciseDetails } from './ExerciseDetails';
 import { ExerciseLibrary, type ExerciseLibraryProps } from './ExerciseLibrary';
-export function ExercisePicker(props: ExerciseLibraryProps) {
-  const { training, run, pending } = props;
+import { emptyExerciseFilters, type ExerciseFilters } from './exerciseSearch';
+
+export function ExercisePicker(
+  props: ExerciseLibraryProps & { inModal?: boolean },
+) {
+  const { training, run, pending, inModal = false } = props;
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
   const [createOpen, setCreateOpen] = useState(false);
+  const [filters, setFilters] = useState<ExerciseFilters>(emptyExerciseFilters);
   const [name, setName] = useState('');
   const [aliases, setAliases] = useState('');
   const parsedAliases = parseExerciseAliases(aliases, name);
@@ -31,10 +36,34 @@ export function ExercisePicker(props: ExerciseLibraryProps) {
     useState<Exercise['trackingType']>('WEIGHT_REPS');
   const [instructions, setInstructions] = useState('');
   const [created, setCreated] = useState<Exercise | null>(null);
+  const [inspected, setInspected] = useState<Exercise | null>(null);
   const creating = useRef(false);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   const [submitted, setSubmitted] = useState(false);
   const requestId = useRef<string | null>(null);
   const locked = pending || submitted;
+  const activeDetails = created ?? inspected;
+  const closeDetails = () => {
+    setCreated(null);
+    setInspected(null);
+  };
+  if (inModal && activeDetails) {
+    return (
+      <Card>
+        <ExerciseDetails
+          inline
+          exercise={activeDetails}
+          onClose={closeDetails}
+        />
+      </Card>
+    );
+  }
   return (
     <Card>
       <Button
@@ -50,7 +79,12 @@ export function ExercisePicker(props: ExerciseLibraryProps) {
         onPress={() => setCreateOpen(!createOpen)}
       />
       {!createOpen ? (
-        <ExerciseLibrary {...props} />
+        <ExerciseLibrary
+          {...props}
+          filters={filters}
+          onFiltersChange={setFilters}
+          onOpenDetails={(exercise) => setInspected(exercise)}
+        />
       ) : (
         <>
           <Label muted>{t('exerciseHelp')}</Label>
@@ -163,7 +197,7 @@ export function ExercisePicker(props: ExerciseLibraryProps) {
           <Button
             title={t('createExercise')}
             disabled={
-              pending ||
+              locked ||
               !name.trim() ||
               !parsedAliases.success ||
               !muscle.trim() ||
@@ -184,7 +218,7 @@ export function ExercisePicker(props: ExerciseLibraryProps) {
               void run(async () => {
                 if (creating.current) return;
                 creating.current = true;
-                setSubmitted(true);
+                if (mounted.current) setSubmitted(true);
                 try {
                   const exercise = await training.createExercise(
                     {
@@ -200,23 +234,25 @@ export function ExercisePicker(props: ExerciseLibraryProps) {
                     },
                     id,
                   );
-                  setName('');
-                  setAliases('');
-                  setSecondary('');
-                  setInstructions('');
-                  requestId.current = null;
-                  setSubmitted(false);
-                  setCreated(exercise);
+                  if (mounted.current) {
+                    setName('');
+                    setAliases('');
+                    setSecondary('');
+                    setInstructions('');
+                    requestId.current = null;
+                    setCreated(exercise);
+                  }
                 } finally {
                   creating.current = false;
+                  if (mounted.current) setSubmitted(false);
                 }
               });
             }}
           />
         </>
       )}
-      {created && (
-        <ExerciseDetails exercise={created} onClose={() => setCreated(null)} />
+      {!inModal && activeDetails && (
+        <ExerciseDetails exercise={activeDetails} onClose={closeDetails} />
       )}
     </Card>
   );

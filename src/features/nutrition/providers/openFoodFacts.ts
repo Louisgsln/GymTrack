@@ -1,3 +1,10 @@
+import type { Database } from '../../../database/connection';
+import {
+  DEFAULT_FOOD_CACHE_TTL_MS,
+  findCachedByBarcode,
+  searchFoodCache,
+  upsertFoodCache,
+} from '../../../services/foodCache';
 import {
   canonicalFoodItemSchema,
   type CanonicalFoodItem,
@@ -16,8 +23,10 @@ import type {
 } from './types';
 
 export const OPEN_FOOD_FACTS_BASE_URL = 'https://world.openfoodfacts.org';
+export const OPEN_FOOD_FACTS_FR_BASE_URL = 'https://fr.openfoodfacts.org';
+export const DEFAULT_OFF_TIMEOUT_MS = 5000;
 export const DEFAULT_OFF_USER_AGENT =
-  'GymTrack/0.1 (offline-first-nutrition-client)';
+  'GymTrack/1.0 (https://gymtrack.app; offline-first-nutrition-client)';
 
 const OFF_REQUEST_FIELDS = [
   'code',
@@ -63,11 +72,14 @@ export interface OpenFoodFactsProduct {
 
 export interface OpenFoodFactsProviderConfig {
   baseUrl?: string;
+  frBaseUrl?: string;
   userAgent?: string;
   timeoutMs?: number;
   fetchFn?: FetchLike;
   isOnline?: () => boolean;
   now?: () => string;
+  cacheDb?: Database;
+  cacheTtlMs?: number;
 }
 
 function readFiniteNonNegative(
@@ -264,23 +276,47 @@ export class OpenFoodFactsProvider implements FoodProvider {
   readonly supportsBarcode = true;
 
   private readonly baseUrl: string;
+  private readonly frBaseUrl: string;
+  private readonly hasExplicitBaseUrl: boolean;
   private readonly userAgent: string;
   private readonly timeoutMs: number;
   private readonly fetchFn: FetchLike;
   private readonly isOnline: () => boolean;
   private readonly now: () => string;
+  private readonly cacheDb?: Database;
+  private readonly cacheTtlMs: number;
 
   constructor(config: OpenFoodFactsProviderConfig = {}) {
+    this.hasExplicitBaseUrl = Boolean(config.baseUrl);
     this.baseUrl = (config.baseUrl ?? OPEN_FOOD_FACTS_BASE_URL).replace(
       /\/+$/,
       '',
     );
+    this.frBaseUrl = (config.frBaseUrl ?? OPEN_FOOD_FACTS_FR_BASE_URL).replace(
+      /\/+$/,
+      '',
+    );
     this.userAgent = config.userAgent ?? DEFAULT_OFF_USER_AGENT;
-    this.timeoutMs = config.timeoutMs ?? 8000;
+    this.timeoutMs = config.timeoutMs ?? DEFAULT_OFF_TIMEOUT_MS;
     this.fetchFn =
       config.fetchFn ?? ((input, init) => globalThis.fetch(input, init));
     this.isOnline = config.isOnline ?? (() => true);
     this.now = config.now ?? (() => new Date().toISOString());
+    this.cacheDb = config.cacheDb;
+    this.cacheTtlMs = config.cacheTtlMs ?? DEFAULT_FOOD_CACHE_TTL_MS;
+  }
+
+  private resolveBaseUrl(options?: {
+    language?: string;
+    country?: string;
+  }): string {
+    if (this.hasExplicitBaseUrl) return this.baseUrl;
+    const lang = options?.language?.toLowerCase();
+    const country = options?.country?.toLowerCase();
+    if (lang === 'fr' || country === 'fr' || country === 'france') {
+      return this.frBaseUrl;
+    }
+    return this.baseUrl;
   }
 
   private async requestJson<T>(
@@ -372,12 +408,40 @@ export class OpenFoodFactsProvider implements FoodProvider {
       params.set('countries_tags_en', options.country.toLowerCase());
     }
 
-    const url = `${this.baseUrl}/api/v2/search?${params.toString()}`;
-    const res = await this.requestJson<{ products?: OpenFoodFactsProduct[] }>(
+    const targetBaseUrl = this.resolveBaseUrl(options);
+    const url = `${targetBaseUrl}/api/v2/search?${params.toString()}`;
+    let res = await this.requestJson<{ products?: OpenFoodFactsProduct[] }>(
       url,
       options?.signal,
     );
+    if (
+      !res.ok &&
+      res.status === 'UNAVAILABLE' &&
+      targetBaseUrl !== this.baseUrl
+    ) {
+      res = await this.requestJson<{ products?: OpenFoodFactsProduct[] }>(
+        `${this.baseUrl}/api/v2/search?${params.toString()}`,
+        options?.signal,
+      );
+    }
     if (!res.ok) {
+      if (this.cacheDb) {
+        const cached = await searchFoodCache(this.cacheDb, trimmed, pageSize, {
+          now: this.now(),
+          allowStale: true,
+        });
+        const offCached = cached
+          .map((row) => row.food)
+          .filter((food) => food.provider === 'OPEN_FOOD_FACTS');
+        if (offCached.length > 0) {
+          return {
+            provider: this.id,
+            status: res.status,
+            data: offCached,
+            message: res.message,
+          };
+        }
+      }
       return {
         provider: this.id,
         status: res.status,
@@ -390,6 +454,15 @@ export class OpenFoodFactsProvider implements FoodProvider {
     const mapped = (res.json.products ?? [])
       .map((product) => mapOpenFoodFactsProduct(product, now))
       .filter((item): item is CanonicalFoodItem => item !== null);
+
+    if (this.cacheDb && mapped.length > 0) {
+      for (const item of mapped) {
+        await upsertFoodCache(this.cacheDb, item, {
+          now,
+          ttlMs: this.cacheTtlMs,
+        });
+      }
+    }
 
     return {
       provider: this.id,
@@ -406,13 +479,40 @@ export class OpenFoodFactsProvider implements FoodProvider {
     if (!code) {
       return { provider: this.id, status: 'OK', data: null };
     }
-    const url = `${this.baseUrl}/api/v2/product/${encodeURIComponent(code)}.json?fields=${encodeURIComponent(OFF_REQUEST_FIELDS)}`;
-    const res = await this.requestJson<{
+    const targetBaseUrl = this.resolveBaseUrl(options);
+    const path = `/api/v2/product/${encodeURIComponent(code)}.json?fields=${encodeURIComponent(OFF_REQUEST_FIELDS)}`;
+    let res = await this.requestJson<{
       status?: number;
       product?: OpenFoodFactsProduct;
-    }>(url, options?.signal);
+    }>(`${targetBaseUrl}${path}`, options?.signal);
+
+    if (
+      targetBaseUrl !== this.baseUrl &&
+      ((!res.ok && res.status === 'UNAVAILABLE') ||
+        (res.ok &&
+          (res.status === 404 || res.json.status === 0 || !res.json.product)))
+    ) {
+      res = await this.requestJson<{
+        status?: number;
+        product?: OpenFoodFactsProduct;
+      }>(`${this.baseUrl}${path}`, options?.signal);
+    }
 
     if (!res.ok) {
+      if (this.cacheDb) {
+        const cached = await findCachedByBarcode(this.cacheDb, code, {
+          now: this.now(),
+          allowStale: true,
+        });
+        if (cached) {
+          return {
+            provider: this.id,
+            status: res.status,
+            data: cached.food,
+            message: res.message,
+          };
+        }
+      }
       return {
         provider: this.id,
         status: res.status,
@@ -425,10 +525,14 @@ export class OpenFoodFactsProvider implements FoodProvider {
       return { provider: this.id, status: 'OK', data: null };
     }
 
-    const item = mapOpenFoodFactsProduct(
-      { code, ...res.json.product },
-      this.now(),
-    );
+    const now = this.now();
+    const item = mapOpenFoodFactsProduct({ code, ...res.json.product }, now);
+    if (item && this.cacheDb) {
+      await upsertFoodCache(this.cacheDb, item, {
+        now,
+        ttlMs: this.cacheTtlMs,
+      });
+    }
     return {
       provider: this.id,
       status: 'OK',

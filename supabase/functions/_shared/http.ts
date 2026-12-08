@@ -8,15 +8,71 @@ export interface DenoRuntimeLike {
     get?: (key: string) => string | undefined;
     toObject?: () => Record<string, string>;
   };
+  resolveDns?: (query: string, recordType: 'A' | 'AAAA') => Promise<string[]>;
 }
 
+export const DEFAULT_ALLOWED_ORIGINS: readonly string[] = Object.freeze([
+  'https://gymtrack.app',
+  'https://www.gymtrack.app',
+  'https://app.gymtrack.app',
+]);
+
 export const CORS_HEADERS: Readonly<Record<string, string>> = Object.freeze({
-  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers':
     'authorization, x-client-info, apikey, content-type, x-gymtrack-signature',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Cache-Control': 'no-store',
+  Vary: 'Origin',
 });
+
+export interface CorsContext {
+  request?: Request;
+  env?: EnvRecord;
+}
+
+export function parseAllowedOrigins(env?: EnvRecord): readonly string[] {
+  const raw = env?.ALLOWED_ORIGINS?.trim() ?? '';
+  if (raw.length === 0) {
+    return DEFAULT_ALLOWED_ORIGINS;
+  }
+  const origins: string[] = [];
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim().replace(/\/+$/, '');
+    // Wildcard '*' is explicitly disallowed on authenticated edge endpoints.
+    if (trimmed.length === 0 || trimmed === '*') {
+      continue;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        origins.push(parsed.origin);
+      }
+    } catch {
+      // Ignore malformed origin entries.
+    }
+  }
+  return origins.length > 0 ? origins : DEFAULT_ALLOWED_ORIGINS;
+}
+
+export function isOriginAllowed(origin: string, env?: EnvRecord): boolean {
+  const normalized = origin.trim().replace(/\/+$/, '');
+  if (normalized.length === 0 || normalized === '*') {
+    return false;
+  }
+  return parseAllowedOrigins(env).includes(normalized);
+}
+
+export function resolveCorsHeaders(
+  request?: Request,
+  env?: EnvRecord,
+): Record<string, string> {
+  const headers: Record<string, string> = { ...CORS_HEADERS };
+  const origin = request?.headers.get('origin')?.trim() ?? '';
+  if (origin.length > 0 && isOriginAllowed(origin, env)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
+}
 
 export function readRuntimeEnv(): EnvRecord {
   const deno = (globalThis as { Deno?: DenoRuntimeLike }).Deno;
@@ -35,10 +91,23 @@ export function registerEdgeHandler(
   }
 }
 
-export function corsPreflightResponse(): Response {
+export function corsPreflightResponse(
+  request?: Request,
+  env?: EnvRecord,
+): Response {
+  const origin = request?.headers.get('origin')?.trim() ?? '';
+  if (origin.length > 0 && !isOriginAllowed(origin, env)) {
+    return errorResponse(
+      403,
+      'CORS_ORIGIN_DENIED',
+      'Origin is not permitted by CORS policy.',
+      undefined,
+      { request, env },
+    );
+  }
   return new Response(null, {
     status: 204,
-    headers: { ...CORS_HEADERS },
+    headers: resolveCorsHeaders(request, env),
   });
 }
 
@@ -46,11 +115,12 @@ export function jsonResponse(
   status: number,
   body: unknown,
   extraHeaders?: Readonly<Record<string, string>>,
+  corsContext?: CorsContext,
 ): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
-      ...CORS_HEADERS,
+      ...resolveCorsHeaders(corsContext?.request, corsContext?.env),
       'Content-Type': 'application/json; charset=utf-8',
       ...extraHeaders,
     },
@@ -62,6 +132,7 @@ export function errorResponse(
   code: string,
   message: string,
   extraHeaders?: Readonly<Record<string, string>>,
+  corsContext?: CorsContext,
 ): Response {
   return jsonResponse(
     status,
@@ -72,6 +143,7 @@ export function errorResponse(
       },
     },
     extraHeaders,
+    corsContext,
   );
 }
 
@@ -88,6 +160,288 @@ export function extractBearerToken(request: Request): string | null {
   return token.length > 0 ? token : null;
 }
 
+export interface VerifiedJwtUser {
+  ownerId: string;
+}
+
+export type TokenVerifier = (token: string) => Promise<VerifiedJwtUser | null>;
+
+export class AuthConfigError extends Error {
+  readonly code = 'CONFIG_REQUIRED';
+
+  constructor(
+    message = 'Supabase authentication credentials are not configured on the server.',
+  ) {
+    super(message);
+    this.name = 'AuthConfigError';
+  }
+}
+
+/**
+ * Verifies a Supabase Bearer JWT against `/auth/v1/user`.
+ * Throws AuthConfigError (fail-closed) when server credentials are missing.
+ */
+export async function verifySupabaseJwt(
+  token: string,
+  env: EnvRecord,
+  fetchImpl: typeof fetch = fetch,
+): Promise<VerifiedJwtUser | null> {
+  const supabaseUrl = env.SUPABASE_URL?.trim().replace(/\/+$/, '') ?? '';
+  const apiKey =
+    env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    env.SUPABASE_ANON_KEY?.trim() ||
+    '';
+  if (supabaseUrl.length === 0 || apiKey.length === 0) {
+    throw new AuthConfigError();
+  }
+
+  const res = await fetchImpl(`${supabaseUrl}/auth/v1/user`, {
+    method: 'GET',
+    headers: {
+      apikey: apiKey,
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!res.ok) {
+    return null;
+  }
+  const user = (await res.json()) as { id?: unknown };
+  if (typeof user.id !== 'string' || user.id.trim().length === 0) {
+    return null;
+  }
+  return { ownerId: user.id.trim() };
+}
+
+export interface AuthenticateRequestOptions {
+  verifyToken?: TokenVerifier;
+  authFetchFn?: typeof fetch;
+}
+
+export type AuthenticateRequestResult =
+  { ok: true; ownerId: string } | { ok: false; response: Response };
+
+export async function authenticateBearerRequest(
+  request: Request,
+  env: EnvRecord,
+  options?: AuthenticateRequestOptions,
+): Promise<AuthenticateRequestResult> {
+  const cors = { request, env };
+  const token = extractBearerToken(request);
+  if (!token) {
+    return {
+      ok: false,
+      response: errorResponse(
+        401,
+        'UNAUTHORIZED',
+        'A valid Bearer token is required.',
+        undefined,
+        cors,
+      ),
+    };
+  }
+
+  let verifiedUser: VerifiedJwtUser | null;
+  try {
+    verifiedUser = options?.verifyToken
+      ? await options.verifyToken(token)
+      : await verifySupabaseJwt(token, env, options?.authFetchFn ?? fetch);
+  } catch (err) {
+    if (
+      err instanceof AuthConfigError ||
+      (err instanceof Error && err.message === 'SUPABASE_NOT_CONFIGURED')
+    ) {
+      return {
+        ok: false,
+        response: errorResponse(
+          503,
+          'CONFIG_REQUIRED',
+          'Supabase authentication credentials are not configured on the server.',
+          undefined,
+          cors,
+        ),
+      };
+    }
+    return {
+      ok: false,
+      response: errorResponse(
+        401,
+        'INVALID_TOKEN',
+        'Unable to verify Bearer token.',
+        undefined,
+        cors,
+      ),
+    };
+  }
+
+  const ownerId = verifiedUser?.ownerId?.trim() ?? '';
+  if (ownerId.length === 0) {
+    return {
+      ok: false,
+      response: errorResponse(
+        401,
+        'INVALID_TOKEN',
+        'Bearer token is invalid or expired.',
+        undefined,
+        cors,
+      ),
+    };
+  }
+
+  return { ok: true, ownerId };
+}
+
+export interface RateLimitConfig {
+  maxRequests: number;
+  windowMs: number;
+}
+
+export interface RateLimitResult {
+  allowed: boolean;
+  limit: number;
+  remaining: number;
+  retryAfterSeconds: number;
+}
+
+export class InMemoryRateLimiter {
+  private readonly buckets = new Map<
+    string,
+    { count: number; resetAt: number }
+  >();
+
+  constructor(
+    private readonly config: RateLimitConfig,
+    private readonly nowMs: () => number = () => Date.now(),
+  ) {}
+
+  checkKeys(keys: readonly string[]): RateLimitResult {
+    const now = this.nowMs();
+    if (this.buckets.size > 10_000) {
+      for (const [k, entry] of this.buckets) {
+        if (entry.resetAt <= now) {
+          this.buckets.delete(k);
+        }
+      }
+    }
+
+    const uniqueKeys = [...new Set(keys.filter((k) => k.length > 0))];
+    if (uniqueKeys.length === 0) {
+      return {
+        allowed: true,
+        limit: this.config.maxRequests,
+        remaining: this.config.maxRequests,
+        retryAfterSeconds: 0,
+      };
+    }
+
+    let maxRetryAfterSeconds = 0;
+    for (const key of uniqueKeys) {
+      const existing = this.buckets.get(key);
+      if (
+        existing &&
+        existing.resetAt > now &&
+        existing.count >= this.config.maxRequests
+      ) {
+        const retryAfter = Math.max(
+          1,
+          Math.ceil((existing.resetAt - now) / 1000),
+        );
+        if (retryAfter > maxRetryAfterSeconds) {
+          maxRetryAfterSeconds = retryAfter;
+        }
+      }
+    }
+
+    if (maxRetryAfterSeconds > 0) {
+      return {
+        allowed: false,
+        limit: this.config.maxRequests,
+        remaining: 0,
+        retryAfterSeconds: maxRetryAfterSeconds,
+      };
+    }
+
+    let minRemaining = this.config.maxRequests;
+    for (const key of uniqueKeys) {
+      const existing = this.buckets.get(key);
+      if (!existing || existing.resetAt <= now) {
+        this.buckets.set(key, {
+          count: 1,
+          resetAt: now + this.config.windowMs,
+        });
+        minRemaining = Math.min(
+          minRemaining,
+          Math.max(0, this.config.maxRequests - 1),
+        );
+      } else {
+        existing.count += 1;
+        minRemaining = Math.min(
+          minRemaining,
+          Math.max(0, this.config.maxRequests - existing.count),
+        );
+      }
+    }
+
+    return {
+      allowed: true,
+      limit: this.config.maxRequests,
+      remaining: minRemaining,
+      retryAfterSeconds: 0,
+    };
+  }
+
+  consume(key: string): RateLimitResult {
+    return this.checkKeys([key]);
+  }
+
+  reset(): void {
+    this.buckets.clear();
+  }
+}
+
+export function extractClientIp(request: Request): string {
+  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
+  const realIp = request.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
+  const forwarded = request.headers.get('x-forwarded-for');
+  if (forwarded) {
+    const first = forwarded.split(',')[0]?.trim();
+    if (first) return first;
+  }
+  return 'unknown';
+}
+
+export function enforceRateLimit(
+  limiter: InMemoryRateLimiter,
+  request: Request,
+  env: EnvRecord,
+  ownerId?: string,
+): Response | null {
+  const keys: string[] = [];
+  if (ownerId && ownerId.trim().length > 0) {
+    keys.push(`owner:${ownerId.trim()}`);
+  }
+  const clientIp = extractClientIp(request);
+  if (clientIp !== 'unknown' || keys.length === 0) {
+    keys.push(`ip:${clientIp}`);
+  }
+  const result = limiter.checkKeys(keys);
+  if (!result.allowed) {
+    return errorResponse(
+      429,
+      'RATE_LIMITED',
+      'Too many requests. Please retry later.',
+      {
+        'Retry-After': String(result.retryAfterSeconds),
+        'X-RateLimit-Limit': String(result.limit),
+        'X-RateLimit-Remaining': '0',
+      },
+      { request, env },
+    );
+  }
+  return null;
+}
+
 export class SsrfGuardError extends Error {
   readonly code = 'SSRF_BLOCKED';
 
@@ -96,6 +450,10 @@ export class SsrfGuardError extends Error {
     this.name = 'SsrfGuardError';
   }
 }
+
+export type HostAddressResolver = (
+  hostname: string,
+) => Promise<readonly string[]>;
 
 const MAX_URL_LENGTH = 2048;
 
@@ -293,6 +651,67 @@ function isDisallowedIpv6(hextets: readonly number[]): boolean {
   return false;
 }
 
+export function assertSafeResolvedAddress(rawIp: string): void {
+  const trimmed = rawIp.trim();
+  const ip =
+    trimmed.startsWith('[') && trimmed.endsWith(']')
+      ? trimmed.slice(1, -1)
+      : trimmed;
+  if (ip.length === 0) {
+    throw new SsrfGuardError('Resolved IP address is empty.');
+  }
+  const ipv4 = parseIpv4Octets(ip);
+  if (ipv4) {
+    if (isDisallowedIpv4(ipv4)) {
+      throw new SsrfGuardError(
+        'Hostname resolved to a forbidden private, loopback, link-local, or metadata IPv4 address.',
+      );
+    }
+    return;
+  }
+  if (ip.includes(':')) {
+    const hextets = expandIpv6Hextets(ip);
+    if (!hextets || isDisallowedIpv6(hextets)) {
+      throw new SsrfGuardError(
+        'Hostname resolved to a forbidden private, loopback, or link-local IPv6 address.',
+      );
+    }
+    return;
+  }
+  throw new SsrfGuardError('Hostname resolved to an invalid IP address.');
+}
+
+export async function defaultResolveHostAddresses(
+  hostname: string,
+): Promise<readonly string[]> {
+  const deno = (globalThis as { Deno?: DenoRuntimeLike }).Deno;
+  if (deno && typeof deno.resolveDns === 'function') {
+    const results: string[] = [];
+    try {
+      const aRecords = await deno.resolveDns(hostname, 'A');
+      results.push(...aRecords);
+    } catch {
+      // Ignore missing A records if AAAA exists.
+    }
+    try {
+      const aaaaRecords = await deno.resolveDns(hostname, 'AAAA');
+      results.push(...aaaaRecords);
+    } catch {
+      // Ignore missing AAAA records if A exists.
+    }
+    return results;
+  }
+
+  // Node.js fallback for local/Vitest environments
+  try {
+    const dns = await import('node:dns/promises');
+    const records = await dns.lookup(hostname, { all: true, verbatim: true });
+    return records.map((entry) => entry.address);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Strict SSRF guard (§224).
  * Permits ONLY public `https://` URLs on standard port 443 with no embedded credentials.
@@ -396,6 +815,52 @@ export function assertSafePublicHttpsUrl(rawUrl: string): URL {
   return parsed;
 }
 
+/**
+ * Async SSRF guard with DNS resolution validation (anti-DNS rebinding).
+ * Rejects if DNS returns zero addresses or if ANY resolved address is non-public.
+ */
+export async function assertSafePublicHttpsUrlWithDns(
+  rawUrl: string,
+  resolveHostAddresses: HostAddressResolver = defaultResolveHostAddresses,
+): Promise<URL> {
+  const parsed = assertSafePublicHttpsUrl(rawUrl);
+  const rawHostname = parsed.hostname.toLowerCase();
+  const hostname = rawHostname.endsWith('.')
+    ? rawHostname.slice(0, -1)
+    : rawHostname;
+
+  // Literal IPv4/IPv6 already validated by assertSafePublicHttpsUrl.
+  if (
+    (hostname.startsWith('[') && hostname.endsWith(']')) ||
+    hostname.includes(':') ||
+    parseIpv4Octets(hostname) !== null
+  ) {
+    return parsed;
+  }
+
+  let addresses: readonly string[];
+  try {
+    addresses = await resolveHostAddresses(hostname);
+  } catch (err) {
+    if (err instanceof SsrfGuardError) {
+      throw err;
+    }
+    throw new SsrfGuardError('Unable to resolve hostname via DNS.');
+  }
+
+  if (!Array.isArray(addresses) || addresses.length === 0) {
+    throw new SsrfGuardError(
+      'Hostname did not resolve to any public IP address.',
+    );
+  }
+
+  for (const addr of addresses) {
+    assertSafeResolvedAddress(addr);
+  }
+
+  return parsed;
+}
+
 const textEncoder = new TextEncoder();
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -425,6 +890,14 @@ function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
     diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
   }
   return diff === 0;
+}
+
+export async function computeSha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    textEncoder.encode(value),
+  );
+  return bytesToHex(new Uint8Array(digest));
 }
 
 export async function computeHmacSha256Hex(

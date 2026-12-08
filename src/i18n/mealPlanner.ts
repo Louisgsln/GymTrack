@@ -104,6 +104,21 @@ export const mealPlannerFr = {
   'mealPlanner.library.ingredientsTitle': 'Ingrédients',
   'mealPlanner.library.instructionsTitle': 'Préparation',
   'mealPlanner.library.useInPlan': 'Utiliser dans le plan',
+  'mealPlanner.library.onlineSearchButton': 'Rechercher en ligne (TheMealDB)',
+  'mealPlanner.library.onlineSearching': 'Recherche en ligne…',
+  'mealPlanner.library.onlineResultsTitle':
+    'Résultats en ligne TheMealDB ({count})',
+  'mealPlanner.library.onlineBadge': 'TheMealDB · En ligne',
+  'mealPlanner.library.onlineImportButton': 'Importer la recette',
+  'mealPlanner.library.onlineImportedBadge': 'Importée dans vos recettes',
+  'mealPlanner.library.onlineOffline':
+    'Hors ligne : résultats locaux uniquement. Reconnectez-vous pour interroger TheMealDB.',
+  'mealPlanner.library.onlineUnavailable':
+    'TheMealDB est temporairement indisponible. Réessayez plus tard.',
+  'mealPlanner.library.onlineEmpty':
+    'Aucune recette en ligne trouvée pour cette recherche.',
+  'mealPlanner.library.onlineQueryRequired':
+    'Saisissez un mot-clé (ex. chicken, pasta, curry) pour rechercher en ligne.',
 } as const;
 
 export type MealPlannerKey = keyof typeof mealPlannerFr;
@@ -212,6 +227,21 @@ export const mealPlannerEn: Record<MealPlannerKey, string> = {
   'mealPlanner.library.ingredientsTitle': 'Ingredients',
   'mealPlanner.library.instructionsTitle': 'Instructions',
   'mealPlanner.library.useInPlan': 'Use in plan',
+  'mealPlanner.library.onlineSearchButton': 'Search online (TheMealDB)',
+  'mealPlanner.library.onlineSearching': 'Searching online…',
+  'mealPlanner.library.onlineResultsTitle':
+    'TheMealDB online results ({count})',
+  'mealPlanner.library.onlineBadge': 'TheMealDB · Online',
+  'mealPlanner.library.onlineImportButton': 'Import recipe',
+  'mealPlanner.library.onlineImportedBadge': 'Imported to your recipes',
+  'mealPlanner.library.onlineOffline':
+    'Offline: showing local library only. Reconnect to search TheMealDB.',
+  'mealPlanner.library.onlineUnavailable':
+    'TheMealDB is temporarily unavailable. Please try again later.',
+  'mealPlanner.library.onlineEmpty':
+    'No online recipes matched your search query.',
+  'mealPlanner.library.onlineQueryRequired':
+    'Enter a keyword (e.g. chicken, pasta, curry) to search online.',
 };
 
 export function tMealPlanner(

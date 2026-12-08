@@ -220,9 +220,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Food tab form state
-  const [foodReason, setFoodReason] = useState<string>(
-    'Verified against nutrition label',
-  );
+  const [foodReason, setFoodReason] = useState<string>('');
   const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
 
   // Content tab form state
@@ -437,6 +435,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                 id="admin-food-reason"
                 type="text"
                 aria-label="Food moderation audit reason"
+                placeholder="Enter audit reason (required)"
                 value={foodReason}
                 onChange={(event) => setFoodReason(event.target.value)}
               />

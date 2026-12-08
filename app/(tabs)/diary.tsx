@@ -18,6 +18,7 @@ export default function Diary() {
       <ConnectedDiaryView
         key={[initialSection, initialDate, initialAction].join(':')}
         onOpenPlan={() => router.navigate('/meal-plan')}
+        includeRemoteSearch={true}
         {...{ initialSection, initialDate, initialAction }}
       />
     </Page>

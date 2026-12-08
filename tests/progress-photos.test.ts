@@ -78,6 +78,14 @@ vi.mock('expo-file-system', () => {
         nativeMocks.objects.get(this.uri)!.slice(),
       );
     }
+    async write(content: Uint8Array | string) {
+      await nativeMocks.copy();
+      const bytes =
+        typeof content === 'string'
+          ? new TextEncoder().encode(content)
+          : content.slice();
+      nativeMocks.objects.set(this.uri, bytes);
+    }
     delete() {
       nativeMocks.objects.delete(this.uri);
     }
@@ -765,5 +773,138 @@ describe('Expo native progress photo adapter (photoNative.ts)', () => {
     await expect(expoProgressPhotoPicker.pending()).rejects.toMatchObject({
       code: 'MEDIA_PICKER_FAILED',
     });
+  });
+
+  it('strips binary JPEG APP1/EXIF/COM and PNG eXIf/tEXt/iTXt metadata before writing and blocks polyglots', async () => {
+    const { hasExifMetadata } = await import('../src/services/storageSecurity');
+
+    // JPEG with APP0 + APP1 ("Exif\0\0GPS") + COM ("secret comment") + SOS + EOI
+    const jpegWithExifAndComment = Uint8Array.from([
+      0xff,
+      0xd8, // SOI
+      0xff,
+      0xe0,
+      0x00,
+      0x06,
+      0x4a,
+      0x46,
+      0x49,
+      0x46, // APP0 JFIF
+      0xff,
+      0xe1,
+      0x00,
+      0x0e,
+      0x45,
+      0x78,
+      0x69,
+      0x66,
+      0x00,
+      0x00,
+      0x47,
+      0x50,
+      0x53,
+      0x21,
+      0x48,
+      0x49, // APP1 Exif GPS
+      0xff,
+      0xfe,
+      0x00,
+      0x08,
+      0x73,
+      0x65,
+      0x63,
+      0x72,
+      0x65,
+      0x74, // COM "secret"
+      0xff,
+      0xda,
+      0x00,
+      0x04,
+      0x11,
+      0x22, // SOS + scan bytes
+      0xff,
+      0xd9, // EOI
+    ]);
+    expect(hasExifMetadata(jpegWithExifAndComment, 'image/jpeg')).toBe(true);
+
+    nativeMocks.objects.set('file:///library/gps.jpg', jpegWithExifAndComment);
+    const ownerId = randomUUID();
+    const photoId = randomUUID();
+    const copiedJpg = await expoProgressPhotoFileStore.copy(
+      'file:///library/gps.jpg',
+      ownerId,
+      photoId,
+      'jpg',
+    );
+    const savedJpg = nativeMocks.objects.get(copiedJpg.localUri)!;
+    expect(savedJpg.byteLength).toBeLessThan(jpegWithExifAndComment.byteLength);
+    expect(hasExifMetadata(savedJpg, 'image/jpeg')).toBe(false);
+    expect(new TextDecoder().decode(savedJpg)).not.toContain('Exif');
+    expect(new TextDecoder().decode(savedJpg)).not.toContain('secret');
+
+    // PNG with eXIf, tEXt, iTXt chunks alongside IHDR + IEND
+    const makePngChunk = (type: string, data: Uint8Array) => {
+      const chunk = new Uint8Array(12 + data.length);
+      const len = data.length;
+      chunk[0] = (len >>> 24) & 0xff;
+      chunk[1] = (len >>> 16) & 0xff;
+      chunk[2] = (len >>> 8) & 0xff;
+      chunk[3] = len & 0xff;
+      for (let i = 0; i < 4; i += 1) chunk[4 + i] = type.charCodeAt(i);
+      chunk.set(data, 8);
+      return chunk;
+    };
+    const pngChunks = [
+      pngHeader,
+      makePngChunk('IHDR', new Uint8Array(13)),
+      makePngChunk('eXIf', new TextEncoder().encode('GPS_COORDS')),
+      makePngChunk('tEXt', new TextEncoder().encode('Author\0Private')),
+      makePngChunk('iTXt', new TextEncoder().encode('Location\0Paris')),
+      makePngChunk('IEND', new Uint8Array(0)),
+    ];
+    const totalPngLen = pngChunks.reduce((acc, c) => acc + c.byteLength, 0);
+    const pngWithMeta = new Uint8Array(totalPngLen);
+    let pos = 0;
+    for (const c of pngChunks) {
+      pngWithMeta.set(c, pos);
+      pos += c.byteLength;
+    }
+    expect(hasExifMetadata(pngWithMeta, 'image/png')).toBe(true);
+
+    nativeMocks.objects.set('file:///library/meta.png', pngWithMeta);
+    const pngId = randomUUID();
+    const copiedPng = await expoProgressPhotoFileStore.copy(
+      'file:///library/meta.png',
+      ownerId,
+      pngId,
+      'png',
+    );
+    const savedPng = nativeMocks.objects.get(copiedPng.localUri)!;
+    expect(hasExifMetadata(savedPng, 'image/png')).toBe(false);
+    const decodedPng = new TextDecoder().decode(savedPng);
+    expect(decodedPng).not.toContain('GPS_COORDS');
+    expect(decodedPng).not.toContain('Private');
+    expect(decodedPng).not.toContain('Paris');
+    expect(decodedPng).toContain('IHDR');
+    expect(decodedPng).toContain('IEND');
+
+    // Polyglot JPEG with embedded <script> MUST be rejected and never written
+    const scriptBytes = new TextEncoder().encode('<script>alert(1)</script>');
+    const polyglot = new Uint8Array(jpegHeader.length + scriptBytes.length);
+    polyglot.set(jpegHeader, 0);
+    polyglot.set(scriptBytes, jpegHeader.length);
+    nativeMocks.objects.set('file:///library/polyglot.jpg', polyglot);
+    const badId = randomUUID();
+    await expect(
+      expoProgressPhotoFileStore.copy(
+        'file:///library/polyglot.jpg',
+        ownerId,
+        badId,
+        'jpg',
+      ),
+    ).rejects.toMatchObject({ code: 'UNSAFE_IMAGE_PAYLOAD' });
+    expect(
+      await expoProgressPhotoFileStore.get(ownerId, badId, 'jpg'),
+    ).toBeNull();
   });
 });

@@ -190,7 +190,8 @@ it('retries a committed selection after lost acknowledgement without duplicates 
   );
   await tap(`${fr.addSelectedExercises} · 2`);
   expect(text()).toContain(fr.exerciseSelectionRetry);
-  expect(button(fr.clearExerciseSelection).props.disabled).toBe(true);
+  // P0 #3: UI must not deadlock after failure
+  expect(button(fr.clearExerciseSelection).props.disabled).toBe(false);
   const queue = await services.db.all('SELECT * FROM sync_queue');
   await tap(fr.retry);
   expect(
@@ -294,4 +295,62 @@ it('exposes favorite read and write failures with retry without claiming a saved
   expect((await services.training.library.state()).favorites).toEqual([]);
   await tap(fr.retry);
   expect((await services.training.library.state()).favorites).toEqual([a.id]);
+});
+
+it('does not deadlock ExercisePicker creation form when createExercise fails (P0 #3)', async () => {
+  await openForm();
+  await tap('Nouvel exercice');
+  await type(fr.exerciseName, 'Retry Lift');
+  await type(fr.muscle, 'chest');
+  await type(fr.equipment, 'barbell');
+  vi.spyOn(services.training, 'createExercise').mockRejectedValueOnce(
+    new Error('CREATE_FAIL'),
+  );
+  await tap(fr.createExercise);
+  expect(field(fr.exerciseName).props.editable).toBe(true);
+  expect(button(fr.createExercise).props.disabled).toBe(false);
+  await tap(fr.createExercise);
+  expect(
+    (await services.repo.list('exercises')).some(
+      (e) => e.name === 'Retry Lift',
+    ),
+  ).toBe(true);
+});
+
+it('searches Wger online catalog and imports an exercise to local SQLite in 1 tap', async () => {
+  await openForm();
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+    ok: true,
+    json: async () => ({
+      suggestions: [
+        {
+          value: 'Zercher Squat',
+          data: {
+            id: 777,
+            base_id: 777,
+            name: 'Zercher Squat',
+            category: 'Legs',
+            equipment: 'Barbell',
+            description: 'Hold barbell in elbow crooks and squat.',
+          },
+        },
+      ],
+    }),
+  } as unknown as Response);
+
+  await type(fr.search, 'Zercher');
+  await tap(fr.wgerSearchButton);
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+  expect(text()).toContain('Zercher Squat');
+  await tap(`${fr.wgerImport} · Zercher Squat`);
+  expect(text()).toContain(fr.wgerImported);
+  const stored = (await services.repo.list('exercises')).find(
+    (e) => e.name === 'Zercher Squat',
+  );
+  expect(stored).toMatchObject({
+    name: 'Zercher Squat',
+    source: 'IMPORTED',
+    primaryMuscle: 'quadriceps',
+    equipment: 'barbell',
+  });
 });

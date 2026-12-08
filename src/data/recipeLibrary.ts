@@ -13,6 +13,7 @@ import {
 } from '../types/planningPhotos';
 import { scaleNutrients } from '../features/nutrition/diaryOperations';
 import { sumItemNutrients } from '../features/nutrition/recipes';
+import { EXTENDED_RAW_RECIPES } from './recipeCatalogExtended';
 
 export const RECIPE_LIBRARY_DIETARY_TAGS = [
   'high_protein',
@@ -2243,9 +2244,14 @@ const RAW_RECIPES: readonly RawRecipeSpec[] = [
 ];
 
 /**
- * 24 original, legally usable FR/EN curated recipes with ingredient-recalculated
- * per-serving macros (§118).
+ * 64 original, legally usable FR/EN curated recipes (24 core + 40 extended)
+ * with ingredient-recalculated per-serving macros (§118).
  */
+const ALL_RAW_RECIPES: readonly RawRecipeSpec[] = [
+  ...RAW_RECIPES,
+  ...EXTENDED_RAW_RECIPES,
+];
+
 export const RECIPE_LIBRARY_ITEMS: readonly RecipeLibraryItem[] = Object.freeze(
-  RAW_RECIPES.map(defineCuratedRecipe),
+  ALL_RAW_RECIPES.map(defineCuratedRecipe),
 );
