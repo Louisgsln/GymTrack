@@ -1,3 +1,4 @@
+import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import {
@@ -6,8 +7,8 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
-import Train from '../app/train';
-import Profile from '../app/profile';
+import Train from '../app/(tabs)/train';
+import Profile from '../app/(tabs)/profile';
 import { SettingsService } from '../src/services/settings';
 import { PreviousSet } from '../src/features/training/PerformanceView';
 import { RoutineEditor } from '../src/features/routines/RoutineEditor';
@@ -84,7 +85,7 @@ const field = (label: string) =>
   nodes('TextInput').find((n) => n.props.accessibilityLabel === label)!;
 const text = () =>
   nodes('Text')
-    .map((n) => n.children.join(''))
+    .map((n) => renderedText(n))
     .join('\n');
 async function tap(label: string) {
   for (
@@ -170,6 +171,7 @@ it('preserves invalid effort drafts through OFF/RIR and clears only visible vali
   await settle();
   expect(field('RPE').props.value).toBe('5');
   expect(button(fr.complete).props.disabled).toBe(true);
+  await tap(`${fr.setOptions} · 1`);
   await tap(fr.chooseEffort);
   await tap('RPE 8.5');
   expect(button(fr.complete).props.disabled).toBe(false);

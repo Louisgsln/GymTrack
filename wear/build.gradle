@@ -1,0 +1,17 @@
+plugins { id 'com.android.application' }
+android {
+  namespace 'app.gymtrack.wear'
+  compileSdk rootProject.ext.compileSdkVersion
+  defaultConfig {
+    applicationId 'app.gymtrack.mobile'
+    minSdk 30
+    targetSdk rootProject.ext.targetSdkVersion
+    versionCode 1
+    versionName '0.1.0'
+  }
+  signingConfigs { debug { storeFile rootProject.file('app/debug.keystore') } }
+  buildTypes { release { signingConfig signingConfigs.debug } }
+  sourceSets.main.java.srcDir file('../companions/android-shared/java')
+  sourceSets.main.res.srcDir file('../companions/android-shared/res')
+}
+dependencies { implementation 'com.google.android.gms:play-services-wearable:19.0.0' }

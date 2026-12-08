@@ -1,3 +1,4 @@
+import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,6 +17,7 @@ import { setup } from './helpers/database';
 
 vi.mock('react-native', () => ({
   Text: 'Text',
+  Image: 'Image',
   View: 'View',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
@@ -59,7 +61,7 @@ const nodes = (type: string) =>
 
 const allText = () =>
   nodes('Text')
-    .map((n) => n.children.join(''))
+    .map((n) => renderedText(n))
     .join('\n');
 
 const findButton = (label: string) =>
@@ -169,7 +171,8 @@ describe('Nutrition Core end-to-end offline integration', () => {
       // 4. Switch to next day (2026-09-06) and copy yesterday's Petit-déjeuner
       await tap(nutritionCoreFr['nutrition.diary.nextDay']);
       await waitFor(
-        () => allText().includes('2026-09-06'),
+        () =>
+          findButton('2026-09-06')?.props.accessibilityState?.selected === true,
         'switched to 2026-09-06',
       );
       expect(allText().toLowerCase()).not.toContain('blanc de poulet');

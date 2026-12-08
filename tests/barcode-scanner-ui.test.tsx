@@ -1,3 +1,4 @@
+import { renderedText } from './helpers/renderedText';
 import React, { useState } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -74,7 +75,7 @@ const findField = (label: string) =>
 
 const allText = () =>
   nodes('Text')
-    .map((n) => n.children.join(''))
+    .map((n) => renderedText(n))
     .join('\n');
 
 async function tap(label: string) {

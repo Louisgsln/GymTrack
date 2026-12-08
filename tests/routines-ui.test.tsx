@@ -1,3 +1,4 @@
+import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import {
@@ -9,7 +10,7 @@ import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { setup, exerciseInput } from './helpers/database';
 import Plan from '../app/plan';
-import Train from '../app/train';
+import Train from '../app/(tabs)/train';
 import History from '../app/history';
 import { usePreferences } from '../src/store/preferences';
 import { fr } from '../src/i18n/messages';
@@ -257,7 +258,7 @@ it('creates a tri-set offline in the UI, guides round navigation, then confirms 
   const text = () =>
     root.root
       .findAll((node) => String(node.type) === 'Text')
-      .map((node) => node.children.join(''))
+      .map((node) => renderedText(node))
       .join('\n');
   expect(text()).toContain('A3 · Row');
   expect(text()).toContain(fr.triSet);
@@ -334,6 +335,7 @@ vi.mock('expo-router', () => ({ router: { navigate: native.navigate } }));
 vi.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: () => {} }) },
   Text: 'Text',
+  Image: 'Image',
   View: 'View',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
@@ -523,7 +525,7 @@ it('shows previous performance offline in kg/lb and updates records through comp
   const text = () =>
     root.root
       .findAll((node) => String(node.type) === 'Text')
-      .map((node) => node.children.join(''))
+      .map((node) => renderedText(node))
       .join('\n');
   expect(text()).toContain('100 kg · 8');
   expect(text()).toContain('RPE 8.5');
@@ -564,7 +566,7 @@ it('shows an explicit empty previous state for a first workout and labels its fi
   const text = () =>
     root.root
       .findAll((node) => String(node.type) === 'Text')
-      .map((node) => node.children.join(''))
+      .map((node) => renderedText(node))
       .join('\n');
   expect(text()).toContain(fr.noPreviousSet);
   await type(`${fr.weight} (kg)`, '20');

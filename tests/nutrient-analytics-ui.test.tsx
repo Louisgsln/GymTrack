@@ -1,3 +1,4 @@
+import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +19,7 @@ import type { NutritionGoal } from '../src/types/nutritionAdvanced';
 
 vi.mock('react-native', () => ({
   Text: 'Text',
+  Image: 'Image',
   View: 'View',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
@@ -62,7 +64,7 @@ const findButton = (label: string) =>
 
 const allText = () =>
   nodes('Text')
-    .map((n) => n.children.join(''))
+    .map((n) => renderedText(n))
     .join('\n');
 
 async function tap(label: string) {

@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { Page, Label, Card, Button, Row } from '../src/components/ui';
-import { useTranslation } from '../src/i18n/useTranslation';
-import { usePreferences, type Preferences } from '../src/store/preferences';
-import { useServices } from '../src/providers/AppProvider';
-import { useAction } from '../src/hooks/useAction';
-import { ConnectedAccountView } from '../src/features/auth/ConnectedAccountView';
-import { ConnectedSocialView } from '../src/features/social/ConnectedSocialView';
-import { ConnectedEcosystemView } from '../src/features/platform/ConnectedEcosystemView';
-import { PlateCalculator } from '../src/features/calculators/PlateCalculator';
+import { Page, Label, Card, Button, Row } from '../../src/components/ui';
+import { useTranslation } from '../../src/i18n/useTranslation';
+import { usePreferences, type Preferences } from '../../src/store/preferences';
+import { useServices } from '../../src/providers/AppProvider';
+import { useAction } from '../../src/hooks/useAction';
+import { ConnectedAccountView } from '../../src/features/auth/ConnectedAccountView';
+import { ConnectedSocialView } from '../../src/features/social/ConnectedSocialView';
+import { ConnectedEcosystemView } from '../../src/features/platform/ConnectedEcosystemView';
+import { PlateCalculator } from '../../src/features/calculators/PlateCalculator';
 export default function Profile() {
   const t = useTranslation();
   const preferences = usePreferences();
@@ -26,7 +26,7 @@ export default function Profile() {
   };
   return (
     <Page>
-      <Label large>{t('profile')}</Label>
+      <Label title>{t('profileModeSettings')}</Label>
       <Row>
         <Button
           title={t('profileModeSettings')}

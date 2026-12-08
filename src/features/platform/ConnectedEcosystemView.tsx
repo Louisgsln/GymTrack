@@ -38,8 +38,10 @@ export interface BoundEcosystemViewProps {
 function navigateForDeepLink(parsed: ParsedDeepLink): void {
   switch (parsed.route) {
     case 'today':
-    case 'diary':
       router.navigate('/');
+      return;
+    case 'diary':
+      router.navigate('/diary');
       return;
     case 'train':
     case 'workout':

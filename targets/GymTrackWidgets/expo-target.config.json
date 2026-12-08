@@ -1,0 +1,11 @@
+{
+  "type": "widget",
+  "name": "GymTrackWidgets",
+  "displayName": "GymTrack",
+  "bundleIdentifier": ".widgets",
+  "deploymentTarget": "17.0",
+  "frameworks": ["SwiftUI", "WidgetKit"],
+  "entitlements": {
+    "com.apple.security.application-groups": ["group.app.gymtrack.mobile"]
+  }
+}

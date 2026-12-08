@@ -1,5 +1,7 @@
+import { EmptyArtwork } from '../../components/EmptyArtwork';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tPlatform, type PlatformMessageKey } from '../../i18n/platform';
 import {
@@ -196,7 +198,9 @@ export function GlobalSearchModal({
               </Row>
             </>
           ) : (
-            <Label muted>{t('platform.search.emptyPrompt')}</Label>
+            <EmptyArtwork kind="search">
+              <Label muted>{t('platform.search.emptyPrompt')}</Label>
+            </EmptyArtwork>
           )}
         </View>
       ) : searching ? (

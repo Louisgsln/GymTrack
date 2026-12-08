@@ -1,5 +1,9 @@
+import { EmptyArtwork } from '../../components/EmptyArtwork';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
+import foodPhoto from '../../../assets/images/food.jpg';
+import { MetricRing } from '../../components/MetricRing';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tNutrition, type NutritionCoreKey } from '../../i18n/nutritionCore';
 import { radius } from '../../theme/radius';
@@ -24,6 +28,8 @@ import {
 import { QuickAdd, type QuickAddSubmitInput } from './QuickAdd';
 
 export interface DiaryViewProps {
+  initialAction?: 'quick-add' | 'barcode';
+  calorieGoal?: number;
   date: string;
   todayDate?: string;
   mealSlots: MealSlot[];
@@ -204,6 +210,8 @@ function formatMacroLine(
 }
 
 export function DiaryView({
+  initialAction,
+  calorieGoal,
   date,
   todayDate,
   mealSlots,
@@ -291,7 +299,14 @@ export function DiaryView({
 
   const [movingEntryId, setMovingEntryId] = useState<string | null>(null);
 
-  const [subView, setSubView] = useState<SubView>('DIARY');
+  const [subView, setSubView] = useState<SubView>(
+    initialAction === 'quick-add'
+      ? 'QUICK_ADD'
+      : initialAction === 'barcode'
+        ? 'SEARCH'
+        : 'DIARY',
+  );
+  const [openScanner, setOpenScanner] = useState(initialAction === 'barcode');
   const [activeSlotId, setActiveSlotId] = useState<string | null>(null);
   const [selectedFood, setSelectedFood] = useState<CanonicalFoodItem | null>(
     null,
@@ -521,6 +536,8 @@ export function DiaryView({
     return (
       <View style={styles.container}>
         <FoodSearch
+          initialScannerOpen={openScanner}
+          onScannerOpened={() => setOpenScanner(false)}
           results={searchResults}
           recentFoods={recentFoods}
           frequentFoods={frequentFoods}
@@ -564,8 +581,15 @@ export function DiaryView({
   return (
     <View style={styles.container}>
       {/* Date Navigation & 7-day Strip */}
-      <Card>
-        <Label large>{date}</Label>
+      <View style={{ gap: 8 }}>
+        <Label muted>
+          {parseIsoDate(date)?.toLocaleDateString(locale, {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+          }) ?? date}
+        </Label>
         <Row>
           <Button
             title={t('nutrition.diary.prevDay')}
@@ -588,7 +612,7 @@ export function DiaryView({
           />
         </Row>
 
-        <Row>
+        <View style={{ flexDirection: 'row', gap: 3 }}>
           {weekDates.map((day) => {
             const isSelected = day === date;
             const hasEntries = loggedDateSet.has(day);
@@ -606,12 +630,24 @@ export function DiaryView({
                 onPress={() => onChangeDate(day)}
                 style={[
                   styles.dayPill,
+                  { flex: 1, minWidth: 0, paddingHorizontal: 1, minHeight: 48 },
                   {
-                    backgroundColor: isSelected ? c.accent : c.raised,
+                    backgroundColor: isSelected ? c.accent : c.surface,
                     borderColor: c.border,
                   },
                 ]}
               >
+                <Text
+                  style={{
+                    fontWeight: '600',
+                    fontSize: 11,
+                    color: isSelected ? c.accentText : c.muted,
+                  }}
+                >
+                  {parseIsoDate(day)?.toLocaleDateString(locale, {
+                    weekday: 'narrow',
+                  })}
+                </Text>
                 <Text
                   style={[
                     styles.dayPillText,
@@ -633,13 +669,52 @@ export function DiaryView({
               </Pressable>
             );
           })}
-        </Row>
-      </Card>
+        </View>
+      </View>
 
       {/* Daily Summary & Controls */}
       <Card>
         <Label muted>{t('nutrition.diary.summaryTitle')}</Label>
-        <Label large>{formatMacroLine(computedTotals, locale, true)}</Label>
+        {activeEntries.length === 0 && <EmptyArtwork kind="diary" />}
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <Label metric>
+              {Math.round(
+                Math.abs(
+                  calorieGoal === undefined
+                    ? (computedTotals.energy_kcal?.value ?? 0)
+                    : calorieGoal - (computedTotals.energy_kcal?.value ?? 0),
+                ),
+              )}
+            </Label>
+            <Label muted>
+              {calorieGoal === undefined
+                ? 'kcal'
+                : calorieGoal < (computedTotals.energy_kcal?.value ?? 0)
+                  ? locale === 'fr'
+                    ? 'kcal au-dessus de l’objectif'
+                    : 'kcal over goal'
+                  : locale === 'fr'
+                    ? 'kcal restantes'
+                    : 'kcal remaining'}
+            </Label>
+          </View>
+          {calorieGoal !== undefined && calorieGoal > 0 && (
+            <MetricRing
+              percent={Math.round(
+                (100 * (computedTotals.energy_kcal?.value ?? 0)) / calorieGoal,
+              )}
+            />
+          )}
+        </View>
+        <Label muted>{formatMacroLine(computedTotals, locale, true)}</Label>
         <Label muted>
           {t('nutrition.diary.entriesCount', { count: activeEntries.length })}
         </Label>
@@ -831,7 +906,18 @@ export function DiaryView({
         return (
           <Card key={slot.id}>
             <View style={styles.section}>
-              <Label large>{slot.label}</Label>
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
+              >
+                {slot === activeSlots[0] && (
+                  <Image
+                    accessible={false}
+                    source={foodPhoto}
+                    style={{ width: 42, height: 42, borderRadius: 8 }}
+                  />
+                )}
+                <Label large>{slot.label}</Label>
+              </View>
               <Label muted>{formatMacroLine(slotTotals, locale)}</Label>
             </View>
 

@@ -1,3 +1,4 @@
+import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import {
@@ -94,7 +95,7 @@ async function tap(label: string) {
 const text = () =>
   root!.root
     .findAll((n) => String(n.type) === 'Text')
-    .map((n) => n.children.join(''))
+    .map((n) => renderedText(n))
     .join('\n');
 
 const preview = () =>
@@ -434,7 +435,7 @@ it('renders duration, distance, assistance and bodyweight details in order, keep
   expect(text()).toContain('RPE 8,5 · RIR 2');
   const setLines = root!.root
     .findAll((n) => String(n.type) === 'Text')
-    .map((n) => n.children.join(''))
+    .map((n) => renderedText(n))
     .filter((line) => line.startsWith(`${fr.set} 1 ·`));
   expect(setLines).toHaveLength(7);
   expect(setLines[0]).not.toContain('kg');

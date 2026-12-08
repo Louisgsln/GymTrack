@@ -1,5 +1,7 @@
+import { WeightChart } from './WeightChart';
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tProgress, type ProgressKey } from '../../i18n/progress';
 import {
@@ -191,6 +193,11 @@ export function ProgressOverview({
         <Label large>
           {tProgress(locale, 'progress.overview.weightCardTitle')}
         </Label>
+        <WeightChart
+          points={overview.weightTrend.points}
+          unit={weightUnit}
+          locale={locale}
+        />
         {overview.weightTrend.latestKg !== null ? (
           <View style={styles.stack}>
             <Text style={[styles.valueLine, { color: theme.text }]}>

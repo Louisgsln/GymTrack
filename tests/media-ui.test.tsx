@@ -1,3 +1,4 @@
+import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import {
@@ -98,7 +99,7 @@ async function tap(label: string) {
 }
 const text = () =>
   nodes('Text')
-    .map((n) => n.children.join(''))
+    .map((n) => renderedText(n))
     .join('\n');
 
 it('imports offline, explicitly saves captions, retries image decoding and confirms deletion without touching the original', async () => {

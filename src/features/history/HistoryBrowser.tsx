@@ -1,3 +1,4 @@
+import { EmptyArtwork } from '../../components/EmptyArtwork';
 import { useState } from 'react';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -183,11 +184,13 @@ export function HistoryBrowser({ data }: { data: HistoryData }) {
       )}
       <Label>{`${workouts.length} ${t('historySessions')}`}</Label>
       {workouts.length === 0 && (
-        <Label muted>
-          {data.history.length === 0
-            ? t('emptyHistory')
-            : t('noHistoryResults')}
-        </Label>
+        <EmptyArtwork kind="history">
+          <Label muted>
+            {data.history.length === 0
+              ? t('emptyHistory')
+              : t('noHistoryResults')}
+          </Label>
+        </EmptyArtwork>
       )}
       {workouts
         .slice(currentPage * pageSize, (currentPage + 1) * pageSize)

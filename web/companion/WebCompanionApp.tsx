@@ -1,3 +1,4 @@
+import { Measured } from '../Measured';
 import React, { useState } from 'react';
 import { APP_NAME } from '../../src/constants/brand';
 import {
@@ -20,6 +21,7 @@ export interface WebCompanionAppProps {
   snapshot: WebCompanionSnapshot;
   initialRoute?: WebCompanionRoute;
   locale?: WebCompanionLocale;
+  documentTheme?: 'light' | 'dark';
   onRouteChange?: (route: WebCompanionRoute) => void;
   onExportJson?: (
     options: CompanionGdprExportSafeOptions,
@@ -544,6 +546,7 @@ export function WebCompanionApp({
   snapshot,
   initialRoute = 'login',
   locale: initialLocale,
+  documentTheme,
   onRouteChange,
   onExportJson,
   onExportDiaryCsv,
@@ -564,6 +567,10 @@ export function WebCompanionApp({
   const [exportStatus, setExportStatus] = useState<string | null>(null);
 
   const t = COPY[locale];
+  const formatAmount = new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 1,
+    useGrouping: false,
+  }).format;
 
   const selectRoute = (route: WebCompanionRoute) => {
     setActiveRoute(route);
@@ -687,7 +694,15 @@ export function WebCompanionApp({
             {APP_NAME} — {t.companionSubtitle}
           </h1>
           <p>
-            <span>{t.authStatusLabels[snapshot.login.authStatus]}</span>
+            <span>
+              {snapshot.login.authStatus === 'AUTHENTICATED'
+                ? locale === 'fr'
+                  ? 'Compte connecté'
+                  : 'Signed in'
+                : locale === 'fr'
+                  ? 'Mode local'
+                  : 'Local mode'}
+            </span>
             {' · '}
             <span>{t.shortcutsHint}</span>
           </p>
@@ -718,15 +733,31 @@ export function WebCompanionApp({
             const shortcut = String(index + 1);
             return (
               <li key={route}>
-                <button
-                  type="button"
-                  data-route={route}
-                  aria-current={isActive ? 'page' : undefined}
-                  aria-keyshortcuts={shortcut}
-                  onClick={() => selectRoute(route)}
-                >
-                  {shortcut}. {t.routes[route]}
-                </button>
+                {documentTheme ? (
+                  <a
+                    href={
+                      '?route=' +
+                      route +
+                      '&lang=' +
+                      locale +
+                      '&theme=' +
+                      documentTheme
+                    }
+                    aria-current={isActive ? 'page' : undefined}
+                  >
+                    {t.routes[route]}
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    data-route={route}
+                    aria-current={isActive ? 'page' : undefined}
+                    aria-keyshortcuts={shortcut}
+                    onClick={() => selectRoute(route)}
+                  >
+                    {t.routes[route]}
+                  </button>
+                )}
               </li>
             );
           })}
@@ -740,7 +771,9 @@ export function WebCompanionApp({
 
             {snapshot.login.cloudNoticeCode === 'CONFIG_REQUIRED' ? (
               <div role="alert" data-testid="cloud-config-notice">
-                <strong>{t.login.unconfiguredBannerTitle}</strong>
+                <strong>
+                  <Measured>{t.login.unconfiguredBannerTitle}</Measured>
+                </strong>
                 <p>{t.login.unconfiguredBannerBody}</p>
               </div>
             ) : snapshot.login.authStatus === 'LOCAL_ONLY' ? (
@@ -751,23 +784,35 @@ export function WebCompanionApp({
               <div role="status">
                 <p>
                   {t.login.signedInAs}:{' '}
-                  <strong>{snapshot.login.sessionEmail ?? '—'}</strong> (
-                  {snapshot.login.sessionProvider ?? 'EMAIL'})
+                  <strong>
+                    <Measured>{snapshot.login.sessionEmail ?? '—'}</Measured>
+                  </strong>{' '}
+                  ({snapshot.login.sessionProvider ?? 'EMAIL'})
                 </p>
               </div>
             )}
 
             <dl>
               <dt>{t.login.statusLabel}</dt>
-              <dd>{t.authStatusLabels[snapshot.login.authStatus]}</dd>
+              <dd>
+                <Measured>
+                  {t.authStatusLabels[snapshot.login.authStatus]}
+                </Measured>
+              </dd>
               <dt>{t.login.databaseLabel}</dt>
-              <dd>{snapshot.login.databaseName}</dd>
+              <dd>
+                <Measured>{snapshot.login.databaseName}</Measured>
+              </dd>
               <dt>{t.login.ownerLabel}</dt>
-              <dd>{snapshot.login.activeOwnerId}</dd>
+              <dd>
+                <Measured>{snapshot.login.activeOwnerId}</Measured>
+              </dd>
               <dt>{t.login.syncQueueLabel}</dt>
               <dd>
-                {t.login.pendingLabel}: {snapshot.login.syncPendingCount} ·{' '}
-                {t.login.conflictsLabel}: {snapshot.login.syncConflictCount}
+                <Measured>
+                  {t.login.pendingLabel}: {snapshot.login.syncPendingCount} ·{' '}
+                  {t.login.conflictsLabel}: {snapshot.login.syncConflictCount}
+                </Measured>
               </dd>
             </dl>
 
@@ -801,34 +846,62 @@ export function WebCompanionApp({
           <section aria-labelledby="companion-diary-heading">
             <h2 id="companion-diary-heading">{t.diary.heading}</h2>
             <p>
-              {t.diary.dateLabel}: <strong>{snapshot.diary.diaryDate}</strong>
+              {t.diary.dateLabel}:{' '}
+              <strong>
+                <Measured>{snapshot.diary.diaryDate}</Measured>
+              </strong>
             </p>
 
             <div>
-              <p>
-                {t.diary.caloriesLabel}:{' '}
-                <strong>{snapshot.diary.dayTotals.calories} kcal</strong> ·{' '}
-                {t.diary.proteinLabel}:{' '}
-                <strong>{snapshot.diary.dayTotals.protein} g</strong> ·{' '}
-                {t.diary.carbsLabel}:{' '}
-                <strong>{snapshot.diary.dayTotals.carbs} g</strong> ·{' '}
-                {t.diary.fatLabel}:{' '}
-                <strong>{snapshot.diary.dayTotals.fat} g</strong>
-              </p>
+              <dl className="diary-metrics">
+                {(
+                  [
+                    [
+                      t.diary.caloriesLabel,
+                      snapshot.diary.dayTotals.calories,
+                      'kcal',
+                    ],
+                    [
+                      t.diary.proteinLabel,
+                      snapshot.diary.dayTotals.protein,
+                      'g',
+                    ],
+                    [t.diary.carbsLabel, snapshot.diary.dayTotals.carbs, 'g'],
+                    [t.diary.fatLabel, snapshot.diary.dayTotals.fat, 'g'],
+                  ] as const
+                ).map(([label, amount, unit]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>
+                      <Measured>
+                        {formatAmount(amount)} {unit}
+                      </Measured>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
 
               {snapshot.diary.dailyGoal && snapshot.diary.remaining ? (
                 <p>
                   {t.diary.goalLabel}:{' '}
                   <strong>
-                    {snapshot.diary.dailyGoal.effectiveCalories} kcal
+                    <Measured>
+                      {formatAmount(snapshot.diary.dailyGoal.effectiveCalories)}{' '}
+                      kcal
+                    </Measured>
                   </strong>{' '}
-                  (P {snapshot.diary.dailyGoal.proteinG}g / C{' '}
-                  {snapshot.diary.dailyGoal.carbsG}g / F{' '}
-                  {snapshot.diary.dailyGoal.fatG}g) · {t.diary.remainingLabel}:{' '}
-                  <strong>{snapshot.diary.remaining.calories} kcal</strong> (P{' '}
-                  {snapshot.diary.remaining.proteinG}g / C{' '}
-                  {snapshot.diary.remaining.carbsG}g / F{' '}
-                  {snapshot.diary.remaining.fatG}g)
+                  (P {formatAmount(snapshot.diary.dailyGoal.proteinG)}g / C{' '}
+                  {formatAmount(snapshot.diary.dailyGoal.carbsG)}g / F{' '}
+                  {formatAmount(snapshot.diary.dailyGoal.fatG)}g) ·{' '}
+                  {t.diary.remainingLabel}:{' '}
+                  <strong>
+                    <Measured>
+                      {formatAmount(snapshot.diary.remaining.calories)} kcal
+                    </Measured>
+                  </strong>{' '}
+                  (P {formatAmount(snapshot.diary.remaining.proteinG)}g / C{' '}
+                  {formatAmount(snapshot.diary.remaining.carbsG)}g / F{' '}
+                  {formatAmount(snapshot.diary.remaining.fatG)}g)
                 </p>
               ) : (
                 <p>{t.diary.noGoal}</p>
@@ -872,19 +945,43 @@ export function WebCompanionApp({
                 <tbody>
                   {visibleDiaryEntries.map((entry) => (
                     <tr key={entry.id}>
-                      <td>{entry.meal}</td>
-                      <td>{entry.name}</td>
                       <td>
-                        {entry.servingDescription ??
-                          (entry.grams !== null && entry.grams !== undefined
-                            ? `${entry.grams} g`
-                            : '—')}
+                        <Measured>{entry.meal}</Measured>
                       </td>
-                      <td>{entry.nutrients.energy_kcal?.value ?? 0} kcal</td>
                       <td>
-                        {entry.nutrients.protein?.value ?? 0}g /{' '}
-                        {entry.nutrients.carbohydrates?.value ?? 0}g /{' '}
-                        {entry.nutrients.fat?.value ?? 0}g
+                        <Measured>{entry.name}</Measured>
+                      </td>
+                      <td>
+                        <Measured>
+                          {entry.servingDescription ??
+                            (entry.grams !== null && entry.grams !== undefined
+                              ? `${entry.grams} g`
+                              : '—')}
+                        </Measured>
+                      </td>
+                      <td>
+                        <Measured>
+                          {entry.nutrients.energy_kcal
+                            ? formatAmount(entry.nutrients.energy_kcal.value)
+                            : '—'}{' '}
+                          kcal
+                        </Measured>
+                      </td>
+                      <td>
+                        <Measured>
+                          {entry.nutrients.protein
+                            ? formatAmount(entry.nutrients.protein.value)
+                            : '—'}
+                          g /{' '}
+                          {entry.nutrients.carbohydrates
+                            ? formatAmount(entry.nutrients.carbohydrates.value)
+                            : '—'}
+                          g /{' '}
+                          {entry.nutrients.fat
+                            ? formatAmount(entry.nutrients.fat.value)
+                            : '—'}
+                          g
+                        </Measured>
                       </td>
                     </tr>
                   ))}
@@ -900,13 +997,21 @@ export function WebCompanionApp({
 
             <dl>
               <dt>{t.history.workoutsCount}</dt>
-              <dd>{snapshot.history.totalCompletedWorkouts}</dd>
+              <dd>
+                <Measured>{snapshot.history.totalCompletedWorkouts}</Measured>
+              </dd>
               <dt>{t.history.completedSets}</dt>
-              <dd>{snapshot.history.totalCompletedSets}</dd>
+              <dd>
+                <Measured>{snapshot.history.totalCompletedSets}</Measured>
+              </dd>
               <dt>{t.history.workingVolume}</dt>
-              <dd>{snapshot.history.totalWorkingVolumeKg} kg</dd>
+              <dd>
+                <Measured>{snapshot.history.totalWorkingVolumeKg} kg</Measured>
+              </dd>
               <dt>{t.history.personalRecords}</dt>
-              <dd>{snapshot.history.totalPersonalRecords}</dd>
+              <dd>
+                <Measured>{snapshot.history.totalPersonalRecords}</Measured>
+              </dd>
             </dl>
 
             {snapshot.history.completedWorkouts.length === 0 ? (
@@ -926,12 +1031,24 @@ export function WebCompanionApp({
                 <tbody>
                   {snapshot.history.completedWorkouts.map((workout) => (
                     <tr key={workout.id}>
-                      <td>{workout.startedAt.slice(0, 10)}</td>
-                      <td>{workout.title}</td>
-                      <td>{workout.exerciseCount}</td>
-                      <td>{workout.completedSets}</td>
-                      <td>{workout.workingVolumeKg}</td>
-                      <td>{workout.personalRecordsCount}</td>
+                      <td>
+                        <Measured>{workout.startedAt.slice(0, 10)}</Measured>
+                      </td>
+                      <td>
+                        <Measured>{workout.title}</Measured>
+                      </td>
+                      <td>
+                        <Measured>{workout.exerciseCount}</Measured>
+                      </td>
+                      <td>
+                        <Measured>{workout.completedSets}</Measured>
+                      </td>
+                      <td>
+                        <Measured>{workout.workingVolumeKg}</Measured>
+                      </td>
+                      <td>
+                        <Measured>{workout.personalRecordsCount}</Measured>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -956,10 +1073,18 @@ export function WebCompanionApp({
                         <tr
                           key={`${record.workoutId}-${record.exerciseId}-${record.type}-${idx}`}
                         >
-                          <td>{record.workoutTitle}</td>
-                          <td>{record.exerciseName}</td>
-                          <td>{record.type}</td>
-                          <td>{record.value}</td>
+                          <td>
+                            <Measured>{record.workoutTitle}</Measured>
+                          </td>
+                          <td>
+                            <Measured>{record.exerciseName}</Measured>
+                          </td>
+                          <td>
+                            <Measured>{record.type}</Measured>
+                          </td>
+                          <td>
+                            <Measured>{record.value}</Measured>
+                          </td>
                         </tr>
                       ),
                     )}
@@ -975,25 +1100,35 @@ export function WebCompanionApp({
             <h2 id="companion-progress-heading">{t.progress.heading}</h2>
             <p>
               {t.progress.asOfLabel}:{' '}
-              <strong>{snapshot.progress.asOfDate}</strong>
+              <strong>
+                <Measured>{snapshot.progress.asOfDate}</Measured>
+              </strong>
             </p>
 
             <h3>{t.progress.weightHeading}</h3>
             {snapshot.progress.overview.latestWeightKg !== undefined ? (
               <dl>
                 <dt>{t.progress.latestWeight}</dt>
-                <dd>{snapshot.progress.overview.latestWeightKg} kg</dd>
+                <dd>
+                  <Measured>
+                    {snapshot.progress.overview.latestWeightKg} kg
+                  </Measured>
+                </dd>
                 <dt>{t.progress.delta7d}</dt>
                 <dd>
-                  {formatSignedDelta(
-                    snapshot.progress.overview.weightDelta7dKg,
-                  )}
+                  <Measured>
+                    {formatSignedDelta(
+                      snapshot.progress.overview.weightDelta7dKg,
+                    )}
+                  </Measured>
                 </dd>
                 <dt>{t.progress.delta30d}</dt>
                 <dd>
-                  {formatSignedDelta(
-                    snapshot.progress.overview.weightDelta30dKg,
-                  )}
+                  <Measured>
+                    {formatSignedDelta(
+                      snapshot.progress.overview.weightDelta30dKg,
+                    )}
+                  </Measured>
                 </dd>
               </dl>
             ) : (
@@ -1011,8 +1146,12 @@ export function WebCompanionApp({
                 <tbody>
                   {snapshot.progress.weightHistory.map((entry) => (
                     <tr key={entry.id}>
-                      <td>{entry.diaryDate}</td>
-                      <td>{entry.weightKg}</td>
+                      <td>
+                        <Measured>{entry.diaryDate}</Measured>
+                      </td>
+                      <td>
+                        <Measured>{entry.weightKg}</Measured>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -1021,8 +1160,10 @@ export function WebCompanionApp({
 
             <h3>{t.progress.waterHeading}</h3>
             <p>
-              <strong>{snapshot.progress.water.totalMl} ml</strong> /{' '}
-              {snapshot.progress.water.goalMl} ml (
+              <strong>
+                <Measured>{snapshot.progress.water.totalMl} ml</Measured>
+              </strong>{' '}
+              / {snapshot.progress.water.goalMl} ml (
               {snapshot.progress.water.percent}% —{' '}
               {snapshot.progress.water.goalMet
                 ? t.progress.waterGoalMet
@@ -1035,8 +1176,10 @@ export function WebCompanionApp({
               <li>
                 {t.progress.loggingStreak}:{' '}
                 <strong>
-                  {snapshot.progress.streaks.logging.currentDays}{' '}
-                  {t.progress.daysUnit}
+                  <Measured>
+                    {snapshot.progress.streaks.logging.currentDays}{' '}
+                    {t.progress.daysUnit}
+                  </Measured>
                 </strong>{' '}
                 ({t.progress.bestLabel}:{' '}
                 {snapshot.progress.streaks.logging.longestDays})
@@ -1044,8 +1187,10 @@ export function WebCompanionApp({
               <li>
                 {t.progress.trainingStreak}:{' '}
                 <strong>
-                  {snapshot.progress.streaks.training.currentDays}{' '}
-                  {t.progress.daysUnit}
+                  <Measured>
+                    {snapshot.progress.streaks.training.currentDays}{' '}
+                    {t.progress.daysUnit}
+                  </Measured>
                 </strong>{' '}
                 ({t.progress.bestLabel}:{' '}
                 {snapshot.progress.streaks.training.longestDays})
@@ -1053,8 +1198,10 @@ export function WebCompanionApp({
               <li>
                 {t.progress.waterStreak}:{' '}
                 <strong>
-                  {snapshot.progress.streaks.water.currentDays}{' '}
-                  {t.progress.daysUnit}
+                  <Measured>
+                    {snapshot.progress.streaks.water.currentDays}{' '}
+                    {t.progress.daysUnit}
+                  </Measured>
                 </strong>{' '}
                 ({t.progress.bestLabel}:{' '}
                 {snapshot.progress.streaks.water.longestDays})
@@ -1062,8 +1209,10 @@ export function WebCompanionApp({
               <li>
                 {t.progress.completionStreak}:{' '}
                 <strong>
-                  {snapshot.progress.streaks.completion.currentDays}{' '}
-                  {t.progress.daysUnit}
+                  <Measured>
+                    {snapshot.progress.streaks.completion.currentDays}{' '}
+                    {t.progress.daysUnit}
+                  </Measured>
                 </strong>{' '}
                 ({t.progress.bestLabel}:{' '}
                 {snapshot.progress.streaks.completion.longestDays})
@@ -1073,11 +1222,21 @@ export function WebCompanionApp({
             <h3>{t.progress.overviewHeading}</h3>
             <dl>
               <dt>{t.progress.workouts7d}</dt>
-              <dd>{snapshot.progress.overview.workoutsLast7d}</dd>
+              <dd>
+                <Measured>{snapshot.progress.overview.workoutsLast7d}</Measured>
+              </dd>
               <dt>{t.progress.workouts30d}</dt>
-              <dd>{snapshot.progress.overview.workoutsLast30d}</dd>
+              <dd>
+                <Measured>
+                  {snapshot.progress.overview.workoutsLast30d}
+                </Measured>
+              </dd>
               <dt>{t.progress.completedDays7d}</dt>
-              <dd>{snapshot.progress.overview.completedDaysLast7d}</dd>
+              <dd>
+                <Measured>
+                  {snapshot.progress.overview.completedDaysLast7d}
+                </Measured>
+              </dd>
             </dl>
           </section>
         )}
@@ -1088,14 +1247,12 @@ export function WebCompanionApp({
             <p>
               {t.reports.periodLabel}:{' '}
               <strong>
-                {snapshot.reports.startDate} — {snapshot.reports.endDate}
+                <Measured>
+                  {snapshot.reports.startDate} — {snapshot.reports.endDate}
+                </Measured>
               </strong>
             </p>
             <p role="note">{t.reports.privacyNotice}</p>
-            <p>
-              {t.reports.htmlLengthLabel}:{' '}
-              <strong>{snapshot.reports.printableHtml.length} chars</strong>
-            </p>
             <button type="button" onClick={handlePrint}>
               {t.reports.printButton}
             </button>
@@ -1132,8 +1289,10 @@ export function WebCompanionApp({
               <ul>
                 {filteredUserRecipes.map((item) => (
                   <li key={item.recipe.id}>
-                    <strong>{item.recipe.name}</strong> —{' '}
-                    {item.recipe.totalServings} {t.recipes.servingsLabel} ·{' '}
+                    <strong>
+                      <Measured>{item.recipe.name}</Measured>
+                    </strong>{' '}
+                    — {item.recipe.totalServings} {t.recipes.servingsLabel} ·{' '}
                     {item.ingredients.length} {t.recipes.ingredientsLabel} ·{' '}
                     {item.nutrition.perServingValues.calories ?? 0} kcal{' '}
                     {t.recipes.perServingLabel} (P{' '}
@@ -1153,7 +1312,9 @@ export function WebCompanionApp({
                 {filteredCuratedRecipes.map((item) => (
                   <li key={item.id}>
                     <strong>
-                      {locale === 'fr' ? item.titleFr : item.titleEn}
+                      <Measured>
+                        {locale === 'fr' ? item.titleFr : item.titleEn}
+                      </Measured>
                     </strong>{' '}
                     — {t.recipes.prepTimeLabel}:{' '}
                     {item.prepMinutes + item.cookMinutes} min ·{' '}
@@ -1219,9 +1380,17 @@ export function WebCompanionApp({
                 <tbody>
                   {filteredRoutines.map((item) => (
                     <tr key={item.routine.id}>
-                      <td>{item.routine.name}</td>
-                      <td>{item.folderName ?? t.routines.unfiledFolder}</td>
-                      <td>{item.exerciseCount}</td>
+                      <td>
+                        <Measured>{item.routine.name}</Measured>
+                      </td>
+                      <td>
+                        <Measured>
+                          {item.folderName ?? t.routines.unfiledFolder}
+                        </Measured>
+                      </td>
+                      <td>
+                        <Measured>{item.exerciseCount}</Measured>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -1237,38 +1406,56 @@ export function WebCompanionApp({
             <h3>{t.profile.accountHeading}</h3>
             <dl>
               <dt>{t.profile.ownerIdLabel}</dt>
-              <dd>{snapshot.profile.ownerId}</dd>
+              <dd>
+                <Measured>{snapshot.profile.ownerId}</Measured>
+              </dd>
               <dt>{t.profile.displayNameLabel}</dt>
               <dd>
-                {snapshot.profile.profile?.displayName ?? t.profile.notSet}
+                <Measured>
+                  {snapshot.profile.profile?.displayName ?? t.profile.notSet}
+                </Measured>
               </dd>
               <dt>{t.profile.usernameLabel}</dt>
-              <dd>{snapshot.profile.profile?.username ?? t.profile.notSet}</dd>
+              <dd>
+                <Measured>
+                  {snapshot.profile.profile?.username ?? t.profile.notSet}
+                </Measured>
+              </dd>
               <dt>{t.profile.fitnessGoalLabel}</dt>
               <dd>
-                {snapshot.profile.profile?.fitnessGoal ?? t.profile.notSet}
+                <Measured>
+                  {snapshot.profile.profile?.fitnessGoal ?? t.profile.notSet}
+                </Measured>
               </dd>
               <dt>{t.profile.activityLevelLabel}</dt>
               <dd>
-                {snapshot.profile.profile?.activityLevel ?? t.profile.notSet}
+                <Measured>
+                  {snapshot.profile.profile?.activityLevel ?? t.profile.notSet}
+                </Measured>
               </dd>
               <dt>{t.profile.unitsLabel}</dt>
               <dd>
-                {snapshot.profile.profile?.weightUnit ?? 'kg'} /{' '}
-                {snapshot.profile.profile?.distanceUnit ?? 'km'} /{' '}
-                {snapshot.profile.profile?.measurementUnit ?? 'cm'}
+                <Measured>
+                  {snapshot.profile.profile?.weightUnit ?? 'kg'} /{' '}
+                  {snapshot.profile.profile?.distanceUnit ?? 'km'} /{' '}
+                  {snapshot.profile.profile?.measurementUnit ?? 'cm'}
+                </Measured>
               </dd>
               <dt>{t.profile.dietaryLabel}</dt>
               <dd>
-                {snapshot.profile.profile?.dietaryPreferences?.length
-                  ? snapshot.profile.profile.dietaryPreferences.join(', ')
-                  : t.profile.notSet}
+                <Measured>
+                  {snapshot.profile.profile?.dietaryPreferences?.length
+                    ? snapshot.profile.profile.dietaryPreferences.join(', ')
+                    : t.profile.notSet}
+                </Measured>
               </dd>
               <dt>{t.profile.allergensLabel}</dt>
               <dd>
-                {snapshot.profile.profile?.allergens?.length
-                  ? snapshot.profile.profile.allergens.join(', ')
-                  : t.profile.notSet}
+                <Measured>
+                  {snapshot.profile.profile?.allergens?.length
+                    ? snapshot.profile.profile.allergens.join(', ')
+                    : t.profile.notSet}
+                </Measured>
               </dd>
             </dl>
 
@@ -1287,9 +1474,15 @@ export function WebCompanionApp({
                 <tbody>
                   {snapshot.profile.activeConsents.map((consent) => (
                     <tr key={consent.id}>
-                      <td>{consent.consentType}</td>
-                      <td>{consent.version}</td>
-                      <td>{consent.grantedAt}</td>
+                      <td>
+                        <Measured>{consent.consentType}</Measured>
+                      </td>
+                      <td>
+                        <Measured>{consent.version}</Measured>
+                      </td>
+                      <td>
+                        <Measured>{consent.grantedAt}</Measured>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

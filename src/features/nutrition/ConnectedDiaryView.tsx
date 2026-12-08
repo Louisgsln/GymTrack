@@ -1,5 +1,5 @@
+import { ScrollView, View } from 'react-native';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -82,6 +82,7 @@ export interface BoundDiaryViewProps {
   social?: SocialServices;
   authSync?: AuthSyncServices;
   userAllergens?: string[];
+  initialAction?: 'quick-add' | 'barcode';
   initialDate?: string;
   todayDate?: string;
   initialSection?: NutritionSectionTab;
@@ -179,6 +180,7 @@ export function BoundDiaryView({
   authSync,
   userAllergens: explicitUserAllergens,
   initialDate,
+  initialAction,
   todayDate,
   initialSection = 'DIARY',
   searchDebounceMs = 200,
@@ -947,7 +949,12 @@ export function BoundDiaryView({
 
   return (
     <View style={{ gap: 12 }}>
-      <Row>
+      <Label title>{t('diaryNav')}</Label>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 6 }}
+      >
         {(
           [
             { key: 'DIARY', label: t('nutritionTabDiary') },
@@ -960,7 +967,8 @@ export function BoundDiaryView({
           <Button
             key={tab.key}
             title={tab.label}
-            secondary={section !== tab.key}
+            selected={section === tab.key}
+            secondary
             onPress={() => {
               setSection(tab.key);
               if (tab.key === 'MEALS_RECIPES') {
@@ -970,47 +978,13 @@ export function BoundDiaryView({
             }}
           />
         ))}
-      </Row>
+      </ScrollView>
 
       {section === 'DIARY' && (
         <>
-          <Row>
-            <Button
-              title={t('smartLogScanAction')}
-              secondary
-              onPress={() => {
-                setSmartLogMode('SCAN');
-                setSection('SMART_LOG');
-              }}
-            />
-            <Button
-              title={t('smartLogVoiceAction')}
-              secondary
-              onPress={() => {
-                setSmartLogMode('VOICE');
-                setSection('SMART_LOG');
-              }}
-            />
-            <Button
-              title={t('diarySharingAction')}
-              secondary
-              onPress={() => setSection('SHARING')}
-            />
-          </Row>
-          {computedGoal && (
-            <Card>
-              <Label
-                muted
-              >{`${t('nutritionDailyTarget')} · ${computedGoal.dayType}`}</Label>
-              <Label>
-                {`${Number(consumedKcal.toFixed(1))} / ${Number(computedGoal.effectiveCalories.toFixed(1))} kcal · ${t('nutritionRemainingLabel')}: ${Number((computedGoal.effectiveCalories - consumedKcal).toFixed(1))} kcal`}
-              </Label>
-              <Label muted>
-                {`P ${Number(computedGoal.proteinG.toFixed(1))}g · C ${Number(computedGoal.carbsG.toFixed(1))}g · F ${Number(computedGoal.fatG.toFixed(1))}g`}
-              </Label>
-            </Card>
-          )}
           <DiaryView
+            initialAction={initialAction}
+            calorieGoal={computedGoal?.effectiveCalories}
             date={date}
             todayDate={resolvedToday}
             mealSlots={dayData?.slots ?? []}
@@ -1054,6 +1028,42 @@ export function BoundDiaryView({
             onCreateCustomFood={handleCreateCustomFood}
             onReportFoodError={handleReportFoodError}
           />
+          <Row>
+            <Button
+              title={t('smartLogScanAction')}
+              secondary
+              onPress={() => {
+                setSmartLogMode('SCAN');
+                setSection('SMART_LOG');
+              }}
+            />
+            <Button
+              title={t('smartLogVoiceAction')}
+              secondary
+              onPress={() => {
+                setSmartLogMode('VOICE');
+                setSection('SMART_LOG');
+              }}
+            />
+            <Button
+              title={t('diarySharingAction')}
+              secondary
+              onPress={() => setSection('SHARING')}
+            />
+          </Row>
+          {computedGoal && (
+            <Card>
+              <Label
+                muted
+              >{`${t('nutritionDailyTarget')} · ${computedGoal.dayType}`}</Label>
+              <Label>
+                {`${Number(consumedKcal.toFixed(1))} / ${Number(computedGoal.effectiveCalories.toFixed(1))} kcal · ${t('nutritionRemainingLabel')}: ${Number((computedGoal.effectiveCalories - consumedKcal).toFixed(1))} kcal`}
+              </Label>
+              <Label muted>
+                {`P ${Number(computedGoal.proteinG.toFixed(1))}g · C ${Number(computedGoal.carbsG.toFixed(1))}g · F ${Number(computedGoal.fatG.toFixed(1))}g`}
+              </Label>
+            </Card>
+          )}
         </>
       )}
 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tSocialFeed, type SocialFeedMessageKey } from '../../i18n/socialFeed';
 import { tUiPolish, type UiPolishKey } from '../../i18n/uiPolish';

@@ -1,0 +1,9 @@
+{
+  "type": "watch",
+  "name": "GymTrackWatch",
+  "displayName": "GymTrack",
+  "bundleIdentifier": ".watchkitapp",
+  "deploymentTarget": "10.0",
+  "frameworks": ["SwiftUI", "WatchConnectivity"],
+  "icon": "../../assets/images/app-icon.png"
+}

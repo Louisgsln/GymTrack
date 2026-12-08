@@ -1,4 +1,5 @@
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Label, Row } from '../../components/ui';
 import { useTheme } from '../../theme/useTheme';
 import { useTranslation } from '../../i18n/useTranslation';

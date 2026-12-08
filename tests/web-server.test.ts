@@ -179,8 +179,8 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       const diaryHtml = await diaryRes.text();
       expect(diaryHtml).toContain('<!DOCTYPE html>');
       expect(diaryHtml).toContain('<html lang="fr" data-theme="dark">');
-      expect(diaryHtml).toContain('#0C1418');
-      expect(diaryHtml).toContain('#BDF477');
+      expect(diaryHtml).toContain('#222B2B');
+      expect(diaryHtml).toContain('#A6CAC6');
       expect(diaryHtml).toContain('Journal alimentaire');
       expect(diaryHtml).toContain('Bol Avoine Protéiné');
       expect(diaryHtml).toContain('540');
@@ -197,8 +197,8 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       expectSecurityHeaders(historyRes);
       const historyHtml = await historyRes.text();
       expect(historyHtml).toContain('<html lang="en" data-theme="light">');
-      expect(historyHtml).toContain('#F4F7F3');
-      expect(historyHtml).toContain('#315D16');
+      expect(historyHtml).toContain('#F5F4F0');
+      expect(historyHtml).toContain('#285B5F');
       expect(historyHtml).toContain('Séance Haut du Corps');
 
       // 3. GET /api/snapshot (real SQLite data, strictly excluding private notes & sensitive medication)

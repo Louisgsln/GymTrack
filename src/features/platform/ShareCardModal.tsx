@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Label, Row } from '../../components/ui';
 import { tPlatform, type PlatformMessageKey } from '../../i18n/platform';
 import {
@@ -46,6 +47,8 @@ export function ShareCardModal({
   const [includeWeight, setIncludeWeight] = useState(false);
   const [includeCalories, setIncludeCalories] = useState(false);
   const [exported, setExported] = useState(false);
+  const [sharing, setSharing] = useState(false),
+    [shareError, setShareError] = useState(false);
 
   const card = useMemo(
     () =>
@@ -65,9 +68,16 @@ export function ShareCardModal({
   }
 
   const handleExport = async () => {
-    setExported(true);
-    if (onShare) {
-      await onShare({ card, svg });
+    if (sharing) return;
+    setShareError(false);
+    setSharing(true);
+    try {
+      await onShare?.({ card, svg });
+      setExported(true);
+    } catch {
+      setShareError(true);
+    } finally {
+      setSharing(false);
     }
   };
 
@@ -167,7 +177,15 @@ export function ShareCardModal({
         <Label muted>{t('platform.shareCard.exportedNotice')}</Label>
       ) : null}
 
+      {shareError && (
+        <Label>
+          {locale === 'fr'
+            ? 'Le partage a échoué. Réessaie.'
+            : 'Sharing failed. Try again.'}
+        </Label>
+      )}
       <Button
+        disabled={sharing}
         title={t('platform.shareCard.exportAction')}
         onPress={() => {
           void handleExport();

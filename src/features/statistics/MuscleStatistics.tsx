@@ -1,3 +1,4 @@
+import { MuscleMap } from './MuscleMap';
 import { useMemo, useState } from 'react';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -95,6 +96,15 @@ export function MuscleStatistics({
           />
         ))}
       </Row>
+      <MuscleMap
+        rows={result.rows}
+        role={role}
+        locale={locale}
+        onSelect={(id) => {
+          setSearch(taxonomyLabel(muscles, id, locale));
+          setPage(0);
+        }}
+      />
       <Field
         label={t('muscleSearch')}
         value={search}

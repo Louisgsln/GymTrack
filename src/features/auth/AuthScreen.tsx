@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tAuth, type AuthMessageKey } from '../../i18n/auth';
 import type { OAuthProviderKind } from '../../providers/supabaseAuth';

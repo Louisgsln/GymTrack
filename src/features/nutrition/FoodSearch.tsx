@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tBarcodeCamera } from '../../i18n/barcodeCamera';
 import { tNutrition, type NutritionCoreKey } from '../../i18n/nutritionCore';
@@ -32,6 +33,8 @@ export interface FoodSearchProps {
   loadingMore?: boolean;
   hasMore?: boolean;
   debounceMs?: number;
+  initialScannerOpen?: boolean;
+  onScannerOpened?: () => void;
   initialTab?: FoodSearchTab;
   locale?: 'fr' | 'en';
   onSearch?: (query: string) => Promise<void> | void;
@@ -93,6 +96,8 @@ export function FoodSearch({
   loadingMore = false,
   hasMore = false,
   debounceMs = 200,
+  initialScannerOpen = false,
+  onScannerOpened,
   initialTab = 'SEARCH',
   locale = 'fr',
   onSearch,
@@ -113,7 +118,10 @@ export function FoodSearch({
   const [activeTab, setActiveTab] = useState<FoodSearchTab>(initialTab);
   const [query, setQuery] = useState('');
   const [barcode, setBarcode] = useState('');
-  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(initialScannerOpen);
+  useEffect(() => {
+    if (initialScannerOpen) onScannerOpened?.();
+  }, [initialScannerOpen, onScannerOpened]);
   const [barcodeLoading, setBarcodeLoading] = useState(false);
   const [barcodeNotFound, setBarcodeNotFound] = useState<string | null>(null);
   const [barcodeError, setBarcodeError] = useState<string | null>(null);
@@ -273,6 +281,7 @@ export function FoodSearch({
             <Field
               label={t('nutrition.search.barcodeLabel')}
               placeholder={t('nutrition.search.barcodePlaceholder')}
+              keyboardType="number-pad"
               value={barcode}
               editable={!barcodeLoading}
               onChangeText={(next) => {

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Label, Row } from '../../components/ui';
 import { tMealsRecipes, type MealsRecipesKey } from '../../i18n/mealsRecipes';
 import type { SavedMealWithItems } from '../../services/savedMeals';

@@ -1,3 +1,4 @@
+import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import {
@@ -6,7 +7,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
-import Train from '../app/train';
+import Train from '../app/(tabs)/train';
 import { ActiveWorkout } from '../src/features/training/ActiveWorkout';
 import { setup, startWithSet } from './helpers/database';
 import { createLocalQueryClient } from '../src/providers/localQueryClient';
@@ -26,6 +27,7 @@ vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
 vi.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: () => {} }) },
   Text: 'Text',
+  Image: 'Image',
   View: 'View',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
@@ -78,7 +80,7 @@ const field = (label: string) =>
   nodes('TextInput').find((n) => n.props.accessibilityLabel === label)!;
 const text = () =>
   nodes('Text')
-    .map((n) => n.children.join(''))
+    .map((n) => renderedText(n))
     .join('\n');
 async function tap(label: string) {
   expect(button(label)?.props.disabled).not.toBe(true);
@@ -118,7 +120,7 @@ it('calculates both sides offline without remounting or changing an active worko
   expect(text()).toContain(fr.plateLeft);
   expect(text()).toContain(fr.plateRight);
   expect(
-    nodes('Text').filter((n) => n.children.join('') === '2 × 20 kg'),
+    nodes('Text').filter((n) => renderedText(n) === '2 × 20 kg'),
   ).toHaveLength(2);
   await type(`${fr.plateCount} 1`, '-1');
   expect(text()).not.toContain(fr.plateExact);

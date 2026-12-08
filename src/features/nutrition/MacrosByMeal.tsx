@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Card, Label } from '../../components/ui';
 import { tNutrientAnalytics } from '../../i18n/nutrientAnalytics';
 import { radius } from '../../theme/radius';

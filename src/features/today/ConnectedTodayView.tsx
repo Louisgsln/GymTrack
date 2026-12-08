@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useCallback, useState } from 'react';
 import { View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -24,12 +25,14 @@ export interface BoundTodayViewProps {
   nutritionAdvanced: NutritionAdvancedServices;
   training: TrainingService;
   ecosystemPlatform?: EcosystemPlatformServices;
+  headerActions?: ReactNode;
   onStartWorkout?: () => void;
   onResumeWorkout?: () => void;
   onOpenRoutines?: () => void;
   onOpenDiary?: () => void;
   onOpenGoalsAnalytics?: () => void;
-  onOpenProgress?: () => void;
+  onOpenProgress?: (section?: 'body' | 'activity' | 'water') => void;
+  onQuickAddFood?: () => void;
 }
 
 export type ConnectedTodayViewProps = Omit<
@@ -73,12 +76,14 @@ export function BoundTodayView({
   nutritionAdvanced,
   training,
   ecosystemPlatform,
+  headerActions,
   onStartWorkout,
   onResumeWorkout,
   onOpenRoutines,
   onOpenDiary,
   onOpenGoalsAnalytics,
   onOpenProgress,
+  onQuickAddFood,
 }: BoundTodayViewProps) {
   const t = useTranslation();
   const locale = usePreferences((state) => state.locale);
@@ -226,16 +231,20 @@ export function BoundTodayView({
         case 'START_WORKOUT':
           onStartWorkout?.();
           break;
-        case 'LOG_FOOD':
         case 'QUICK_ADD':
+          (onQuickAddFood ?? onOpenDiary)?.();
+          break;
+        case 'LOG_FOOD':
           onOpenDiary?.();
           break;
         case 'LOG_WATER':
           void handleQuickAddWater(250);
           break;
         case 'LOG_WEIGHT':
+          onOpenProgress?.('body');
+          break;
         case 'LOG_ACTIVITY':
-          onOpenProgress?.();
+          onOpenProgress?.('activity');
           break;
         case 'COMPLETE_DAY':
         case 'REOPEN_DAY':
@@ -246,6 +255,7 @@ export function BoundTodayView({
     [
       handleQuickAddWater,
       onOpenDiary,
+      onQuickAddFood,
       onOpenProgress,
       onResumeWorkout,
       onStartWorkout,
@@ -272,6 +282,7 @@ export function BoundTodayView({
   return (
     <View style={{ gap: 12 }}>
       <TodayDashboard
+        headerActions={headerActions}
         summary={data.summary}
         locale={locale}
         isOffline={isOffline}
@@ -302,8 +313,8 @@ export function BoundTodayView({
         onQuickAddWater={(ml) => {
           void handleQuickAddWater(ml);
         }}
-        onOpenHydration={onOpenProgress}
-        onLogActivity={onOpenProgress}
+        onOpenHydration={() => onOpenProgress?.('water')}
+        onLogActivity={() => onOpenProgress?.('activity')}
         onCompleteDay={() => setCompleteModalOpen(true)}
         onReopenDay={() => setCompleteModalOpen(true)}
         onViewProgress={onOpenProgress}

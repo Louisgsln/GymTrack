@@ -1,3 +1,5 @@
+import { webFontFaces } from '../theme/webTypography';
+import { palettes } from '../theme/colors';
 import { APP_NAME } from '../constants/brand';
 import type { Database } from '../database/connection';
 import type { EntityRepository } from '../repositories/entities';
@@ -657,20 +659,21 @@ export async function generatePrintableReportHtml(
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(labels.title)}</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #111827; margin: 24px; line-height: 1.5; }
-    header { border-bottom: 2px solid #111827; padding-bottom: 12px; margin-bottom: 20px; }
+    ${webFontFaces(true)}
+    body { font-family: "Instrument Sans", sans-serif; color: ${palettes.light.text}; background:${palettes.light.background};margin:24px; line-height: 1.5; }
+    header { border-bottom: 2px solid ${palettes.light.text}; padding-bottom: 12px; margin-bottom: 20px; }
     h1 { margin: 0 0 6px 0; font-size: 22px; }
-    h2 { margin: 20px 0 8px 0; font-size: 16px; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; }
-    .meta { color: #4b5563; font-size: 13px; margin: 2px 0; }
-    .privacy { background: #f3f4f6; border-left: 3px solid #374151; padding: 8px 12px; font-size: 12px; margin: 12px 0; }
+    h2 { margin: 20px 0 8px 0; font-size: 16px; border-bottom: 1px solid ${palettes.light.border}; padding-bottom: 4px; }
+    .meta { color: ${palettes.light.muted}; font-size: 13px; margin: 2px 0; }
+    .privacy { background: ${palettes.light.soft}; border-left: 3px solid ${palettes.light.accent}; padding: 8px 12px; font-size: 12px; margin: 12px 0; }
     .grid { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0; }
-    .stat { border: 1px solid #d1d5db; border-radius: 6px; padding: 10px 14px; min-width: 150px; }
-    .stat span { display: block; font-size: 12px; color: #6b7280; }
-    .stat strong { font-size: 16px; }
+    .stat { border: 1px solid ${palettes.light.border}; border-radius: 6px; padding: 10px 14px; min-width: 150px; }
+    .stat span { display: block; font-size: 12px; color: ${palettes.light.muted}; }
+    .stat strong {font-family:"IBM Plex Mono",monospace;font-size:16px;}
     table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
-    th, td { border: 1px solid #d1d5db; padding: 6px 8px; text-align: left; }
-    th { background: #f9fafb; }
-    .muted { color: #6b7280; font-size: 13px; }
+    th, td { border: 1px solid ${palettes.light.border}; padding: 6px 8px; text-align: left; }
+    th { background: ${palettes.light.raised}; }
+    .muted { color: ${palettes.light.muted}; font-size: 13px; }
     @media print { body { margin: 12mm; } }
   </style>
 </head>

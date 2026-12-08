@@ -1,5 +1,7 @@
+import { EmptyArtwork } from '../../components/EmptyArtwork';
 import React, { useMemo, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import {
   tProgressPhotos,
@@ -389,7 +391,11 @@ export function ProgressPhotosView({
 
       {filteredItems.length === 0 ? (
         <Card>
-          <Label muted>{tProgressPhotos(locale, 'progressPhotos.empty')}</Label>
+          <EmptyArtwork kind="photo">
+            <Label muted>
+              {tProgressPhotos(locale, 'progressPhotos.empty')}
+            </Label>
+          </EmptyArtwork>
         </Card>
       ) : (
         filteredItems.map((item) => {

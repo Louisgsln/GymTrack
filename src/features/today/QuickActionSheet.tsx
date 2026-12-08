@@ -1,11 +1,5 @@
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Label } from '../../components/ui';
 import { tToday } from '../../i18n/today';
 import { radius } from '../../theme/radius';

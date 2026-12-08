@@ -1,4 +1,5 @@
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Label } from '../../components/ui';
 import { tAuth } from '../../i18n/auth';
 import type { LocalMigrationCandidates } from '../../services/accountMigration';

@@ -7,14 +7,8 @@ import {
   type ComponentRef,
   type ComponentType,
 } from 'react';
-import {
-  Modal,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Modal, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type {
   BarcodeScanningResult,
@@ -552,6 +546,7 @@ function BarcodeScannerContent({
               <View style={styles.inputGroup}>
                 <Label muted>{t('barcodeCamera.manualLabel')}</Label>
                 <TextInput
+                  allowFontScaling
                   ref={manualInputRef}
                   accessibilityLabel={t('barcodeCamera.manualLabel')}
                   placeholder={t('barcodeCamera.manualPlaceholder')}
@@ -566,6 +561,7 @@ function BarcodeScannerContent({
                   maxLength={32}
                   style={[
                     styles.input,
+                    { fontFamily: 'IBMPlexMono-Medium' },
                     {
                       color: c.text,
                       backgroundColor: c.background,

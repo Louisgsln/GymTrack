@@ -1,5 +1,7 @@
+import { EmptyArtwork } from '../../components/EmptyArtwork';
 import { useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tGrocery, type GroceryMessageKey } from '../../i18n/grocery';
 import {
@@ -180,7 +182,9 @@ export function PantryView({
 
       {activeItems.length === 0 ? (
         <Card>
-          <Label muted>{t('grocery.pantry.empty')}</Label>
+          <EmptyArtwork kind="pantry">
+            <Label muted>{t('grocery.pantry.empty')}</Label>
+          </EmptyArtwork>
         </Card>
       ) : (
         activeItems.map((item) => {

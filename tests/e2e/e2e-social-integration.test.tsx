@@ -1,3 +1,4 @@
+import { renderedText } from '../helpers/renderedText';
 import React from 'react';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,6 +26,7 @@ const allDiaryEntries = (diary: DayDiaryView) => [
 
 vi.mock('react-native', () => ({
   Text: 'Text',
+  Image: 'Image',
   View: 'View',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
@@ -61,7 +63,7 @@ const nodes = (type: string) =>
 
 const allText = () =>
   nodes('Text')
-    .map((n) => n.children.join(''))
+    .map((n) => renderedText(n))
     .join('\n');
 
 describe('§214–§216 E2E Social, Private Diary Sharing & Health Platform Deduplication', () => {

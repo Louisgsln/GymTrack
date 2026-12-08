@@ -1,5 +1,7 @@
+import { WeightChart } from './WeightChart';
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tProgress, type ProgressKey } from '../../i18n/progress';
 import { radius } from '../../theme/radius';
@@ -258,6 +260,7 @@ export function BodyMetricsView({
           ))}
         </Row>
 
+        <WeightChart points={trend.points} unit={weightUnit} locale={locale} />
         {trend.latestKg !== null ? (
           <View style={styles.metricsGrid}>
             <Text style={[styles.metricLine, { color: theme.text }]}>

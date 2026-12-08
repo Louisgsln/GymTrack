@@ -49,6 +49,15 @@ function formatUtcDate(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+export function isValidDiaryDate(value: string): boolean {
+  try {
+    parseUtcDate(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Validate a local diary date (`YYYY-MM-DD`) and throw `INVALID_DATE_RANGE` if malformed. */
 export function assertValidDiaryDate(date: string): string {
   parseUtcDate(date);

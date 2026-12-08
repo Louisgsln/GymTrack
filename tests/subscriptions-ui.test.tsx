@@ -1,3 +1,4 @@
+import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -70,7 +71,7 @@ const findPressable = (label: string) =>
 
 const allText = () =>
   nodes('Text')
-    .map((node) => node.children.join(''))
+    .map((node) => renderedText(node))
     .join('\n');
 
 async function tap(label: string) {

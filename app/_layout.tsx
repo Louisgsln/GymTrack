@@ -1,54 +1,57 @@
-import { Tabs } from 'expo-router';
+import { useEffect } from 'react';
+import * as SplashScreen from 'expo-splash-screen';
+import { CompanionSync } from '../src/features/platform/CompanionSync';
+import { Stack } from 'expo-router';
+import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { Text } from 'react-native';
 import { AppProvider } from '../src/providers/AppProvider';
 import { useTheme } from '../src/theme/useTheme';
 import { useTranslation } from '../src/i18n/useTranslation';
-import { icons } from '../src/theme/icons';
+import { palettes } from '../src/theme/colors';
+import { fontAssets } from '../src/theme/fontAssets';
+import { fontFace } from '../src/theme/typography';
+void SplashScreen.preventAutoHideAsync().catch(() => {});
 function Navigation() {
-  const c = useTheme();
-  const t = useTranslation();
+  const c = useTheme(),
+    t = useTranslation();
   return (
     <>
-      <StatusBar style={c.background === '#0C1418' ? 'light' : 'dark'} />
-      <Tabs
+      <StatusBar style={c === palettes.dark ? 'light' : 'dark'} />
+      <Stack
         screenOptions={{
-          headerShown: false,
-          tabBarActiveTintColor: c.accent,
-          tabBarInactiveTintColor: c.muted,
-          tabBarStyle: { backgroundColor: c.surface, borderTopColor: c.border },
-          sceneStyle: { backgroundColor: c.background },
+          contentStyle: { backgroundColor: c.background },
+          headerStyle: { backgroundColor: c.background },
+          headerShadowVisible: false,
+          headerTintColor: c.accent,
+          headerTitleStyle: { fontFamily: fontFace(600), color: c.text },
         }}
       >
-        {(
-          [
-            { name: 'index', key: 'today' },
-            { name: 'train', key: 'train' },
-            { name: 'plan', key: 'plan' },
-            { name: 'history', key: 'history' },
-            { name: 'profile', key: 'profile' },
-          ] as const
-        ).map(({ name, key }) => (
-          <Tabs.Screen
-            key={name}
-            name={name}
-            options={{
-              title: t(key),
-              tabBarIcon: ({ color }) => (
-                <Text style={{ color, fontSize: 24 }}>{icons[key]}</Text>
-              ),
-            }}
-          />
-        ))}
-      </Tabs>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="plan" options={{ title: t('routines') }} />
+        <Stack.Screen
+          name="meal-plan"
+          options={{ title: t('planTabMealPlan') }}
+        />
+        <Stack.Screen name="history" options={{ title: t('history') }} />
+        <Stack.Screen
+          name="notifications"
+          options={{ title: t('todayNotificationsBadge') }}
+        />
+      </Stack>
     </>
   );
 }
 export default function RootLayout() {
+  const [loaded, error] = useFonts(fontAssets);
+  useEffect(() => {
+    if (loaded || error) void SplashScreen.hideAsync().catch(() => {});
+  }, [loaded, error]);
+  if (!loaded && !error) return null;
   return (
     <SafeAreaProvider>
       <AppProvider>
+        <CompanionSync />
         <Navigation />
       </AppProvider>
     </SafeAreaProvider>

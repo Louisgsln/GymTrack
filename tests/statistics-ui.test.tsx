@@ -1,3 +1,4 @@
+import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import {
@@ -74,7 +75,7 @@ const muscleCards = () =>
   root!.root.findAllByType(Card).map((card) =>
     card
       .findAll((n) => String(n.type) === 'Text')
-      .map((n) => n.children.join(''))
+      .map((n) => renderedText(n))
       .join('\n'),
   );
 const muscleCard = (name: string) => {
@@ -217,6 +218,7 @@ vi.mock('../src/features/media/MediaViewer', () => ({
 vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
 vi.mock('react-native', () => ({
   Text: 'Text',
+  Image: 'Image',
   View: 'View',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
@@ -283,7 +285,7 @@ async function tap(label: string, index = 0) {
 }
 const text = () =>
   nodes('Text')
-    .map((n) => n.children.join(''))
+    .map((n) => renderedText(n))
     .join('\n');
 async function session(day: string, exerciseId: string, weightKg = 60) {
   services.clock.value = `${day}T12:00:00.000Z`;

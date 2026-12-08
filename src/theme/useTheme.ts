@@ -6,9 +6,9 @@ export function useTheme() {
   const system = useColorScheme();
   return palettes[
     preference === 'system'
-      ? system === 'light'
-        ? 'light'
-        : 'dark'
+      ? system === 'dark'
+        ? 'dark'
+        : 'light'
       : preference
   ];
 }

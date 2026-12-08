@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Label, Row } from '../../components/ui';
 import { tSocialFeed, type SocialFeedMessageKey } from '../../i18n/socialFeed';
 import { radius } from '../../theme/radius';

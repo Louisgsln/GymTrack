@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Field, Label, Row, Button } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import type { MessageKey } from '../../i18n/messages';
@@ -22,12 +28,16 @@ const typeLabels: Record<SetTargets['type'], MessageKey> = {
 };
 export function SetTargetFields({
   targets,
+  inlineControl,
+  showOptions = true,
   trackingType,
   disabled,
   onChange,
   onValidity,
 }: {
   targets: SetTargets;
+  inlineControl?: ReactNode;
+  showOptions?: boolean;
   trackingType: Exercise['trackingType'];
   disabled: boolean;
   onChange(patch: Partial<SetTargets>, field: keyof SetTargets): void;
@@ -134,12 +144,13 @@ export function SetTargetFields({
               field === 'reps' || field === 'rir' ? 'number-pad' : 'decimal-pad'
             }
             onChangeText={(text) => update(field, text)}
-            style={{ minWidth: 80 }}
+            style={{ minWidth: inlineControl ? 46 : 80 }}
           />
         ))}
+        {inlineControl}
       </Row>
       {!valid && <Label>{t('validation')}</Label>}
-      {effort !== 'OFF' && (
+      {showOptions && effort !== 'OFF' && (
         <>
           <Button
             title={t('chooseEffort')}
@@ -181,18 +192,20 @@ export function SetTargetFields({
           )}
         </>
       )}
-      <Row>
-        {setTypes.map((type) => (
-          <Button
-            key={type}
-            title={`${targets.type === type ? '✓ ' : ''}${t(typeLabels[type])}`}
-            secondary={targets.type !== type}
-            selected={targets.type === type}
-            disabled={disabled}
-            onPress={() => onChange({ type }, 'type')}
-          />
-        ))}
-      </Row>
+      {showOptions && (
+        <Row>
+          {setTypes.map((type) => (
+            <Button
+              key={type}
+              title={`${targets.type === type ? '✓ ' : ''}${t(typeLabels[type])}`}
+              secondary={targets.type !== type}
+              selected={targets.type === type}
+              disabled={disabled}
+              onPress={() => onChange({ type }, 'type')}
+            />
+          ))}
+        </Row>
+      )}
     </>
   );
 }

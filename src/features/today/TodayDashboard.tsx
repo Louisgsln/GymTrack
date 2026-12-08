@@ -1,5 +1,10 @@
+import { WorkoutHero } from '../../components/WorkoutHero';
+import { MetricRing } from '../../components/MetricRing';
+import { Icon } from '../../components/Icon';
+import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Label, Row } from '../../components/ui';
 import { tToday, type TodayMessageKey } from '../../i18n/today';
 import { tUiPolish } from '../../i18n/uiPolish';
@@ -36,6 +41,7 @@ export interface TodayDashboardProps {
   onDismissDiscoveryTip?: (tipId: string) => void;
   onQuickAction?: (actionId: TodayQuickActionId) => void;
   onResumeWorkout?: () => void;
+  headerActions?: ReactNode;
   onStartWorkout?: () => void;
   onOpenRoutines?: () => void;
   onOpenDiary?: () => void;
@@ -81,6 +87,7 @@ export function TodayDashboard({
   onDismissDiscoveryTip,
   onQuickAction,
   onResumeWorkout,
+  headerActions,
   onStartWorkout,
   onOpenRoutines,
   onOpenDiary,
@@ -234,63 +241,56 @@ export function TodayDashboard({
   }, [homePreferences]);
 
   const trainingCard = (
-    <Card>
-      <View style={styles.sectionHeader}>
-        <Label large>{tToday(locale, 'today.training.title')}</Label>
-        <Text style={[styles.captionText, { color: c.muted }]}>
-          {summary.workoutsCompletedToday > 0
+    <WorkoutHero
+      eyebrow={
+        summary.activeWorkout
+          ? tToday(locale, 'today.training.activeBadge')
+          : undefined
+      }
+      title={
+        summary.activeWorkout?.title ?? tToday(locale, 'today.training.title')
+      }
+    >
+      <Text style={{ fontSize: 13, color: c.muted }}>
+        {summary.activeWorkout
+          ? tToday(locale, 'today.training.activeProgress', {
+              exercises: summary.activeWorkout.exerciseCount,
+              sets: summary.activeWorkout.completedSets,
+            })
+          : summary.workoutsCompletedToday > 0
             ? tToday(locale, 'today.training.completedCount', {
                 count: summary.workoutsCompletedToday,
               })
             : tToday(locale, 'today.training.emptyState')}
-        </Text>
-      </View>
-
-      {summary.activeWorkout ? (
-        <View
-          style={[
-            styles.activeWorkoutBox,
-            compact && styles.compactBox,
-            { backgroundColor: c.raised, borderColor: c.accent },
-          ]}
-        >
-          <Text style={[styles.badgeText, { color: c.accent }]}>
-            {tToday(locale, 'today.training.activeBadge')}
-          </Text>
-          <Text style={[styles.sectionValue, { color: c.text }]}>
-            {summary.activeWorkout.title}
-          </Text>
-          <Text style={[styles.captionText, { color: c.muted }]}>
-            {tToday(locale, 'today.training.activeProgress', {
-              exercises: summary.activeWorkout.exerciseCount,
-              sets: summary.activeWorkout.completedSets,
-            })}
-          </Text>
-          <Button
-            title={tToday(locale, 'today.training.resumeCta')}
-            onPress={() => onResumeWorkout?.()}
-          />
-        </View>
-      ) : (
-        <Row>
-          <Button
-            title={tToday(locale, 'today.training.startCta')}
-            onPress={() => onStartWorkout?.()}
-          />
-          <Button
-            title={tToday(locale, 'today.training.routinesCta')}
-            secondary
-            onPress={() => onOpenRoutines?.()}
-          />
-        </Row>
+      </Text>
+      <Button
+        title={tToday(
+          locale,
+          summary.activeWorkout
+            ? 'today.training.resumeCta'
+            : 'today.training.startCta',
+        )}
+        onPress={() =>
+          summary.activeWorkout ? onResumeWorkout?.() : onStartWorkout?.()
+        }
+      />
+      {!summary.activeWorkout && (
+        <Button
+          secondary
+          title={tToday(locale, 'today.training.routinesCta')}
+          onPress={() => onOpenRoutines?.()}
+        />
       )}
-    </Card>
+    </WorkoutHero>
   );
 
   const nutritionCard = (
     <Card>
       <View style={styles.sectionHeader}>
-        <Label large>{tToday(locale, 'today.nutrition.title')}</Label>
+        <Row>
+          <Icon name="utensils" color={c.muted} size={18} />
+          <Label large>{tToday(locale, 'today.nutrition.title')}</Label>
+        </Row>
         <Text style={[styles.captionText, { color: c.muted }]}>
           {tToday(locale, 'today.nutrition.entriesCount', {
             count: nutrition.entryCount,
@@ -298,60 +298,51 @@ export function TodayDashboard({
         </Text>
       </View>
 
-      <View style={styles.calorieBlock}>
-        <Text style={[styles.captionText, { color: c.muted }]}>
-          {tToday(locale, 'today.nutrition.caloriesLabel')}
-        </Text>
-        <Text
-          style={[
-            styles.metricHeadline,
-            compact && styles.metricHeadlineCompact,
-            { color: c.text },
-          ]}
-        >
-          {nutrition.caloriesGoal !== undefined
-            ? tToday(locale, 'today.nutrition.consumedOfGoal', {
-                consumed: formatTodayNumber(nutrition.caloriesConsumed, 0),
-                goal: formatTodayNumber(nutrition.caloriesGoal, 0),
-              })
-            : tToday(locale, 'today.nutrition.consumedOnly', {
-                consumed: formatTodayNumber(nutrition.caloriesConsumed, 0),
-              })}
-        </Text>
-
-        {nutrition.caloriesGoal !== undefined &&
-        nutrition.caloriesRemaining !== undefined ? (
+      <View style={styles.sectionHeader}>
+        <View style={{ flex: 1, minWidth: 138, gap: 3 }}>
+          <Text
+            style={{
+              fontSize: compact ? 26 : 36,
+              lineHeight: compact ? 34 : 44,
+              fontWeight: '700',
+              color: c.text,
+            }}
+          >
+            {formatTodayNumber(
+              Math.abs(
+                nutrition.caloriesRemaining ?? nutrition.caloriesConsumed,
+              ),
+              0,
+            )}
+          </Text>
           <Text style={[styles.captionText, { color: c.muted }]}>
-            {nutrition.caloriesRemaining >= 0
-              ? tToday(locale, 'today.nutrition.remaining', {
-                  value: formatTodayNumber(nutrition.caloriesRemaining, 0),
-                })
-              : tToday(locale, 'today.nutrition.overGoal', {
-                  value: formatTodayNumber(
-                    Math.abs(nutrition.caloriesRemaining),
-                    0,
-                  ),
+            {nutrition.caloriesRemaining === undefined
+              ? tToday(locale, 'today.nutrition.caloriesLabel')
+              : tToday(
+                  locale,
+                  nutrition.caloriesRemaining >= 0
+                    ? 'today.nutrition.remaining'
+                    : 'today.nutrition.overGoal',
+                  {
+                    value: formatTodayNumber(
+                      Math.abs(nutrition.caloriesRemaining),
+                      0,
+                    ),
+                  },
+                )}
+          </Text>
+          <Text style={[styles.captionText, { color: c.muted }]}>
+            {nutrition.caloriesGoal === undefined
+              ? tToday(locale, 'today.nutrition.noGoal')
+              : tToday(locale, 'today.nutrition.consumedOfGoal', {
+                  consumed: formatTodayNumber(nutrition.caloriesConsumed, 0),
+                  goal: formatTodayNumber(nutrition.caloriesGoal, 0),
                 })}
           </Text>
-        ) : (
-          <Text style={[styles.captionText, { color: c.muted }]}>
-            {tToday(locale, 'today.nutrition.noGoal')}
-          </Text>
+        </View>
+        {caloriePercent !== undefined && (
+          <MetricRing percent={caloriePercent} />
         )}
-
-        {caloriePercent !== undefined ? (
-          <View style={[styles.progressTrack, { backgroundColor: c.raised }]}>
-            <View
-              style={[
-                styles.progressFill,
-                {
-                  backgroundColor: c.accent,
-                  width: `${caloriePercent}%`,
-                },
-              ]}
-            />
-          </View>
-        ) : null}
       </View>
 
       {nutrition.entryCount === 0 ? (
@@ -392,7 +383,7 @@ export function TodayDashboard({
                     style={[
                       styles.progressFill,
                       {
-                        backgroundColor: c.accent,
+                        backgroundColor: c[macro.key],
                         width: `${fillPct}%`,
                       },
                     ]}
@@ -425,7 +416,10 @@ export function TodayDashboard({
 
   const hydrationCard = (
     <Card>
-      <Label large>{tToday(locale, 'today.hydration.title')}</Label>
+      <Row>
+        <Icon name="droplets" color={c.accent} size={16} />
+        <Label>{tToday(locale, 'today.hydration.title')}</Label>
+      </Row>
       <Text style={[styles.sectionValue, { color: c.text }]}>
         {water.goalMl !== undefined && water.percent !== undefined
           ? tToday(locale, 'today.hydration.progress', {
@@ -473,7 +467,10 @@ export function TodayDashboard({
 
   const activityCard = (
     <Card>
-      <Label large>{tToday(locale, 'today.activity.title')}</Label>
+      <Row>
+        <Icon name="footprints" color={c.muted} size={16} />
+        <Label>{tToday(locale, 'today.activity.title')}</Label>
+      </Row>
       <Text style={[styles.sectionValue, { color: c.text }]}>
         {activity.steps > 0
           ? tToday(locale, 'today.activity.steps', {
@@ -697,12 +694,21 @@ export function TodayDashboard({
       testID="today-dashboard-root"
       style={[styles.container, compact && styles.containerCompact]}
     >
-      {/* Header */}
-      <Card>
+      <View style={{ gap: spacing.sm }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+          }}
+        >
+          <Label muted>{formattedDate}</Label>
+          {headerActions}
+        </View>
         <View style={styles.headerTopRow}>
           <View style={styles.headerTitleBlock}>
-            <Label muted>{formattedDate}</Label>
-            <Label large>{tToday(locale, 'today.title')}</Label>
+            <Label title>{tToday(locale, 'today.title')}</Label>
           </View>
           <Pressable
             accessibilityRole="button"
@@ -771,7 +777,7 @@ export function TodayDashboard({
             </Text>
           </View>
         ) : null}
-      </Card>
+      </View>
 
       {/* Top pending Feature Discovery Tip banner (§237) */}
       {topDiscoveryTip ? (
@@ -798,7 +804,28 @@ export function TodayDashboard({
       ) : null}
 
       {visibleCardIds ? (
-        visibleCardIds.map((cardId) => renderOrderedCard(cardId))
+        visibleCardIds.map((cardId, i) => {
+          const next = visibleCardIds[i + 1],
+            previous = visibleCardIds[i - 1];
+          if (
+            (cardId === 'HYDRATION' && previous === 'ACTIVITY') ||
+            (cardId === 'ACTIVITY' && previous === 'HYDRATION')
+          )
+            return null;
+          if (
+            (cardId === 'HYDRATION' && next === 'ACTIVITY') ||
+            (cardId === 'ACTIVITY' && next === 'HYDRATION')
+          )
+            return (
+              <View key={cardId + '-' + next} style={styles.stripRow}>
+                <View style={styles.stripHalf}>
+                  {renderOrderedCard(cardId)}
+                </View>
+                <View style={styles.stripHalf}>{renderOrderedCard(next)}</View>
+              </View>
+            );
+          return renderOrderedCard(cardId);
+        })
       ) : (
         <>
           {trainingCard}
@@ -915,12 +942,17 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   macrosColumn: {
-    gap: spacing.sm,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.md,
   },
   macroRow: {
+    flexGrow: 1,
+    flexBasis: 72,
     gap: spacing.xs,
   },
   macroHeader: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -931,7 +963,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   progressTrack: {
-    height: 8,
+    height: 5,
     borderRadius: radius.pill,
     overflow: 'hidden',
   },
@@ -946,7 +978,7 @@ const styles = StyleSheet.create({
   },
   stripHalf: {
     flexGrow: 1,
-    flexBasis: 260,
+    flexBasis: 140,
   },
   fastingBox: {
     borderRadius: radius.sm,

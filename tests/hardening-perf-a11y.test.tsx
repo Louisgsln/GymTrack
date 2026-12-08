@@ -1,3 +1,4 @@
+import { renderedText } from './helpers/renderedText';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -95,6 +96,7 @@ import {
 vi.mock('react-native', () => ({
   Modal: 'Modal',
   Text: 'Text',
+  Image: 'Image',
   View: 'View',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
@@ -113,11 +115,7 @@ const NOW = '2026-09-15T12:00:00.000Z';
 function extractText(node: ReactTestInstance): string {
   return node
     .findAll((n) => String(n.type) === 'Text')
-    .map((n) =>
-      n.children
-        .map((c) => (typeof c === 'string' || typeof c === 'number' ? c : ''))
-        .join(''),
-    )
+    .map(renderedText)
     .join(' ')
     .trim();
 }

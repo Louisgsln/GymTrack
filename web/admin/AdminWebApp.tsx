@@ -478,6 +478,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                       <td>
                         {canVerifyFood ? (
                           <button
+                            disabled={!onVerifyFood}
                             type="button"
                             aria-label={`Verify ${food.name}`}
                             data-testid={`verify-food-${food.foodId}`}
@@ -505,6 +506,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
 
                         {canDisableFood ? (
                           <button
+                            disabled={!onDisableFood}
                             type="button"
                             aria-label={`Disable ${food.name}`}
                             data-testid={`disable-food-${food.foodId}`}
@@ -545,6 +547,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                               }
                             />
                             <button
+                              disabled={!onMergeDuplicateFoods}
                               type="button"
                               aria-label={`Merge ${food.name}`}
                               data-testid={`merge-food-${food.foodId}`}
@@ -616,6 +619,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                   {canResolveFoodReports ? (
                     <td>
                       <button
+                        disabled={!onResolveFoodReport}
                         type="button"
                         aria-label={`Resolve food report ${report.id}`}
                         data-testid={`resolve-food-report-${report.id}`}
@@ -640,6 +644,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                         Resolve
                       </button>
                       <button
+                        disabled={!onResolveFoodReport}
                         type="button"
                         aria-label={`Mark food report ${report.id} submitted`}
                         data-testid={`submit-food-report-${report.id}`}
@@ -691,6 +696,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
             aria-label="Content catalog audit form"
             onSubmit={(event) => {
               event.preventDefault();
+              if (!onRecordContentAction) return;
               const trimmedTarget = contentTargetId.trim();
               const trimmedReason = contentReason.trim();
               if (!trimmedTarget || !trimmedReason) {
@@ -764,6 +770,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
             </div>
 
             <button
+              disabled={!onRecordContentAction}
               type="submit"
               aria-label="Record content catalog change"
               data-testid="submit-content-action"
@@ -844,6 +851,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                       <td>{report.status}</td>
                       <td>
                         <button
+                          disabled={!onModerateAbuseReport}
                           type="button"
                           aria-label={`Mark abuse report ${report.id} reviewed`}
                           data-testid={`review-abuse-report-${report.id}`}
@@ -868,6 +876,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                           Review
                         </button>
                         <button
+                          disabled={!onModerateAbuseReport}
                           type="button"
                           aria-label={`Action abuse report ${report.id}`}
                           data-testid={`action-abuse-report-${report.id}`}
@@ -892,6 +901,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                           Action
                         </button>
                         <button
+                          disabled={!onModerateAbuseReport}
                           type="button"
                           aria-label={`Dismiss abuse report ${report.id}`}
                           data-testid={`dismiss-abuse-report-${report.id}`}
@@ -933,6 +943,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
               aria-label="User suspension form"
               onSubmit={(event) => {
                 event.preventDefault();
+                if (!onSuspendUser) return;
                 const trimmedUserId = suspendTargetUserId.trim();
                 const trimmedReason = suspendReason.trim();
                 if (!trimmedUserId || !trimmedReason) {
@@ -1000,6 +1011,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                 />
               </div>
               <button
+                disabled={!onSuspendUser}
                 type="submit"
                 aria-label="Suspend user"
                 data-testid="submit-suspend-user"
@@ -1115,6 +1127,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
             aria-label="Assign admin role form"
             onSubmit={(event) => {
               event.preventDefault();
+              if (!onAssignAdminRole) return;
               const trimmedUserId = roleTargetUserId.trim();
               const trimmedReason = roleReason.trim();
               if (!trimmedUserId || !trimmedReason) {
@@ -1171,6 +1184,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
               />
             </div>
             <button
+              disabled={!onAssignAdminRole}
               type="submit"
               aria-label="Assign admin role"
               data-testid="submit-assign-role"
@@ -1202,6 +1216,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                   <td>
                     {!assignment.revokedAt ? (
                       <button
+                        disabled={!onRevokeAdminRole}
                         type="button"
                         aria-label={`Revoke role for ${assignment.userId}`}
                         data-testid={`revoke-role-${assignment.userId}`}

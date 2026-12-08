@@ -1,0 +1,14 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'app.gymtrack.companions'
+version = '1.0.0'
+android {
+  namespace 'app.gymtrack.companions'
+  sourceSets.main.java.srcDir file('../../../companions/android-shared/java')
+  sourceSets.main.res.srcDir file('../../../companions/android-shared/res')
+}
+dependencies {
+  implementation 'com.google.android.gms:play-services-wearable:19.0.0'
+}

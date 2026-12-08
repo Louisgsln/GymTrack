@@ -1,3 +1,5 @@
+import { getBrowserScript } from './browser-assets';
+import { webFontData } from '../src/theme/webTypography';
 import { randomUUID } from 'node:crypto';
 import {
   createServer,
@@ -91,7 +93,7 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy':
-    "default-src 'self'; style-src 'unsafe-inline'; frame-src 'self'",
+    "default-src 'self'; style-src 'unsafe-inline'; font-src 'self' data:; frame-src 'self'",
   'Cache-Control': 'no-store',
 };
 
@@ -149,11 +151,11 @@ function writeResponse(
   res: ServerResponse,
   statusCode: number,
   contentType: string,
-  body: string,
+  body: string | Buffer,
   extraHeaders: Record<string, string> = {},
   isHead = false,
 ): void {
-  const payload = Buffer.from(body, 'utf8');
+  const payload = typeof body === 'string' ? Buffer.from(body, 'utf8') : body;
   res.writeHead(statusCode, {
     ...SECURITY_HEADERS,
     'Content-Type': contentType,
@@ -251,7 +253,7 @@ function parseLocaleParam(
 }
 
 function parseThemeParam(raw: string | null): WebCompanionTheme {
-  return raw === 'light' ? 'light' : 'dark';
+  return raw === 'dark' ? 'dark' : 'light';
 }
 
 function parseCompanionRouteParam(raw: string | null): WebCompanionRoute {
@@ -419,6 +421,49 @@ export async function createGymTrackWebServer(
     const pathname = parsedUrl.pathname;
     const searchParams = parsedUrl.searchParams;
 
+    if (pathname === '/assets/print.js') {
+      writeResponse(
+        res,
+        200,
+        'text/javascript; charset=utf-8',
+        "window.addEventListener('load',()=>window.print())",
+        {},
+        isHead,
+      );
+      return;
+    }
+    if (pathname === '/favicon.ico') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (pathname === '/assets/gymtrack.js') {
+      writeResponse(
+        res,
+        200,
+        'text/javascript; charset=utf-8',
+        await getBrowserScript(),
+        {},
+        isHead,
+      );
+      return;
+    }
+    const requestedFont = /^\/assets\/fonts\/([a-z0-9-]+)\.woff2$/.exec(
+      pathname,
+    )?.[1];
+    if (requestedFont && Object.hasOwn(webFontData, requestedFont)) {
+      const data = webFontData[requestedFont as keyof typeof webFontData];
+      writeResponse(
+        res,
+        200,
+        'font/woff2',
+        Buffer.from(data, 'base64'),
+        {},
+        isHead,
+      );
+      return;
+    }
+
     if (pathname === '/api/health') {
       writeJson(res, 200, { ok: true, mode, schemaVersion }, {}, isHead);
       return;
@@ -477,10 +522,45 @@ export async function createGymTrackWebServer(
               locale,
             },
           );
-        writeHtml(res, 200, html, {}, isHead);
+        writeHtml(
+          res,
+          200,
+          searchParams.get('print') === '1'
+            ? html.replace(
+                '</body>',
+                '<script defer src="/assets/print.js"></script></body>',
+              )
+            : html,
+          {},
+          isHead,
+        );
         return;
       }
 
+      if (
+        pathname === '/api/export/diary.csv' ||
+        pathname === '/api/export/workouts.csv'
+      ) {
+        const exports = companionServices.ecosystemPlatform.dataExport;
+        const diary = pathname.endsWith('/diary.csv');
+        const csv = diary
+          ? await exports.exportDiaryCsv()
+          : await exports.exportWorkoutsCsv();
+        writeResponse(
+          res,
+          200,
+          'text/csv; charset=utf-8',
+          csv,
+          {
+            'Content-Disposition':
+              'attachment; filename="gymtrack-' +
+              (diary ? 'diary' : 'workouts') +
+              '.csv"',
+          },
+          isHead,
+        );
+        return;
+      }
       if (pathname === '/api/export/json') {
         // Privacy-by-default (§182): strictly exclude sensitive health logs and private notes.
         const exportPayload =

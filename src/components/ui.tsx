@@ -1,9 +1,8 @@
-import type { PropsWithChildren } from 'react';
+import type { PropsWithChildren, ReactNode } from 'react';
 import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
   type TextInputProps,
@@ -12,9 +11,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/useTheme';
 import { spacing } from '../theme/spacing';
 import { radius } from '../theme/radius';
-import { typography } from '../theme/typography';
+import { AppText as Text } from './AppText';
+import { fontFace, typography } from '../theme/typography';
 
-export function Page({ children }: PropsWithChildren) {
+export function Page({
+  children,
+  footer,
+}: PropsWithChildren<{ footer?: ReactNode }>) {
   const c = useTheme();
   return (
     <SafeAreaView
@@ -27,6 +30,7 @@ export function Page({ children }: PropsWithChildren) {
       >
         {children}
       </ScrollView>
+      {footer}
     </SafeAreaView>
   );
 }
@@ -34,14 +38,32 @@ export function Label({
   children,
   muted = false,
   large = false,
-}: PropsWithChildren<{ muted?: boolean; large?: boolean }>) {
+  title = false,
+  metric = false,
+}: PropsWithChildren<{
+  muted?: boolean;
+  large?: boolean;
+  title?: boolean;
+  metric?: boolean;
+}>) {
   const c = useTheme();
   return (
     <Text
       style={{
         color: muted ? c.muted : c.text,
-        fontSize: large ? typography.title : typography.body,
-        fontWeight: large ? '700' : '400',
+        fontSize: metric
+          ? typography.metric
+          : title
+            ? typography.title
+            : large
+              ? typography.heading
+              : muted
+                ? typography.caption
+                : typography.body,
+        lineHeight: metric ? 46 : title ? 46 : large ? 28 : muted ? 18 : 22,
+        letterSpacing: title ? -1.2 : large ? -0.4 : 0,
+        fontWeight:
+          title || metric ? '700' : large ? '600' : muted ? '500' : '400',
       }}
     >
       {children}
@@ -85,15 +107,15 @@ export function Button({
       style={({ pressed }) => [
         styles.button,
         {
-          backgroundColor: secondary ? c.raised : c.accent,
+          backgroundColor: selected ? c.soft : secondary ? c.raised : c.accent,
           opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
         },
       ]}
     >
       <Text
         style={{
-          color: secondary ? c.text : c.accentText,
-          fontSize: typography.body,
+          color: selected ? c.accent : secondary ? c.text : c.accentText,
+          fontSize: 14,
           fontWeight: '600',
           textAlign: 'center',
         }}
@@ -106,7 +128,7 @@ export function Button({
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
   const c = useTheme();
   return (
-    <View style={{ flexGrow: 1, gap: spacing.xs }}>
+    <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 72, gap: spacing.xs }}>
       <Label muted>{label}</Label>
       <TextInput
         accessibilityLabel={label}
@@ -117,7 +139,13 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
           styles.input,
           {
             color: c.text,
-            backgroundColor: c.background,
+            backgroundColor: c.raised,
+            fontFamily: fontFace(
+              '500',
+              ['decimal-pad', 'number-pad', 'numeric'].includes(
+                props.keyboardType ?? '',
+              ) || ['numeric', 'decimal'].includes(props.inputMode ?? ''),
+            ),
             borderColor: c.border,
           },
           props.style,
@@ -131,8 +159,8 @@ export function Row({ children }: PropsWithChildren) {
 }
 export const styles = StyleSheet.create({
   page: {
-    padding: spacing.lg,
-    gap: spacing.lg,
+    padding: 18,
+    gap: 16,
     paddingBottom: spacing.xxl,
     width: '100%',
     maxWidth: 720,
@@ -140,8 +168,8 @@ export const styles = StyleSheet.create({
   },
   card: {
     borderRadius: radius.md,
-    padding: spacing.lg,
-    gap: spacing.md,
+    padding: 16,
+    gap: 10,
     borderWidth: 1,
   },
   button: {

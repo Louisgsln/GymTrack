@@ -1,3 +1,4 @@
+import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { randomUUID } from 'node:crypto';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -36,6 +37,7 @@ import { setup, startWithSet } from './helpers/database';
 vi.mock('react-native', () => ({
   Modal: 'Modal',
   Text: 'Text',
+  Image: 'Image',
   View: 'View',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
@@ -98,7 +100,7 @@ const findInput = (label: string) =>
 
 const allText = () =>
   nodes('Text')
-    .map((n) => n.children.join(''))
+    .map((n) => renderedText(n))
     .join('\n');
 
 async function waitFor(predicate: () => boolean, label: string) {

@@ -3,11 +3,27 @@ import BRAND_CONFIG from './brand.json';
 const config: ExpoConfig = {
   ...BRAND_CONFIG,
   version: '0.1.0',
+  icon: './assets/images/app-icon.png',
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
   platforms: ['ios', 'android'],
   plugins: [
     'expo-router',
+    'expo-font',
+    [
+      'expo-splash-screen',
+      {
+        backgroundColor: '#F5F4F0',
+        image: './assets/images/brand-mark.png',
+        imageWidth: 184,
+        dark: {
+          backgroundColor: '#222B2B',
+          image: './assets/images/brand-mark-dark.png',
+        },
+      },
+    ],
+    '@bacons/apple-targets',
+    './plugins/with-companions',
     'expo-sqlite',
     'expo-secure-store',
     'expo-localization',
@@ -33,8 +49,19 @@ const config: ExpoConfig = {
       },
     ],
   ],
-  ios: { bundleIdentifier: 'app.gymtrack.mobile', supportsTablet: true },
+  ios: {
+    entitlements: {
+      'com.apple.security.application-groups': ['group.app.gymtrack.mobile'],
+    },
+    bundleIdentifier: 'app.gymtrack.mobile',
+    supportsTablet: true,
+  },
   android: {
+    adaptiveIcon: {
+      foregroundImage: './assets/images/brand-mark.png',
+      monochromeImage: './assets/images/brand-mark.png',
+      backgroundColor: '#F5F4F0',
+    },
     package: 'app.gymtrack.mobile',
     permissions: ['android.permission.SCHEDULE_EXACT_ALARM'],
   },

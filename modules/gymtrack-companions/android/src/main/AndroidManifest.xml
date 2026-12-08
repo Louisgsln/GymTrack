@@ -1,0 +1,28 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver android:name=".EnergyWidget" android:label="@string/gym_energy" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/gymtrack_info" />
+        </receiver>
+        <receiver android:name=".WaterWidget" android:label="@string/gym_water" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/gymtrack_info" />
+        </receiver>
+        <receiver android:name=".StreakWidget" android:label="@string/gym_streak" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/gymtrack_info" />
+        </receiver>
+        <receiver android:name=".ActionsWidget" android:label="@string/gym_actions" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/gymtrack_info" />
+        </receiver>
+    </application>
+</manifest>

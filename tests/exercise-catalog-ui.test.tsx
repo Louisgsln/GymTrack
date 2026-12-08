@@ -1,3 +1,4 @@
+import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import {
@@ -6,7 +7,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
-import Train from '../app/train';
+import Train from '../app/(tabs)/train';
 
 import { setup } from './helpers/database';
 
@@ -81,7 +82,7 @@ const field = (label: string) =>
   nodes('TextInput').find((n) => n.props.accessibilityLabel === label)!;
 const text = () =>
   nodes('Text')
-    .map((n) => n.children.join(''))
+    .map((n) => renderedText(n))
     .join('\n');
 async function tap(label: string) {
   expect(button(label)?.props.disabled).toBe(false);

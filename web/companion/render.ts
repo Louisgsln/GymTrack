@@ -1,3 +1,4 @@
+import { mineralCss, desktopLayout } from '../mineralCss';
 import { createRequire } from 'node:module';
 import React from 'react';
 import { APP_NAME } from '../../src/constants/brand';
@@ -52,34 +53,7 @@ const ROUTE_TITLES: Readonly<
 };
 
 const COMPANION_CSS = `
-:root,
-:root[data-theme='dark'] {
-  --bg: #0C1418;
-  --surface: #16232A;
-  --raised: #20323B;
-  --text: #F2F7F5;
-  --muted: #A5B9BE;
-  --accent: #BDF477;
-  --accent-text: #17250C;
-  --border: #354B54;
-  --danger: #FFB4AD;
-  --danger-bg: rgba(255, 180, 173, 0.12);
-  color-scheme: dark;
-}
-
-:root[data-theme='light'] {
-  --bg: #F4F7F3;
-  --surface: #FFFFFF;
-  --raised: #E9EFE6;
-  --text: #15251C;
-  --muted: #526859;
-  --accent: #315D16;
-  --accent-text: #FFFFFF;
-  --border: #C6D4C6;
-  --danger: #A5261B;
-  --danger-bg: rgba(165, 38, 27, 0.08);
-  color-scheme: light;
-}
+${mineralCss}
 
 *,
 *::before,
@@ -89,7 +63,7 @@ const COMPANION_CSS = `
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  font-family: var(--font-ui);
   background-color: var(--bg);
   color: var(--text);
   line-height: 1.55;
@@ -313,7 +287,7 @@ iframe {
   min-height: 460px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: #FFFFFF;
+  background: var(--bg);
 }
 
 @media (max-width: 720px) {
@@ -340,11 +314,12 @@ iframe {
 
   body,
   main {
-    background: #FFFFFF;
-    color: #111827;
+    background: var(--bg);
+    color: var(--text);
     border: none;
   }
 }
+${desktopLayout}
 `.trim();
 
 function resolveValidRoute(route?: WebCompanionRoute): WebCompanionRoute {
@@ -365,7 +340,7 @@ function resolveValidLocale(
 }
 
 function resolveValidTheme(theme?: WebCompanionTheme): WebCompanionTheme {
-  return theme === 'light' ? 'light' : 'dark';
+  return theme === 'dark' ? 'dark' : 'light';
 }
 
 /**
@@ -387,6 +362,7 @@ export function renderWebCompanionDocument(
     React.createElement(WebCompanionApp, {
       snapshot,
       initialRoute: route,
+      documentTheme: theme,
       locale,
     }),
   );
@@ -403,7 +379,7 @@ ${COMPANION_CSS}
   </style>
 </head>
 <body>
-${markup}
+<div id="gymtrack-browser">${markup}</div><script defer src="/assets/gymtrack.js"></script>
 </body>
 </html>`;
 }
