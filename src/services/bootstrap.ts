@@ -6,9 +6,10 @@ import {
   expoRestNotifications,
   installRestNotificationHandler,
 } from '../features/training/restNotificationsNative';
-import { usePreferences } from '../store/preferences';
+import { usePreferences, type Preferences } from '../store/preferences';
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 import { randomUUID } from 'expo-crypto';
+import { getLocales } from 'expo-localization';
 import { z } from 'zod';
 import { expoDatabase } from '../database/expo';
 import { migrate } from '../database/migrations';
@@ -71,7 +72,10 @@ export async function bootstrap() {
       now: () => new Date().toISOString(),
     });
     const settings = new SettingsService(db);
-    const preferences = await settings.load();
+    const preferences: Preferences = (await settings.load()) ?? {
+      ...usePreferences.getInitialState(),
+      locale: getLocales()[0]?.languageCode === 'fr' ? 'fr' : 'en',
+    };
     await installExerciseCatalog(repo);
     const nutritionCore = createNutritionCoreServices(repo);
     const nutritionAdvanced = createNutritionAdvancedServices(
@@ -81,8 +85,8 @@ export async function bootstrap() {
     const healthProgress = createHealthProgressServices(repo);
     const authSync = createAuthSyncServices(repo);
     await authSync.auth.initialize();
-    await nutritionCore.ensureDefaultMealSlots(preferences?.locale);
-    await healthProgress.ensureDefaultMeasurementTypes(preferences?.locale);
+    await nutritionCore.ensureDefaultMealSlots(preferences.locale);
+    await healthProgress.ensureDefaultMeasurementTypes(preferences.locale);
     const mediaQueue = new WriteQueue();
     const workoutMedia = new WorkoutMediaService(
       repo,

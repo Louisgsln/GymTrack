@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { measurementLabel } from './body';
 import { ScrollView, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Label, Row } from '../../components/ui';
@@ -490,7 +491,10 @@ export function BoundProgressView({
           weightUnit={weightUnit}
           referenceDate={diaryDate}
           weightEntries={data.weightEntries}
-          measurementTypes={data.measurementTypes}
+          measurementTypes={data.measurementTypes.map((type) => ({
+            ...type,
+            label: measurementLabel(type, locale),
+          }))}
           measurementEntries={data.measurementEntries}
           onLogWeight={handleLogWeight}
           onDeleteWeight={handleDeleteWeight}

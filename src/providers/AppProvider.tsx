@@ -8,7 +8,6 @@ import {
 } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createLocalQueryClient } from './localQueryClient';
-import { getLocales } from 'expo-localization';
 import { bootstrap, type Services } from '../services/bootstrap';
 import { usePreferences } from '../store/preferences';
 import { reportError } from '../utils/errors';
@@ -35,11 +34,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     initialize()
       .then((value) => {
         if (!mounted) return;
-        usePreferences.setState(
-          value.preferences ?? {
-            locale: getLocales()[0]?.languageCode === 'fr' ? 'fr' : 'en',
-          },
-        );
+        usePreferences.setState(value.preferences);
         setServices(value);
       })
       .catch((error: unknown) => {

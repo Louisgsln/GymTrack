@@ -1,3 +1,4 @@
+import { formatMessage } from './formatMessage';
 export const todayFr = {
   // Header & status (§12)
   'today.title': 'Aujourd’hui',
@@ -20,7 +21,8 @@ export const todayFr = {
   'today.training.resumeCta': 'Reprendre la séance',
   'today.training.startCta': 'Démarrer une séance',
   'today.training.routinesCta': 'Routines',
-  'today.training.completedCount': '{count} séance(s) terminée(s) aujourd’hui',
+  'today.training.completedCount': '{count} séances terminées aujourd’hui',
+  'today.training.completedCount.one': '{count} séance terminée aujourd’hui',
   'today.training.emptyState': 'Aucune séance enregistrée aujourd’hui.',
 
   // Nutrition card (§12)
@@ -32,7 +34,8 @@ export const todayFr = {
   'today.nutrition.overGoal': '+{value} kcal au-dessus de l’objectif',
   'today.nutrition.noGoal': 'Aucun objectif configuré',
   'today.nutrition.emptyState': 'Aucun aliment enregistré aujourd’hui.',
-  'today.nutrition.entriesCount': '{count} entrée(s)',
+  'today.nutrition.entriesCount': '{count} entrées',
+  'today.nutrition.entriesCount.one': '{count} entrée',
   'today.nutrition.protein': 'Protéines',
   'today.nutrition.carbs': 'Glucides',
   'today.nutrition.fat': 'Lipides',
@@ -133,7 +136,8 @@ export const todayEn: Record<TodayMessageKey, string> = {
   'today.training.resumeCta': 'Resume workout',
   'today.training.startCta': 'Start workout',
   'today.training.routinesCta': 'Routines',
-  'today.training.completedCount': '{count} workout(s) completed today',
+  'today.training.completedCount': '{count} workouts completed today',
+  'today.training.completedCount.one': '{count} workout completed today',
   'today.training.emptyState': 'No workouts logged today.',
 
   // Nutrition card (§12)
@@ -145,7 +149,8 @@ export const todayEn: Record<TodayMessageKey, string> = {
   'today.nutrition.overGoal': '+{value} kcal over goal',
   'today.nutrition.noGoal': 'No goal configured',
   'today.nutrition.emptyState': 'No foods logged today.',
-  'today.nutrition.entriesCount': '{count} entry(ies)',
+  'today.nutrition.entriesCount': '{count} entries',
+  'today.nutrition.entriesCount.one': '{count} entry',
   'today.nutrition.protein': 'Protein',
   'today.nutrition.carbs': 'Carbs',
   'today.nutrition.fat': 'Fat',
@@ -224,9 +229,10 @@ export function tToday(
   key: TodayMessageKey,
   params?: Record<string, string | number>,
 ): string {
-  const template = locale === 'fr' ? todayFr[key] : todayEn[key];
-  if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (_, token: string) =>
-    params[token] !== undefined ? String(params[token]) : `{${token}}`,
+  return formatMessage(
+    locale === 'fr' ? todayFr : todayEn,
+    key,
+    locale,
+    params,
   );
 }

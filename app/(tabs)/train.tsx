@@ -15,7 +15,6 @@ export default function Train() {
   const [plates, setPlates] = useState(false);
   const tools = (
     <>
-      {' '}
       <Button
         title={t('plateCalculator')}
         secondary

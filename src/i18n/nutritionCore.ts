@@ -1,3 +1,4 @@
+import { formatMessage } from './formatMessage';
 export const nutritionCoreFr = {
   'nutrition.title': 'Journal alimentaire',
   'nutrition.close': 'Fermer',
@@ -149,7 +150,8 @@ export const nutritionCoreFr = {
   'nutrition.diary.today': 'Aujourd’hui',
   'nutrition.diary.nextDay': 'Jour suivant',
   'nutrition.diary.summaryTitle': 'Résumé du jour',
-  'nutrition.diary.entriesCount': '{count} entrée(s)',
+  'nutrition.diary.entriesCount': '{count} entrées',
+  'nutrition.diary.entriesCount.one': '{count} entrée',
   'nutrition.diary.partialTotals':
     'Total partiel : certains aliments ne renseignent pas tous les nutriments.',
   'nutrition.diary.showTimestamps': 'Afficher les heures',
@@ -343,7 +345,8 @@ export const nutritionCoreEn: Record<NutritionCoreKey, string> = {
   'nutrition.diary.today': 'Today',
   'nutrition.diary.nextDay': 'Next day',
   'nutrition.diary.summaryTitle': 'Daily summary',
-  'nutrition.diary.entriesCount': '{count} entry(ies)',
+  'nutrition.diary.entriesCount': '{count} entries',
+  'nutrition.diary.entriesCount.one': '{count} entry',
   'nutrition.diary.partialTotals':
     'Partial total: some foods do not provide every nutrient.',
   'nutrition.diary.showTimestamps': 'Show timestamps',
@@ -389,10 +392,10 @@ export function tNutrition(
   key: NutritionCoreKey,
   params?: Record<string, string | number>,
 ): string {
-  const template =
-    locale === 'fr' ? nutritionCoreFr[key] : nutritionCoreEn[key];
-  if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (_, token: string) =>
-    params[token] !== undefined ? String(params[token]) : `{${token}}`,
+  return formatMessage(
+    locale === 'fr' ? nutritionCoreFr : nutritionCoreEn,
+    key,
+    locale,
+    params,
   );
 }

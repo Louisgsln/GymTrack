@@ -78,7 +78,9 @@ export function ActiveWorkout({
     <RestTimer {...{ workout, now, run, pending }}>
       <View style={{ gap: 8 }}>
         <Label muted>{t('train')}</Label>
-        <Label title>{workout.title}</Label>
+        <Label title testID="active-workout-title">
+          {workout.title}
+        </Label>
         <Row>
           <View style={{ flex: 1, minWidth: 120 }}>
             <Label metric>{clock}</Label>

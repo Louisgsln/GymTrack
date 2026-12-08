@@ -10,6 +10,7 @@ import { localDiaryDate } from './calculations';
 import { userFoodToCanonical } from './providers/custom';
 import type { ProviderStatus } from './providers/types';
 import { getFoodKey } from '../../services/foodCatalog';
+import { mealSlotLabel } from '../../services/mealSlots';
 import type { NutritionCoreServices } from '../../services/nutritionCore';
 import {
   createNutritionAdvancedServices,
@@ -919,6 +920,14 @@ export function BoundDiaryView({
   );
 
   const dayData = dayQuery.data;
+  const mealSlots = useMemo(
+    () =>
+      (dayData?.slots ?? []).map((slot) => ({
+        ...slot,
+        label: mealSlotLabel(slot, locale),
+      })),
+    [dayData?.slots, locale],
+  );
   const dayEntries = useMemo(() => {
     if (!dayData) return [];
     const ordered: typeof dayData.unassignedEntries = [];
@@ -989,7 +998,7 @@ export function BoundDiaryView({
             calorieGoal={computedGoal?.effectiveCalories}
             date={date}
             todayDate={resolvedToday}
-            mealSlots={dayData?.slots ?? []}
+            mealSlots={mealSlots}
             entries={dayEntries}
             notes={dayData?.notes ?? []}
             loggedDates={loggedDates}
@@ -1274,7 +1283,7 @@ export function BoundDiaryView({
           {analyticsTab === 'MEALS' && (
             <MacrosByMeal
               entries={dayEntries}
-              slots={dayData?.slots ?? []}
+              slots={mealSlots}
               goal={activeGoal}
               computedGoal={computedGoal}
               diaryDate={date}

@@ -8,7 +8,7 @@ Application mobile Training + Nutrition. Le [cahier des charges](<Prompt maître
 
 La [planche de direction artistique](Maquettes/Mineral/Planche-Mineral.png) et le [dossier complet des 165 vues](Maquettes/Mineral/GymTrack-Mineral.zip) accompagnent l’implémentation.
 
-Le workflow [Native builds](.github/workflows/native-build.yml) génère les APK de prévisualisation Android et Wear OS, ainsi que l’application pour simulateur iOS avec Apple Watch et widgets. Il ouvre les cinq onglets sur un iPhone simulé et conserve les captures. Les montres reçoivent les données de leur téléphone appairé. Les widgets ouvrent directement le journal, la séance ou l’hydratation.
+Le workflow [Native builds](.github/workflows/native-build.yml) génère les APK de prévisualisation Android et Wear OS, ainsi que l’application pour simulateur iOS avec Apple Watch et widgets. Sur iPhone et Android, il ouvre les cinq onglets en français, sélectionne l’apparence Ardoise, démarre une séance puis la retrouve après redémarrage. Les captures des deux apparences accompagnent les builds. Les montres reçoivent les données de leur téléphone appairé. Les widgets ouvrent directement le journal, la séance ou l’hydratation.
 
 ## Démarrer
 

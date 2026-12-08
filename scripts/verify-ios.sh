@@ -31,7 +31,7 @@ if ! "$maestro_dir/maestro/bin/maestro" --device "$device" test .maestro/tabs.ya
   if test -f "$db"; then sqlite3 "$db" '.tables'; fi
   exit 1
 fi
-for screen in today diary train progress profile; do
+for screen in today diary train progress profile today-slate active-workout; do
   file=$(find "$RUNNER_TEMP/gymtrack-ui" -name "$screen.png" -print -quit)
   test -n "$file"
   cp "$file" "screenshots/$screen.png"

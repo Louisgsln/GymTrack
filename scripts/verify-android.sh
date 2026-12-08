@@ -14,7 +14,7 @@ if ! "$maestro" test .maestro/tabs.yaml --test-output-dir "$RUNNER_TEMP/gymtrack
   adb logcat -d -s ReactNativeJS AndroidRuntime | tail -100
   exit 1
 fi
-for screen in today diary train progress profile; do
+for screen in today diary train progress profile today-slate active-workout; do
   file=$(find "$RUNNER_TEMP/gymtrack-ui" -name "$screen.png" -print -quit)
   test -n "$file"
   cp "$file" "screenshots/$screen.png"

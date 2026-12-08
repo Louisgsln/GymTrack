@@ -12,6 +12,11 @@ appId: app.gymtrack.mobile
 - assertVisible:
     id: diary-screen
 - takeScreenshot: diary
+- scrollUntilVisible:
+    element:
+      text: '^Petit-déjeuner$'
+    direction: DOWN
+    timeout: 15000
 - tapOn:
     id: tab-train
 - assertVisible:
@@ -27,3 +32,31 @@ appId: app.gymtrack.mobile
 - assertVisible:
     id: profile-screen
 - takeScreenshot: profile
+- scrollUntilVisible:
+    element:
+      text: '^Ardoise$'
+    direction: DOWN
+    timeout: 30000
+- tapOn: '^Ardoise$'
+- tapOn:
+    id: tab-train
+- tapOn:
+    id: workout-start
+- assertVisible:
+    id: active-workout-title
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 45000
+- tapOn:
+    id: tab-index
+- assertVisible:
+    id: today-screen
+- takeScreenshot: today-slate
+- tapOn:
+    id: tab-train
+- assertVisible:
+    id: active-workout-title
+- takeScreenshot: active-workout

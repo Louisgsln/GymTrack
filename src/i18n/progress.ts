@@ -1,3 +1,4 @@
+import { formatMessage } from './formatMessage';
 export const progressFr = {
   // Shared
   'progress.common.dash': '—',
@@ -50,7 +51,8 @@ export const progressFr = {
   'progress.overview.periodLabel': 'Période',
   'progress.overview.weightCardTitle': 'Tendance du poids',
   'progress.overview.trainingCardTitle': 'Entraînement',
-  'progress.overview.workoutsCount': '{count} séance(s) terminée(s)',
+  'progress.overview.workoutsCount': '{count} séances terminées',
+  'progress.overview.workoutsCount.one': '{count} séance terminée',
   'progress.overview.volumeTotal': 'Volume : {volume} kg',
   'progress.overview.nutritionAvg': 'Moyenne nutrition : {kcal} kcal / j',
   'progress.overview.proteinAvg': 'Protéines : {protein} g / j',
@@ -79,10 +81,15 @@ export const progressFr = {
   'progress.digest.waterAvg': 'Moyenne eau : {ml} ml / j',
   'progress.digest.weightChange': 'Poids : {start} -> {end} ({delta})',
   'progress.digest.highlight.WORKOUTS_COMPLETED':
-    '{value} séance(s) terminée(s) cette semaine',
+    '{value} séances terminées cette semaine',
+  'progress.digest.highlight.WORKOUTS_COMPLETED.one':
+    '{value} séance terminée cette semaine',
   'progress.digest.highlight.DAYS_LOGGED':
-    '{value} jour(s) renseigné(s) au journal',
-  'progress.digest.highlight.DAYS_COMPLETED': '{value} journée(s) clôturée(s)',
+    '{value} jours renseignés au journal',
+  'progress.digest.highlight.DAYS_LOGGED.one':
+    '{value} jour renseigné au journal',
+  'progress.digest.highlight.DAYS_COMPLETED': '{value} journées clôturées',
+  'progress.digest.highlight.DAYS_COMPLETED.one': '{value} journée clôturée',
   'progress.digest.highlight.HYDRATION_AVERAGE':
     'Moyenne d’hydratation : {value} ml / jour',
   'progress.digest.highlight.WEIGHT_CHANGE':
@@ -95,7 +102,9 @@ export const progressFr = {
   'progress.foodGroups.empty':
     'Enregistrez des aliments pour voir la répartition par catégorie.',
   'progress.foodGroups.summary':
-    '{count} entrée(s) · {kcal} kcal ({share} %) · {protein} g prot.',
+    '{count} entrées · {kcal} kcal ({share} %) · {protein} g prot.',
+  'progress.foodGroups.summary.one':
+    '{count} entrée · {kcal} kcal ({share} %) · {protein} g prot.',
   'progress.foodGroups.category.PROTEIN_RICH': 'Riche en protéines',
   'progress.foodGroups.category.FIBER_RICH': 'Riche en fibres',
   'progress.foodGroups.category.CUSTOM_FOOD': 'Aliments personnalisés',
@@ -197,7 +206,8 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.overview.periodLabel': 'Period',
   'progress.overview.weightCardTitle': 'Weight trend',
   'progress.overview.trainingCardTitle': 'Training',
-  'progress.overview.workoutsCount': '{count} completed workout(s)',
+  'progress.overview.workoutsCount': '{count} completed workouts',
+  'progress.overview.workoutsCount.one': '{count} completed workout',
   'progress.overview.volumeTotal': 'Volume: {volume} kg',
   'progress.overview.nutritionAvg': 'Nutrition average: {kcal} kcal / day',
   'progress.overview.proteinAvg': 'Protein: {protein} g / day',
@@ -226,9 +236,13 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.digest.waterAvg': 'Average water: {ml} ml / day',
   'progress.digest.weightChange': 'Weight: {start} -> {end} ({delta})',
   'progress.digest.highlight.WORKOUTS_COMPLETED':
-    '{value} workout(s) completed this week',
-  'progress.digest.highlight.DAYS_LOGGED': '{value} day(s) logged in diary',
-  'progress.digest.highlight.DAYS_COMPLETED': '{value} day(s) completed',
+    '{value} workouts completed this week',
+  'progress.digest.highlight.WORKOUTS_COMPLETED.one':
+    '{value} workout completed this week',
+  'progress.digest.highlight.DAYS_LOGGED': '{value} days logged in diary',
+  'progress.digest.highlight.DAYS_LOGGED.one': '{value} day logged in diary',
+  'progress.digest.highlight.DAYS_COMPLETED': '{value} days completed',
+  'progress.digest.highlight.DAYS_COMPLETED.one': '{value} day completed',
   'progress.digest.highlight.HYDRATION_AVERAGE':
     'Hydration average: {value} ml / day',
   'progress.digest.highlight.WEIGHT_CHANGE': '7-day weight change: {value} kg',
@@ -239,7 +253,9 @@ export const progressEn: Record<ProgressKey, string> = {
     'Neutral, factual breakdown of logged entries without judgment.',
   'progress.foodGroups.empty': 'Log foods to view your category breakdown.',
   'progress.foodGroups.summary':
-    '{count} entry(ies) · {kcal} kcal ({share}%) · {protein} g protein',
+    '{count} entries · {kcal} kcal ({share}%) · {protein} g protein',
+  'progress.foodGroups.summary.one':
+    '{count} entry · {kcal} kcal ({share}%) · {protein} g protein',
   'progress.foodGroups.category.PROTEIN_RICH': 'Protein-rich',
   'progress.foodGroups.category.FIBER_RICH': 'Fiber-rich',
   'progress.foodGroups.category.CUSTOM_FOOD': 'Custom foods',
@@ -290,9 +306,10 @@ export function tProgress(
   key: ProgressKey,
   params?: Record<string, string | number>,
 ): string {
-  const template = locale === 'fr' ? progressFr[key] : progressEn[key];
-  if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (_, token: string) =>
-    params[token] !== undefined ? String(params[token]) : `{${token}}`,
+  return formatMessage(
+    locale === 'fr' ? progressFr : progressEn,
+    key,
+    locale,
+    params,
   );
 }

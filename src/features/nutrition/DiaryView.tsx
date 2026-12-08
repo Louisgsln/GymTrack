@@ -1,4 +1,5 @@
 import { EmptyArtwork } from '../../components/EmptyArtwork';
+import { mealSlotLabel } from '../../services/mealSlots';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import foodPhoto from '../../../assets/images/food.jpg';
 import { MetricRing } from '../../components/MetricRing';
@@ -411,7 +412,10 @@ export function DiaryView({
       }
       const matchedByName = activeSlots.find(
         (slot) =>
-          slot.label.toLowerCase() === entry.meal.toLowerCase() ||
+          mealSlotLabel(slot, 'fr').toLowerCase() ===
+            entry.meal.toLowerCase() ||
+          mealSlotLabel(slot, 'en').toLowerCase() ===
+            entry.meal.toLowerCase() ||
           slot.key.toLowerCase() === entry.meal.toLowerCase(),
       );
       if (matchedByName) {

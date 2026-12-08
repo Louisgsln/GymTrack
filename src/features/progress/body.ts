@@ -61,6 +61,20 @@ export const DEFAULT_MEASUREMENT_TYPES: readonly DefaultMeasurementTypeSpec[] =
     },
   ] as const;
 
+export function measurementLabel(
+  type: Pick<MeasurementType, 'key' | 'label' | 'isDefault'>,
+  locale: 'fr' | 'en',
+): string {
+  const spec = DEFAULT_MEASUREMENT_TYPES.find((item) => item.key === type.key);
+  if (
+    !type.isDefault ||
+    !spec ||
+    (type.label !== spec.labelEn && type.label !== spec.labelFr)
+  )
+    return type.label;
+  return locale === 'fr' ? spec.labelFr : spec.labelEn;
+}
+
 function assertFiniteNumber(
   value: number,
   code: 'INVALID_WEIGHT' | 'INVALID_MEASUREMENT',

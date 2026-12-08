@@ -36,6 +36,21 @@ function defaultLabelForKey(key: DefaultMealSlotKey, locale?: string): string {
   return isFrench ? DEFAULT_SLOT_LABELS_FR[key] : DEFAULT_SLOT_LABELS_EN[key];
 }
 
+export function mealSlotLabel(
+  slot: Pick<MealSlot, 'key' | 'label' | 'isDefault'>,
+  locale: 'fr' | 'en',
+): string {
+  const key = defaultMealSlotKeys.find((candidate) => candidate === slot.key);
+  if (
+    !slot.isDefault ||
+    !key ||
+    (slot.label !== DEFAULT_SLOT_LABELS_FR[key] &&
+      slot.label !== DEFAULT_SLOT_LABELS_EN[key])
+  )
+    return slot.label;
+  return defaultLabelForKey(key, locale);
+}
+
 function sortMealSlots(slots: readonly MealSlot[]): MealSlot[] {
   return [...slots].sort(
     (a, b) =>

@@ -1,3 +1,4 @@
+import { formatMessage } from './formatMessage';
 export const nutrientAnalyticsFr = {
   // Dashboard modes (§92)
   'nutrientAnalytics.mode.MACROS': 'Macros',
@@ -60,7 +61,8 @@ export const nutrientAnalyticsFr = {
   'nutrientAnalytics.common.partialCoverage': '{known}/{total} entrées',
   'nutrientAnalytics.common.partialNotice':
     'Données partielles : certains aliments enregistrés ne renseignent pas tous les nutriments.',
-  'nutrientAnalytics.common.entriesCount': '{count} entrée(s)',
+  'nutrientAnalytics.common.entriesCount': '{count} entrées',
+  'nutrientAnalytics.common.entriesCount.one': '{count} entrée',
 
   // Nutrient Dashboard (§92)
   'nutrientAnalytics.dashboard.title': 'Tableau de bord nutritionnel',
@@ -182,7 +184,8 @@ export const nutrientAnalyticsEn: Record<NutrientAnalyticsKey, string> = {
   'nutrientAnalytics.common.partialCoverage': '{known}/{total} entries',
   'nutrientAnalytics.common.partialNotice':
     'Partial data: some logged foods do not provide every nutrient.',
-  'nutrientAnalytics.common.entriesCount': '{count} entry(ies)',
+  'nutrientAnalytics.common.entriesCount': '{count} entries',
+  'nutrientAnalytics.common.entriesCount.one': '{count} entry',
 
   // Nutrient Dashboard (§92)
   'nutrientAnalytics.dashboard.title': 'Nutrient dashboard',
@@ -243,11 +246,11 @@ export function tNutrientAnalytics(
   key: NutrientAnalyticsKey,
   params?: Record<string, string | number>,
 ): string {
-  const template =
-    locale === 'fr' ? nutrientAnalyticsFr[key] : nutrientAnalyticsEn[key];
-  if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (_, token: string) =>
-    params[token] !== undefined ? String(params[token]) : `{${token}}`,
+  return formatMessage(
+    locale === 'fr' ? nutrientAnalyticsFr : nutrientAnalyticsEn,
+    key,
+    locale,
+    params,
   );
 }
 
