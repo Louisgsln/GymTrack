@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Alert } from 'react-native';
+import { SectionTitle } from '../../components/mobile';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { ReorderButtons } from '../../components/ReorderButtons';
 import { usePrograms } from '../../hooks/usePrograms';
@@ -33,7 +34,7 @@ function ProgramLibrary({
   );
   return (
     <>
-      <Label large>{t('programs')}</Label>
+      <SectionTitle>{t('programs')}</SectionTitle>
       <Label muted>{t('programHelp')}</Label>
       <Card>
         <Field
@@ -58,12 +59,14 @@ function ProgramLibrary({
       {!data ? (
         <Card>
           <Label>{t(isError ? 'error' : 'loading')}</Label>
-          <Button
-            title={t('retry')}
-            onPress={() => {
-              void refetch();
-            }}
-          />
+          {isError && (
+            <Button
+              title={t('retry')}
+              onPress={() => {
+                void refetch();
+              }}
+            />
+          )}
         </Card>
       ) : !data.length ? (
         <Label muted>{t('noPrograms')}</Label>
@@ -71,50 +74,52 @@ function ProgramLibrary({
         data.slice(current * size, (current + 1) * size).map((program) => (
           <Card key={program.id}>
             <Label large>{program.name}</Label>
-            <Label muted>{program.notes}</Label>
+            {!!program.notes && <Label muted>{program.notes}</Label>}
             <Button
               title={`${t('openProgram')} · ${program.name}`}
               disabled={pending}
               onPress={() => onEdit(program.id)}
             />
-            <Button
-              secondary
-              title={t('duplicate')}
-              disabled={pending}
-              onPress={() => {
-                void run(() =>
-                  programs.duplicate(
-                    program.id,
-                    `${program.name.slice(0, 140)} · ${t('routineCopied')}`,
-                  ),
-                );
-              }}
-            />
-            <ReorderButtons
-              id={program.id}
-              ids={data.map((p) => p.id)}
-              disabled={pending}
-              onReorder={(ids) => {
-                void run(() => programs.reorder(ids), 'program-order');
-              }}
-            />
-            <Button
-              secondary
-              title={`${t('deleteProgram')} · ${program.name}`}
-              disabled={pending}
-              onPress={() =>
-                Alert.alert(t('deleteProgram'), t('deleteProgramBody'), [
-                  { text: t('cancel'), style: 'cancel' },
-                  {
-                    text: t('remove'),
-                    style: 'destructive',
-                    onPress: () => {
-                      void run(() => programs.remove(program.id));
+            <Row>
+              <Button
+                secondary
+                title={t('duplicate')}
+                disabled={pending}
+                onPress={() => {
+                  void run(() =>
+                    programs.duplicate(
+                      program.id,
+                      `${program.name.slice(0, 140)} · ${t('routineCopied')}`,
+                    ),
+                  );
+                }}
+              />
+              <ReorderButtons
+                id={program.id}
+                ids={data.map((p) => p.id)}
+                disabled={pending}
+                onReorder={(ids) => {
+                  void run(() => programs.reorder(ids), 'program-order');
+                }}
+              />
+              <Button
+                secondary
+                title={`${t('deleteProgram')} · ${program.name}`}
+                disabled={pending}
+                onPress={() =>
+                  Alert.alert(t('deleteProgram'), t('deleteProgramBody'), [
+                    { text: t('cancel'), style: 'cancel' },
+                    {
+                      text: t('remove'),
+                      style: 'destructive',
+                      onPress: () => {
+                        void run(() => programs.remove(program.id));
+                      },
                     },
-                  },
-                ])
-              }
-            />
+                  ])
+                }
+              />
+            </Row>
           </Card>
         ))
       )}
@@ -122,11 +127,13 @@ function ProgramLibrary({
         <Row>
           <Button
             title={t('previous')}
+            secondary
             disabled={pending || current === 0}
             onPress={() => setPage(current - 1)}
           />
           <Button
             title={t('next')}
+            secondary
             disabled={pending || (current + 1) * size >= data.length}
             onPress={() => setPage(current + 1)}
           />
@@ -144,7 +151,12 @@ function ProgramLibrary({
           />
         </Card>
       )}
-      <Button title={t('close')} disabled={pending} onPress={onClose} />
+      <Button
+        title={t('close')}
+        secondary
+        disabled={pending}
+        onPress={onClose}
+      />
     </>
   );
 }

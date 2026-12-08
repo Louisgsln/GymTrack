@@ -1,6 +1,6 @@
 import { EmptyArtwork } from '../../components/EmptyArtwork';
 import React, { useMemo, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import {
@@ -100,6 +100,7 @@ export function ProgressPhotosView({
   const [submittingLocal, setSubmittingLocal] = useState(false);
 
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [comparing, setComparing] = useState(false);
 
@@ -194,9 +195,18 @@ export function ProgressPhotosView({
   };
 
   const handleConfirmDelete = async (photoId: string) => {
-    await onDeletePhoto(photoId);
-    setPendingDeleteId(null);
-    setSelectedIds((prev) => prev.filter((id) => id !== photoId));
+    if (busy) return;
+    setDeleteError(null);
+    setSubmittingLocal(true);
+    try {
+      await onDeletePhoto(photoId);
+      setPendingDeleteId(null);
+      setSelectedIds((prev) => prev.filter((id) => id !== photoId));
+    } catch {
+      setDeleteError(tProgressPhotos(locale, 'progressPhotos.add.error'));
+    } finally {
+      setSubmittingLocal(false);
+    }
   };
 
   if (comparing && validSelectedItems.length === 2) {
@@ -290,14 +300,32 @@ export function ProgressPhotosView({
           <Row>
             {progressPhotoPoses.map((pose) => {
               const label = getPoseLabel(locale, pose);
+              const selected = formPose === pose;
               return (
-                <Button
+                <Pressable
                   key={pose}
-                  title={`${tProgressPhotos(locale, 'progressPhotos.add.poseLabel')}: ${label}`}
-                  selected={formPose === pose}
-                  secondary={formPose !== pose}
+                  testID={`photo-add-pose-${pose}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${tProgressPhotos(locale, 'progressPhotos.add.poseLabel')}: ${label}`}
+                  accessibilityState={{ selected }}
                   onPress={() => setFormPose(pose)}
-                />
+                  style={({ pressed }) => [
+                    styles.actionBtn,
+                    {
+                      backgroundColor: selected ? theme.soft : theme.raised,
+                      opacity: pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.actionBtnText,
+                      { color: selected ? theme.accent : theme.text },
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
               );
             })}
           </Row>
@@ -462,8 +490,10 @@ export function ProgressPhotosView({
               {item.photo.note ? <Label muted>{item.photo.note}</Label> : null}
 
               <Row>
-                <Button
-                  title={
+                <Pressable
+                  testID={`photo-compare-${item.photo.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={
                     isSelected
                       ? `${tProgressPhotos(
                           locale,
@@ -475,19 +505,60 @@ export function ProgressPhotosView({
                           'progressPhotos.selectForCompare',
                         )} · ${item.photo.diaryDate}`
                   }
-                  selected={isSelected}
-                  secondary={!isSelected}
+                  accessibilityState={{ selected: isSelected }}
                   onPress={() => toggleSelectForCompare(item.photo.id)}
-                />
+                  style={({ pressed }) => [
+                    styles.actionBtn,
+                    {
+                      backgroundColor: isSelected ? theme.soft : theme.raised,
+                      opacity: pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.actionBtnText,
+                      { color: isSelected ? theme.accent : theme.text },
+                    ]}
+                  >
+                    {isSelected
+                      ? tProgressPhotos(
+                          locale,
+                          'progressPhotos.selectedForCompare',
+                          { slot: slotLabel },
+                        )
+                      : tProgressPhotos(
+                          locale,
+                          'progressPhotos.selectForCompare',
+                        )}
+                  </Text>
+                </Pressable>
                 {!isConfirmingDelete ? (
-                  <Button
-                    title={`${tProgressPhotos(
+                  <Pressable
+                    testID={`photo-delete-${item.photo.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${tProgressPhotos(
                       locale,
                       'progressPhotos.delete.request',
                     )} · ${item.photo.diaryDate}`}
-                    secondary
-                    onPress={() => setPendingDeleteId(item.photo.id)}
-                  />
+                    onPress={() => {
+                      setDeleteError(null);
+                      setPendingDeleteId(item.photo.id);
+                    }}
+                    style={({ pressed }) => [
+                      styles.actionBtn,
+                      {
+                        backgroundColor: theme.raised,
+                        opacity: pressed ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.actionBtnText, { color: theme.danger }]}
+                    >
+                      {tProgressPhotos(locale, 'progressPhotos.delete.request')}
+                    </Text>
+                  </Pressable>
                 ) : null}
               </Row>
 
@@ -507,12 +578,21 @@ export function ProgressPhotosView({
                       'progressPhotos.delete.confirmPrompt',
                     )}
                   </Text>
+                  {deleteError ? (
+                    <Text
+                      accessibilityRole="alert"
+                      style={[styles.errorText, { color: theme.danger }]}
+                    >
+                      {deleteError}
+                    </Text>
+                  ) : null}
                   <Row>
                     <Button
                       title={tProgressPhotos(
                         locale,
                         'progressPhotos.delete.confirm',
                       )}
+                      disabled={busy}
                       onPress={() => {
                         void handleConfirmDelete(item.photo.id);
                       }}
@@ -523,7 +603,11 @@ export function ProgressPhotosView({
                         'progressPhotos.delete.cancel',
                       )}
                       secondary
-                      onPress={() => setPendingDeleteId(null)}
+                      disabled={busy}
+                      onPress={() => {
+                        setDeleteError(null);
+                        setPendingDeleteId(null);
+                      }}
                     />
                   </Row>
                 </View>
@@ -591,5 +675,17 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     padding: spacing.md,
     gap: spacing.sm,
+  },
+  actionBtn: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 14,
+    justifyContent: 'center',
+  },
+  actionBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });

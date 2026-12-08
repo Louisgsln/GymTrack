@@ -1,9 +1,12 @@
 import { MuscleMap } from './MuscleMap';
 import { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { AppText } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
 import type { MessageKey } from '../../i18n/messages';
+import { useTheme } from '../../theme/useTheme';
 import { displayDay } from '../history/dates';
 import { fromKg } from '../training/calculations';
 import { muscles, matchesTaxonomy, taxonomyLabel } from '../training/taxonomy';
@@ -29,8 +32,10 @@ export function MuscleStatistics({
   refresh(): void;
 }) {
   const t = useTranslation();
+  const c = useTheme();
   const locale = usePreferences((s) => s.locale),
     unit = usePreferences((s) => s.weightUnit);
+  const colon = locale === 'fr' ? '\u202f:' : ':';
   const { now, update } = useStatisticsClock();
   const [period, setPeriod] = useState<MusclePeriod>('7D');
   const [role, setRole] = useState<MuscleRole>('primary');
@@ -54,47 +59,105 @@ export function MuscleStatistics({
     new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v);
   return (
     <>
-      <Label large>{t('muscleStatistics')}</Label>
+      <View style={[styles.segmented, { backgroundColor: c.soft }]}>
+        {musclePeriods.map((p) => {
+          const active = period === p;
+          return (
+            <Pressable
+              key={p}
+              accessibilityRole="button"
+              accessibilityLabel={p}
+              accessibilityState={{ selected: active }}
+              onPress={() => {
+                setPeriod(p);
+                setPage(0);
+              }}
+              style={({ pressed }) => [
+                styles.segment,
+                {
+                  backgroundColor: active ? c.accent : 'transparent',
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <AppText
+                style={{
+                  color: active ? c.accentText : c.text,
+                  fontSize: 13,
+                  fontWeight: '600',
+                  textAlign: 'center',
+                }}
+              >
+                {p}
+              </AppText>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={styles.rangeRow}>
+        <View style={styles.grow}>
+          <Label>{`${displayDay(result.range.start, locale)} – ${displayDay(result.range.end, locale)}`}</Label>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('statsRefresh')}
+          onPress={() => {
+            update();
+            refresh();
+          }}
+          style={({ pressed }) => [
+            styles.pill,
+            {
+              backgroundColor: c.soft,
+              opacity: pressed ? 0.75 : 1,
+            },
+          ]}
+        >
+          <AppText style={{ color: c.accent, fontSize: 13, fontWeight: '600' }}>
+            {t('statsRefresh')}
+          </AppText>
+        </Pressable>
+      </View>
+      <View style={[styles.summaryBox, { backgroundColor: c.soft }]}>
+        <Label>{`${t('muscleWorkingSets')}${colon} ${number(result.workingSets)}`}</Label>
+        <Label muted>{t('muscleRules')}</Label>
+        <Label muted>{t('muscleSecondaryRules')}</Label>
+        <Label muted>{t('muscleDefinitionRules')}</Label>
+      </View>
       <Row>
-        {musclePeriods.map((p) => (
-          <Button
-            key={p}
-            title={p}
-            selected={period === p}
-            secondary={period !== p}
-            onPress={() => {
-              setPeriod(p);
-              setPage(0);
-            }}
-          />
-        ))}
-      </Row>
-      <Label>{`${displayDay(result.range.start, locale)} – ${displayDay(result.range.end, locale)}`}</Label>
-      <Button
-        title={t('statsRefresh')}
-        secondary
-        onPress={() => {
-          update();
-          refresh();
-        }}
-      />
-      <Label muted>{t('muscleRules')}</Label>
-      <Label muted>{t('muscleSecondaryRules')}</Label>
-      <Label muted>{t('muscleDefinitionRules')}</Label>
-      <Label>{`${t('muscleWorkingSets')} : ${number(result.workingSets)}`}</Label>
-      <Row>
-        {(Object.keys(roles) as MuscleRole[]).map((key) => (
-          <Button
-            key={key}
-            title={t(roles[key])}
-            selected={role === key}
-            secondary={role !== key}
-            onPress={() => {
-              setRole(key);
-              setPage(0);
-            }}
-          />
-        ))}
+        {(Object.keys(roles) as MuscleRole[]).map((key) => {
+          const active = role === key;
+          const title = t(roles[key]);
+          return (
+            <Pressable
+              key={key}
+              accessibilityRole="button"
+              accessibilityLabel={title}
+              accessibilityState={{ selected: active }}
+              onPress={() => {
+                setRole(key);
+                setPage(0);
+              }}
+              style={({ pressed }) => [
+                styles.pill,
+                {
+                  backgroundColor: active ? c.accent : c.soft,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <AppText
+                style={{
+                  color: active ? c.accentText : c.text,
+                  fontSize: 13,
+                  fontWeight: '600',
+                }}
+              >
+                {title}
+              </AppText>
+            </Pressable>
+          );
+        })}
       </Row>
       <MuscleMap
         rows={result.rows}
@@ -119,16 +182,16 @@ export function MuscleStatistics({
         return (
           <Card key={row.muscle}>
             <Label large>{taxonomyLabel(muscles, row.muscle, locale)}</Label>
-            <Label>{`${t('muscleSets')} : ${number(value.sets)}`}</Label>
-            <Label>{`${t('muscleVolume')} : ${value.volumeKg === null ? '—' : `${number(fromKg(value.volumeKg, unit))} ${unit}·rep`}`}</Label>
+            <Label>{`${t('muscleSets')}${colon} ${number(value.sets)}`}</Label>
+            <Label>{`${t('muscleVolume')}${colon} ${value.volumeKg === null ? '—' : `${number(fromKg(value.volumeKg, unit))} ${unit}·rep`}`}</Label>
             <Label
               muted
-            >{`${t('muscleVolumeCoverage')} : ${value.weightedSets}/${value.sets}`}</Label>
-            <Label>{`${t('muscleFrequency')} : ${number(value.frequency)}`}</Label>
+            >{`${t('muscleVolumeCoverage')}${colon} ${value.weightedSets}/${value.sets}`}</Label>
+            <Label>{`${t('muscleFrequency')}${colon} ${number(value.frequency)}`}</Label>
           </Card>
         );
       })}
-      <Label>{`${currentPage + 1} / ${pages}`}</Label>
+      <Label muted>{`${currentPage + 1} / ${pages}`}</Label>
       <Row>
         <Button
           title={t('musclePrevious')}
@@ -146,3 +209,38 @@ export function MuscleStatistics({
     </>
   );
 }
+const styles = StyleSheet.create({
+  segmented: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  segment: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 10,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  rangeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  grow: { flex: 1, minWidth: 0 },
+  pill: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 999,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  summaryBox: {
+    borderRadius: 14,
+    padding: 12,
+    gap: 6,
+  },
+});

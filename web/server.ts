@@ -14,6 +14,7 @@ import {
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
+import { gzipSync } from 'node:zlib';
 import { z } from 'zod';
 import {
   WriteQueue,
@@ -53,7 +54,6 @@ import { RoutineService } from '../src/services/routines';
 import { TrainingService } from '../src/services/training';
 import {
   ADMIN_ACTION_TYPES,
-  WEB_COMPANION_ROUTES,
   adminRoleSchema,
   roleHasAdminCapability,
   type AdminActionType,
@@ -77,7 +77,10 @@ import {
 } from './admin/AdminWebApp';
 import { renderAdminWebDocument, type AdminWebTheme } from './admin/render';
 import {
+  DEFAULT_COMPANION_ROUTE,
   loadWebCompanionSnapshot,
+  resolveCompanionPathRoute,
+  resolveCompanionQueryRoute,
   type WebCompanionLocale,
   type WebCompanionServices,
 } from './companion/model';
@@ -120,6 +123,10 @@ export interface NodeSqliteHandle {
 export const SESSION_COOKIE_NAME = 'gymtrack_web_session';
 export const CSRF_HEADER_NAME = 'x-gymtrack-csrf';
 const MAX_JSON_BODY_BYTES = 64 * 1024;
+const GZIP_MIN_BYTES = 1024;
+const ASSET_SCRIPT_CACHE_CONTROL =
+  'public, max-age=3600, stale-while-revalidate=86400';
+const ASSET_FONT_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'X-Content-Type-Options': 'nosniff',
@@ -417,6 +424,20 @@ export function openNodeSqlite(dbPath = ':memory:'): NodeSqliteHandle {
   };
 }
 
+function isCompressibleContentType(contentType: string): boolean {
+  const normalized = contentType.toLowerCase();
+  return (
+    normalized.startsWith('text/') ||
+    normalized.startsWith('application/json') ||
+    normalized.startsWith('application/javascript')
+  );
+}
+
+function acceptsGzip(acceptEncoding: string | undefined): boolean {
+  if (!acceptEncoding) return false;
+  return /\bgzip\b/i.test(acceptEncoding);
+}
+
 function writeResponse(
   res: ServerResponse,
   statusCode: number,
@@ -424,13 +445,29 @@ function writeResponse(
   body: string | Buffer,
   extraHeaders: Record<string, string> = {},
   isHead = false,
+  acceptEncoding?: string,
 ): void {
-  const payload = typeof body === 'string' ? Buffer.from(body, 'utf8') : body;
+  const rawPayload =
+    typeof body === 'string' ? Buffer.from(body, 'utf8') : body;
+  const shouldCompress =
+    rawPayload.byteLength >= GZIP_MIN_BYTES &&
+    acceptsGzip(acceptEncoding) &&
+    isCompressibleContentType(contentType);
+  const payload = shouldCompress ? gzipSync(rawPayload) : rawPayload;
+  const compressionHeaders: Record<string, string> = shouldCompress
+    ? {
+        'Content-Encoding': 'gzip',
+        Vary: extraHeaders.Vary
+          ? `${extraHeaders.Vary}, Accept-Encoding`
+          : 'Accept-Encoding',
+      }
+    : {};
   res.writeHead(statusCode, {
     ...SECURITY_HEADERS,
     'Content-Type': contentType,
-    'Content-Length': String(payload.byteLength),
     ...extraHeaders,
+    ...compressionHeaders,
+    'Content-Length': String(payload.byteLength),
   });
   if (isHead) {
     res.end();
@@ -445,6 +482,7 @@ function writeJson(
   data: unknown,
   extraHeaders: Record<string, string> = {},
   isHead = false,
+  acceptEncoding?: string,
 ): void {
   writeResponse(
     res,
@@ -453,6 +491,7 @@ function writeJson(
     JSON.stringify(data),
     extraHeaders,
     isHead,
+    acceptEncoding,
   );
 }
 
@@ -462,6 +501,7 @@ function writeHtml(
   html: string,
   extraHeaders: Record<string, string> = {},
   isHead = false,
+  acceptEncoding?: string,
 ): void {
   writeResponse(
     res,
@@ -470,6 +510,7 @@ function writeHtml(
     html,
     extraHeaders,
     isHead,
+    acceptEncoding,
   );
 }
 
@@ -477,10 +518,18 @@ function writeUnauthorized(
   res: ServerResponse,
   pathname: string,
   isHead: boolean,
+  acceptEncoding?: string,
 ): void {
   const headers = { 'WWW-Authenticate': 'Bearer realm="GymTrack"' };
   if (pathname.startsWith('/api/')) {
-    writeJson(res, 401, { error: 'UNAUTHORIZED' }, headers, isHead);
+    writeJson(
+      res,
+      401,
+      { error: 'UNAUTHORIZED' },
+      headers,
+      isHead,
+      acceptEncoding,
+    );
     return;
   }
   writeHtml(
@@ -502,6 +551,7 @@ function writeUnauthorized(
 </html>`,
     headers,
     isHead,
+    acceptEncoding,
   );
 }
 
@@ -556,13 +606,6 @@ function parseLocaleParam(
 
 function parseThemeParam(raw: string | null): WebCompanionTheme {
   return raw === 'dark' ? 'dark' : 'light';
-}
-
-function parseCompanionRouteParam(raw: string | null): WebCompanionRoute {
-  if (raw && (WEB_COMPANION_ROUTES as readonly string[]).includes(raw)) {
-    return raw as WebCompanionRoute;
-  }
-  return 'login';
 }
 
 function parseAdminTabParam(raw: string | null): AdminWebTab | undefined {
@@ -838,7 +881,15 @@ export async function createGymTrackWebServer(
 
     const parsedUrl = new URL(req.url ?? '/', `http://${host}`);
     const pathname = parsedUrl.pathname;
+    const normalizedPath =
+      pathname.length > 1 && pathname.endsWith('/')
+        ? pathname.slice(0, -1)
+        : pathname;
     const searchParams = parsedUrl.searchParams;
+    const acceptEncoding =
+      typeof req.headers['accept-encoding'] === 'string'
+        ? req.headers['accept-encoding']
+        : undefined;
 
     if (!isGetOrHead && !isPost) {
       writeJson(
@@ -847,9 +898,18 @@ export async function createGymTrackWebServer(
         { error: 'METHOD_NOT_ALLOWED' },
         { Allow: 'GET, HEAD, POST' },
         isHead,
+        acceptEncoding,
       );
       return;
     }
+
+    const configuredActorId =
+      mode === 'admin' ? options.actorId?.trim() || undefined : undefined;
+    const actorRole =
+      mode === 'admin' && configuredActorId
+        ? await getActiveAdminRole(sqliteHandle.db, configuredActorId)
+        : null;
+    const adminDenied = mode === 'admin' && (!configuredActorId || !actorRole);
 
     // Session login/logout endpoints (when token auth is configured)
     if (pathname === '/api/auth/session') {
@@ -912,7 +972,7 @@ export async function createGymTrackWebServer(
     }
 
     // Public static assets & healthcheck (GET/HEAD only)
-    if (pathname === '/assets/print.js') {
+    if (normalizedPath === '/assets/print.js') {
       if (!isGetOrHead) {
         writeJson(
           res,
@@ -920,6 +980,7 @@ export async function createGymTrackWebServer(
           { error: 'METHOD_NOT_ALLOWED' },
           { Allow: 'GET, HEAD' },
           isHead,
+          acceptEncoding,
         );
         return;
       }
@@ -928,12 +989,13 @@ export async function createGymTrackWebServer(
         200,
         'text/javascript; charset=utf-8',
         "window.addEventListener('load',()=>window.print())",
-        {},
+        { 'Cache-Control': ASSET_SCRIPT_CACHE_CONTROL },
         isHead,
+        acceptEncoding,
       );
       return;
     }
-    if (pathname === '/favicon.ico') {
+    if (normalizedPath === '/favicon.ico') {
       if (!isGetOrHead) {
         writeJson(
           res,
@@ -941,6 +1003,7 @@ export async function createGymTrackWebServer(
           { error: 'METHOD_NOT_ALLOWED' },
           { Allow: 'GET, HEAD' },
           isHead,
+          acceptEncoding,
         );
         return;
       }
@@ -948,7 +1011,7 @@ export async function createGymTrackWebServer(
       res.end();
       return;
     }
-    if (pathname === '/assets/gymtrack.js') {
+    if (normalizedPath === '/assets/gymtrack.js') {
       if (!isGetOrHead) {
         writeJson(
           res,
@@ -956,6 +1019,18 @@ export async function createGymTrackWebServer(
           { error: 'METHOD_NOT_ALLOWED' },
           { Allow: 'GET, HEAD' },
           isHead,
+          acceptEncoding,
+        );
+        return;
+      }
+      if (adminDenied) {
+        writeJson(
+          res,
+          403,
+          { error: 'ADMIN_ROLE_REQUIRED' },
+          {},
+          isHead,
+          acceptEncoding,
         );
         return;
       }
@@ -964,13 +1039,14 @@ export async function createGymTrackWebServer(
         200,
         'text/javascript; charset=utf-8',
         await getBrowserScript(),
-        {},
+        { 'Cache-Control': ASSET_SCRIPT_CACHE_CONTROL },
         isHead,
+        acceptEncoding,
       );
       return;
     }
     const requestedFont = /^\/assets\/fonts\/([a-z0-9-]+)\.woff2$/.exec(
-      pathname,
+      normalizedPath,
     )?.[1];
     if (requestedFont && Object.hasOwn(webFontData, requestedFont)) {
       if (!isGetOrHead) {
@@ -980,6 +1056,7 @@ export async function createGymTrackWebServer(
           { error: 'METHOD_NOT_ALLOWED' },
           { Allow: 'GET, HEAD' },
           isHead,
+          acceptEncoding,
         );
         return;
       }
@@ -989,13 +1066,14 @@ export async function createGymTrackWebServer(
         200,
         'font/woff2',
         Buffer.from(data, 'base64'),
-        {},
+        { 'Cache-Control': ASSET_FONT_CACHE_CONTROL },
         isHead,
+        acceptEncoding,
       );
       return;
     }
 
-    if (pathname === '/api/health') {
+    if (normalizedPath === '/api/health' || normalizedPath === '/health') {
       if (!isGetOrHead) {
         writeJson(
           res,
@@ -1003,22 +1081,47 @@ export async function createGymTrackWebServer(
           { error: 'METHOD_NOT_ALLOWED' },
           { Allow: 'GET, HEAD' },
           isHead,
+          acceptEncoding,
         );
         return;
       }
-      writeJson(res, 200, { ok: true, mode, schemaVersion }, {}, isHead);
+      if (adminDenied) {
+        writeJson(
+          res,
+          403,
+          { error: 'ADMIN_ROLE_REQUIRED' },
+          {},
+          isHead,
+          acceptEncoding,
+        );
+        return;
+      }
+      writeJson(
+        res,
+        200,
+        { ok: true, mode, schemaVersion },
+        {},
+        isHead,
+        acceptEncoding,
+      );
       return;
     }
+
+    const cleanCompanionRoute =
+      mode === 'companion' ? resolveCompanionPathRoute(normalizedPath) : null;
 
     // Enforce Bearer or HttpOnly SameSite=Strict cookie authentication on all private routes
     let authResponseHeaders: Record<string, string> = {};
     if (authToken) {
       const authResult = verifyRequestAuth(req, authToken);
       if (!authResult.authorized) {
-        writeUnauthorized(res, pathname, isHead);
+        writeUnauthorized(res, normalizedPath, isHead, acceptEncoding);
         return;
       }
-      if (authResult.viaBearer && pathname === '/') {
+      if (
+        authResult.viaBearer &&
+        (normalizedPath === '/' || cleanCompanionRoute !== null)
+      ) {
         authResponseHeaders = {
           'Set-Cookie': buildSessionCookieHeader(authToken, req),
         };
@@ -1033,6 +1136,7 @@ export async function createGymTrackWebServer(
           { error: 'METHOD_NOT_ALLOWED' },
           { Allow: 'GET, HEAD' },
           isHead,
+          acceptEncoding,
         );
         return;
       }
@@ -1044,8 +1148,30 @@ export async function createGymTrackWebServer(
       const theme = parseThemeParam(searchParams.get('theme'));
       const windowDates = resolveDateWindow(searchParams, options);
 
-      if (pathname === '/') {
-        const route = parseCompanionRouteParam(searchParams.get('route'));
+      if (normalizedPath === '/' || cleanCompanionRoute !== null) {
+        let route: WebCompanionRoute;
+        if (cleanCompanionRoute !== null) {
+          route = cleanCompanionRoute;
+        } else if (searchParams.has('route')) {
+          const queriedRoute = resolveCompanionQueryRoute(
+            searchParams.get('route'),
+          );
+          if (!queriedRoute) {
+            writeJson(
+              res,
+              404,
+              { error: 'NOT_FOUND' },
+              {},
+              isHead,
+              acceptEncoding,
+            );
+            return;
+          }
+          route = queriedRoute;
+        } else {
+          route = DEFAULT_COMPANION_ROUTE;
+        }
+
         const snapshot = await loadWebCompanionSnapshot(
           companionServices,
           resolvedOwnerId,
@@ -1061,11 +1187,11 @@ export async function createGymTrackWebServer(
           locale,
           theme,
         });
-        writeHtml(res, 200, html, authResponseHeaders, isHead);
+        writeHtml(res, 200, html, authResponseHeaders, isHead, acceptEncoding);
         return;
       }
 
-      if (pathname === '/api/snapshot') {
+      if (normalizedPath === '/api/snapshot') {
         const snapshot = await loadWebCompanionSnapshot(
           companionServices,
           resolvedOwnerId,
@@ -1076,11 +1202,11 @@ export async function createGymTrackWebServer(
             locale,
           },
         );
-        writeJson(res, 200, snapshot, {}, isHead);
+        writeJson(res, 200, snapshot, {}, isHead, acceptEncoding);
         return;
       }
 
-      if (pathname === '/api/export/report.html') {
+      if (normalizedPath === '/api/export/report.html') {
         const html =
           await companionServices.ecosystemPlatform.dataExport.generatePrintableReportHtml(
             {
@@ -1100,16 +1226,17 @@ export async function createGymTrackWebServer(
             : html,
           {},
           isHead,
+          acceptEncoding,
         );
         return;
       }
 
       if (
-        pathname === '/api/export/diary.csv' ||
-        pathname === '/api/export/workouts.csv'
+        normalizedPath === '/api/export/diary.csv' ||
+        normalizedPath === '/api/export/workouts.csv'
       ) {
         const exports = companionServices.ecosystemPlatform.dataExport;
-        const diary = pathname.endsWith('/diary.csv');
+        const diary = normalizedPath.endsWith('/diary.csv');
         const csv = diary
           ? await exports.exportDiaryCsv()
           : await exports.exportWorkoutsCsv();
@@ -1125,10 +1252,11 @@ export async function createGymTrackWebServer(
               '.csv"',
           },
           isHead,
+          acceptEncoding,
         );
         return;
       }
-      if (pathname === '/api/export/json') {
+      if (normalizedPath === '/api/export/json') {
         // Privacy-by-default (§182): strictly exclude sensitive health logs and private notes.
         const exportPayload =
           await companionServices.ecosystemPlatform.dataExport.exportJson({
@@ -1145,21 +1273,17 @@ export async function createGymTrackWebServer(
               'attachment; filename="gymtrack-export.json"',
           },
           isHead,
+          acceptEncoding,
         );
         return;
       }
 
-      writeJson(res, 404, { error: 'NOT_FOUND' }, {}, isHead);
+      writeJson(res, 404, { error: 'NOT_FOUND' }, {}, isHead, acceptEncoding);
       return;
     }
 
     // Admin Web mode (§185–§188)
-    const configuredActorId = options.actorId?.trim() || undefined;
-    const actorRole = configuredActorId
-      ? await getActiveAdminRole(sqliteHandle.db, configuredActorId)
-      : null;
-
-    if (ADMIN_POST_ROUTES.has(pathname)) {
+    if (ADMIN_POST_ROUTES.has(normalizedPath)) {
       if (!isPost) {
         writeJson(
           res,
@@ -1318,8 +1442,12 @@ export async function createGymTrackWebServer(
       return;
     }
 
-    if (pathname === '/') {
+    if (normalizedPath === '/') {
       const theme: AdminWebTheme = parseThemeParam(searchParams.get('theme'));
+      const locale = parseLocaleParam(
+        searchParams.get('lang') ?? searchParams.get('locale'),
+        defaultLocale,
+      );
 
       if (!configuredActorId || !actorRole) {
         const deniedHtml = renderAdminWebDocument(
@@ -1327,9 +1455,16 @@ export async function createGymTrackWebServer(
             actorId: configuredActorId,
             actorRole: null,
           },
-          { theme },
+          { theme, locale },
         );
-        writeHtml(res, 403, deniedHtml, authResponseHeaders, isHead);
+        writeHtml(
+          res,
+          403,
+          deniedHtml,
+          authResponseHeaders,
+          isHead,
+          acceptEncoding,
+        );
         return;
       }
 
@@ -1347,15 +1482,22 @@ export async function createGymTrackWebServer(
           initialTab,
           ...state,
         },
-        { theme },
+        { theme, locale },
       );
-      writeHtml(res, 200, html, authResponseHeaders, isHead);
+      writeHtml(res, 200, html, authResponseHeaders, isHead, acceptEncoding);
       return;
     }
 
-    if (pathname === '/api/admin/state') {
+    if (normalizedPath === '/api/admin/state') {
       if (!configuredActorId || !actorRole) {
-        writeJson(res, 403, { error: 'ADMIN_ROLE_REQUIRED' }, {}, isHead);
+        writeJson(
+          res,
+          403,
+          { error: 'ADMIN_ROLE_REQUIRED' },
+          {},
+          isHead,
+          acceptEncoding,
+        );
         return;
       }
       const state = await loadAdminConsoleState(
@@ -1373,17 +1515,32 @@ export async function createGymTrackWebServer(
         },
         {},
         isHead,
+        acceptEncoding,
       );
       return;
     }
 
-    if (pathname === '/api/audit-logs') {
+    if (normalizedPath === '/api/audit-logs') {
       if (!configuredActorId || !actorRole) {
-        writeJson(res, 403, { error: 'ADMIN_ROLE_REQUIRED' }, {}, isHead);
+        writeJson(
+          res,
+          403,
+          { error: 'ADMIN_ROLE_REQUIRED' },
+          {},
+          isHead,
+          acceptEncoding,
+        );
         return;
       }
       if (!roleHasAdminCapability(actorRole, 'AUDIT_LOG_READ')) {
-        writeJson(res, 403, { error: 'ADMIN_PERMISSION_DENIED' }, {}, isHead);
+        writeJson(
+          res,
+          403,
+          { error: 'ADMIN_PERMISSION_DENIED' },
+          {},
+          isHead,
+          acceptEncoding,
+        );
         return;
       }
 
@@ -1391,7 +1548,14 @@ export async function createGymTrackWebServer(
       let filterAction: AdminActionType | undefined;
       if (rawAction && rawAction.trim().length > 0) {
         if (!(ADMIN_ACTION_TYPES as readonly string[]).includes(rawAction)) {
-          writeJson(res, 400, { error: 'INVALID_AUDIT_ACTION' }, {}, isHead);
+          writeJson(
+            res,
+            400,
+            { error: 'INVALID_AUDIT_ACTION' },
+            {},
+            isHead,
+            acceptEncoding,
+          );
           return;
         }
         filterAction = rawAction as AdminActionType;
@@ -1407,7 +1571,14 @@ export async function createGymTrackWebServer(
           parsedLimit < 1 ||
           parsedLimit > 1000
         ) {
-          writeJson(res, 400, { error: 'INVALID_AUDIT_LIMIT' }, {}, isHead);
+          writeJson(
+            res,
+            400,
+            { error: 'INVALID_AUDIT_LIMIT' },
+            {},
+            isHead,
+            acceptEncoding,
+          );
           return;
         }
         limit = parsedLimit;
@@ -1431,11 +1602,12 @@ export async function createGymTrackWebServer(
         },
         {},
         isHead,
+        acceptEncoding,
       );
       return;
     }
 
-    writeJson(res, 404, { error: 'NOT_FOUND' }, {}, isHead);
+    writeJson(res, 404, { error: 'NOT_FOUND' }, {}, isHead, acceptEncoding);
   };
 
   const server = createServer((req, res) => {

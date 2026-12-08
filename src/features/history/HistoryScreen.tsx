@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { BackHandler } from 'react-native';
 import {
   CircleAction,
   Group,
@@ -8,6 +9,7 @@ import {
 } from '../../components/mobile';
 import type { IconName } from '../../theme/icons';
 import { usePreferences } from '../../store/preferences';
+import { tMineral } from '../../i18n/mineralCopy';
 import { Page, Label, Button } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useTraining } from '../../hooks/useTraining';
@@ -32,7 +34,7 @@ export function HistoryScreen({
   const t = useTranslation();
   const [view, setView] = useState<HistoryView>(initialView);
   const { data, isError, refetch } = useTraining();
-  const fr = usePreferences((s) => s.locale) === 'fr',
+  const locale = usePreferences((s) => s.locale),
     [options, setOptions] = useState(false),
     [tab, setTab] = useState<ProgressSubTab>(progressTab ?? 'OVERVIEW');
   const sections = {
@@ -53,7 +55,7 @@ export function HistoryScreen({
     PHOTOS: 'eye',
     MEDICATION: 'lock',
   };
-  const toolTitle = fr ? 'Explorer les progrès' : 'Explore progress';
+  const toolTitle = tMineral(locale, 'mineral.history.exploreProgress');
   function selectView(next: HistoryView) {
     setView(next);
     setOptions(false);
@@ -62,6 +64,29 @@ export function HistoryScreen({
     setTab(next);
     selectView('PROGRESS');
   }
+  const hasSubView =
+    view !== initialView || (view === 'PROGRESS' && tab !== 'OVERVIEW');
+  useEffect(() => {
+    if (
+      (!options && !hasSubView) ||
+      typeof BackHandler?.addEventListener !== 'function'
+    ) {
+      return;
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (options) {
+        setOptions(false);
+        return true;
+      }
+      if (hasSubView) {
+        setTab('OVERVIEW');
+        setView(initialView);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [hasSubView, initialView, options]);
   const heading =
     view === 'PROGRESS'
       ? tab === 'OVERVIEW'
@@ -72,11 +97,10 @@ export function HistoryScreen({
         : t(view === 'WORKOUT' ? 'workoutStatistics' : 'muscleStatistics');
   return (
     <Page>
-      {(view !== initialView ||
-        (view === 'PROGRESS' && tab !== 'OVERVIEW')) && (
+      {hasSubView && (
         <CircleAction
           icon="arrow-left"
-          label={fr ? 'Retour' : 'Back'}
+          label={tMineral(locale, 'mineral.common.back')}
           onPress={() => {
             setTab('OVERVIEW');
             selectView(initialView);

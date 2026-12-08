@@ -310,6 +310,14 @@ export function BoundProgressView({
     [healthProgress, invalidateAll],
   );
 
+  const handleChangeWaterGoal = useCallback(
+    async (dailyGoalMl: number) => {
+      await healthProgress.saveWaterPrefs({ dailyGoalMl });
+      await invalidateAll();
+    },
+    [healthProgress, invalidateAll],
+  );
+
   const handleLogActivity = useCallback(
     async (input: Omit<LogActivityInput, 'diaryDate'>) => {
       await healthProgress.logActivity({ ...input, diaryDate });
@@ -550,6 +558,7 @@ export function BoundProgressView({
           onAddWater={handleAddWater}
           onDeleteLog={handleDeleteWater}
           onChangeUnit={handleChangeWaterUnit}
+          onChangeGoal={handleChangeWaterGoal}
         />
       )}
 

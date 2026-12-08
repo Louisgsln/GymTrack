@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import {
@@ -47,7 +47,11 @@ export interface GroupDetailViewProps {
   }): Promise<void> | void;
   onApproveMember?(userId: string): Promise<void> | void;
   onBanMember?(userId: string): Promise<void> | void;
+  onDeleteGroup?(groupId: string): Promise<void> | void;
 }
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function formatTimestamp(iso: string): string {
   return iso.slice(0, 16).replace('T', ' ');
@@ -72,6 +76,7 @@ export function GroupDetailView({
   onAddComment,
   onApproveMember,
   onBanMember,
+  onDeleteGroup,
 }: GroupDetailViewProps) {
   const theme = useTheme();
   const t = (
@@ -82,6 +87,9 @@ export function GroupDetailView({
   const [postTitle, setPostTitle] = useState('');
   const [postBody, setPostBody] = useState('');
   const [postError, setPostError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [pendingDeleteGroup, setPendingDeleteGroup] = useState(false);
+  const [pendingBanUserId, setPendingBanUserId] = useState<string | null>(null);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>(
     {},
   );
@@ -107,8 +115,13 @@ export function GroupDetailView({
     [members],
   );
 
-  const resolveAuthor = (userId: string): string =>
-    authorNames[userId] ?? userId.slice(0, 8);
+  const resolveAuthor = (userId: string): string => {
+    const known = authorNames[userId]?.trim();
+    if (known) return known;
+    return UUID_PATTERN.test(userId)
+      ? t('groupsNotifs.detail.authorFallback')
+      : userId;
+  };
 
   const handleSubmitPost = async () => {
     if (busy || !isActiveMember) return;
@@ -128,6 +141,8 @@ export function GroupDetailView({
       });
       setPostTitle('');
       setPostBody('');
+    } catch {
+      setPostError(t('groupsNotifs.detail.postError'));
     } finally {
       setBusyLocal(false);
     }
@@ -138,9 +153,12 @@ export function GroupDetailView({
     decision: GroupPostModerationDecision,
   ) => {
     if (busy || !isModerator || !onModeratePost) return;
+    setActionError(null);
     setBusyLocal(true);
     try {
       await onModeratePost({ groupPostId, decision });
+    } catch {
+      setActionError(t('groupsNotifs.detail.actionError'));
     } finally {
       setBusyLocal(false);
     }
@@ -165,6 +183,78 @@ export function GroupDetailView({
     try {
       await onAddComment({ groupPostId, body: draft });
       setCommentDrafts((prev) => ({ ...prev, [groupPostId]: '' }));
+    } catch {
+      setCommentErrors((prev) => ({
+        ...prev,
+        [groupPostId]: t('groupsNotifs.detail.commentError'),
+      }));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleJoinGroup = async () => {
+    if (busy || !onJoinGroup) return;
+    setActionError(null);
+    setBusyLocal(true);
+    try {
+      await onJoinGroup(group.id);
+    } catch {
+      setActionError(t('groupsNotifs.detail.actionError'));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleLeaveGroup = async () => {
+    if (busy || !onLeaveGroup) return;
+    setActionError(null);
+    setBusyLocal(true);
+    try {
+      await onLeaveGroup(group.id);
+    } catch {
+      setActionError(t('groupsNotifs.detail.actionError'));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleApproveMember = async (userId: string) => {
+    if (busy || !onApproveMember) return;
+    setActionError(null);
+    setBusyLocal(true);
+    try {
+      await onApproveMember(userId);
+    } catch {
+      setActionError(t('groupsNotifs.detail.actionError'));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleConfirmBanMember = async (userId: string) => {
+    if (busy || !onBanMember) return;
+    setActionError(null);
+    setBusyLocal(true);
+    try {
+      await onBanMember(userId);
+      setPendingBanUserId(null);
+    } catch {
+      setActionError(t('groupsNotifs.detail.actionError'));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleConfirmDeleteGroup = async () => {
+    if (busy || !onDeleteGroup) return;
+    setActionError(null);
+    setBusyLocal(true);
+    try {
+      await onDeleteGroup(group.id);
+      setPendingDeleteGroup(false);
+    } catch {
+      setActionError(t('groupsNotifs.detail.actionError'));
     } finally {
       setBusyLocal(false);
     }
@@ -243,7 +333,7 @@ export function GroupDetailView({
               title={joinLabel}
               disabled={busy}
               onPress={() => {
-                void onJoinGroup(group.id);
+                void handleJoinGroup();
               }}
             />
           )}
@@ -253,11 +343,70 @@ export function GroupDetailView({
               secondary
               disabled={busy}
               onPress={() => {
-                void onLeaveGroup(group.id);
+                void handleLeaveGroup();
               }}
             />
           )}
+          {isActiveMember &&
+            membership?.role === 'OWNER' &&
+            onDeleteGroup &&
+            !pendingDeleteGroup && (
+              <Button
+                testID="group-delete-request"
+                title={t('groupsNotifs.detail.action.deleteGroup')}
+                secondary
+                disabled={busy}
+                onPress={() => {
+                  setActionError(null);
+                  setPendingDeleteGroup(true);
+                }}
+              />
+            )}
         </Row>
+
+        {pendingDeleteGroup && onDeleteGroup ? (
+          <View
+            style={[
+              styles.confirmBox,
+              {
+                backgroundColor: theme.raised,
+                borderColor: theme.danger,
+              },
+            ]}
+          >
+            <Text style={[styles.errorText, { color: theme.danger }]}>
+              {t('groupsNotifs.detail.deleteGroupConfirmPrompt', {
+                name: group.name,
+              })}
+            </Text>
+            <Row>
+              <Button
+                testID="group-delete-confirm"
+                title={t('groupsNotifs.detail.deleteGroupConfirm')}
+                disabled={busy}
+                onPress={() => {
+                  void handleConfirmDeleteGroup();
+                }}
+              />
+              <Button
+                testID="group-delete-cancel"
+                title={t('groupsNotifs.detail.cancelAction')}
+                secondary
+                disabled={busy}
+                onPress={() => setPendingDeleteGroup(false)}
+              />
+            </Row>
+          </View>
+        ) : null}
+
+        {actionError ? (
+          <Text
+            accessibilityRole="alert"
+            style={[styles.errorText, { color: theme.danger }]}
+          >
+            {actionError}
+          </Text>
+        ) : null}
       </Card>
 
       {/* Post composer (active members only) */}
@@ -356,29 +505,78 @@ export function GroupDetailView({
 
                   {onModeratePost && (
                     <Row>
-                      <Button
-                        title={`${t('groupsNotifs.detail.action.approve')} · ${postLabel}`}
+                      <Pressable
+                        testID={`group-approve-post-${post.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t('groupsNotifs.detail.action.approve')} · ${postLabel}`}
+                        accessibilityState={{ disabled: busy }}
                         disabled={busy}
                         onPress={() => {
                           void handleModerate(post.id, 'APPROVED');
                         }}
-                      />
-                      <Button
-                        title={`${t('groupsNotifs.detail.action.reject')} · ${postLabel}`}
-                        secondary
+                        style={({ pressed }) => [
+                          styles.actionBtn,
+                          {
+                            backgroundColor: theme.accent,
+                            opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.actionBtnText,
+                            { color: theme.accentText },
+                          ]}
+                        >
+                          {t('groupsNotifs.detail.action.approve')}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        testID={`group-reject-post-${post.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t('groupsNotifs.detail.action.reject')} · ${postLabel}`}
+                        accessibilityState={{ disabled: busy }}
                         disabled={busy}
                         onPress={() => {
                           void handleModerate(post.id, 'REJECTED');
                         }}
-                      />
-                      <Button
-                        title={`${t('groupsNotifs.detail.action.remove')} · ${postLabel}`}
-                        secondary
+                        style={({ pressed }) => [
+                          styles.actionBtn,
+                          {
+                            backgroundColor: theme.surface,
+                            opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[styles.actionBtnText, { color: theme.text }]}
+                        >
+                          {t('groupsNotifs.detail.action.reject')}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        testID={`group-remove-pending-post-${post.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t('groupsNotifs.detail.action.remove')} · ${postLabel}`}
+                        accessibilityState={{ disabled: busy }}
                         disabled={busy}
                         onPress={() => {
                           void handleModerate(post.id, 'REMOVED');
                         }}
-                      />
+                        style={({ pressed }) => [
+                          styles.actionBtn,
+                          {
+                            backgroundColor: theme.surface,
+                            opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[styles.actionBtnText, { color: theme.text }]}
+                        >
+                          {t('groupsNotifs.detail.action.remove')}
+                        </Text>
+                      </Pressable>
                     </Row>
                   )}
                 </View>
@@ -398,13 +596,32 @@ export function GroupDetailView({
                 return (
                   <Row key={member.id}>
                     <Label>{memberName}</Label>
-                    <Button
-                      title={`${t('groupsNotifs.detail.action.approveMember')} · ${memberName}`}
+                    <Pressable
+                      testID={`group-approve-member-${member.userId}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${t('groupsNotifs.detail.action.approveMember')} · ${memberName}`}
+                      accessibilityState={{ disabled: busy }}
                       disabled={busy}
                       onPress={() => {
-                        void onApproveMember(member.userId);
+                        void handleApproveMember(member.userId);
                       }}
-                    />
+                      style={({ pressed }) => [
+                        styles.actionBtn,
+                        {
+                          backgroundColor: theme.accent,
+                          opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.actionBtnText,
+                          { color: theme.accentText },
+                        ]}
+                      >
+                        {t('groupsNotifs.detail.action.approveMember')}
+                      </Text>
+                    </Pressable>
                   </Row>
                 );
               })}
@@ -454,14 +671,29 @@ export function GroupDetailView({
 
                 {isModerator && onModeratePost && (
                   <Row>
-                    <Button
-                      title={`${t('groupsNotifs.detail.action.remove')} · ${postLabel}`}
-                      secondary
+                    <Pressable
+                      testID={`group-remove-post-${post.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${t('groupsNotifs.detail.action.remove')} · ${postLabel}`}
+                      accessibilityState={{ disabled: busy }}
                       disabled={busy}
                       onPress={() => {
                         void handleModerate(post.id, 'REMOVED');
                       }}
-                    />
+                      style={({ pressed }) => [
+                        styles.actionBtn,
+                        {
+                          backgroundColor: theme.surface,
+                          opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.actionBtnText, { color: theme.text }]}
+                      >
+                        {t('groupsNotifs.detail.action.remove')}
+                      </Text>
+                    </Pressable>
                   </Row>
                 )}
 
@@ -515,14 +747,29 @@ export function GroupDetailView({
                           {commentError}
                         </Text>
                       )}
-                      <Button
-                        title={`${t('groupsNotifs.detail.commentSubmit')} · ${postLabel}`}
-                        secondary
+                      <Pressable
+                        testID={`group-comment-submit-${post.id}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t('groupsNotifs.detail.commentSubmit')} · ${postLabel}`}
+                        accessibilityState={{ disabled: busy }}
                         disabled={busy}
                         onPress={() => {
                           void handleAddComment(post.id);
                         }}
-                      />
+                        style={({ pressed }) => [
+                          styles.actionBtn,
+                          {
+                            backgroundColor: theme.surface,
+                            opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[styles.actionBtnText, { color: theme.text }]}
+                        >
+                          {t('groupsNotifs.detail.commentSubmit')}
+                        </Text>
+                      </Pressable>
                     </View>
                   )}
                 </View>
@@ -549,22 +796,77 @@ export function GroupDetailView({
               member.role !== 'OWNER' &&
               (member.role !== 'MODERATOR' || membership?.role === 'OWNER');
 
+            const isConfirmingBan = pendingBanUserId === member.userId;
+
             return (
-              <Row key={member.id}>
-                <Label>
-                  {memberName} · {t(`groupsNotifs.groups.role.${member.role}`)}
-                </Label>
-                {canBan && (
-                  <Button
-                    title={`${t('groupsNotifs.detail.action.banMember')} · ${memberName}`}
-                    secondary
-                    disabled={busy}
-                    onPress={() => {
-                      void onBanMember(member.userId);
-                    }}
-                  />
-                )}
-              </Row>
+              <View key={member.id} style={styles.memberRowWrap}>
+                <Row>
+                  <Label>
+                    {memberName} ·{' '}
+                    {t(`groupsNotifs.groups.role.${member.role}`)}
+                  </Label>
+                  {canBan && !isConfirmingBan && (
+                    <Pressable
+                      testID={`group-ban-member-${member.userId}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${t('groupsNotifs.detail.action.banMember')} · ${memberName}`}
+                      accessibilityState={{ disabled: busy }}
+                      disabled={busy}
+                      onPress={() => {
+                        setActionError(null);
+                        setPendingBanUserId(member.userId);
+                      }}
+                      style={({ pressed }) => [
+                        styles.actionBtn,
+                        {
+                          backgroundColor: theme.raised,
+                          opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.actionBtnText, { color: theme.danger }]}
+                      >
+                        {t('groupsNotifs.detail.action.banMember')}
+                      </Text>
+                    </Pressable>
+                  )}
+                </Row>
+                {canBan && isConfirmingBan ? (
+                  <View
+                    style={[
+                      styles.confirmBox,
+                      {
+                        backgroundColor: theme.raised,
+                        borderColor: theme.danger,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.errorText, { color: theme.danger }]}>
+                      {t('groupsNotifs.detail.banMemberConfirmPrompt', {
+                        member: memberName,
+                      })}
+                    </Text>
+                    <Row>
+                      <Button
+                        testID={`group-ban-confirm-${member.userId}`}
+                        title={t('groupsNotifs.detail.banMemberConfirm')}
+                        disabled={busy}
+                        onPress={() => {
+                          void handleConfirmBanMember(member.userId);
+                        }}
+                      />
+                      <Button
+                        testID={`group-ban-cancel-${member.userId}`}
+                        title={t('groupsNotifs.detail.cancelAction')}
+                        secondary
+                        disabled={busy}
+                        onPress={() => setPendingBanUserId(null)}
+                      />
+                    </Row>
+                  </View>
+                ) : null}
+              </View>
             );
           })}
         </Card>
@@ -627,5 +929,26 @@ const styles = StyleSheet.create({
   errorText: {
     fontSize: typography.caption,
     fontWeight: '600',
+  },
+  confirmBox: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  memberRowWrap: {
+    gap: spacing.xs,
+  },
+  actionBtn: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 14,
+    justifyContent: 'center',
+  },
+  actionBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });

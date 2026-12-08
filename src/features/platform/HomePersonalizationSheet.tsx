@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Label, Row } from '../../components/ui';
 import { tPlatform, type PlatformMessageKey } from '../../i18n/platform';
@@ -74,6 +74,7 @@ export function HomePersonalizationSheet({
     preferences.compactMode,
   );
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   if (!visible) {
     return null;
@@ -106,6 +107,7 @@ export function HomePersonalizationSheet({
 
   const handleSave = async () => {
     if (saving) return;
+    setSaveError(null);
     setSaving(true);
     try {
       await onSave({
@@ -113,6 +115,8 @@ export function HomePersonalizationSheet({
         hiddenCards,
         compactMode,
       });
+    } catch {
+      setSaveError(t('platform.homePrefs.saveError'));
     } finally {
       setSaving(false);
     }
@@ -157,28 +161,84 @@ export function HomePersonalizationSheet({
                   : t('platform.homePrefs.visibleBadge')}
               </Text>
               <Row>
-                <Button
-                  title={t('platform.homePrefs.moveUp', { card: cardLabel })}
-                  secondary
+                <Pressable
+                  testID={`home-card-up-${cardId}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('platform.homePrefs.moveUp', {
+                    card: cardLabel,
+                  })}
+                  accessibilityState={{ disabled: index === 0 }}
                   disabled={index === 0}
                   onPress={() => moveCard(index, -1)}
-                />
-                <Button
-                  title={t('platform.homePrefs.moveDown', { card: cardLabel })}
-                  secondary
+                  style={({ pressed }) => [
+                    styles.actionBtn,
+                    {
+                      backgroundColor: theme.surface,
+                      opacity: index === 0 ? 0.45 : pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.actionBtnText, { color: theme.text }]}>
+                    {t('platform.homePrefs.moveUpShort')}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  testID={`home-card-down-${cardId}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('platform.homePrefs.moveDown', {
+                    card: cardLabel,
+                  })}
+                  accessibilityState={{
+                    disabled: index === cardOrder.length - 1,
+                  }}
                   disabled={index === cardOrder.length - 1}
                   onPress={() => moveCard(index, 1)}
-                />
-                <Button
-                  title={
+                  style={({ pressed }) => [
+                    styles.actionBtn,
+                    {
+                      backgroundColor: theme.surface,
+                      opacity:
+                        index === cardOrder.length - 1
+                          ? 0.45
+                          : pressed
+                            ? 0.7
+                            : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.actionBtnText, { color: theme.text }]}>
+                    {t('platform.homePrefs.moveDownShort')}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  testID={`home-card-toggle-${cardId}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={
                     isHidden
                       ? t('platform.homePrefs.showCard', { card: cardLabel })
                       : t('platform.homePrefs.hideCard', { card: cardLabel })
                   }
-                  secondary
-                  selected={!isHidden}
+                  accessibilityState={{ selected: !isHidden }}
                   onPress={() => toggleCardVisibility(cardId)}
-                />
+                  style={({ pressed }) => [
+                    styles.actionBtn,
+                    {
+                      backgroundColor: !isHidden ? theme.soft : theme.surface,
+                      opacity: pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.actionBtnText,
+                      { color: !isHidden ? theme.accent : theme.text },
+                    ]}
+                  >
+                    {isHidden
+                      ? t('platform.homePrefs.showShort')
+                      : t('platform.homePrefs.hideShort')}
+                  </Text>
+                </Pressable>
               </Row>
             </View>
           );
@@ -195,6 +255,15 @@ export function HomePersonalizationSheet({
         selected={compactMode}
         onPress={() => setCompactMode((prev) => !prev)}
       />
+
+      {saveError ? (
+        <Text
+          accessibilityRole="alert"
+          style={[styles.errorText, { color: theme.danger }]}
+        >
+          {saveError}
+        </Text>
+      ) : null}
 
       <Row>
         <Button
@@ -223,5 +292,21 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     padding: spacing.sm,
     gap: spacing.xs,
+  },
+  actionBtn: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 14,
+    justifyContent: 'center',
+  },
+  actionBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  errorText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
   },
 });

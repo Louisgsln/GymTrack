@@ -132,6 +132,7 @@ export function MedicationTrackingView({
 
   // Two-step delete confirmation
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const acknowledged = ackOverride ?? prefs.nonMedicalAcknowledged;
   const busy = isSubmitting || busyLocal;
@@ -160,6 +161,8 @@ export function MedicationTrackingView({
         nonMedicalAcknowledged: true,
       });
       setAckOverride(null);
+    } catch {
+      setOptInError(t('medication.dose.error'));
     } finally {
       setBusyLocal(false);
     }
@@ -173,6 +176,8 @@ export function MedicationTrackingView({
       await onSavePrefs({
         enabled: false,
       });
+    } catch {
+      setOptInError(t('medication.dose.error'));
     } finally {
       setBusyLocal(false);
     }
@@ -207,6 +212,8 @@ export function MedicationTrackingView({
         reminderDaysOfWeek: reminderDays,
         reminderTime: trimmedTime,
       });
+    } catch {
+      setReminderError(t('medication.dose.error'));
     } finally {
       setBusyLocal(false);
     }
@@ -224,6 +231,8 @@ export function MedicationTrackingView({
       setReminderDays([]);
       setReminderTime('');
       setRemindersExpanded(false);
+    } catch {
+      setReminderError(t('medication.dose.error'));
     } finally {
       setBusyLocal(false);
     }
@@ -288,10 +297,13 @@ export function MedicationTrackingView({
 
   const handleConfirmDelete = async (logId: string) => {
     if (busy) return;
+    setDeleteError(null);
     setBusyLocal(true);
     try {
       await onDeleteDose(logId);
       setPendingDeleteId(null);
+    } catch {
+      setDeleteError(t('medication.dose.error'));
     } finally {
       setBusyLocal(false);
     }
@@ -681,12 +693,33 @@ export function MedicationTrackingView({
 
                     {!isConfirming ? (
                       <Row>
-                        <Button
-                          title={`${t('medication.delete.request')} · ${entry.medicationName}`}
-                          secondary
+                        <Pressable
+                          testID={`medication-delete-${entry.id}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${t('medication.delete.request')} · ${entry.medicationName}`}
+                          accessibilityState={{ disabled: busy }}
                           disabled={busy}
-                          onPress={() => setPendingDeleteId(entry.id)}
-                        />
+                          onPress={() => {
+                            setDeleteError(null);
+                            setPendingDeleteId(entry.id);
+                          }}
+                          style={({ pressed }) => [
+                            styles.deleteBtn,
+                            {
+                              backgroundColor: theme.raised,
+                              opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.deleteBtnText,
+                              { color: theme.danger },
+                            ]}
+                          >
+                            {t('medication.delete.request')}
+                          </Text>
+                        </Pressable>
                       </Row>
                     ) : (
                       <View
@@ -703,6 +736,14 @@ export function MedicationTrackingView({
                         >
                           {t('medication.delete.confirmPrompt')}
                         </Text>
+                        {deleteError ? (
+                          <Text
+                            accessibilityRole="alert"
+                            style={[styles.errorText, { color: theme.danger }]}
+                          >
+                            {deleteError}
+                          </Text>
+                        ) : null}
                         <Row>
                           <Button
                             title={t('medication.delete.confirm')}
@@ -715,7 +756,10 @@ export function MedicationTrackingView({
                             title={t('medication.delete.cancel')}
                             secondary
                             disabled={busy}
-                            onPress={() => setPendingDeleteId(null)}
+                            onPress={() => {
+                              setDeleteError(null);
+                              setPendingDeleteId(null);
+                            }}
                           />
                         </Row>
                       </View>
@@ -805,5 +849,17 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     padding: spacing.sm,
     gap: spacing.sm,
+  },
+  deleteBtn: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 14,
+    justifyContent: 'center',
+  },
+  deleteBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });

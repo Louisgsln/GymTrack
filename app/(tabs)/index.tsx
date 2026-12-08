@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Redirect, router } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Page, Label, Button } from '../../src/components/ui';
 import { useAction } from '../../src/hooks/useAction';
 import { useTranslation } from '../../src/i18n/useTranslation';
 import { tToday } from '../../src/i18n/today';
+import { tMineral } from '../../src/i18n/mineralCopy';
 import { localDiaryDate } from '../../src/features/nutrition/calculations';
 import { shareCardFile } from '../../src/features/platform/shareCardFile';
 import { useServices } from '../../src/providers/AppProvider';
@@ -21,7 +22,28 @@ import { ConnectedTodayView } from '../../src/features/today/ConnectedTodayView'
 import { GlobalSearchModal } from '../../src/features/platform/GlobalSearchModal';
 import { HomePersonalizationSheet } from '../../src/features/platform/HomePersonalizationSheet';
 import { ShareCardModal } from '../../src/features/platform/ShareCardModal';
-import type { GlobalSearchResultItem } from '../../src/services/globalSearch';
+import type {
+  GlobalSearchDomain,
+  GlobalSearchResultItem,
+} from '../../src/services/globalSearch';
+import type { SearchHistoryScope } from '../../src/types/ecosystemPlatform';
+
+export function searchHistoryScopeForDomain(
+  domain: GlobalSearchDomain,
+): SearchHistoryScope {
+  switch (domain) {
+    case 'EXERCISES':
+    case 'ROUTINES':
+    case 'WORKOUTS':
+      return 'EXERCISE';
+    case 'RECIPES':
+    case 'MEAL_PLANS':
+      return 'RECIPE';
+    case 'FOODS':
+    case 'SAVED_MEALS':
+      return 'FOOD';
+  }
+}
 
 export default function Today() {
   const t = useTranslation();
@@ -40,6 +62,7 @@ export default function Today() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [shareCardOpen, setShareCardOpen] = useState(false);
+  const pendingSearchQueryRef = useRef<string | null>(null);
 
   const date = localDiaryDate(new Date());
   const streak = useQuery({
@@ -64,6 +87,19 @@ export default function Today() {
   const unreadCount = unreadQuery.data ?? 0;
 
   const handleSelectSearchResult = (item: GlobalSearchResultItem) => {
+    const queryToRecord = pendingSearchQueryRef.current ?? item.title;
+    pendingSearchQueryRef.current = null;
+    if (queryToRecord.trim().length > 0) {
+      const scope = searchHistoryScopeForDomain(item.domain);
+      void ecosystemPlatform.globalSearch
+        .recordHistory(scope, queryToRecord)
+        .then(() =>
+          queryClient.invalidateQueries({
+            queryKey: ['global-search-history', ecosystemPlatform.ownerId],
+          }),
+        )
+        .catch(() => {});
+    }
     setSearchOpen(false);
     if (item.route === 'diary') {
       router.navigate('/diary');
@@ -95,11 +131,8 @@ export default function Today() {
           visible={searchOpen}
           provider={ecosystemPlatform.globalSearch.provider}
           recentQueries={searchHistoryQuery.data ?? []}
-          onRecordHistory={async (query) => {
-            await ecosystemPlatform.globalSearch.recordHistory('FOOD', query);
-            await queryClient.invalidateQueries({
-              queryKey: ['global-search-history', ecosystemPlatform.ownerId],
-            });
+          onRecordHistory={(query) => {
+            pendingSearchQueryRef.current = query;
           }}
           onClearHistory={async () => {
             await ecosystemPlatform.globalSearch.clearHistory();
@@ -231,11 +264,7 @@ export default function Today() {
       </Sheet>
       {workoutError && (
         <View accessibilityRole="alert" style={{ gap: 8 }}>
-          <Label>
-            {locale === 'fr'
-              ? 'La séance n’a pas pu démarrer.'
-              : 'The workout could not start.'}
-          </Label>
+          <Label>{tMineral(locale, 'mineral.today.workoutStartError')}</Label>
           <Button
             title={t('retry')}
             secondary

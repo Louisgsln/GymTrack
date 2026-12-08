@@ -5,7 +5,8 @@ import {
   type ComponentRef,
   type ReactNode,
 } from 'react';
-import { View, type GestureResponderEvent } from 'react-native';
+import { StyleSheet, View, type GestureResponderEvent } from 'react-native';
+import { AppText } from '../../components/AppText';
 import { Label } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useTheme } from '../../theme/useTheme';
@@ -94,62 +95,106 @@ export function FolderDragBoard({
     if (target && !pending) onDrop(current.source, target);
   };
   return (
-    <View>
+    <View style={styles.board}>
       <Label muted>{t('folderDragHelp')}</Label>
-      {rows.map((row) => (
-        <View
-          key={row.key}
-          nativeID={`drop-${row.key}`}
-          collapsable={false}
-          ref={(node) => {
-            if (node) nodes.current.set(row.key, node);
-            else nodes.current.delete(row.key);
-          }}
-          style={{
-            padding: 12,
-            marginVertical: 4,
-            borderWidth: 2,
-            borderRadius: 12,
-            borderColor: hover === row.key ? theme.accent : theme.border,
-            backgroundColor: theme.surface,
-            zIndex: visual?.key === row.key ? 1 : 0,
-          }}
-        >
-          <Label large={row.kind === 'folder' || row.kind === 'root'}>
-            {row.label}
-          </Label>
-          {(row.kind === 'folder' || row.kind === 'routine') && (
-            <View
-              nativeID={`drag-${row.key}`}
-              accessible
-              accessibilityRole="button"
-              accessibilityLabel={`${t('dragItem')} · ${row.label}`}
-              accessibilityHint={t('folderDragHelp')}
-              onStartShouldSetResponder={() => !pending}
-              onResponderGrant={(event) => start(row, event)}
-              onResponderMove={move}
-              onResponderRelease={(event) => {
-                void release(event);
-              }}
-              onResponderTerminationRequest={() => false}
-              onResponderTerminate={cancel}
-              style={{
-                padding: 12,
-                minHeight: 44,
-                backgroundColor: theme.raised,
-                borderRadius: 8,
-                transform:
-                  visual?.key === row.key
-                    ? [{ translateX: visual.dx }, { translateY: visual.dy }]
-                    : [],
-              }}
-            >
-              <Label>{`${visual?.key === row.key ? t('draggingItem') : t('dragItem')} · ${row.label}`}</Label>
+      {rows.map((row) => {
+        const dragging = visual?.key === row.key;
+        const draggable = row.kind === 'folder' || row.kind === 'routine';
+        return (
+          <View
+            key={row.key}
+            nativeID={`drop-${row.key}`}
+            collapsable={false}
+            ref={(node) => {
+              if (node) nodes.current.set(row.key, node);
+              else nodes.current.delete(row.key);
+            }}
+            style={[
+              styles.rowCard,
+              {
+                borderColor: hover === row.key ? theme.accent : theme.border,
+                borderWidth: hover === row.key ? 2 : StyleSheet.hairlineWidth,
+                backgroundColor:
+                  row.kind === 'folder' || row.kind === 'root'
+                    ? theme.surface
+                    : theme.soft,
+                zIndex: dragging ? 2 : 0,
+              },
+            ]}
+          >
+            <View style={styles.rowHeader}>
+              <View style={styles.rowTitle}>
+                <Label large={row.kind === 'folder' || row.kind === 'root'}>
+                  {row.label}
+                </Label>
+              </View>
+              {draggable && (
+                <View
+                  nativeID={`drag-${row.key}`}
+                  testID={`drag-handle-${row.key}`}
+                  accessible
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t('dragItem')} · ${row.label}`}
+                  accessibilityHint={t('folderDragHelp')}
+                  onStartShouldSetResponder={() => !pending}
+                  onResponderGrant={(event) => start(row, event)}
+                  onResponderMove={move}
+                  onResponderRelease={(event) => {
+                    void release(event);
+                  }}
+                  onResponderTerminationRequest={() => !drag.current}
+                  onResponderTerminate={cancel}
+                  style={[
+                    styles.handle,
+                    {
+                      backgroundColor: dragging ? theme.accent : theme.raised,
+                      borderColor: dragging ? theme.accent : theme.border,
+                      transform: dragging
+                        ? [{ translateX: visual.dx }, { translateY: visual.dy }]
+                        : [],
+                    },
+                  ]}
+                >
+                  <AppText
+                    style={{
+                      color: dragging ? theme.accentText : theme.muted,
+                      fontSize: 13,
+                      fontWeight: '600',
+                    }}
+                  >
+                    {dragging ? t('draggingItem') : '⋮⋮'}
+                  </AppText>
+                </View>
+              )}
             </View>
-          )}
-          {controls(row)}
-        </View>
-      ))}
+            {controls(row)}
+          </View>
+        );
+      })}
     </View>
   );
 }
+const styles = StyleSheet.create({
+  board: { gap: 8 },
+  rowCard: {
+    padding: 12,
+    borderRadius: 14,
+    gap: 8,
+  },
+  rowHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  rowTitle: { flex: 1, minWidth: 0 },
+  handle: {
+    minWidth: 44,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

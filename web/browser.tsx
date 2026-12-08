@@ -1,11 +1,26 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { WebCompanionApp } from './companion/WebCompanionApp';
-import { AdminWebApp, type AdminWebAppProps } from './admin/AdminWebApp';
 import {
-  WEB_COMPANION_ROUTES,
-  type AdminActionType,
-  type AdminAuditLogRecord,
+  AdminWebApp,
+  type AdminWebAppProps,
+  type AdminWebLocale,
+} from './admin/AdminWebApp';
+import {
+  DEFAULT_COMPANION_ROUTE,
+  resolveCompanionPathRoute,
+  resolveCompanionQueryRoute,
+  type WebCompanionLocale,
+  type WebCompanionSnapshot,
+} from './companion/model';
+import {
+  WEB_LOCALE_STORAGE_KEY,
+  WEB_THEME_STORAGE_KEY,
+  WebCompanionApp,
+} from './companion/WebCompanionApp';
+import type {
+  AdminActionType,
+  AdminAuditLogRecord,
+  WebCompanionRoute,
 } from '../src/types/adminAudit';
 
 type AdminStatePayload = Pick<
@@ -14,6 +29,7 @@ type AdminStatePayload = Pick<
   | 'actorLabel'
   | 'actorRole'
   | 'initialTab'
+  | 'locale'
   | 'foods'
   | 'foodOverrides'
   | 'foodReports'
@@ -22,6 +38,52 @@ type AdminStatePayload = Pick<
   | 'auditLogs'
   | 'adminRoles'
 >;
+
+type WebTheme = 'light' | 'dark';
+
+function readStorage(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage failures in private browsing or restricted contexts
+  }
+}
+
+function parseLocaleFromUrl(url: URL): WebCompanionLocale | null {
+  const raw = url.searchParams.get('lang') ?? url.searchParams.get('locale');
+  if (raw === 'fr' || raw === 'en') {
+    return raw;
+  }
+  return null;
+}
+
+function parseThemeFromUrl(url: URL): WebTheme | null {
+  const raw = url.searchParams.get('theme');
+  if (raw === 'dark' || raw === 'light') {
+    return raw;
+  }
+  return null;
+}
+
+function resolveRouteFromUrl(url: URL): WebCompanionRoute {
+  const fromPath = resolveCompanionPathRoute(url.pathname);
+  if (fromPath) return fromPath;
+  const fromQuery = resolveCompanionQueryRoute(url.searchParams.get('route'));
+  if (fromQuery) return fromQuery;
+  return DEFAULT_COMPANION_ROUTE;
+}
+
+function applyDocumentTheme(theme: WebTheme): void {
+  document.documentElement.dataset.theme = theme;
+}
 
 async function postAdminMutation(
   endpoint: string,
@@ -53,6 +115,15 @@ function ConnectedAdminBrowser({
   initialProps: AdminStatePayload;
 }): React.ReactElement {
   const [state, setState] = useState<AdminStatePayload>(initialProps);
+
+  const handleLocaleChange = useCallback((nextLocale: AdminWebLocale) => {
+    setState((prev) => ({ ...prev, locale: nextLocale }));
+    document.documentElement.lang = nextLocale;
+    writeStorage(WEB_LOCALE_STORAGE_KEY, nextLocale);
+    const target = new URL(location.href);
+    target.searchParams.set('lang', nextLocale);
+    history.replaceState(null, '', target);
+  }, []);
 
   const refreshState = useCallback(async () => {
     const response = await fetch('/api/admin/state', {
@@ -95,6 +166,7 @@ function ConnectedAdminBrowser({
   return (
     <AdminWebApp
       {...state}
+      onLocaleChange={handleLocaleChange}
       onVerifyFood={async (payload) => {
         await postAdminMutation('/api/admin/verify-food', payload);
         await refreshState();
@@ -136,28 +208,136 @@ function ConnectedAdminBrowser({
   );
 }
 
-async function boot() {
-  const host = document.getElementById('gymtrack-browser');
-  if (!host) return;
-  const admin = document.getElementById('gymtrack-admin-data');
-  if (admin) {
-    const props: AdminStatePayload = JSON.parse(admin.textContent ?? '{}');
-    createRoot(host).render(<ConnectedAdminBrowser initialProps={props} />);
-    return;
-  }
-  const url = new URL(location.href);
-  const res = await fetch('/api/snapshot' + url.search, {
-    credentials: 'same-origin',
-  });
-  if (!res.ok) return;
-  const snapshot = await res.json();
-  const route =
-    WEB_COMPANION_ROUTES.find((r) => r === url.searchParams.get('route')) ??
-    'login';
-  async function download(name: string) {
-    const response = await fetch('/api/export/' + name + location.search, {
+interface CompanionBrowserProps {
+  initialSnapshot: WebCompanionSnapshot;
+  initialRoute: WebCompanionRoute;
+  initialLocale: WebCompanionLocale;
+  initialTheme: WebTheme;
+}
+
+function ConnectedCompanionBrowser({
+  initialSnapshot,
+  initialRoute,
+  initialLocale,
+  initialTheme,
+}: CompanionBrowserProps): React.ReactElement {
+  const [snapshot, setSnapshot] =
+    useState<WebCompanionSnapshot>(initialSnapshot);
+  const [route, setRoute] = useState<WebCompanionRoute>(initialRoute);
+  const [locale, setLocale] = useState<WebCompanionLocale>(initialLocale);
+  const [theme, setTheme] = useState<WebTheme>(initialTheme);
+
+  const localeRef = useRef<WebCompanionLocale>(initialLocale);
+  const themeRef = useRef<WebTheme>(initialTheme);
+  const diaryDateRef = useRef<string>(initialSnapshot.diary.diaryDate);
+
+  const fetchSnapshot = useCallback(async (searchParams: URLSearchParams) => {
+    const query = searchParams.toString();
+    const res = await fetch('/api/snapshot' + (query ? `?${query}` : ''), {
       credentials: 'same-origin',
     });
+    if (!res.ok) return;
+    const nextSnapshot = (await res.json()) as WebCompanionSnapshot;
+    diaryDateRef.current = nextSnapshot.diary.diaryDate;
+    setSnapshot(nextSnapshot);
+  }, []);
+
+  const handleRouteChange = useCallback((nextRoute: WebCompanionRoute) => {
+    setRoute(nextRoute);
+    const current = new URL(location.href);
+    const target = new URL('/' + nextRoute, location.origin);
+    current.searchParams.forEach((value, key) => {
+      if (key !== 'route') {
+        target.searchParams.set(key, value);
+      }
+    });
+    target.searchParams.set('lang', localeRef.current);
+    target.searchParams.set('theme', themeRef.current);
+    history.pushState(null, '', target);
+  }, []);
+
+  const handleLocaleChange = useCallback(
+    (nextLocale: WebCompanionLocale) => {
+      localeRef.current = nextLocale;
+      setLocale(nextLocale);
+      document.documentElement.lang = nextLocale;
+      writeStorage(WEB_LOCALE_STORAGE_KEY, nextLocale);
+      const target = new URL(location.href);
+      target.searchParams.set('lang', nextLocale);
+      target.searchParams.delete('locale');
+      history.replaceState(null, '', target);
+      void fetchSnapshot(target.searchParams);
+    },
+    [fetchSnapshot],
+  );
+
+  const handleThemeChange = useCallback((nextTheme: WebTheme) => {
+    themeRef.current = nextTheme;
+    setTheme(nextTheme);
+    applyDocumentTheme(nextTheme);
+    writeStorage(WEB_THEME_STORAGE_KEY, nextTheme);
+    const target = new URL(location.href);
+    target.searchParams.set('theme', nextTheme);
+    history.replaceState(null, '', target);
+  }, []);
+
+  const handleDateChange = useCallback(
+    (nextDate: string) => {
+      diaryDateRef.current = nextDate;
+      const target = new URL(location.href);
+      target.searchParams.set('date', nextDate);
+      target.searchParams.set('lang', localeRef.current);
+      target.searchParams.set('theme', themeRef.current);
+      history.pushState(null, '', target);
+      void fetchSnapshot(target.searchParams);
+    },
+    [fetchSnapshot],
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      const current = new URL(location.href);
+      setRoute(resolveRouteFromUrl(current));
+
+      // Preserve active locale if popped history entry does not override it
+      const urlLocale = parseLocaleFromUrl(current);
+      const effectiveLocale = urlLocale ?? localeRef.current;
+      localeRef.current = effectiveLocale;
+      setLocale(effectiveLocale);
+      document.documentElement.lang = effectiveLocale;
+
+      const urlTheme = parseThemeFromUrl(current);
+      if (urlTheme) {
+        themeRef.current = urlTheme;
+        setTheme(urlTheme);
+        applyDocumentTheme(urlTheme);
+      }
+
+      const urlDate =
+        current.searchParams.get('date') ??
+        current.searchParams.get('diaryDate');
+      if (
+        (urlDate && urlDate !== diaryDateRef.current) ||
+        (urlLocale && urlLocale !== snapshot.locale)
+      ) {
+        const params = new URLSearchParams(current.searchParams);
+        params.set('lang', effectiveLocale);
+        void fetchSnapshot(params);
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [fetchSnapshot, snapshot.locale]);
+
+  const download = useCallback(async (name: string) => {
+    const params = new URLSearchParams(location.search);
+    params.set('lang', localeRef.current);
+    const query = params.toString();
+    const response = await fetch(
+      '/api/export/' + name + (query ? `?${query}` : ''),
+      { credentials: 'same-origin' },
+    );
     if (!response.ok) throw new Error('Export unavailable');
     const content = await response.text();
     const href = URL.createObjectURL(
@@ -171,33 +351,90 @@ async function boot() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(href), 30000);
     return content;
-  }
-  createRoot(host).render(
+  }, []);
+
+  return (
     <WebCompanionApp
       snapshot={snapshot}
       initialRoute={route}
-      locale={document.documentElement.lang === 'fr' ? 'fr' : 'en'}
-      onRouteChange={(next) => {
-        const target = new URL(location.href);
-        target.searchParams.set('route', next);
-        history.pushState(null, '', target);
-      }}
+      locale={locale}
+      theme={theme}
+      onRouteChange={handleRouteChange}
+      onLocaleChange={handleLocaleChange}
+      onThemeChange={handleThemeChange}
+      onDateChange={handleDateChange}
       onExportJson={() => download('json')}
       onExportDiaryCsv={() => download('diary.csv')}
       onExportWorkoutsCsv={() => download('workouts.csv')}
       onPrintReport={() => {
         const target = new URL('/api/export/report.html', location.origin);
-        target.search = location.search;
-        target.searchParams.set('print', '1');
+        const params = new URLSearchParams(location.search);
+        params.set('lang', localeRef.current);
+        params.set('print', '1');
+        target.search = params.toString();
         window.open(target, '_blank', 'noopener');
       }}
+    />
+  );
+}
+
+async function boot() {
+  const host = document.getElementById('gymtrack-browser');
+  if (!host) return;
+  const admin = document.getElementById('gymtrack-admin-data');
+  if (admin) {
+    const props = JSON.parse(admin.textContent ?? '{}') as AdminStatePayload;
+    createRoot(host).render(<ConnectedAdminBrowser initialProps={props} />);
+    return;
+  }
+
+  const url = new URL(location.href);
+  const urlTheme = parseThemeFromUrl(url);
+  const storedTheme = readStorage(WEB_THEME_STORAGE_KEY);
+  const docTheme = document.documentElement.dataset.theme;
+  const resolvedTheme: WebTheme =
+    urlTheme ??
+    (storedTheme === 'dark' || storedTheme === 'light'
+      ? storedTheme
+      : docTheme === 'dark'
+        ? 'dark'
+        : 'light');
+  applyDocumentTheme(resolvedTheme);
+
+  const urlLocale = parseLocaleFromUrl(url);
+  const storedLocale = readStorage(WEB_LOCALE_STORAGE_KEY);
+  const docLocale = document.documentElement.lang;
+  const resolvedLocale: WebCompanionLocale =
+    urlLocale ??
+    (docLocale === 'fr' || docLocale === 'en'
+      ? docLocale
+      : storedLocale === 'fr'
+        ? 'fr'
+        : 'en');
+  document.documentElement.lang = resolvedLocale;
+
+  const snapshotParams = new URLSearchParams(url.searchParams);
+  snapshotParams.set('lang', resolvedLocale);
+  const res = await fetch('/api/snapshot?' + snapshotParams.toString(), {
+    credentials: 'same-origin',
+  });
+  if (!res.ok) return;
+  const snapshot = (await res.json()) as WebCompanionSnapshot;
+  const route = resolveRouteFromUrl(url);
+
+  createRoot(host).render(
+    <ConnectedCompanionBrowser
+      initialSnapshot={snapshot}
+      initialRoute={route}
+      initialLocale={resolvedLocale}
+      initialTheme={resolvedTheme}
     />,
   );
 }
+
 void boot().catch((error) =>
   console.error(
     'GymTrack',
     error instanceof Error ? error.message : 'Browser unavailable',
   ),
 );
-window.addEventListener('popstate', () => location.reload());

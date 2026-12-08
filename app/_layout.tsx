@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Appearance } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { CompanionSync } from '../src/features/platform/CompanionSync';
@@ -57,13 +57,20 @@ function Navigation() {
 }
 export default function RootLayout() {
   const [loaded, error] = useFonts(fontAssets);
+  const [appReady, setAppReady] = useState(false);
+  const fontsReady = loaded || Boolean(error);
+  const handleAppReady = useCallback(() => {
+    setAppReady(true);
+  }, []);
   useEffect(() => {
-    if (loaded || error) void SplashScreen.hideAsync().catch(() => {});
-  }, [loaded, error]);
-  if (!loaded && !error) return null;
+    if (fontsReady && appReady) {
+      void SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [fontsReady, appReady]);
+  if (!fontsReady) return null;
   return (
     <SafeAreaProvider>
-      <AppProvider>
+      <AppProvider onReady={handleAppReady}>
         <CompanionSync />
         <Navigation />
       </AppProvider>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import {
@@ -19,6 +19,8 @@ import {
   DEFAULT_WATER_PREFS,
   formatWaterAmount,
   MAX_WATER_AMOUNT_ML,
+  mlToFluidOz,
+  mlToLiters,
   unitAmountToMl,
   type DayWaterSummary,
 } from './water';
@@ -30,6 +32,7 @@ export interface WaterCardProps {
   onAddWater: (amountMl: number) => Promise<void> | void;
   onDeleteLog?: (logId: string) => Promise<void> | void;
   onChangeUnit?: (unit: WaterDisplayUnit) => Promise<void> | void;
+  onChangeGoal?: (dailyGoalMl: number) => Promise<void> | void;
 }
 
 function parsePositiveInput(raw: string): number | null {
@@ -40,6 +43,12 @@ function parsePositiveInput(raw: string): number | null {
   return value;
 }
 
+function goalMlToInputValue(goalMl: number, unit: WaterDisplayUnit): string {
+  if (unit === 'L') return String(Math.round(mlToLiters(goalMl) * 100) / 100);
+  if (unit === 'oz') return String(Math.round(mlToFluidOz(goalMl) * 10) / 10);
+  return String(Math.round(goalMl));
+}
+
 export function WaterCard({
   summary,
   prefs = DEFAULT_WATER_PREFS,
@@ -47,6 +56,7 @@ export function WaterCard({
   onAddWater,
   onDeleteLog,
   onChangeUnit,
+  onChangeGoal,
 }: WaterCardProps) {
   const c = useTheme();
   const t = (
@@ -58,21 +68,82 @@ export function WaterCard({
     prefs.preferredUnit,
   );
   const [customAmount, setCustomAmount] = useState('');
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [goalInput, setGoalInput] = useState('');
+  const [localGoalMl, setLocalGoalMl] = useState<number | null>(null);
+  const [goalError, setGoalError] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const activeUnit = onChangeUnit ? prefs.preferredUnit : selectedUnit;
-  const clampedPercent = Math.min(100, Math.max(0, summary.percent));
+  const effectiveGoalMl = onChangeGoal
+    ? summary.goalMl
+    : (localGoalMl ?? summary.goalMl);
+  const effectiveRemainingMl = Math.max(
+    0,
+    Math.round((effectiveGoalMl - summary.totalMl) * 100) / 100,
+  );
+  const effectivePercent =
+    effectiveGoalMl > 0
+      ? Math.round((summary.totalMl / effectiveGoalMl) * 1000) / 10
+      : 0;
+  const effectiveGoalMet = summary.totalMl >= effectiveGoalMl;
+  const clampedPercent = Math.min(100, Math.max(0, effectivePercent));
   const quickPresets =
     prefs.quickPresetsMl.length > 0
       ? prefs.quickPresetsMl
       : DEFAULT_WATER_PREFS.quickPresetsMl;
 
   const handleUnitSelect = async (unit: WaterDisplayUnit) => {
+    if (busy) return;
+    const prevUnit = selectedUnit;
     setSelectedUnit(unit);
     setErrorMessage(null);
     if (onChangeUnit) {
-      await onChangeUnit(unit);
+      setBusy(true);
+      try {
+        await onChangeUnit(unit);
+      } catch {
+        setSelectedUnit(prevUnit);
+        setErrorMessage(t('healthActivity.water.actionError'));
+      } finally {
+        setBusy(false);
+      }
+    }
+  };
+
+  const handleOpenGoalEditor = () => {
+    setGoalError(null);
+    setGoalInput(goalMlToInputValue(effectiveGoalMl, activeUnit));
+    setEditingGoal(true);
+  };
+
+  const handleSaveGoal = async () => {
+    if (busy) return;
+    const parsed = parsePositiveInput(goalInput);
+    if (parsed === null) {
+      setGoalError(t('healthActivity.water.invalidGoal'));
+      return;
+    }
+    const goalMl = Math.round(unitAmountToMl(parsed, activeUnit));
+    if (goalMl <= 0 || goalMl > MAX_WATER_AMOUNT_ML) {
+      setGoalError(t('healthActivity.water.invalidGoal'));
+      return;
+    }
+    setGoalError(null);
+    setErrorMessage(null);
+    setBusy(true);
+    try {
+      if (onChangeGoal) {
+        await onChangeGoal(goalMl);
+      } else {
+        setLocalGoalMl(goalMl);
+      }
+      setEditingGoal(false);
+    } catch {
+      setGoalError(t('healthActivity.water.actionError'));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -82,6 +153,8 @@ export function WaterCard({
     setBusy(true);
     try {
       await onAddWater(amountMl);
+    } catch {
+      setErrorMessage(t('healthActivity.water.actionError'));
     } finally {
       setBusy(false);
     }
@@ -104,6 +177,8 @@ export function WaterCard({
     try {
       await onAddWater(amountMl);
       setCustomAmount('');
+    } catch {
+      setErrorMessage(t('healthActivity.water.actionError'));
     } finally {
       setBusy(false);
     }
@@ -111,9 +186,12 @@ export function WaterCard({
 
   const handleDelete = async (logId: string) => {
     if (!onDeleteLog || busy) return;
+    setErrorMessage(null);
     setBusy(true);
     try {
       await onDeleteLog(logId);
+    } catch {
+      setErrorMessage(t('healthActivity.water.actionError'));
     } finally {
       setBusy(false);
     }
@@ -127,15 +205,15 @@ export function WaterCard({
         <Label>
           {t('healthActivity.water.progress', {
             total: formatWaterAmount(summary.totalMl, activeUnit),
-            goal: formatWaterAmount(summary.goalMl, activeUnit),
-            percent: Math.round(summary.percent),
+            goal: formatWaterAmount(effectiveGoalMl, activeUnit),
+            percent: Math.round(effectivePercent),
           })}
         </Label>
         <View
           accessibilityRole="progressbar"
           accessibilityValue={{
             min: 0,
-            max: Math.round(summary.goalMl),
+            max: Math.round(effectiveGoalMl),
             now: Math.round(summary.totalMl),
           }}
           style={[
@@ -154,12 +232,69 @@ export function WaterCard({
           />
         </View>
         <Label muted>
-          {summary.goalMet
+          {effectiveGoalMet
             ? t('healthActivity.water.goalMet')
             : t('healthActivity.water.remaining', {
-                remaining: formatWaterAmount(summary.remainingMl, activeUnit),
+                remaining: formatWaterAmount(effectiveRemainingMl, activeUnit),
               })}
         </Label>
+
+        {!editingGoal ? (
+          <Row>
+            <Button
+              testID="water-edit-goal-toggle"
+              title={t('healthActivity.water.editGoal')}
+              secondary
+              disabled={busy}
+              onPress={handleOpenGoalEditor}
+            />
+          </Row>
+        ) : (
+          <View
+            style={[
+              styles.goalEditorBox,
+              { backgroundColor: c.raised, borderColor: c.border },
+            ]}
+          >
+            <Field
+              label={t('healthActivity.water.goalLabel', { unit: activeUnit })}
+              keyboardType="decimal-pad"
+              value={goalInput}
+              onChangeText={(text) => {
+                setGoalInput(text);
+                if (goalError) setGoalError(null);
+              }}
+            />
+            {goalError ? (
+              <Text
+                accessibilityRole="alert"
+                style={[styles.errorText, { color: c.danger }]}
+              >
+                {goalError}
+              </Text>
+            ) : null}
+            <Row>
+              <Button
+                testID="water-save-goal"
+                title={t('healthActivity.water.saveGoal')}
+                disabled={busy}
+                onPress={() => {
+                  void handleSaveGoal();
+                }}
+              />
+              <Button
+                testID="water-cancel-goal"
+                title={t('healthActivity.water.cancelGoal')}
+                secondary
+                disabled={busy}
+                onPress={() => {
+                  setGoalError(null);
+                  setEditingGoal(false);
+                }}
+              />
+            </Row>
+          </View>
+        )}
       </View>
 
       <View style={styles.section}>
@@ -247,16 +382,29 @@ export function WaterCard({
                   </Label>
                 </View>
                 {onDeleteLog ? (
-                  <Button
-                    title={t('healthActivity.water.deleteLog', {
+                  <Pressable
+                    testID={`water-delete-${log.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('healthActivity.water.deleteLog', {
                       amount: formatted,
                     })}
-                    secondary
+                    accessibilityState={{ disabled: busy }}
                     disabled={busy}
                     onPress={() => {
                       void handleDelete(log.id);
                     }}
-                  />
+                    style={({ pressed }) => [
+                      styles.deleteBtn,
+                      {
+                        backgroundColor: c.raised,
+                        opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.deleteBtnText, { color: c.danger }]}>
+                      {t('healthActivity.common.delete')}
+                    </Text>
+                  </Pressable>
                 ) : null}
               </View>
             );
@@ -299,5 +447,24 @@ const styles = StyleSheet.create({
   logMeta: {
     flex: 1,
     gap: 2,
+  },
+  goalEditorBox: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  deleteBtn: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 14,
+    justifyContent: 'center',
+  },
+  deleteBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });

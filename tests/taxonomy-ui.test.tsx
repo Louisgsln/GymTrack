@@ -103,11 +103,15 @@ it('creates canonical values from French choices, toggles secondary roles and di
   await tap('Nouvel exercice');
   await type(fr.exerciseName, 'Choix guidés');
   await tap(fr.choosePrimaryMuscle);
-  expect(
-    nodes('Pressable').filter((n) =>
-      n.props.accessibilityLabel?.startsWith(`${fr.choosePrimaryMuscle} · `),
-    ),
-  ).toHaveLength(19);
+  const primaryOptions = nodes('Pressable').filter((n) =>
+    n.props.accessibilityLabel?.startsWith(`${fr.choosePrimaryMuscle} · `),
+  );
+  expect(primaryOptions).toHaveLength(19);
+  const upperChestOption = button(
+    `${fr.choosePrimaryMuscle} · Haut des pectoraux`,
+  );
+  expect(renderedText(upperChestOption)).toBe('Haut des pectoraux');
+  expect(renderedText(upperChestOption)).not.toContain(fr.choosePrimaryMuscle);
   await tap(`${fr.choosePrimaryMuscle} · Haut des pectoraux`);
   await tap(fr.chooseSecondaryMuscles);
   expect(

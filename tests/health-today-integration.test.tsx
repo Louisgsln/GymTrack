@@ -262,6 +262,34 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
         'Hydration sub-tab shows 750 ml total',
       );
 
+      // Update water daily goal inline via ConnectedProgressView -> WaterCard onChangeGoal
+      const editGoalBtn = nodes('Pressable').find(
+        (n) => n.props.testID === 'water-edit-goal-toggle',
+      );
+      expect(editGoalBtn).toBeDefined();
+      await act(async () => {
+        await editGoalBtn!.props.onPress();
+      });
+      await flush(2);
+      const goalInput = nodes('TextInput').find((n) =>
+        String(n.props.accessibilityLabel ?? '').includes('ml'),
+      );
+      expect(goalInput).toBeDefined();
+      await act(async () => {
+        goalInput!.props.onChangeText('2800');
+      });
+      const saveGoalBtn = nodes('Pressable').find(
+        (n) => n.props.testID === 'water-save-goal',
+      );
+      expect(saveGoalBtn).toBeDefined();
+      await act(async () => {
+        await saveGoalBtn!.props.onPress();
+      });
+      await waitFor(
+        () => allText().includes('2800'),
+        'Updated water goal (2800 ml) rendered after saveWaterPrefs',
+      );
+
       // 5. Close SQLite on disk and reopen -> verify full persistence
       await act(async () => {
         root!.unmount();
@@ -274,6 +302,8 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
         await s.healthProgress.getDailyAggregate('2026-09-05');
       expect(persistedAgg?.waterMl).toBe(750);
       expect(persistedAgg?.dayCompleted).toBe(true);
+      const persistedWaterPrefs = await s.healthProgress.getWaterPrefs();
+      expect(persistedWaterPrefs.dailyGoalMl).toBe(2800);
       const persistedTraining =
         await s.healthProgress.getUserTrainingAggregate();
       expect(persistedTraining?.completedWorkouts).toBe(1);

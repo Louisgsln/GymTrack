@@ -293,13 +293,24 @@ describe('MedicationTrackingView', () => {
       note: 'No issues',
     });
 
-    // Two-step delete confirmation
+    // Two-step delete confirmation (clean visible button label without concatenated medication name)
+    expect(allText()).not.toContain(
+      `${tMedication('en', 'medication.delete.request')} · Prescribed GLP-1`,
+    );
     await tap(
       `${tMedication('en', 'medication.delete.request')} · Prescribed GLP-1`,
     );
     expect(onDeleteDose).not.toHaveBeenCalled();
     await tap(tMedication('en', 'medication.delete.confirm'));
     expect(onDeleteDose).toHaveBeenCalledWith(SAMPLE_DOSE.id);
+
+    // Async delete error shows visible alert
+    onDeleteDose.mockRejectedValueOnce(new Error('DELETE_DOSE_FAILED'));
+    await tap(
+      `${tMedication('en', 'medication.delete.request')} · Prescribed GLP-1`,
+    );
+    await tap(tMedication('en', 'medication.delete.confirm'));
+    expect(allText()).toContain(tMedication('en', 'medication.dose.error'));
   });
 });
 
@@ -368,11 +379,22 @@ describe('SideEffectView', () => {
       note: 'After evening meal',
     });
 
-    // Two-step delete confirmation on existing side-effect log
+    // Two-step delete confirmation on existing side-effect log (clean visible label)
+    expect(allText()).not.toContain(
+      `${tMedication('en', 'medication.delete.request')} · Nausea`,
+    );
     await tap(`${tMedication('en', 'medication.delete.request')} · Nausea`);
     expect(onDeleteSideEffect).not.toHaveBeenCalled();
     await tap(tMedication('en', 'medication.delete.confirm'));
     expect(onDeleteSideEffect).toHaveBeenCalledWith(SAMPLE_SIDE_EFFECT.id);
+
+    // Async delete rejection displays visible alert
+    onDeleteSideEffect.mockRejectedValueOnce(new Error('DELETE_SE_FAILED'));
+    await tap(`${tMedication('en', 'medication.delete.request')} · Nausea`);
+    await tap(tMedication('en', 'medication.delete.confirm'));
+    expect(allText()).toContain(
+      tMedication('en', 'medication.sideEffects.error'),
+    );
   });
 });
 

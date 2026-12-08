@@ -301,6 +301,10 @@ describe('GroupsView', () => {
     expect(allText()).not.toContain('Powerlifting Lab');
     expect(allText()).toContain('Marathon Prep');
 
+    // Clean visible button labels without concatenated group names
+    expect(allText()).not.toContain('Open · Marathon Prep');
+    expect(allText()).not.toContain('Request to join · Marathon Prep');
+
     // Request to join private group
     await tap('Request to join · Marathon Prep');
     expect(onJoinGroup).toHaveBeenCalledWith(PRIVATE_GROUP.id);
@@ -334,6 +338,38 @@ describe('GroupsView', () => {
       visibility: 'PUBLIC',
       requiresPostModeration: true,
     });
+  });
+
+  it('catches async failures cleanly and shows visible error alerts', async () => {
+    const onJoinGroup = vi.fn().mockRejectedValueOnce(new Error('JOIN_FAILED'));
+    const onCreateGroup = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('CREATE_FAILED'));
+
+    await mount(
+      <GroupsView
+        locale="en"
+        groups={[{ group: PRIVATE_GROUP, membership: null, memberCount: 5 }]}
+        onCreateGroup={onCreateGroup}
+        onJoinGroup={onJoinGroup}
+        onSelectGroup={vi.fn()}
+      />,
+    );
+
+    await tap('Request to join · Marathon Prep');
+    expect(allText()).toContain(
+      tGroupsNotifs('en', 'groupsNotifs.groups.actionError'),
+    );
+
+    await tap(tGroupsNotifs('en', 'groupsNotifs.groups.createToggle'));
+    await typeInto(
+      tGroupsNotifs('en', 'groupsNotifs.groups.nameLabel'),
+      'Fail Group',
+    );
+    await tap(tGroupsNotifs('en', 'groupsNotifs.groups.createSubmit'));
+    expect(allText()).toContain(
+      tGroupsNotifs('en', 'groupsNotifs.groups.createError'),
+    );
   });
 });
 
@@ -391,6 +427,72 @@ describe('GroupDetailView', () => {
 
     await tap('Approve member · Jordan');
     expect(onApproveMember).toHaveBeenCalledWith(PENDING_USER_ID);
+  });
+
+  it('requires two-step confirmation before deleting group or banning member and catches async errors', async () => {
+    const onBanMember = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('BAN_FAILED'))
+      .mockResolvedValueOnce(undefined);
+    const onDeleteGroup = vi.fn();
+
+    await mount(
+      <GroupDetailView
+        locale="en"
+        group={PUBLIC_GROUP}
+        currentUserId={OWNER_ID}
+        membership={OWNER_MEMBERSHIP}
+        members={[OWNER_MEMBERSHIP, REGULAR_MEMBERSHIP]}
+        approvedPosts={[]}
+        authorNames={{ [OWNER_ID]: 'Coach Sam', [MEMBER_ID]: 'Alex' }}
+        onCreatePost={vi.fn()}
+        onBanMember={onBanMember}
+        onDeleteGroup={onDeleteGroup}
+      />,
+    );
+
+    // Visible labels are clean (no concatenated member name)
+    expect(allText()).not.toContain('Ban · Alex');
+
+    // Step 1: Ban member -> does not execute until confirmed
+    await tap('Ban · Alex');
+    expect(onBanMember).not.toHaveBeenCalled();
+    expect(allText()).toContain('Ban Alex from this group?');
+
+    // Cancel aborts ban
+    const cancelBanBtn = nodes('Pressable').find(
+      (n) => n.props.testID === `group-ban-cancel-${MEMBER_ID}`,
+    );
+    expect(cancelBanBtn).toBeDefined();
+    await act(async () => {
+      await cancelBanBtn!.props.onPress();
+    });
+    expect(onBanMember).not.toHaveBeenCalled();
+
+    // Confirm ban -> first rejection shows alert, retry succeeds
+    await tap('Ban · Alex');
+    const confirmBanBtn = nodes('Pressable').find(
+      (n) => n.props.testID === `group-ban-confirm-${MEMBER_ID}`,
+    );
+    await act(async () => {
+      await confirmBanBtn!.props.onPress();
+    });
+    expect(onBanMember).toHaveBeenCalledTimes(1);
+    expect(allText()).toContain(
+      tGroupsNotifs('en', 'groupsNotifs.detail.actionError'),
+    );
+
+    await act(async () => {
+      await confirmBanBtn!.props.onPress();
+    });
+    expect(onBanMember).toHaveBeenCalledTimes(2);
+    expect(onBanMember).toHaveBeenLastCalledWith(MEMBER_ID);
+
+    // Two-step group deletion confirmation
+    await tap(tGroupsNotifs('en', 'groupsNotifs.detail.action.deleteGroup'));
+    expect(onDeleteGroup).not.toHaveBeenCalled();
+    await tap(tGroupsNotifs('en', 'groupsNotifs.detail.deleteGroupConfirm'));
+    expect(onDeleteGroup).toHaveBeenCalledWith(PUBLIC_GROUP.id);
   });
 
   it('hides moderation queue from regular members while allowing posts and comments', async () => {
@@ -471,8 +573,19 @@ describe('NotificationsView', () => {
     expect(allText()).toContain('Post approved');
     expect(allText()).not.toContain('7-day streak');
 
-    // Mark single read & mark all read
-    await tap('Mark read · Post approved');
+    // Unread notification row is directly clickable (no giant "Mark read · Post approved" button text)
+    expect(allText()).not.toContain('Mark read · Post approved');
+    expect(allText()).toContain(
+      tGroupsNotifs('en', 'groupsNotifs.notifications.tapToRead'),
+    );
+    const notifRow = nodes('Pressable').find(
+      (n) =>
+        n.props.testID === `notification-item-${SAMPLE_NOTIFICATIONS[0]!.id}`,
+    );
+    expect(notifRow).toBeDefined();
+    await act(async () => {
+      await notifRow!.props.onPress();
+    });
     expect(onMarkRead).toHaveBeenCalledWith(SAMPLE_NOTIFICATIONS[0]!.id);
 
     await tap(tGroupsNotifs('en', 'groupsNotifs.notifications.markAllRead'));
@@ -514,5 +627,32 @@ describe('NotificationsView', () => {
       quietHoursStart: '22:00',
       quietHoursEnd: '07:00',
     });
+  });
+
+  it('catches async failures in NotificationsView and shows error banner', async () => {
+    const onMarkRead = vi.fn().mockRejectedValueOnce(new Error('READ_ERR'));
+    const prefs = createDefaultNotificationPreferences();
+
+    await mount(
+      <NotificationsView
+        locale="en"
+        notifications={SAMPLE_NOTIFICATIONS}
+        preferences={prefs}
+        onMarkRead={onMarkRead}
+        onMarkAllRead={vi.fn()}
+        onSavePreferences={vi.fn()}
+      />,
+    );
+
+    const notifRow = nodes('Pressable').find(
+      (n) =>
+        n.props.testID === `notification-item-${SAMPLE_NOTIFICATIONS[0]!.id}`,
+    );
+    await act(async () => {
+      await notifRow!.props.onPress();
+    });
+    expect(allText()).toContain(
+      tGroupsNotifs('en', 'groupsNotifs.notifications.actionError'),
+    );
   });
 });

@@ -36,6 +36,7 @@ export const platformFr = {
   'platform.shareCard.previewTitle': 'Aperçu de la carte',
   'platform.shareCard.exportAction': 'Partager la carte',
   'platform.shareCard.exportedNotice': 'Carte prête pour le partage.',
+  'platform.shareCard.shareError': 'Le partage a échoué. Réessayez.',
   'platform.shareCard.close': 'Fermer',
 
   // Home personalization sheet (§235, §237)
@@ -54,6 +55,12 @@ export const platformFr = {
   'platform.homePrefs.moveDown': 'Descendre {card}',
   'platform.homePrefs.hideCard': 'Masquer {card}',
   'platform.homePrefs.showCard': 'Afficher {card}',
+  'platform.homePrefs.moveUpShort': 'Monter',
+  'platform.homePrefs.moveDownShort': 'Descendre',
+  'platform.homePrefs.hideShort': 'Masquer',
+  'platform.homePrefs.showShort': 'Afficher',
+  'platform.homePrefs.saveError':
+    'Impossible d’enregistrer vos préférences pour le moment.',
   'platform.homePrefs.hiddenBadge': 'Masquée',
   'platform.homePrefs.visibleBadge': 'Visible',
   'platform.homePrefs.compactMode': 'Mode compact',
@@ -134,6 +141,7 @@ export const platformEn: Record<PlatformMessageKey, string> = {
   'platform.shareCard.previewTitle': 'Card Preview',
   'platform.shareCard.exportAction': 'Share Card',
   'platform.shareCard.exportedNotice': 'Share card ready.',
+  'platform.shareCard.shareError': 'Sharing failed. Please try again.',
   'platform.shareCard.close': 'Close',
 
   // Home personalization sheet (§235, §237)
@@ -152,6 +160,11 @@ export const platformEn: Record<PlatformMessageKey, string> = {
   'platform.homePrefs.moveDown': 'Move {card} down',
   'platform.homePrefs.hideCard': 'Hide {card}',
   'platform.homePrefs.showCard': 'Show {card}',
+  'platform.homePrefs.moveUpShort': 'Up',
+  'platform.homePrefs.moveDownShort': 'Down',
+  'platform.homePrefs.hideShort': 'Hide',
+  'platform.homePrefs.showShort': 'Show',
+  'platform.homePrefs.saveError': 'Unable to save your preferences right now.',
   'platform.homePrefs.hiddenBadge': 'Hidden',
   'platform.homePrefs.visibleBadge': 'Visible',
   'platform.homePrefs.compactMode': 'Compact Mode',

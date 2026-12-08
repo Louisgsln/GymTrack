@@ -524,4 +524,80 @@ describe('AdminWebApp RBAC-gated console (§185–§188)', () => {
       reason: 'Promote catalog curator',
     });
   });
+
+  it('supports full FR/EN localization on access denied gate, tabs, forms, audit log, and header language switch', async () => {
+    const onLocaleChange = vi.fn();
+
+    // 1. Access Denied gate in FR (0 buttons exposed)
+    await mount(<AdminWebApp actorRole={null} locale="fr" />);
+    const gate = findByTestId('admin-access-denied')!;
+    expect(collectText(gate)).toContain('Accès refusé');
+    expect(collectText(gate)).toContain('Rôle administrateur requis');
+    expect(findAllByType('button')).toHaveLength(0);
+
+    await act(async () => {
+      root!.unmount();
+    });
+    root = undefined;
+
+    // 2. Authenticated SUPER_ADMIN in FR + live switch to EN
+    await mount(
+      <AdminWebApp
+        actorId={ADMIN_ID}
+        actorLabel="admin@gymtrack.app"
+        actorRole="SUPER_ADMIN"
+        locale="fr"
+        foods={SAMPLE_FOODS}
+        foodReports={SAMPLE_FOOD_REPORTS}
+        abuseReports={SAMPLE_ABUSE_REPORTS}
+        auditLogs={SAMPLE_AUDIT_LOGS}
+        adminRoles={SAMPLE_ROLES}
+        onLocaleChange={onLocaleChange}
+        onDisableFood={vi.fn()}
+      />,
+    );
+
+    const rootMain = findByTestId('admin-web-root')!;
+    expect(rootMain.props.lang).toBe('fr');
+    expect(collectText(rootMain)).toContain('Console Admin GymTrack');
+    expect(collectText(findByTestId('admin-tab-FOOD')!)).toBe(
+      'Modération aliments',
+    );
+    expect(collectText(findByTestId('admin-tab-CONTENT')!)).toBe(
+      'Catalogue contenus',
+    );
+    expect(collectText(findByTestId('admin-tab-MODERATION')!)).toBe(
+      'Modération abus',
+    );
+    expect(collectText(findByTestId('admin-tab-AUDIT_LOG')!)).toBe(
+      'Journal d’audit',
+    );
+    expect(collectText(findByTestId('admin-tab-ROLES')!)).toBe('Rôles admin');
+
+    // Validation error in FR when audit reason is empty
+    await act(async () => {
+      findByTestId('disable-food-off-100')!.props.onClick();
+    });
+    expect(collectText(findByTestId('admin-error')!)).toContain(
+      'Le motif d’audit est obligatoire.',
+    );
+
+    // Audit log immutable badge in FR
+    await act(async () => {
+      findByTestId('admin-tab-AUDIT_LOG')!.props.onClick();
+    });
+    expect(collectText(findByTestId('audit-log-immutable-badge')!)).toContain(
+      'Ajout seul · Journal d’audit immuable',
+    );
+
+    // Switch back to EN via header button
+    await act(async () => {
+      findByTestId('admin-locale-en')!.props.onClick();
+    });
+    expect(onLocaleChange).toHaveBeenCalledWith('en');
+    expect(collectText(findByTestId('admin-tab-AUDIT_LOG')!)).toBe('Audit Log');
+    expect(collectText(findByTestId('audit-log-immutable-badge')!)).toContain(
+      'Append-Only · Immutable Audit Log',
+    );
+  });
 });

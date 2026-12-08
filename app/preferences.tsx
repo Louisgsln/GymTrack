@@ -10,6 +10,7 @@ import {
 } from '../src/components/mobile';
 import { Page, Label, Button } from '../src/components/ui';
 import { useTranslation } from '../src/i18n/useTranslation';
+import { tMineral } from '../src/i18n/mineralCopy';
 import { usePreferences, type Preferences } from '../src/store/preferences';
 import { useServices } from '../src/providers/AppProvider';
 import { useAction } from '../src/hooks/useAction';
@@ -33,12 +34,20 @@ export default function PreferencesScreen() {
     promptMigration?: string;
     nextOnboarding?: string;
   }>();
-  const prefs = usePreferences(),
-    fr = prefs.locale === 'fr',
-    t = useTranslation(),
+  const theme = usePreferences((s) => s.theme);
+  const locale = usePreferences((s) => s.locale);
+  const weightUnit = usePreferences((s) => s.weightUnit);
+  const effort = usePreferences((s) => s.effort);
+  const t = useTranslation(),
     { authSync, settings } = useServices();
   const { run, retry, error, pending } = useAction();
   type Choice = 'theme' | 'locale' | 'weightUnit' | 'effort';
+  const prefValues: Record<Choice, string> = {
+    theme,
+    locale,
+    weightUnit,
+    effort,
+  };
   const [choice, choose] = useState<Choice | null>(null);
   const names: Record<Choice, string> = {
     theme: t('theme'),
@@ -79,13 +88,13 @@ export default function PreferencesScreen() {
       choose(null);
   }
   const titles = {
-    settings: fr ? 'Préférences' : 'Preferences',
-    account: fr ? 'Compte et migration' : 'Account and migration',
-    training: fr ? 'Mon profil sportif' : 'Training profile',
-    sync: fr ? 'Synchronisation' : 'Sync',
-    social: fr ? 'Communauté' : 'Community',
-    privacy: fr ? 'Confidentialité et données' : 'Privacy and data',
-    tools: fr ? 'Intégrations et outils' : 'Integrations and tools',
+    settings: tMineral(locale, 'mineral.profile.preferences'),
+    account: tMineral(locale, 'mineral.preferences.accountAndMigration'),
+    training: tMineral(locale, 'mineral.profile.trainingProfile'),
+    sync: tMineral(locale, 'mineral.profile.sync'),
+    social: tMineral(locale, 'mineral.profile.community'),
+    privacy: tMineral(locale, 'mineral.profile.privacyAndData'),
+    tools: tMineral(locale, 'mineral.profile.integrationsAndTools'),
     plates: t('plateCalculator'),
     integrations: t('moreSubIntegrations'),
     subscription: t('moreSubSubscription'),
@@ -133,7 +142,7 @@ export default function PreferencesScreen() {
   const prefRow = (key: Choice) => (
     <MenuRow
       label={names[key]}
-      trailing={valueLabel(prefs[key])}
+      trailing={valueLabel(prefValues[key])}
       onPress={() => choose(key)}
       testID={'preference-' + key}
     />
@@ -143,7 +152,7 @@ export default function PreferencesScreen() {
       <CircleAction
         testID="preferences-back"
         icon="arrow-left"
-        label={fr ? 'Retour' : 'Back'}
+        label={tMineral(locale, 'mineral.common.back')}
         onPress={back}
       />
       <Heading
@@ -151,12 +160,16 @@ export default function PreferencesScreen() {
       />
       {section === 'settings' && (
         <>
-          <SectionTitle>{fr ? 'Application' : 'App'}</SectionTitle>
+          <SectionTitle>
+            {tMineral(locale, 'mineral.preferences.sectionApp')}
+          </SectionTitle>
           <Group>
             {prefRow('theme')}
             {prefRow('locale')}
           </Group>
-          <SectionTitle>{fr ? 'Entraînement' : 'Training'}</SectionTitle>
+          <SectionTitle>
+            {tMineral(locale, 'mineral.preferences.sectionTraining')}
+          </SectionTitle>
           <Group>
             {prefRow('weightUnit')}
             {prefRow('effort')}
@@ -187,11 +200,10 @@ export default function PreferencesScreen() {
       {section === 'privacy' && (
         <Group>
           <MenuRow
-            label={
-              fr
-                ? 'Autorisations et confidentialité'
-                : 'Permissions and privacy'
-            }
+            label={tMineral(
+              locale,
+              'mineral.preferences.permissionsAndPrivacy',
+            )}
             icon="lock"
             onPress={() => go('consent')}
           />
@@ -240,7 +252,7 @@ export default function PreferencesScreen() {
               <MenuRow
                 key={value}
                 label={valueLabel(value)}
-                selected={value === prefs[choice]}
+                selected={value === prefValues[choice]}
                 disabled={pending || error}
                 onPress={() => void update(choice, value)}
               />

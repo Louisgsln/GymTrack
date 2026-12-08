@@ -35,12 +35,16 @@ export interface CompactSyncedOptions {
   retainLatest?: number;
 }
 
+export const DEFAULT_AUTO_COMPACT_SYNCED_THRESHOLD = 200;
+export const DEFAULT_AUTO_COMPACT_RETAIN_LATEST = 50;
+
 export interface SyncBidirectionalOptions {
   now?: () => string;
   entityTypes?: readonly EntityType[];
   pageSize?: number;
   compact?: boolean;
   retainLatestSynced?: number;
+  autoCompactThreshold?: number;
   onApplied?: PullRemoteChangesOptions['onApplied'];
   engineOptions?: SyncEngineOptions;
 }
@@ -405,17 +409,43 @@ async function runSyncBidirectionalCycle(
     onApplied: options?.onApplied,
   });
 
-  // 3. Optionally compact old SYNCED operations.
+  // 3. Compact old SYNCED operations:
+  //    - Explicitly requested (`compact: true` or `retainLatestSynced` provided), OR
+  //    - Automatically after a clean sync cycle when SYNCED rows exceed the threshold
+  //      (anti-excess guard so small batches don't pay unnecessary write amplification).
   let compactedSyncedOps = 0;
+  const cleanCycle =
+    flushReport.transportErrors === 0 && !flushReport.authExpired;
   if (options?.compact || options?.retainLatestSynced !== undefined) {
     compactedSyncedOps = await compactSyncedOperations(db, ownerId, {
       retainLatest: options?.retainLatestSynced ?? 0,
     });
+  } else if (options?.compact !== false && cleanCycle) {
+    const threshold = Math.max(
+      1,
+      Math.floor(
+        options?.autoCompactThreshold ?? DEFAULT_AUTO_COMPACT_SYNCED_THRESHOLD,
+      ),
+    );
+    const syncedRow = await db.first<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM sync_queue WHERE owner_id = ? AND status = 'SYNCED'",
+      [ownerId],
+    );
+    const syncedCount = Number(syncedRow?.count ?? 0);
+    if (syncedCount > threshold) {
+      const retainLatest = Math.min(
+        DEFAULT_AUTO_COMPACT_RETAIN_LATEST,
+        Math.floor(threshold / 2),
+      );
+      compactedSyncedOps = await compactSyncedOperations(db, ownerId, {
+        retainLatest,
+      });
+    }
   }
 
   const syncedAt = now();
   // Only advance lastSyncedAt when the push+pull cycle completed with zero transport errors.
-  if (flushReport.transportErrors === 0 && !flushReport.authExpired) {
+  if (cleanCycle) {
     await db.transaction((tx) =>
       tx.run(
         `INSERT INTO local_settings(key, value) VALUES (?, ?)

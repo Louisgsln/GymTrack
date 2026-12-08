@@ -2,6 +2,7 @@ import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { QuickActionSheet } from '../src/features/today/QuickActionSheet';
 import { DevCommandPalette } from '../src/features/platform/DevCommandPalette';
 import { GlobalSearchModal } from '../src/features/platform/GlobalSearchModal';
 import { HomePersonalizationSheet } from '../src/features/platform/HomePersonalizationSheet';
@@ -23,6 +24,7 @@ import {
 } from '../src/types/ecosystemPlatform';
 
 vi.mock('react-native', () => ({
+  Modal: 'Modal',
   Text: 'Text',
   Image: 'Image',
   View: 'View',
@@ -232,6 +234,31 @@ describe('ShareCardModal UI (§239)', () => {
     expect(sharedPayloads[1]?.svg).toContain('77.2 kg');
     expect(sharedPayloads[1]?.svg).toContain('2180 kcal');
   });
+
+  it('uses formal FR vouvoiement ("Réessayez.") on share error and proper FR colon spacing', async () => {
+    const failingShare = vi.fn().mockRejectedValueOnce(new Error('SHARE_ERR'));
+    await mount(
+      <ShareCardModal
+        locale="fr"
+        visible
+        input={{
+          kind: 'WORKOUT',
+          title: 'Séance Haut',
+          bodyWeightKg: 75,
+          caloriesKcal: 2000,
+        }}
+        onShare={failingShare}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(allText()).toContain('Inclure le poids corporel : Masqué');
+    expect(allText()).toContain('Inclure les calories : Masqué');
+
+    await tap('Partager la carte');
+    expect(allText()).toContain('Le partage a échoué. Réessayez.');
+    expect(allText()).not.toContain('Réessaie.');
+  });
 });
 
 describe('HomePersonalizationSheet UI (§235)', () => {
@@ -257,6 +284,10 @@ describe('HomePersonalizationSheet UI (§235)', () => {
       />,
     );
 
+    // Clean short visible button labels without concatenated card names
+    expect(allText()).not.toContain('Move Nutrition up');
+    expect(allText()).not.toContain('Hide Fasting');
+
     // Move Nutrition up above Training
     await tap('Move Nutrition up');
     // Hide Fasting card
@@ -277,6 +308,54 @@ describe('HomePersonalizationSheet UI (§235)', () => {
     const savedOrder = onSave.mock.calls[0]?.[0]?.cardOrder as string[];
     expect(savedOrder[0]).toBe('NUTRITION');
     expect(savedOrder[1]).toBe('TRAINING');
+
+    // Async save failure shows visible error alert
+    onSave.mockRejectedValueOnce(new Error('SAVE_FAILED'));
+    await tap('Save');
+    expect(allText()).toContain(platformEn['platform.homePrefs.saveError']);
+  });
+});
+
+describe('QuickActionSheet Minéral <Sheet> migration', () => {
+  it('renders inside shared <Sheet> with bottom SafeAreaView and backdrop close', async () => {
+    const onClose = vi.fn();
+    const onSelectAction = vi.fn();
+    await mount(
+      <QuickActionSheet
+        visible
+        locale="fr"
+        actions={[
+          {
+            id: 'START_WORKOUT',
+            labelKey: 'today.quickAction.START_WORKOUT.label',
+            subtitleKey: 'today.quickAction.START_WORKOUT.subtitle',
+            priority: 1,
+            emphasized: true,
+          },
+        ]}
+        onSelectAction={onSelectAction}
+        onClose={onClose}
+      />,
+    );
+
+    expect(nodes('Modal')).toHaveLength(1);
+    expect(nodes('SafeAreaView')).toHaveLength(1);
+    expect(nodes('SafeAreaView')[0]!.props.edges).toEqual([
+      'bottom',
+      'left',
+      'right',
+    ]);
+
+    // Backdrop pressable closes the sheet
+    const backdrop = nodes('Pressable').find(
+      (n) =>
+        n.props.accessible === false && typeof n.props.onPress === 'function',
+    );
+    expect(backdrop).toBeDefined();
+    await act(async () => {
+      backdrop!.props.onPress();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

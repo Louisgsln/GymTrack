@@ -305,5 +305,14 @@ describe('SubscriptionView UI (§158–§160)', () => {
       expect.objectContaining({ status: 'PENDING_SERVER_VERIFICATION' }),
     );
     expect(onRefresh).toHaveBeenCalledTimes(2);
+
+    // Async purchase rejection catches cleanly and surfaces visible feedback
+    vi.mocked(configuredProvider.purchasePackage).mockRejectedValueOnce(
+      new Error('STORE_UNAVAILABLE'),
+    );
+    await tap('Choisir Pro+ (89.99 EUR)');
+    expect(allText()).toContain(
+      subscriptionsFr['subscriptions.purchaseResult.UNAVAILABLE'],
+    );
   });
 });

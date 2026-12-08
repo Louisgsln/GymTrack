@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tMedication, type MedicationMessageKey } from '../../i18n/medication';
@@ -86,6 +86,7 @@ export function SideEffectView({
   const [formError, setFormError] = useState<string | null>(null);
   const [busyLocal, setBusyLocal] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const busy = isSubmitting || busyLocal;
 
@@ -141,10 +142,13 @@ export function SideEffectView({
 
   const handleConfirmDelete = async (logId: string) => {
     if (busy) return;
+    setDeleteError(null);
     setBusyLocal(true);
     try {
       await onDeleteSideEffect(logId);
       setPendingDeleteId(null);
+    } catch {
+      setDeleteError(t('medication.sideEffects.error'));
     } finally {
       setBusyLocal(false);
     }
@@ -323,12 +327,33 @@ export function SideEffectView({
 
                     {!isConfirming ? (
                       <Row>
-                        <Button
-                          title={`${t('medication.delete.request')} · ${symptomLabel}`}
-                          secondary
+                        <Pressable
+                          testID={`side-effect-delete-${entry.id}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${t('medication.delete.request')} · ${symptomLabel}`}
+                          accessibilityState={{ disabled: busy }}
                           disabled={busy}
-                          onPress={() => setPendingDeleteId(entry.id)}
-                        />
+                          onPress={() => {
+                            setDeleteError(null);
+                            setPendingDeleteId(entry.id);
+                          }}
+                          style={({ pressed }) => [
+                            styles.deleteBtn,
+                            {
+                              backgroundColor: theme.raised,
+                              opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.deleteBtnText,
+                              { color: theme.danger },
+                            ]}
+                          >
+                            {t('medication.delete.request')}
+                          </Text>
+                        </Pressable>
                       </Row>
                     ) : (
                       <View
@@ -345,6 +370,14 @@ export function SideEffectView({
                         >
                           {t('medication.delete.confirmPrompt')}
                         </Text>
+                        {deleteError ? (
+                          <Text
+                            accessibilityRole="alert"
+                            style={[styles.errorText, { color: theme.danger }]}
+                          >
+                            {deleteError}
+                          </Text>
+                        ) : null}
                         <Row>
                           <Button
                             title={t('medication.delete.confirm')}
@@ -357,7 +390,10 @@ export function SideEffectView({
                             title={t('medication.delete.cancel')}
                             secondary
                             disabled={busy}
-                            onPress={() => setPendingDeleteId(null)}
+                            onPress={() => {
+                              setDeleteError(null);
+                              setPendingDeleteId(null);
+                            }}
                           />
                         </Row>
                       </View>
@@ -412,5 +448,17 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     padding: spacing.sm,
     gap: spacing.sm,
+  },
+  deleteBtn: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 14,
+    justifyContent: 'center',
+  },
+  deleteBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });

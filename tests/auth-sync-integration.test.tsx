@@ -19,6 +19,9 @@ import { upsertSyncConflict } from '../src/sync/conflicts';
 import { setup } from './helpers/database';
 
 vi.mock('react-native', () => ({
+  BackHandler: {
+    addEventListener: () => ({ remove: () => undefined }),
+  },
   Modal: 'Modal',
   Text: 'Text',
   Image: 'Image',

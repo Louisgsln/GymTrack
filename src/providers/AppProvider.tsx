@@ -1,8 +1,10 @@
 import { AppState } from 'react-native';
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type PropsWithChildren,
@@ -28,13 +30,35 @@ function initialize() {
   });
   return initialization;
 }
-export function AppProvider({ children }: PropsWithChildren) {
+export function AppProvider({
+  children,
+  onReady,
+}: PropsWithChildren<{ onReady?: () => void }>) {
   const [services, setServices] = useState<Services | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [queryClient, setQueryClient] = useState(createLocalQueryClient);
   const switching = useRef<Promise<void> | null>(null);
+  const servicesRef = useRef<Services | null>(null);
+  const queryClientRef = useRef(queryClient);
+  const readyNotifiedRef = useRef(false);
   const t = useTranslation();
+
+  useEffect(() => {
+    servicesRef.current = services;
+  }, [services]);
+
+  useEffect(() => {
+    queryClientRef.current = queryClient;
+  }, [queryClient]);
+
+  useEffect(() => {
+    if ((services !== null || failed) && !readyNotifiedRef.current) {
+      readyNotifiedRef.current = true;
+      onReady?.();
+    }
+  }, [services, failed, onReady]);
+
   useEffect(() => {
     let mounted = true;
     initialize()
@@ -65,7 +89,55 @@ export function AppProvider({ children }: PropsWithChildren) {
       stop();
     };
   }, [services]);
-  if (!services)
+
+  const enter = useCallback(async () => {
+    const active = servicesRef.current;
+    if (!active) throw new Error('SERVICES_NOT_READY');
+    await active.settings.finishWelcome();
+    if (active.needsWelcome) {
+      const next = { ...active, needsWelcome: false };
+      initialization = Promise.resolve(next);
+      setServices(next);
+    }
+  }, []);
+
+  const reloadAccount = useCallback(() => {
+    if (!switching.current)
+      switching.current = (async () => {
+        const active = servicesRef.current;
+        const currentClient = queryClientRef.current;
+        try {
+          await currentClient.cancelQueries();
+          const next = await bootstrap();
+          initialization = Promise.resolve(next);
+          usePreferences.setState(next.preferences);
+          setQueryClient(createLocalQueryClient());
+          setServices(next);
+        } catch (error) {
+          initialization = null;
+          setServices(null);
+          setFailed(true);
+          throw error;
+        } finally {
+          currentClient.clear();
+          if (active) {
+            void active
+              .close()
+              .catch((error: unknown) => reportError('close-account', error));
+          }
+          switching.current = null;
+        }
+      })();
+    return switching.current;
+  }, []);
+
+  const sessionValue = useMemo(
+    () => ({ enter, reloadAccount }),
+    [enter, reloadAccount],
+  );
+
+  if (!services) {
+    if (!failed && onReady) return null;
     return (
       <Page>
         <Label>{t(failed ? 'startupError' : 'loading')}</Label>
@@ -80,43 +152,10 @@ export function AppProvider({ children }: PropsWithChildren) {
         )}
       </Page>
     );
-  const active = services;
-  const enter = async () => {
-    await active.settings.finishWelcome();
-    if (active.needsWelcome) {
-      const next = { ...active, needsWelcome: false };
-      initialization = Promise.resolve(next);
-      setServices(next);
-    }
-  };
-  const reloadAccount = () => {
-    if (!switching.current)
-      switching.current = (async () => {
-        try {
-          await queryClient.cancelQueries();
-          const next = await bootstrap();
-          initialization = Promise.resolve(next);
-          usePreferences.setState(next.preferences);
-          setQueryClient(createLocalQueryClient());
-          setServices(next);
-        } catch (error) {
-          initialization = null;
-          setServices(null);
-          setFailed(true);
-          throw error;
-        } finally {
-          queryClient.clear();
-          void active
-            .close()
-            .catch((error: unknown) => reportError('close-account', error));
-          switching.current = null;
-        }
-      })();
-    return switching.current;
-  };
+  }
   return (
     <Context.Provider value={services}>
-      <SessionContext.Provider value={{ enter, reloadAccount }}>
+      <SessionContext.Provider value={sessionValue}>
         <QueryClientProvider client={queryClient}>
           {children}
         </QueryClientProvider>

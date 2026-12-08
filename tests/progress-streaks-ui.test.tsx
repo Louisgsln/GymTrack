@@ -279,6 +279,12 @@ describe('BodyMetricsView UI (§103–§104)', () => {
       label: 'Forearm',
       unit: 'mm',
     });
+
+    // Async weight save rejection shows visible alert without unhandled rejection
+    onLogWeight.mockRejectedValueOnce(new Error('WEIGHT_SAVE_FAILED'));
+    await typeInto('Weight (lb)', '174.0');
+    await tap(progressEn['progress.body.logWeight']);
+    expect(allText()).toContain(progressEn['progress.body.saveError']);
   });
 });
 

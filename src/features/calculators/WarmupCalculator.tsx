@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
-import { Modal } from 'react-native';
+import { Modal, StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CircleAction } from '../../components/mobile';
 import { Button, Card, Field, Label, Page } from '../../components/ui';
 import { useServices } from '../../providers/AppProvider';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
+import { useTheme } from '../../theme/useTheme';
 import { DomainError, reportError } from '../../utils/errors';
 import type { WarmupPreview } from '../../services/warmupCalculator';
 import { fromKg } from '../training/calculations';
@@ -41,8 +43,17 @@ export function WarmupCalculator({
   return (
     <Modal visible animationType="slide" onRequestClose={close}>
       <Page>
-        <Label large>{t('warmupCalculator')}</Label>
-        <Button title={t('warmupClose')} disabled={pending} onPress={close} />
+        <View style={styles.header}>
+          <View style={styles.grow}>
+            <Label large>{t('warmupCalculator')}</Label>
+          </View>
+          <CircleAction
+            icon="x"
+            label={t('warmupClose')}
+            disabled={pending}
+            onPress={close}
+          />
+        </View>
         {query.isPending && <Label>{t('loading')}</Label>}
         {query.isError && (
           <>
@@ -85,6 +96,7 @@ function Editor({
   setPending(value: boolean): void;
 }) {
   const t = useTranslation();
+  const c = useTheme();
   const locale = usePreferences((s) => s.locale);
   const { warmupCalculator } = useServices();
   const client = useQueryClient();
@@ -175,7 +187,13 @@ function Editor({
         }}
       />
       {stages.map((s, i) => (
-        <Card key={s.id}>
+        <View
+          key={s.id}
+          style={[
+            styles.stageBox,
+            { backgroundColor: c.soft, borderColor: c.border },
+          ]}
+        >
           <Field
             label={`${t('warmupPercent')} ${i + 1} (%)`}
             value={s.percent}
@@ -201,7 +219,7 @@ function Editor({
               setStages(stages.filter((row) => row.id !== s.id));
             }}
           />
-        </Card>
+        </View>
       ))}
       <Button
         title={t('warmupAdd')}
@@ -248,3 +266,18 @@ function Editor({
     </>
   );
 }
+const styles = StyleSheet.create({
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  grow: { flex: 1, minWidth: 0 },
+  stageBox: {
+    borderRadius: 14,
+    padding: 12,
+    gap: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+});

@@ -11,7 +11,19 @@ import {
 import { OnboardingFlow } from '../src/features/onboarding/OnboardingFlow';
 import { usePreferences } from '../src/store/preferences';
 
+const backListeners = new Set<() => boolean>();
+
 vi.mock('react-native', () => ({
+  BackHandler: {
+    addEventListener: (_event: string, listener: () => boolean) => {
+      backListeners.add(listener);
+      return {
+        remove: () => {
+          backListeners.delete(listener);
+        },
+      };
+    },
+  },
   Modal: 'Modal',
   Text: 'Text',
   Image: 'Image',
@@ -34,6 +46,7 @@ beforeEach(() => {
     globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
   ).IS_REACT_ACT_ENVIRONMENT = true;
   usePreferences.setState({ locale: 'fr', weightUnit: 'kg' });
+  backListeners.clear();
 });
 
 afterEach(async () => {
@@ -384,5 +397,31 @@ describe('OnboardingFlow UI (§11)', () => {
         targetWeightKg: 76,
       }),
     );
+  });
+
+  it('intercepts Android hardware back on steps > 0 to return to previous step and yields on step 0', async () => {
+    await mount(<OnboardingFlow locale="en" initialStep={2} />);
+    expect(allText()).toContain('3/6');
+    expect(backListeners.size).toBe(1);
+
+    let handled = false;
+    await act(async () => {
+      for (const listener of [...backListeners]) {
+        if (listener()) handled = true;
+      }
+    });
+    expect(handled).toBe(true);
+    expect(allText()).toContain('2/6');
+
+    handled = false;
+    await act(async () => {
+      for (const listener of [...backListeners]) {
+        if (listener()) handled = true;
+      }
+    });
+    expect(handled).toBe(true);
+    expect(allText()).toContain('1/6');
+    // At step 0, no hardware back listener blocks exiting the screen
+    expect(backListeners.size).toBe(0);
   });
 });

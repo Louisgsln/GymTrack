@@ -1,9 +1,12 @@
 import { EmptyArtwork } from '../../components/EmptyArtwork';
 import { useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { AppText } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import type { MessageKey } from '../../i18n/messages';
 import { usePreferences } from '../../store/preferences';
+import { useTheme } from '../../theme/useTheme';
 import { HistoryCalendar } from './HistoryCalendar';
 import { HistoryWorkout, type HistoryData } from './HistoryWorkout';
 import {
@@ -26,6 +29,7 @@ const periodLabels: Record<Period, MessageKey> = {
 };
 export function HistoryBrowser({ data }: { data: HistoryData }) {
   const t = useTranslation();
+  const c = useTheme();
   const locale = usePreferences((s) => s.locale);
   const [view, setView] = useState<'LIST' | 'CALENDAR'>('LIST');
   const [period, setPeriod] = useState<Period>('ALL');
@@ -73,53 +77,122 @@ export function HistoryBrowser({ data }: { data: HistoryData }) {
   };
   return (
     <>
-      <Row>
-        <Button
-          title={t('historyList')}
-          selected={view === 'LIST'}
-          secondary={view !== 'LIST'}
-          onPress={() => setView('LIST')}
-        />
-        <Button
-          title={t('historyCalendar')}
-          selected={view === 'CALENDAR'}
-          secondary={view !== 'CALENDAR'}
-          onPress={() => setView('CALENDAR')}
-        />
-      </Row>
+      <View style={[styles.segmented, { backgroundColor: c.soft }]}>
+        {(
+          [
+            ['LIST', 'historyList'],
+            ['CALENDAR', 'historyCalendar'],
+          ] as const
+        ).map(([mode, key]) => {
+          const active = view === mode;
+          return (
+            <Pressable
+              key={mode}
+              accessibilityRole="button"
+              accessibilityLabel={t(key)}
+              accessibilityState={{ selected: active }}
+              onPress={() => setView(mode)}
+              style={({ pressed }) => [
+                styles.segment,
+                {
+                  backgroundColor: active ? c.surface : 'transparent',
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <AppText
+                style={{
+                  color: active ? c.text : c.muted,
+                  fontSize: 14,
+                  fontWeight: '600',
+                  textAlign: 'center',
+                }}
+              >
+                {t(key)}
+              </AppText>
+            </Pressable>
+          );
+        })}
+      </View>
       <Card>
-        <Label>{t('historyPeriod')}</Label>
+        <Label muted>{t('historyPeriod')}</Label>
         <Row>
-          {(Object.keys(periodLabels) as Period[]).map((key) => (
-            <Button
-              key={key}
-              title={t(periodLabels[key])}
-              selected={key === period}
-              secondary={key !== period}
-              onPress={() => choosePeriod(key)}
-            />
-          ))}
+          {(Object.keys(periodLabels) as Period[]).map((key) => {
+            const active = key === period;
+            return (
+              <Pressable
+                key={key}
+                accessibilityRole="button"
+                accessibilityLabel={t(periodLabels[key])}
+                accessibilityState={{ selected: active }}
+                onPress={() => choosePeriod(key)}
+                style={({ pressed }) => [
+                  styles.pill,
+                  {
+                    backgroundColor: active ? c.accent : c.soft,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <AppText
+                  style={{
+                    color: active ? c.accentText : c.text,
+                    fontSize: 14,
+                    fontWeight: '600',
+                  }}
+                >
+                  {t(periodLabels[key])}
+                </AppText>
+              </Pressable>
+            );
+          })}
         </Row>
         {period !== 'ALL' && period !== 'CUSTOM' && (
-          <Row>
-            <Button
-              title={t('previousPeriod')}
-              secondary
-              disabled={!shiftPeriod(period, anchor, -1)}
-              onPress={() => movePeriod(-1)}
-            />
-            <Button
-              title={t('currentPeriod')}
-              secondary
-              onPress={() => choosePeriod(period)}
-            />
-            <Button
-              title={t('nextPeriod')}
-              secondary
-              disabled={!shiftPeriod(period, anchor, 1)}
-              onPress={() => movePeriod(1)}
-            />
-          </Row>
+          <View style={styles.navBar}>
+            {(
+              [
+                [
+                  t('previousPeriod'),
+                  !shiftPeriod(period, anchor, -1),
+                  () => movePeriod(-1),
+                ],
+                [t('currentPeriod'), false, () => choosePeriod(period)],
+                [
+                  t('nextPeriod'),
+                  !shiftPeriod(period, anchor, 1),
+                  () => movePeriod(1),
+                ],
+              ] as const
+            ).map(([title, disabled, onPress]) => (
+              <Pressable
+                key={title}
+                accessibilityRole="button"
+                accessibilityLabel={title}
+                accessibilityState={{ disabled }}
+                disabled={disabled}
+                onPress={onPress}
+                style={({ pressed }) => [
+                  styles.navButton,
+                  {
+                    backgroundColor: c.soft,
+                    opacity: disabled ? 0.4 : pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <AppText
+                  numberOfLines={1}
+                  style={{
+                    color: c.text,
+                    fontSize: 13,
+                    fontWeight: '600',
+                    textAlign: 'center',
+                  }}
+                >
+                  {title}
+                </AppText>
+              </Pressable>
+            ))}
+          </View>
         )}
         {period === 'CUSTOM' && (
           <>
@@ -177,12 +250,14 @@ export function HistoryBrowser({ data }: { data: HistoryData }) {
         />
       )}
       {day && (
-        <>
-          <Label>{`${t('selectedDay')} · ${displayDay(day, locale, { dateStyle: 'full' })}`}</Label>
+        <View style={[styles.dayBanner, { backgroundColor: c.soft }]}>
+          <View style={styles.grow}>
+            <Label>{`${t('selectedDay')} · ${displayDay(day, locale, { dateStyle: 'full' })}`}</Label>
+          </View>
           <Button title={t('clearHistoryDay')} secondary onPress={reset} />
-        </>
+        </View>
       )}
-      <Label>{`${workouts.length} ${t('historySessions')}`}</Label>
+      <Label muted>{`${workouts.length} ${t('historySessions')}`}</Label>
       {workouts.length === 0 && (
         <EmptyArtwork kind="history">
           <Label muted>
@@ -206,11 +281,14 @@ export function HistoryBrowser({ data }: { data: HistoryData }) {
           />
         ))}
       {pages > 1 && (
-        <>
-          <Label>{`${t('historyPage')} ${currentPage + 1} / ${pages}`}</Label>
+        <View style={styles.pagination}>
+          <Label
+            muted
+          >{`${t('historyPage')} ${currentPage + 1} / ${pages}`}</Label>
           <Row>
             <Button
               title={t('previous')}
+              secondary
               disabled={currentPage === 0}
               onPress={() => {
                 setPage(currentPage - 1);
@@ -219,6 +297,7 @@ export function HistoryBrowser({ data }: { data: HistoryData }) {
             />
             <Button
               title={t('next')}
+              secondary
               disabled={currentPage + 1 >= pages}
               onPress={() => {
                 setPage(currentPage + 1);
@@ -226,8 +305,50 @@ export function HistoryBrowser({ data }: { data: HistoryData }) {
               }}
             />
           </Row>
-        </>
+        </View>
       )}
     </>
   );
 }
+const styles = StyleSheet.create({
+  segmented: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  segment: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 10,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  pill: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 999,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  navBar: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  navButton: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dayBanner: {
+    borderRadius: 14,
+    padding: 12,
+    gap: 8,
+  },
+  grow: { flex: 1, minWidth: 0 },
+  pagination: { gap: 8 },
+});

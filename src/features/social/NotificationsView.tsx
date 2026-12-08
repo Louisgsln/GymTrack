@@ -59,6 +59,7 @@ export function NotificationsView({
   );
   const [quietEnd, setQuietEnd] = useState(preferences.quietHoursEnd ?? '');
   const [quietError, setQuietError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [busyLocal, setBusyLocal] = useState(false);
 
   const busy = isSubmitting || busyLocal;
@@ -84,9 +85,12 @@ export function NotificationsView({
 
   const handleMarkRead = async (notificationId: string) => {
     if (busy) return;
+    setActionError(null);
     setBusyLocal(true);
     try {
       await onMarkRead(notificationId);
+    } catch {
+      setActionError(t('groupsNotifs.notifications.actionError'));
     } finally {
       setBusyLocal(false);
     }
@@ -94,9 +98,12 @@ export function NotificationsView({
 
   const handleMarkAllRead = async () => {
     if (busy || effectiveUnreadCount === 0) return;
+    setActionError(null);
     setBusyLocal(true);
     try {
       await onMarkAllRead();
+    } catch {
+      setActionError(t('groupsNotifs.notifications.actionError'));
     } finally {
       setBusyLocal(false);
     }
@@ -104,9 +111,12 @@ export function NotificationsView({
 
   const handleToggleMuteAll = async () => {
     if (busy) return;
+    setActionError(null);
     setBusyLocal(true);
     try {
       await onSavePreferences({ muteAll: !preferences.muteAll });
+    } catch {
+      setActionError(t('groupsNotifs.notifications.actionError'));
     } finally {
       setBusyLocal(false);
     }
@@ -114,6 +124,7 @@ export function NotificationsView({
 
   const handleToggleType = async (type: SocialNotificationType) => {
     if (busy) return;
+    setActionError(null);
     setBusyLocal(true);
     try {
       await onSavePreferences({
@@ -121,6 +132,8 @@ export function NotificationsView({
           [type]: !preferences.enabledTypes[type],
         },
       });
+    } catch {
+      setActionError(t('groupsNotifs.notifications.actionError'));
     } finally {
       setBusyLocal(false);
     }
@@ -141,6 +154,8 @@ export function NotificationsView({
         quietHoursStart: trimmedStart,
         quietHoursEnd: trimmedEnd,
       });
+    } catch {
+      setQuietError(t('groupsNotifs.notifications.actionError'));
     } finally {
       setBusyLocal(false);
     }
@@ -157,6 +172,8 @@ export function NotificationsView({
       });
       setQuietStart('');
       setQuietEnd('');
+    } catch {
+      setQuietError(t('groupsNotifs.notifications.actionError'));
     } finally {
       setBusyLocal(false);
     }
@@ -210,6 +227,15 @@ export function NotificationsView({
           />
         </Row>
 
+        {actionError ? (
+          <Text
+            accessibilityRole="alert"
+            style={[styles.errorText, { color: theme.danger }]}
+          >
+            {actionError}
+          </Text>
+        ) : null}
+
         {visibleNotifications.length === 0 ? (
           <Label muted>
             {filter === 'UNREAD'
@@ -220,13 +246,28 @@ export function NotificationsView({
           visibleNotifications.map((notification) => {
             const isRead = Boolean(notification.readAt);
             return (
-              <View
+              <Pressable
                 key={notification.id}
-                style={[
+                testID={`notification-item-${notification.id}`}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isRead
+                    ? notification.title
+                    : `${t('groupsNotifs.notifications.markRead')} · ${notification.title}`
+                }
+                accessibilityState={{ disabled: isRead || busy }}
+                disabled={isRead || busy}
+                onPress={() => {
+                  if (!isRead) {
+                    void handleMarkRead(notification.id);
+                  }
+                }}
+                style={({ pressed }) => [
                   styles.notificationItem,
                   {
                     backgroundColor: theme.raised,
                     borderColor: isRead ? theme.border : theme.accent,
+                    opacity: !isRead && pressed ? 0.78 : 1,
                   },
                 ]}
               >
@@ -264,18 +305,11 @@ export function NotificationsView({
                 <Label muted={isRead}>{notification.body}</Label>
 
                 {!isRead && (
-                  <Row>
-                    <Button
-                      title={`${t('groupsNotifs.notifications.markRead')} · ${notification.title}`}
-                      secondary
-                      disabled={busy}
-                      onPress={() => {
-                        void handleMarkRead(notification.id);
-                      }}
-                    />
-                  </Row>
+                  <Text style={[styles.metaText, { color: theme.accent }]}>
+                    {t('groupsNotifs.notifications.tapToRead')}
+                  </Text>
                 )}
-              </View>
+              </Pressable>
             );
           })
         )}

@@ -7,10 +7,15 @@ import {
 } from '../../src/types/adminAudit';
 import type { AuthStatus } from '../../src/types/authSync';
 import {
+  DEFAULT_COMPANION_ROUTE,
   resolveCompanionShortcutKey,
+  shiftCompanionIsoDate,
   type WebCompanionLocale,
   type WebCompanionSnapshot,
 } from './model';
+
+export const WEB_THEME_STORAGE_KEY = 'gymtrack_web_theme';
+export const WEB_LOCALE_STORAGE_KEY = 'gymtrack_web_locale';
 
 export interface CompanionGdprExportSafeOptions {
   includeSensitiveHealth: false;
@@ -21,8 +26,12 @@ export interface WebCompanionAppProps {
   snapshot: WebCompanionSnapshot;
   initialRoute?: WebCompanionRoute;
   locale?: WebCompanionLocale;
+  theme?: 'light' | 'dark';
   documentTheme?: 'light' | 'dark';
   onRouteChange?: (route: WebCompanionRoute) => void;
+  onLocaleChange?: (locale: WebCompanionLocale) => void;
+  onThemeChange?: (theme: 'light' | 'dark') => void;
+  onDateChange?: (diaryDate: string) => void;
   onExportJson?: (
     options: CompanionGdprExportSafeOptions,
   ) => Promise<string> | string;
@@ -37,8 +46,23 @@ interface CompanionCopy {
   navLabel: string;
   shortcutsHint: string;
   localeGroupLabel: string;
+  themeToggleLabel: string;
+  lightThemeLabel: string;
+  darkThemeLabel: string;
+  macroAbbr: { p: string; c: string; f: string };
+  byteUnit: string;
+  exportDiaryCsvLabel: string;
+  exportWorkoutsCsvLabel: string;
   routes: Record<WebCompanionRoute, string>;
   authStatusLabels: Record<AuthStatus, string>;
+  authProviderLabels: Record<string, string>;
+  budgetLabels: Record<string, string>;
+  allergenLabels: Record<string, string>;
+  consentTypeLabels: Record<string, string>;
+  fitnessGoalLabels: Record<string, string>;
+  activityLevelLabels: Record<string, string>;
+  dietaryLabels: Record<string, string>;
+  recordTypeLabels: Record<string, string>;
   login: {
     heading: string;
     statusLabel: string;
@@ -60,6 +84,8 @@ interface CompanionCopy {
   diary: {
     heading: string;
     dateLabel: string;
+    previousDay: string;
+    nextDay: string;
     caloriesLabel: string;
     proteinLabel: string;
     carbsLabel: string;
@@ -190,6 +216,13 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
     navLabel: 'Web Companion navigation',
     shortcutsHint: 'Keyboard shortcuts: 1–8',
     localeGroupLabel: 'Language',
+    themeToggleLabel: 'Toggle light and dark theme',
+    lightThemeLabel: 'Light theme',
+    darkThemeLabel: 'Dark theme',
+    macroAbbr: { p: 'P', c: 'C', f: 'F' },
+    byteUnit: 'B',
+    exportDiaryCsvLabel: 'Diary CSV',
+    exportWorkoutsCsvLabel: 'Workouts CSV',
     routes: {
       login: 'Login',
       diary: 'Diary',
@@ -204,6 +237,74 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
       UNCONFIGURED: 'UNCONFIGURED',
       LOCAL_ONLY: 'LOCAL_ONLY',
       AUTHENTICATED: 'AUTHENTICATED',
+    },
+    authProviderLabels: {
+      EMAIL: 'Email',
+      GOOGLE: 'Google',
+      APPLE: 'Apple',
+    },
+    budgetLabels: {
+      LOW: 'Low',
+      MEDIUM: 'Medium',
+      FLEXIBLE: 'Flexible',
+      HIGH: 'High',
+    },
+    allergenLabels: {
+      gluten: 'Gluten',
+      dairy: 'Dairy',
+      eggs: 'Eggs',
+      fish: 'Fish',
+      shellfish: 'Shellfish',
+      soy: 'Soy',
+      tree_nuts: 'Tree nuts',
+      peanuts: 'Peanuts',
+      sesame: 'Sesame',
+      milk: 'Milk',
+      nuts: 'Nuts',
+      wheat: 'Wheat',
+    },
+    consentTypeLabels: {
+      TERMS: 'TERMS',
+      PRIVACY: 'PRIVACY',
+      ANALYTICS: 'ANALYTICS',
+      ERROR_TELEMETRY: 'ERROR_TELEMETRY',
+      AI_PROCESSING: 'AI_PROCESSING',
+      HEALTH_SYNC: 'HEALTH_SYNC',
+      MARKETING: 'MARKETING',
+    },
+    fitnessGoalLabels: {
+      FAT_LOSS: 'Fat loss',
+      MUSCLE_GAIN: 'Muscle gain',
+      STRENGTH: 'Strength',
+      RECOMPOSITION: 'Recomposition',
+      MAINTENANCE: 'Maintenance',
+      ENDURANCE: 'Endurance',
+    },
+    activityLevelLabels: {
+      SEDENTARY: 'Sedentary',
+      LIGHT: 'Light',
+      MODERATE: 'Moderate',
+      ACTIVE: 'Active',
+      VERY_ACTIVE: 'Very active',
+    },
+    dietaryLabels: {
+      high_protein: 'High protein',
+      low_carb: 'Low carb',
+      vegetarian: 'Vegetarian',
+      vegan: 'Vegan',
+      gluten_free: 'Gluten-free',
+      dairy_free: 'Dairy-free',
+      balanced: 'Balanced',
+      mediterranean: 'Mediterranean',
+      keto: 'Keto',
+      pescatarian: 'Pescatarian',
+    },
+    recordTypeLabels: {
+      MAX_WEIGHT: 'Max weight',
+      MAX_REPS: 'Max reps',
+      MAX_SET_VOLUME: 'Max set volume',
+      MAX_ESTIMATED_1RM: 'Best est. 1RM',
+      MAX_WORKOUT_VOLUME: 'Max workout volume',
     },
     login: {
       heading: 'Account & Cloud Sync Status',
@@ -230,6 +331,8 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
     diary: {
       heading: 'Food Diary',
       dateLabel: 'Date',
+      previousDay: 'Previous day',
+      nextDay: 'Next day',
       caloriesLabel: 'Calories',
       proteinLabel: 'Protein',
       carbsLabel: 'Carbs',
@@ -360,6 +463,13 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
     navLabel: 'Navigation du Compagnon Web',
     shortcutsHint: 'Raccourcis clavier : 1–8',
     localeGroupLabel: 'Langue',
+    themeToggleLabel: 'Basculer entre thème clair et sombre',
+    lightThemeLabel: 'Thème clair',
+    darkThemeLabel: 'Thème sombre',
+    macroAbbr: { p: 'P', c: 'G', f: 'L' },
+    byteUnit: 'o',
+    exportDiaryCsvLabel: 'Journal CSV',
+    exportWorkoutsCsvLabel: 'Séances CSV',
     routes: {
       login: 'Connexion',
       diary: 'Journal',
@@ -371,9 +481,77 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
       profile: 'Profil',
     },
     authStatusLabels: {
-      UNCONFIGURED: 'UNCONFIGURED',
-      LOCAL_ONLY: 'LOCAL_ONLY',
-      AUTHENTICATED: 'AUTHENTICATED',
+      UNCONFIGURED: 'Non configuré',
+      LOCAL_ONLY: 'Local uniquement',
+      AUTHENTICATED: 'Connecté',
+    },
+    authProviderLabels: {
+      EMAIL: 'E-mail',
+      GOOGLE: 'Google',
+      APPLE: 'Apple',
+    },
+    budgetLabels: {
+      LOW: 'Économique',
+      MEDIUM: 'Moyen',
+      FLEXIBLE: 'Flexible',
+      HIGH: 'Élevé',
+    },
+    allergenLabels: {
+      gluten: 'Gluten',
+      dairy: 'Produits laitiers',
+      eggs: 'Œufs',
+      fish: 'Poisson',
+      shellfish: 'Crustacés',
+      soy: 'Soja',
+      tree_nuts: 'Fruits à coque',
+      peanuts: 'Arachides',
+      sesame: 'Sésame',
+      milk: 'Lait',
+      nuts: 'Noix',
+      wheat: 'Blé',
+    },
+    consentTypeLabels: {
+      TERMS: 'Conditions d’utilisation',
+      PRIVACY: 'Confidentialité',
+      ANALYTICS: 'Analytique',
+      ERROR_TELEMETRY: 'Télémétrie d’erreurs',
+      AI_PROCESSING: 'Traitement IA',
+      HEALTH_SYNC: 'Synchronisation santé',
+      MARKETING: 'Communications marketing',
+    },
+    fitnessGoalLabels: {
+      FAT_LOSS: 'Perte de gras',
+      MUSCLE_GAIN: 'Prise de muscle',
+      STRENGTH: 'Force',
+      RECOMPOSITION: 'Recomposition corporelle',
+      MAINTENANCE: 'Maintien',
+      ENDURANCE: 'Endurance',
+    },
+    activityLevelLabels: {
+      SEDENTARY: 'Sédentaire',
+      LIGHT: 'Léger',
+      MODERATE: 'Modéré',
+      ACTIVE: 'Actif',
+      VERY_ACTIVE: 'Très actif',
+    },
+    dietaryLabels: {
+      high_protein: 'Riche en protéines',
+      low_carb: 'Faible en glucides',
+      vegetarian: 'Végétarien',
+      vegan: 'Végan',
+      gluten_free: 'Sans gluten',
+      dairy_free: 'Sans produits laitiers',
+      balanced: 'Équilibré',
+      mediterranean: 'Méditerranéen',
+      keto: 'Cétogène',
+      pescatarian: 'Pescétarien',
+    },
+    recordTypeLabels: {
+      MAX_WEIGHT: 'Charge max',
+      MAX_REPS: 'Répétitions max',
+      MAX_SET_VOLUME: 'Volume série max',
+      MAX_ESTIMATED_1RM: '1RM estimé max',
+      MAX_WORKOUT_VOLUME: 'Volume séance max',
     },
     login: {
       heading: 'Compte & Statut de synchronisation cloud',
@@ -385,7 +563,7 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
       conflictsLabel: 'Conflits',
       signedInAs: 'Connecté en tant que',
       unconfiguredBannerTitle:
-        'CONFIG_REQUIRED — Synchronisation cloud non configurée',
+        'Configuration requise — Synchronisation cloud non configurée',
       unconfiguredBannerBody:
         "L'authentification cloud Supabase n'est pas configurée dans cet environnement. Les données locales SQLite restent accessibles sans connexion cloud.",
       localOnlyNotice:
@@ -394,13 +572,15 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
       passwordLabel: 'Mot de passe',
       submitLabel: 'Se connecter au compte cloud',
       configRequiredError:
-        'CONFIG_REQUIRED : Configurez les identifiants Supabase avant de vous connecter.',
+        'Configuration requise : configurez les identifiants Supabase avant de vous connecter.',
       formSubmittedNotice:
         "La connexion cloud nécessite un gestionnaire d'authentification connecté.",
     },
     diary: {
       heading: 'Journal alimentaire',
       dateLabel: 'Date',
+      previousDay: 'Jour précédent',
+      nextDay: 'Jour suivant',
       caloriesLabel: 'Calories',
       proteinLabel: 'Protéines',
       carbsLabel: 'Glucides',
@@ -542,22 +722,59 @@ function formatSignedDelta(value: number | undefined): string {
   return `${sign}${value} kg`;
 }
 
+function translateToken(
+  labels: Record<string, string>,
+  value: string,
+  normalizeLower = false,
+): string {
+  const key = normalizeLower ? value.trim().toLowerCase() : value.trim();
+  return labels[key] ?? value;
+}
+
+function persistStorageValue(key: string, value: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Storage unavailable (private mode or non-browser test environment)
+  }
+}
+
 export function WebCompanionApp({
   snapshot,
-  initialRoute = 'login',
+  initialRoute = DEFAULT_COMPANION_ROUTE,
   locale: initialLocale,
+  theme: initialTheme,
   documentTheme,
   onRouteChange,
+  onLocaleChange,
+  onThemeChange,
+  onDateChange,
   onExportJson,
   onExportDiaryCsv,
   onExportWorkoutsCsv,
   onPrintReport,
 }: WebCompanionAppProps) {
-  const [activeRoute, setActiveRoute] =
-    useState<WebCompanionRoute>(initialRoute);
-  const [locale, setLocale] = useState<WebCompanionLocale>(
-    initialLocale ?? snapshot.locale,
-  );
+  const baseLocale: WebCompanionLocale = initialLocale ?? snapshot.locale;
+  const baseTheme: 'light' | 'dark' = initialTheme ?? documentTheme ?? 'light';
+  const baseDiaryDate = snapshot.diary.diaryDate;
+
+  const [routeOverride, setRouteOverride] = useState<{
+    base: WebCompanionRoute;
+    value: WebCompanionRoute;
+  } | null>(null);
+  const [localeOverride, setLocaleOverride] = useState<{
+    base: WebCompanionLocale;
+    value: WebCompanionLocale;
+  } | null>(null);
+  const [themeOverride, setThemeOverride] = useState<{
+    base: 'light' | 'dark';
+    value: 'light' | 'dark';
+  } | null>(null);
+  const [dateOverride, setDateOverride] = useState<{
+    base: string;
+    value: string;
+  } | null>(null);
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [loginFeedback, setLoginFeedback] = useState<string | null>(null);
@@ -566,6 +783,23 @@ export function WebCompanionApp({
   const [selectedFolderId, setSelectedFolderId] = useState<string>('ALL');
   const [exportStatus, setExportStatus] = useState<string | null>(null);
 
+  const activeRoute: WebCompanionRoute =
+    routeOverride && routeOverride.base === initialRoute
+      ? routeOverride.value
+      : initialRoute;
+  const locale: WebCompanionLocale =
+    localeOverride && localeOverride.base === baseLocale
+      ? localeOverride.value
+      : baseLocale;
+  const theme: 'light' | 'dark' =
+    themeOverride && themeOverride.base === baseTheme
+      ? themeOverride.value
+      : baseTheme;
+  const selectedDate: string =
+    dateOverride && dateOverride.base === baseDiaryDate
+      ? dateOverride.value
+      : baseDiaryDate;
+
   const t = COPY[locale];
   const formatAmount = new Intl.NumberFormat(locale, {
     maximumFractionDigits: 1,
@@ -573,8 +807,33 @@ export function WebCompanionApp({
   }).format;
 
   const selectRoute = (route: WebCompanionRoute) => {
-    setActiveRoute(route);
+    setRouteOverride({ base: initialRoute, value: route });
     onRouteChange?.(route);
+  };
+
+  const selectLocale = (nextLocale: WebCompanionLocale) => {
+    setLocaleOverride({ base: baseLocale, value: nextLocale });
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = nextLocale;
+    }
+    persistStorageValue(WEB_LOCALE_STORAGE_KEY, nextLocale);
+    onLocaleChange?.(nextLocale);
+  };
+
+  const toggleTheme = () => {
+    const nextTheme: 'light' | 'dark' = theme === 'dark' ? 'light' : 'dark';
+    setThemeOverride({ base: baseTheme, value: nextTheme });
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.theme = nextTheme;
+    }
+    persistStorageValue(WEB_THEME_STORAGE_KEY, nextTheme);
+    onThemeChange?.(nextTheme);
+  };
+
+  const handleDiaryDateChange = (nextDate: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) return;
+    setDateOverride({ base: baseDiaryDate, value: nextDate });
+    onDateChange?.(nextDate);
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -604,7 +863,9 @@ export function WebCompanionApp({
       includeSensitiveHealth: false,
       includePrivateNotes: false,
     });
-    setExportStatus(`${t.profile.exportReady} (JSON, ${payload.length} B)`);
+    setExportStatus(
+      `${t.profile.exportReady} (JSON, ${payload.length} ${t.byteUnit})`,
+    );
   };
 
   const handleExportDiaryCsv = async () => {
@@ -613,7 +874,9 @@ export function WebCompanionApp({
       return;
     }
     const csv = await onExportDiaryCsv();
-    setExportStatus(`${t.profile.exportReady} (Diary CSV, ${csv.length} B)`);
+    setExportStatus(
+      `${t.profile.exportReady} (${t.exportDiaryCsvLabel}, ${csv.length} ${t.byteUnit})`,
+    );
   };
 
   const handleExportWorkoutsCsv = async () => {
@@ -622,7 +885,9 @@ export function WebCompanionApp({
       return;
     }
     const csv = await onExportWorkoutsCsv();
-    setExportStatus(`${t.profile.exportReady} (Workouts CSV, ${csv.length} B)`);
+    setExportStatus(
+      `${t.profile.exportReady} (${t.exportWorkoutsCsvLabel}, ${csv.length} ${t.byteUnit})`,
+    );
   };
 
   const handlePrint = () => {
@@ -708,21 +973,33 @@ export function WebCompanionApp({
           </p>
         </div>
 
-        <div role="group" aria-label={t.localeGroupLabel}>
+        <div className="header-controls">
           <button
             type="button"
-            aria-pressed={locale === 'en'}
-            onClick={() => setLocale('en')}
+            data-testid="companion-theme-toggle"
+            aria-label={t.themeToggleLabel}
+            aria-pressed={theme === 'dark'}
+            onClick={toggleTheme}
           >
-            EN
+            {theme === 'dark' ? t.lightThemeLabel : t.darkThemeLabel}
           </button>
-          <button
-            type="button"
-            aria-pressed={locale === 'fr'}
-            onClick={() => setLocale('fr')}
-          >
-            FR
-          </button>
+
+          <div role="group" aria-label={t.localeGroupLabel}>
+            <button
+              type="button"
+              aria-pressed={locale === 'en'}
+              onClick={() => selectLocale('en')}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              aria-pressed={locale === 'fr'}
+              onClick={() => selectLocale('fr')}
+            >
+              FR
+            </button>
+          </div>
         </div>
       </header>
 
@@ -735,14 +1012,7 @@ export function WebCompanionApp({
               <li key={route}>
                 {documentTheme ? (
                   <a
-                    href={
-                      '?route=' +
-                      route +
-                      '&lang=' +
-                      locale +
-                      '&theme=' +
-                      documentTheme
-                    }
+                    href={'/' + route + '?lang=' + locale + '&theme=' + theme}
                     aria-current={isActive ? 'page' : undefined}
                   >
                     {t.routes[route]}
@@ -787,7 +1057,12 @@ export function WebCompanionApp({
                   <strong>
                     <Measured>{snapshot.login.sessionEmail ?? '—'}</Measured>
                   </strong>{' '}
-                  ({snapshot.login.sessionProvider ?? 'EMAIL'})
+                  (
+                  {translateToken(
+                    t.authProviderLabels,
+                    snapshot.login.sessionProvider ?? 'EMAIL',
+                  )}
+                  )
                 </p>
               </div>
             )}
@@ -845,10 +1120,44 @@ export function WebCompanionApp({
         {activeRoute === 'diary' && (
           <section aria-labelledby="companion-diary-heading">
             <h2 id="companion-diary-heading">{t.diary.heading}</h2>
+            <div
+              className="diary-date-controls"
+              data-testid="diary-date-controls"
+            >
+              <button
+                type="button"
+                data-testid="diary-prev-day"
+                aria-label={t.diary.previousDay}
+                onClick={() =>
+                  handleDiaryDateChange(shiftCompanionIsoDate(selectedDate, -1))
+                }
+              >
+                ← {t.diary.previousDay}
+              </button>
+              <label htmlFor="companion-diary-date">{t.diary.dateLabel}</label>
+              <input
+                id="companion-diary-date"
+                type="date"
+                data-testid="diary-date-input"
+                aria-label={t.diary.dateLabel}
+                value={selectedDate}
+                onChange={(event) => handleDiaryDateChange(event.target.value)}
+              />
+              <button
+                type="button"
+                data-testid="diary-next-day"
+                aria-label={t.diary.nextDay}
+                onClick={() =>
+                  handleDiaryDateChange(shiftCompanionIsoDate(selectedDate, 1))
+                }
+              >
+                {t.diary.nextDay} →
+              </button>
+            </div>
             <p>
               {t.diary.dateLabel}:{' '}
               <strong>
-                <Measured>{snapshot.diary.diaryDate}</Measured>
+                <Measured>{selectedDate}</Measured>
               </strong>
             </p>
 
@@ -890,18 +1199,23 @@ export function WebCompanionApp({
                       kcal
                     </Measured>
                   </strong>{' '}
-                  (P {formatAmount(snapshot.diary.dailyGoal.proteinG)}g / C{' '}
-                  {formatAmount(snapshot.diary.dailyGoal.carbsG)}g / F{' '}
-                  {formatAmount(snapshot.diary.dailyGoal.fatG)}g) ·{' '}
-                  {t.diary.remainingLabel}:{' '}
+                  ({t.macroAbbr.p}{' '}
+                  {formatAmount(snapshot.diary.dailyGoal.proteinG)}g /{' '}
+                  {t.macroAbbr.c}{' '}
+                  {formatAmount(snapshot.diary.dailyGoal.carbsG)}g /{' '}
+                  {t.macroAbbr.f} {formatAmount(snapshot.diary.dailyGoal.fatG)}
+                  g) · {t.diary.remainingLabel}:{' '}
                   <strong>
                     <Measured>
                       {formatAmount(snapshot.diary.remaining.calories)} kcal
                     </Measured>
                   </strong>{' '}
-                  (P {formatAmount(snapshot.diary.remaining.proteinG)}g / C{' '}
-                  {formatAmount(snapshot.diary.remaining.carbsG)}g / F{' '}
-                  {formatAmount(snapshot.diary.remaining.fatG)}g)
+                  ({t.macroAbbr.p}{' '}
+                  {formatAmount(snapshot.diary.remaining.proteinG)}g /{' '}
+                  {t.macroAbbr.c}{' '}
+                  {formatAmount(snapshot.diary.remaining.carbsG)}g /{' '}
+                  {t.macroAbbr.f} {formatAmount(snapshot.diary.remaining.fatG)}
+                  g)
                 </p>
               ) : (
                 <p>{t.diary.noGoal}</p>
@@ -1080,7 +1394,9 @@ export function WebCompanionApp({
                             <Measured>{record.exerciseName}</Measured>
                           </td>
                           <td>
-                            <Measured>{record.type}</Measured>
+                            <Measured>
+                              {translateToken(t.recordTypeLabels, record.type)}
+                            </Measured>
                           </td>
                           <td>
                             <Measured>{record.value}</Measured>
@@ -1295,10 +1611,12 @@ export function WebCompanionApp({
                     — {item.recipe.totalServings} {t.recipes.servingsLabel} ·{' '}
                     {item.ingredients.length} {t.recipes.ingredientsLabel} ·{' '}
                     {item.nutrition.perServingValues.calories ?? 0} kcal{' '}
-                    {t.recipes.perServingLabel} (P{' '}
-                    {item.nutrition.perServingValues.proteinG ?? 0}g / C{' '}
-                    {item.nutrition.perServingValues.carbsG ?? 0}g / F{' '}
-                    {item.nutrition.perServingValues.fatG ?? 0}g)
+                    {t.recipes.perServingLabel} ({t.macroAbbr.p}{' '}
+                    {item.nutrition.perServingValues.proteinG ?? 0}g /{' '}
+                    {t.macroAbbr.c}{' '}
+                    {item.nutrition.perServingValues.carbsG ?? 0}g /{' '}
+                    {t.macroAbbr.f} {item.nutrition.perServingValues.fatG ?? 0}
+                    g)
                   </li>
                 ))}
               </ul>
@@ -1318,11 +1636,16 @@ export function WebCompanionApp({
                     </strong>{' '}
                     — {t.recipes.prepTimeLabel}:{' '}
                     {item.prepMinutes + item.cookMinutes} min ·{' '}
-                    {t.recipes.budgetLabel}: {item.budgetLevel} ·{' '}
+                    {t.recipes.budgetLabel}:{' '}
+                    {translateToken(t.budgetLabels, item.budgetLevel)} ·{' '}
                     {item.nutrientsPerServing.energy_kcal?.value ?? 0} kcal{' '}
                     {t.recipes.perServingLabel} · {t.recipes.allergensLabel}:{' '}
                     {item.allergens.length > 0
-                      ? item.allergens.join(', ')
+                      ? item.allergens
+                          .map((allergen) =>
+                            translateToken(t.allergenLabels, allergen, true),
+                          )
+                          .join(', ')
                       : t.recipes.noneLabel}
                   </li>
                 ))}
@@ -1424,13 +1747,23 @@ export function WebCompanionApp({
               <dt>{t.profile.fitnessGoalLabel}</dt>
               <dd>
                 <Measured>
-                  {snapshot.profile.profile?.fitnessGoal ?? t.profile.notSet}
+                  {snapshot.profile.profile?.fitnessGoal
+                    ? translateToken(
+                        t.fitnessGoalLabels,
+                        snapshot.profile.profile.fitnessGoal,
+                      )
+                    : t.profile.notSet}
                 </Measured>
               </dd>
               <dt>{t.profile.activityLevelLabel}</dt>
               <dd>
                 <Measured>
-                  {snapshot.profile.profile?.activityLevel ?? t.profile.notSet}
+                  {snapshot.profile.profile?.activityLevel
+                    ? translateToken(
+                        t.activityLevelLabels,
+                        snapshot.profile.profile.activityLevel,
+                      )
+                    : t.profile.notSet}
                 </Measured>
               </dd>
               <dt>{t.profile.unitsLabel}</dt>
@@ -1445,7 +1778,11 @@ export function WebCompanionApp({
               <dd>
                 <Measured>
                   {snapshot.profile.profile?.dietaryPreferences?.length
-                    ? snapshot.profile.profile.dietaryPreferences.join(', ')
+                    ? snapshot.profile.profile.dietaryPreferences
+                        .map((pref) =>
+                          translateToken(t.dietaryLabels, pref, true),
+                        )
+                        .join(', ')
                     : t.profile.notSet}
                 </Measured>
               </dd>
@@ -1453,7 +1790,11 @@ export function WebCompanionApp({
               <dd>
                 <Measured>
                   {snapshot.profile.profile?.allergens?.length
-                    ? snapshot.profile.profile.allergens.join(', ')
+                    ? snapshot.profile.profile.allergens
+                        .map((allergen) =>
+                          translateToken(t.allergenLabels, allergen, true),
+                        )
+                        .join(', ')
                     : t.profile.notSet}
                 </Measured>
               </dd>
@@ -1475,7 +1816,12 @@ export function WebCompanionApp({
                   {snapshot.profile.activeConsents.map((consent) => (
                     <tr key={consent.id}>
                       <td>
-                        <Measured>{consent.consentType}</Measured>
+                        <Measured>
+                          {translateToken(
+                            t.consentTypeLabels,
+                            consent.consentType,
+                          )}
+                        </Measured>
                       </td>
                       <td>
                         <Measured>{consent.version}</Measured>

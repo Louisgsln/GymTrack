@@ -90,6 +90,7 @@ describe('routines on real SQLite', () => {
         { version: 16 },
         { version: 17 },
         { version: 18 },
+        { version: 19 },
       ]);
     } finally {
       s.close();

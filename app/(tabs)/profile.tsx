@@ -12,6 +12,7 @@ import {
 } from '../../src/components/mobile';
 import { Page, Button, Field, Label } from '../../src/components/ui';
 import { tAuth } from '../../src/i18n/auth';
+import { tMineral } from '../../src/i18n/mineralCopy';
 import { useAppSession, useServices } from '../../src/providers/AppProvider';
 import { ACCOUNT_DELETION_CONFIRMATION_PHRASE } from '../../src/services/gdpr';
 import { usePreferences } from '../../src/store/preferences';
@@ -23,7 +24,6 @@ export default function Profile() {
     { reloadAccount } = useAppSession();
   const t = useTranslation(),
     locale = usePreferences((s) => s.locale),
-    fr = locale === 'fr',
     c = useTheme();
   const session = authSync.auth.getState().session;
   const [action, setAction] = useState<'account' | 'delete' | null>(null),
@@ -85,8 +85,8 @@ export default function Profile() {
       setBusy(false);
     }
   }
-  const accountLabel = fr ? 'Mon compte' : 'My account',
-    removeLabel = fr ? 'Supprimer mon compte' : 'Delete my account';
+  const accountLabel = tMineral(locale, 'mineral.profile.myAccount'),
+    removeLabel = tMineral(locale, 'mineral.profile.deleteMyAccount');
   return (
     <Page>
       <Heading title={t('profileModeSettings')} testID="profile-screen" />
@@ -131,16 +131,13 @@ export default function Profile() {
               {accountLabel}
             </AppText>
             <AppText style={{ color: c.muted, fontSize: 14 }}>
-              {session?.email ??
-                (fr
-                  ? 'Vous utilisez GymTrack sans compte.'
-                  : 'You’re using GymTrack as a guest.')}
+              {session?.email ?? tMineral(locale, 'mineral.profile.guestHint')}
             </AppText>
           </View>
         </View>
         {session ? (
           <Button
-            title={fr ? 'Gérer mon compte' : 'Manage account'}
+            title={tMineral(locale, 'mineral.profile.manageAccount')}
             onPress={() => {
               setError(false);
               resetDeleteConfirmation();
@@ -151,46 +148,50 @@ export default function Profile() {
           <View style={{ gap: 6 }}>
             <Button
               testID="profile-login"
-              title={fr ? 'Me connecter' : 'Sign in'}
+              title={tMineral(locale, 'mineral.profile.signIn')}
               onPress={() => router.push('/account/login')}
             />
             <Button
               secondary
-              title={fr ? 'Créer un compte' : 'Create an account'}
+              title={tMineral(locale, 'mineral.profile.createAccount')}
               onPress={() => router.push('/account/register')}
             />
           </View>
         )}
       </View>
-      <SectionTitle>{fr ? 'Personnel' : 'Personal'}</SectionTitle>
+      <SectionTitle>
+        {tMineral(locale, 'mineral.profile.sectionPersonal')}
+      </SectionTitle>
       <Group>
         <MenuRow
           icon="circle-user-round"
-          label={fr ? 'Mon profil sportif' : 'Training profile'}
+          label={tMineral(locale, 'mineral.profile.trainingProfile')}
           onPress={() => prefs('training')}
         />
         <MenuRow
           icon="sliders-horizontal"
-          label={fr ? 'Préférences' : 'Preferences'}
+          label={tMineral(locale, 'mineral.profile.preferences')}
           testID="profile-preferences"
           onPress={() => prefs('settings')}
         />
         <MenuRow
           icon="lock"
-          label={fr ? 'Confidentialité et données' : 'Privacy and data'}
+          label={tMineral(locale, 'mineral.profile.privacyAndData')}
           onPress={() => prefs('privacy')}
         />
       </Group>
-      <SectionTitle>{fr ? 'Plus' : 'More'}</SectionTitle>
+      <SectionTitle>
+        {tMineral(locale, 'mineral.profile.sectionMore')}
+      </SectionTitle>
       <Group>
         <MenuRow
           icon="users"
-          label={fr ? 'Communauté' : 'Community'}
+          label={tMineral(locale, 'mineral.profile.community')}
           onPress={() => prefs('social')}
         />
         <MenuRow
           icon="layers"
-          label={fr ? 'Intégrations et outils' : 'Integrations and tools'}
+          label={tMineral(locale, 'mineral.profile.integrationsAndTools')}
           onPress={() => prefs('tools')}
         />
       </Group>
@@ -304,7 +305,7 @@ export default function Profile() {
             {session && authSync.isCloudConfigured() && (
               <MenuRow
                 icon="layers"
-                label={fr ? 'Synchronisation' : 'Sync'}
+                label={tMineral(locale, 'mineral.profile.sync')}
                 onPress={() => {
                   setAction(null);
                   prefs('sync');
@@ -313,7 +314,7 @@ export default function Profile() {
             )}
             <MenuRow
               icon="arrow-left"
-              label={fr ? 'Me déconnecter' : 'Sign out'}
+              label={tMineral(locale, 'mineral.profile.signOut')}
               disabled={busy}
               onPress={() => void leave(false)}
             />
@@ -331,11 +332,7 @@ export default function Profile() {
           </Group>
         )}
         {error && (
-          <Label>
-            {fr
-              ? 'Impossible de terminer. Réessayez.'
-              : 'Couldn’t finish. Please try again.'}
-          </Label>
+          <Label>{tMineral(locale, 'mineral.profile.actionError')}</Label>
         )}
       </Sheet>
     </Page>

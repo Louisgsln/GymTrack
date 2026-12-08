@@ -69,8 +69,38 @@ export const socialFeedFr = {
   // Likes & optimistic rollback (§139, §143, §223)
   'socialFeed.like.action': 'J’aime ({count})',
   'socialFeed.like.activeAction': 'Aimé ({count})',
+  'socialFeed.like.count': '{count} réaction(s)',
   'socialFeed.like.rollbackError':
     'Impossible d’enregistrer votre réaction. Le compteur a été restauré.',
+  'socialFeed.author.fallback': 'Membre GymTrack',
+
+  // Member directory & search/follow/block
+  'socialFeed.directory.title': 'Trouver et suivre des membres',
+  'socialFeed.directory.subtitle':
+    'Recherchez un membre connu ou ajoutez un identifiant pour le suivre ou le bloquer.',
+  'socialFeed.directory.searchLabel': 'Pseudo, nom ou identifiant membre',
+  'socialFeed.directory.searchPlaceholder': 'Ex. @alex ou identifiant UUID…',
+  'socialFeed.directory.aliasLabel': 'Pseudo / nom d’affichage (facultatif)',
+  'socialFeed.directory.aliasPlaceholder': 'Ex. Coach Alex',
+  'socialFeed.directory.followAction': 'Suivre',
+  'socialFeed.directory.unfollowAction': 'Ne plus suivre',
+  'socialFeed.directory.requestAction': 'Demander à suivre',
+  'socialFeed.directory.blockAction': 'Bloquer',
+  'socialFeed.directory.unblockAction': 'Débloquer',
+  'socialFeed.directory.inspectAction': 'Voir le profil',
+  'socialFeed.directory.backToOwnProfile': 'Revenir à mon profil',
+  'socialFeed.directory.followingTitle': 'Abonnements actifs ({count})',
+  'socialFeed.directory.followingEmpty': 'Vous ne suivez encore aucun membre.',
+  'socialFeed.directory.blockedTitle': 'Comptes bloqués ({count})',
+  'socialFeed.directory.invalidTarget':
+    'Sélectionnez un membre connu ou saisissez un identifiant valide.',
+  'socialFeed.directory.selfError':
+    'Vous ne pouvez pas effectuer cette action sur votre propre compte.',
+  'socialFeed.directory.actionError':
+    'Impossible de mettre à jour cette relation pour le moment.',
+  'socialFeed.directory.followSuccess': 'Membre ajouté à vos abonnements.',
+  'socialFeed.directory.blockSuccess': 'Utilisateur bloqué.',
+  'socialFeed.directory.unblockSuccess': 'Utilisateur débloqué.',
 
   // Comments (§139, §143)
   'socialFeed.comments.toggle': 'Commentaires ({count})',
@@ -231,8 +261,38 @@ export const socialFeedEn: Record<SocialFeedMessageKey, string> = {
   // Likes & optimistic rollback (§139, §143, §223)
   'socialFeed.like.action': 'Like ({count})',
   'socialFeed.like.activeAction': 'Liked ({count})',
+  'socialFeed.like.count': '{count} reaction(s)',
   'socialFeed.like.rollbackError':
     'Could not save your reaction. Like count was restored.',
+  'socialFeed.author.fallback': 'GymTrack member',
+
+  // Member directory & search/follow/block
+  'socialFeed.directory.title': 'Find & Follow Members',
+  'socialFeed.directory.subtitle':
+    'Search known members or enter a member ID to follow or block them.',
+  'socialFeed.directory.searchLabel': 'Handle, name, or member ID',
+  'socialFeed.directory.searchPlaceholder': 'e.g. @alex or member UUID…',
+  'socialFeed.directory.aliasLabel': 'Display name / handle (optional)',
+  'socialFeed.directory.aliasPlaceholder': 'e.g. Coach Alex',
+  'socialFeed.directory.followAction': 'Follow',
+  'socialFeed.directory.unfollowAction': 'Unfollow',
+  'socialFeed.directory.requestAction': 'Request follow',
+  'socialFeed.directory.blockAction': 'Block',
+  'socialFeed.directory.unblockAction': 'Unblock',
+  'socialFeed.directory.inspectAction': 'View profile',
+  'socialFeed.directory.backToOwnProfile': 'Back to my profile',
+  'socialFeed.directory.followingTitle': 'Following ({count})',
+  'socialFeed.directory.followingEmpty': 'You are not following anyone yet.',
+  'socialFeed.directory.blockedTitle': 'Blocked accounts ({count})',
+  'socialFeed.directory.invalidTarget':
+    'Select a known member or enter a valid member ID.',
+  'socialFeed.directory.selfError':
+    'You cannot perform this action on your own account.',
+  'socialFeed.directory.actionError':
+    'Unable to update this relationship right now.',
+  'socialFeed.directory.followSuccess': 'Member added to your following list.',
+  'socialFeed.directory.blockSuccess': 'User blocked.',
+  'socialFeed.directory.unblockSuccess': 'User unblocked.',
 
   // Comments (§139, §143)
   'socialFeed.comments.toggle': 'Comments ({count})',

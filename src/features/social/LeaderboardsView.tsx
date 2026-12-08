@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Label, Row } from '../../components/ui';
@@ -71,10 +71,29 @@ export function LeaderboardsView({
   onToggleOptIn,
 }: LeaderboardsViewProps) {
   const theme = useTheme();
+  const [optInBusy, setOptInBusy] = useState(false);
+  const [optInError, setOptInError] = useState<string | null>(null);
   const t = (
     key: SocialSharingMessageKey,
     params?: Record<string, string | number>,
   ) => tSocialSharing(locale, key, params);
+
+  const handleToggleOptIn = async () => {
+    if (!onToggleOptIn || optInBusy) return;
+    setOptInError(null);
+    setOptInBusy(true);
+    try {
+      await onToggleOptIn(!viewerOptedIn);
+    } catch {
+      setOptInError(t('socialSharing.leaderboards.optInError'));
+    } finally {
+      setOptInBusy(false);
+    }
+  };
+
+  const isSoloViewer =
+    leaderboard.entries.length === 1 &&
+    Boolean(leaderboard.entries[0]?.isViewer);
 
   return (
     <View style={styles.container}>
@@ -168,15 +187,28 @@ export function LeaderboardsView({
           {onToggleOptIn ? (
             <Button
               secondary={viewerOptedIn}
+              disabled={optInBusy}
               title={
                 viewerOptedIn
                   ? t('socialSharing.leaderboards.disableOptIn')
                   : t('socialSharing.leaderboards.enableOptIn')
               }
               onPress={() => {
-                void onToggleOptIn(!viewerOptedIn);
+                void handleToggleOptIn();
               }}
             />
+          ) : null}
+          {optInError ? (
+            <Text
+              accessibilityRole="alert"
+              style={{
+                color: theme.danger,
+                fontSize: typography.caption,
+                fontWeight: '600',
+              }}
+            >
+              {optInError}
+            </Text>
           ) : null}
         </View>
 
@@ -193,52 +225,57 @@ export function LeaderboardsView({
         {leaderboard.entries.length === 0 ? (
           <Label muted>{t('socialSharing.leaderboards.empty')}</Label>
         ) : (
-          leaderboard.entries.map((entry) => (
-            <View
-              key={entry.userId}
-              style={[
-                styles.entryRow,
-                {
-                  borderColor: entry.isViewer ? theme.accent : theme.border,
-                  backgroundColor: entry.isViewer
-                    ? theme.raised
-                    : theme.background,
-                },
-              ]}
-            >
-              <Text
-                style={{
-                  color: theme.accent,
-                  fontSize: typography.body,
-                  fontWeight: '700',
-                }}
+          <>
+            {leaderboard.entries.map((entry) => (
+              <View
+                key={entry.userId}
+                style={[
+                  styles.entryRow,
+                  {
+                    borderColor: entry.isViewer ? theme.accent : theme.border,
+                    backgroundColor: entry.isViewer
+                      ? theme.raised
+                      : theme.background,
+                  },
+                ]}
               >
-                {`#${entry.rank}`}
-              </Text>
-              <View style={styles.nameColumn}>
+                <Text
+                  style={{
+                    color: theme.accent,
+                    fontSize: typography.body,
+                    fontWeight: '700',
+                  }}
+                >
+                  {`#${entry.rank}`}
+                </Text>
+                <View style={styles.nameColumn}>
+                  <Text
+                    style={{
+                      color: theme.text,
+                      fontSize: typography.body,
+                      fontWeight: entry.isViewer ? '700' : '500',
+                    }}
+                  >
+                    {entry.isViewer
+                      ? `${entry.displayName} (${t('socialSharing.leaderboards.youBadge')})`
+                      : entry.displayName}
+                  </Text>
+                </View>
                 <Text
                   style={{
                     color: theme.text,
                     fontSize: typography.body,
-                    fontWeight: entry.isViewer ? '700' : '500',
+                    fontWeight: '600',
                   }}
                 >
-                  {entry.isViewer
-                    ? `${entry.displayName} (${t('socialSharing.leaderboards.youBadge')})`
-                    : entry.displayName}
+                  {formatLeaderboardValue(locale, entry.unit, entry.value)}
                 </Text>
               </View>
-              <Text
-                style={{
-                  color: theme.text,
-                  fontSize: typography.body,
-                  fontWeight: '600',
-                }}
-              >
-                {formatLeaderboardValue(locale, entry.unit, entry.value)}
-              </Text>
-            </View>
-          ))
+            ))}
+            {isSoloViewer ? (
+              <Label muted>{t('socialSharing.leaderboards.soloNotice')}</Label>
+            ) : null}
+          </>
         )}
       </Card>
     </View>
@@ -254,7 +291,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: 'center',
   },
   optInBox: {

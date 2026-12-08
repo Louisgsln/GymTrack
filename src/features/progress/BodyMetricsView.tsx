@@ -438,7 +438,10 @@ export function BodyMetricsView({
         />
 
         {weightError ? (
-          <Text style={[styles.errorText, { color: theme.danger }]}>
+          <Text
+            accessibilityRole="alert"
+            style={[styles.errorText, { color: theme.danger }]}
+          >
             {weightError}
           </Text>
         ) : null}
@@ -725,7 +728,10 @@ export function BodyMetricsView({
           ))}
         </Row>
         {measurementError ? (
-          <Text style={[styles.errorText, { color: theme.danger }]}>
+          <Text
+            accessibilityRole="alert"
+            style={[styles.errorText, { color: theme.danger }]}
+          >
             {measurementError}
           </Text>
         ) : null}

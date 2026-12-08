@@ -3,7 +3,11 @@ import { createRequire } from 'node:module';
 import React from 'react';
 import { APP_NAME } from '../../src/constants/brand';
 import { escapeHtml } from '../../src/services/dataExport';
-import { AdminWebApp, type AdminWebAppProps } from './AdminWebApp';
+import {
+  AdminWebApp,
+  type AdminWebLocale,
+  type AdminWebAppProps,
+} from './AdminWebApp';
 
 interface ReactDomServerModule {
   renderToStaticMarkup(element: React.ReactElement): string;
@@ -18,7 +22,17 @@ export type AdminWebTheme = 'dark' | 'light';
 
 export interface AdminWebRenderOptions {
   theme?: AdminWebTheme;
+  locale?: AdminWebLocale;
   title?: string;
+}
+
+export function serializeSafeJsonForScript(data: unknown): string {
+  return JSON.stringify(data)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 }
 
 const ADMIN_CSS = `
@@ -76,6 +90,28 @@ header h1 {
 
 [data-testid='admin-actor-badge'] strong {
   color: var(--accent);
+}
+
+[role='group'] {
+  display: inline-flex;
+  gap: 8px;
+}
+
+header button {
+  cursor: pointer;
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+header button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
 }
 
 [data-testid='admin-access-denied'] {
@@ -289,15 +325,28 @@ export function renderAdminWebDocument(
   options: AdminWebRenderOptions = {},
 ): string {
   const theme: AdminWebTheme = options.theme === 'dark' ? 'dark' : 'light';
-  const defaultTitle = props.actorRole
-    ? `${APP_NAME} Admin Console — ${props.actorRole}`
-    : `${APP_NAME} Admin Console — Access Denied`;
+  const locale: AdminWebLocale =
+    (options.locale ?? props.locale) === 'fr' ? 'fr' : 'en';
+  const hydratedProps: AdminWebAppProps = {
+    ...props,
+    locale,
+  };
+  const defaultTitle =
+    locale === 'fr'
+      ? props.actorRole
+        ? `Console Admin ${APP_NAME} — ${props.actorRole}`
+        : `Console Admin ${APP_NAME} — Accès refusé`
+      : props.actorRole
+        ? `${APP_NAME} Admin Console — ${props.actorRole}`
+        : `${APP_NAME} Admin Console — Access Denied`;
   const title = options.title ?? defaultTitle;
 
-  const markup = renderToStaticMarkup(React.createElement(AdminWebApp, props));
+  const markup = renderToStaticMarkup(
+    React.createElement(AdminWebApp, hydratedProps),
+  );
 
   return `<!DOCTYPE html>
-<html lang="en" data-theme="${escapeHtml(theme)}">
+<html lang="${escapeHtml(locale)}" data-theme="${escapeHtml(theme)}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -309,7 +358,7 @@ ${ADMIN_CSS}
 </head>
 <body>
 <div id="gymtrack-browser">${markup}</div>
-${props.actorRole ? '<script id="gymtrack-admin-data" type="application/json">' + JSON.stringify(props).replace(/</g, '\\u003c') + '</script><script defer src="/assets/gymtrack.js"></script>' : ''}
+${props.actorRole ? '<script id="gymtrack-admin-data" type="application/json">' + serializeSafeJsonForScript(hydratedProps) + '</script><script defer src="/assets/gymtrack.js"></script>' : ''}
 </body>
 </html>`;
 }

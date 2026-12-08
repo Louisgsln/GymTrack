@@ -28,6 +28,7 @@ vi.mock('../src/providers/AppProvider', () => ({
 vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
 vi.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: () => {} }) },
+  BackHandler: { addEventListener: () => ({ remove: () => {} }) },
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',

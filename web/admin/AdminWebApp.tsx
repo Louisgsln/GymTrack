@@ -30,6 +30,508 @@ export const ADMIN_WEB_TABS = [
 ] as const;
 
 export type AdminWebTab = (typeof ADMIN_WEB_TABS)[number];
+export type AdminWebLocale = 'en' | 'fr';
+
+interface AdminCopy {
+  appTitle: string;
+  signedInAs: string;
+  defaultActor: string;
+  roleLabel: string;
+  localeGroupLabel: string;
+  navLabel: string;
+  tablistLabel: string;
+  accessDeniedHeading: string;
+  accessDeniedBody: string;
+  actionFailed: string;
+  tabs: Record<AdminWebTab, string>;
+  contentActions: Record<ContentCatalogAction, string>;
+  food: {
+    heading: string;
+    readOnlyBadge: (role: AdminRole) => string;
+    auditReasonLabel: string;
+    auditReasonAria: string;
+    auditReasonPlaceholder: string;
+    auditReasonRequired: string;
+    tableAria: string;
+    foodIdCol: string;
+    nameCol: string;
+    providerCol: string;
+    statusCol: string;
+    actionsCol: string;
+    verifyBtn: string;
+    verifyAria: (name: string) => string;
+    verifiedStatus: (foodId: string) => string;
+    disableBtn: string;
+    disableAria: (name: string) => string;
+    disabledStatus: (foodId: string) => string;
+    canonicalAria: (name: string) => string;
+    canonicalPlaceholder: string;
+    canonicalRequired: string;
+    mergeBtn: string;
+    mergeAria: (name: string) => string;
+    mergedStatus: (foodId: string, target: string) => string;
+    noFoods: string;
+    reportsHeading: string;
+    reportsTableAria: string;
+    reportIdCol: string;
+    foodCol: string;
+    reasonCol: string;
+    resolveBtn: string;
+    resolveAria: (reportId: string) => string;
+    resolvedStatus: (reportId: string) => string;
+    markSubmittedBtn: string;
+    markSubmittedAria: (reportId: string) => string;
+    submittedStatus: (reportId: string) => string;
+    noReports: string;
+  };
+  content: {
+    heading: string;
+    formAria: string;
+    domainLabel: string;
+    domainAria: string;
+    targetIdLabel: string;
+    targetIdAria: string;
+    summaryLabel: string;
+    summaryAria: string;
+    reasonLabel: string;
+    reasonAria: string;
+    submitBtn: string;
+    submitAria: string;
+    targetAndReasonRequired: string;
+    defaultSummary: string;
+    recordedStatus: (action: ContentCatalogAction, targetId: string) => string;
+    itemsTableAria: string;
+    idCol: string;
+    domainCol: string;
+    titleCol: string;
+    summaryCol: string;
+  };
+  moderation: {
+    heading: string;
+    defaultReason: string;
+    reasonLabel: string;
+    reasonAria: string;
+    reasonRequired: string;
+    tableAria: string;
+    reportIdCol: string;
+    targetCol: string;
+    reasonCol: string;
+    statusCol: string;
+    decisionCol: string;
+    reviewBtn: string;
+    reviewAria: (reportId: string) => string;
+    reviewedStatus: (reportId: string) => string;
+    actionBtn: string;
+    actionAria: (reportId: string) => string;
+    actionedStatus: (reportId: string) => string;
+    dismissBtn: string;
+    dismissAria: (reportId: string) => string;
+    dismissedStatus: (reportId: string) => string;
+    noReports: string;
+    suspendFormAria: string;
+    suspendHeading: string;
+    suspendUserIdLabel: string;
+    suspendUserIdAria: string;
+    suspendDurationLabel: string;
+    suspendDurationAria: string;
+    suspendReasonLabel: string;
+    suspendReasonAria: string;
+    suspendSubmitBtn: string;
+    suspendSubmitAria: string;
+    suspendUserAndReasonRequired: string;
+    suspendDurationInvalid: string;
+    suspendedStatus: (userId: string) => string;
+  };
+  auditLog: {
+    heading: string;
+    immutableBadgeStrong: string;
+    immutableBadgeRest: string;
+    filterActionLabel: string;
+    filterActionAria: string;
+    allActions: string;
+    filterTargetLabel: string;
+    filterTargetAria: string;
+    tableAria: string;
+    timestampCol: string;
+    actorCol: string;
+    roleCol: string;
+    actionCol: string;
+    targetCol: string;
+    reasonCol: string;
+    noLogs: string;
+  };
+  roles: {
+    heading: string;
+    formAria: string;
+    userIdLabel: string;
+    userIdAria: string;
+    roleLabel: string;
+    roleAria: string;
+    reasonLabel: string;
+    reasonAria: string;
+    assignBtn: string;
+    assignAria: string;
+    userAndReasonRequired: string;
+    assignedStatus: (role: AdminRole, userId: string) => string;
+    tableAria: string;
+    grantedAtCol: string;
+    statusCol: string;
+    actionCol: string;
+    activeStatus: string;
+    revokedStatus: string;
+    revokeBtn: string;
+    revokeAria: (userId: string) => string;
+    defaultRevokeReason: string;
+    revokedStatusMsg: (userId: string) => string;
+    noRoles: string;
+  };
+}
+
+const ADMIN_COPY: Readonly<Record<AdminWebLocale, AdminCopy>> = {
+  en: {
+    appTitle: 'GymTrack Admin Console',
+    signedInAs: 'Signed in as',
+    defaultActor: 'Admin',
+    roleLabel: 'Role',
+    localeGroupLabel: 'Language',
+    navLabel: 'Admin sections',
+    tablistLabel: 'Admin navigation tabs',
+    accessDeniedHeading: 'Access Denied — Admin Role Required',
+    accessDeniedBody:
+      'An active administrative role (SUPPORT, MODERATOR, CONTENT_ADMIN, or SUPER_ADMIN) is required to access the GymTrack Admin Console.',
+    actionFailed: 'Admin action failed',
+    tabs: {
+      FOOD: 'Food Moderation',
+      CONTENT: 'Content Catalog',
+      MODERATION: 'Abuse Moderation',
+      AUDIT_LOG: 'Audit Log',
+      ROLES: 'Admin Roles',
+    },
+    contentActions: {
+      MANAGE_PROGRAM_TEMPLATE: 'Program Template',
+      MANAGE_RECIPE_LIBRARY: 'Recipe Library',
+      MANAGE_EXERCISE_CATALOG: 'Exercise Catalog',
+      MANAGE_RESTAURANT_DATASET: 'Restaurant Dataset',
+    },
+    food: {
+      heading: 'Food Moderation & Data Quality',
+      readOnlyBadge: (role) =>
+        `Read-only inspection mode (role ${role} cannot modify foods or resolve reports).`,
+      auditReasonLabel: 'Audit reason',
+      auditReasonAria: 'Food moderation audit reason',
+      auditReasonPlaceholder: 'Enter audit reason (required)',
+      auditReasonRequired: 'Audit reason is required.',
+      tableAria: 'Food moderation table',
+      foodIdCol: 'Food ID',
+      nameCol: 'Name',
+      providerCol: 'Provider',
+      statusCol: 'Status',
+      actionsCol: 'Actions',
+      verifyBtn: 'Verify',
+      verifyAria: (name) => `Verify ${name}`,
+      verifiedStatus: (foodId) => `Verified ${foodId}`,
+      disableBtn: 'Disable',
+      disableAria: (name) => `Disable ${name}`,
+      disabledStatus: (foodId) => `Disabled ${foodId}`,
+      canonicalAria: (name) => `Canonical food ID for ${name}`,
+      canonicalPlaceholder: 'Canonical food ID',
+      canonicalRequired: 'Canonical food ID is required to merge.',
+      mergeBtn: 'Merge',
+      mergeAria: (name) => `Merge ${name}`,
+      mergedStatus: (foodId, target) => `Merged ${foodId} into ${target}`,
+      noFoods: 'No food items loaded.',
+      reportsHeading: 'Food Correction Reports',
+      reportsTableAria: 'Food correction reports table',
+      reportIdCol: 'Report ID',
+      foodCol: 'Food',
+      reasonCol: 'Reason',
+      resolveBtn: 'Resolve',
+      resolveAria: (reportId) => `Resolve food report ${reportId}`,
+      resolvedStatus: (reportId) => `Resolved food report ${reportId}`,
+      markSubmittedBtn: 'Mark Submitted',
+      markSubmittedAria: (reportId) => `Mark food report ${reportId} submitted`,
+      submittedStatus: (reportId) => `Marked food report ${reportId} submitted`,
+      noReports: 'No food reports pending.',
+    },
+    content: {
+      heading: 'Content Catalog Manager',
+      formAria: 'Content catalog audit form',
+      domainLabel: 'Catalog Domain',
+      domainAria: 'Catalog domain action',
+      targetIdLabel: 'Target ID',
+      targetIdAria: 'Content target ID',
+      summaryLabel: 'Change Summary',
+      summaryAria: 'Content change summary',
+      reasonLabel: 'Audit Reason',
+      reasonAria: 'Content audit reason',
+      submitBtn: 'Record Content Change',
+      submitAria: 'Record content catalog change',
+      targetAndReasonRequired: 'Target ID and audit reason are required.',
+      defaultSummary: 'Updated catalog item',
+      recordedStatus: (action, targetId) =>
+        `Recorded ${action} for ${targetId}`,
+      itemsTableAria: 'Managed catalog items',
+      idCol: 'ID',
+      domainCol: 'Domain',
+      titleCol: 'Title',
+      summaryCol: 'Summary',
+    },
+    moderation: {
+      heading: 'Abuse Reports & User Moderation',
+      defaultReason: 'Reviewed per community guidelines',
+      reasonLabel: 'Moderation Reason',
+      reasonAria: 'Moderation audit reason',
+      reasonRequired: 'Moderation reason is required.',
+      tableAria: 'Abuse reports table',
+      reportIdCol: 'Report ID',
+      targetCol: 'Target',
+      reasonCol: 'Reason',
+      statusCol: 'Status',
+      decisionCol: 'Decision',
+      reviewBtn: 'Review',
+      reviewAria: (reportId) => `Mark abuse report ${reportId} reviewed`,
+      reviewedStatus: (reportId) => `Marked report ${reportId} REVIEWED`,
+      actionBtn: 'Action',
+      actionAria: (reportId) => `Action abuse report ${reportId}`,
+      actionedStatus: (reportId) => `Actioned report ${reportId}`,
+      dismissBtn: 'Dismiss',
+      dismissAria: (reportId) => `Dismiss abuse report ${reportId}`,
+      dismissedStatus: (reportId) => `Dismissed report ${reportId}`,
+      noReports: 'No abuse reports in queue.',
+      suspendFormAria: 'User suspension form',
+      suspendHeading: 'Suspend User Account',
+      suspendUserIdLabel: 'Target User ID',
+      suspendUserIdAria: 'Target user ID to suspend',
+      suspendDurationLabel: 'Duration (days, blank for indefinite)',
+      suspendDurationAria: 'Suspension duration in days',
+      suspendReasonLabel: 'Suspension Reason',
+      suspendReasonAria: 'Suspension audit reason',
+      suspendSubmitBtn: 'Suspend User',
+      suspendSubmitAria: 'Suspend user',
+      suspendUserAndReasonRequired:
+        'Target user ID and suspension reason are required.',
+      suspendDurationInvalid:
+        'Suspension duration must be a positive number of days.',
+      suspendedStatus: (userId) => `Suspended user ${userId}`,
+    },
+    auditLog: {
+      heading: 'Immutable Audit Log',
+      immutableBadgeStrong: 'Append-Only · Immutable Audit Log',
+      immutableBadgeRest: 'Entries cannot be edited or deleted.',
+      filterActionLabel: 'Filter by Action',
+      filterActionAria: 'Filter audit logs by action',
+      allActions: 'All Actions',
+      filterTargetLabel: 'Filter by Target Type',
+      filterTargetAria: 'Filter audit logs by target type',
+      tableAria: 'Immutable admin audit log table',
+      timestampCol: 'Timestamp',
+      actorCol: 'Actor',
+      roleCol: 'Role',
+      actionCol: 'Action',
+      targetCol: 'Target',
+      reasonCol: 'Reason',
+      noLogs: 'No audit log entries match the filter.',
+    },
+    roles: {
+      heading: 'Admin Role Management',
+      formAria: 'Assign admin role form',
+      userIdLabel: 'User ID',
+      userIdAria: 'Target admin user ID',
+      roleLabel: 'Role',
+      roleAria: 'Admin role selection',
+      reasonLabel: 'Audit Reason',
+      reasonAria: 'Role assignment audit reason',
+      assignBtn: 'Assign Role',
+      assignAria: 'Assign admin role',
+      userAndReasonRequired: 'Target user ID and reason are required.',
+      assignedStatus: (role, userId) => `Assigned ${role} to ${userId}`,
+      tableAria: 'Admin role assignments table',
+      grantedAtCol: 'Granted At',
+      statusCol: 'Status',
+      actionCol: 'Action',
+      activeStatus: 'ACTIVE',
+      revokedStatus: 'REVOKED',
+      revokeBtn: 'Revoke',
+      revokeAria: (userId) => `Revoke role for ${userId}`,
+      defaultRevokeReason: 'Role revoked by SUPER_ADMIN',
+      revokedStatusMsg: (userId) => `Revoked role for ${userId}`,
+      noRoles: 'No admin role assignments found.',
+    },
+  },
+  fr: {
+    appTitle: 'Console Admin GymTrack',
+    signedInAs: 'Connecté en tant que',
+    defaultActor: 'Administrateur',
+    roleLabel: 'Rôle',
+    localeGroupLabel: 'Langue',
+    navLabel: 'Sections d’administration',
+    tablistLabel: 'Onglets de navigation admin',
+    accessDeniedHeading: 'Accès refusé — Rôle administrateur requis',
+    accessDeniedBody:
+      'Un rôle administrateur actif (SUPPORT, MODERATOR, CONTENT_ADMIN ou SUPER_ADMIN) est requis pour accéder à la console d’administration GymTrack.',
+    actionFailed: 'Échec de l’action administrateur',
+    tabs: {
+      FOOD: 'Modération aliments',
+      CONTENT: 'Catalogue contenus',
+      MODERATION: 'Modération abus',
+      AUDIT_LOG: 'Journal d’audit',
+      ROLES: 'Rôles admin',
+    },
+    contentActions: {
+      MANAGE_PROGRAM_TEMPLATE: 'Modèle de programme',
+      MANAGE_RECIPE_LIBRARY: 'Bibliothèque de recettes',
+      MANAGE_EXERCISE_CATALOG: 'Catalogue d’exercices',
+      MANAGE_RESTAURANT_DATASET: 'Base restaurants',
+    },
+    food: {
+      heading: 'Modération alimentaire & Qualité des données',
+      readOnlyBadge: (role) =>
+        `Mode consultation seule (le rôle ${role} ne peut ni modifier les aliments ni résoudre les signalements).`,
+      auditReasonLabel: 'Motif d’audit',
+      auditReasonAria: 'Motif d’audit pour la modération alimentaire',
+      auditReasonPlaceholder: 'Saisir un motif d’audit (obligatoire)',
+      auditReasonRequired: 'Le motif d’audit est obligatoire.',
+      tableAria: 'Tableau de modération alimentaire',
+      foodIdCol: 'ID aliment',
+      nameCol: 'Nom',
+      providerCol: 'Source',
+      statusCol: 'Statut',
+      actionsCol: 'Actions',
+      verifyBtn: 'Vérifier',
+      verifyAria: (name) => `Vérifier ${name}`,
+      verifiedStatus: (foodId) => `Aliment ${foodId} vérifié`,
+      disableBtn: 'Désactiver',
+      disableAria: (name) => `Désactiver ${name}`,
+      disabledStatus: (foodId) => `Aliment ${foodId} désactivé`,
+      canonicalAria: (name) => `ID aliment canonique pour ${name}`,
+      canonicalPlaceholder: 'ID aliment canonique',
+      canonicalRequired: 'L’ID aliment canonique est requis pour fusionner.',
+      mergeBtn: 'Fusionner',
+      mergeAria: (name) => `Fusionner ${name}`,
+      mergedStatus: (foodId, target) => `${foodId} fusionné vers ${target}`,
+      noFoods: 'Aucun aliment chargé.',
+      reportsHeading: 'Signalements de correction alimentaire',
+      reportsTableAria: 'Tableau des signalements alimentaires',
+      reportIdCol: 'ID signalement',
+      foodCol: 'Aliment',
+      reasonCol: 'Motif',
+      resolveBtn: 'Résoudre',
+      resolveAria: (reportId) => `Résoudre le signalement ${reportId}`,
+      resolvedStatus: (reportId) => `Signalement ${reportId} résolu`,
+      markSubmittedBtn: 'Marquer transmis',
+      markSubmittedAria: (reportId) =>
+        `Marquer le signalement ${reportId} comme transmis`,
+      submittedStatus: (reportId) => `Signalement ${reportId} marqué transmis`,
+      noReports: 'Aucun signalement alimentaire en attente.',
+    },
+    content: {
+      heading: 'Gestionnaire du catalogue de contenus',
+      formAria: 'Formulaire d’audit du catalogue de contenus',
+      domainLabel: 'Domaine du catalogue',
+      domainAria: 'Action de domaine du catalogue',
+      targetIdLabel: 'ID cible',
+      targetIdAria: 'ID cible du contenu',
+      summaryLabel: 'Résumé de modification',
+      summaryAria: 'Résumé de modification du contenu',
+      reasonLabel: 'Motif d’audit',
+      reasonAria: 'Motif d’audit du contenu',
+      submitBtn: 'Enregistrer la modification',
+      submitAria: 'Enregistrer la modification du catalogue',
+      targetAndReasonRequired: 'L’ID cible et le motif d’audit sont requis.',
+      defaultSummary: 'Élément du catalogue mis à jour',
+      recordedStatus: (action, targetId) =>
+        `Action ${action} enregistrée pour ${targetId}`,
+      itemsTableAria: 'Éléments du catalogue gérés',
+      idCol: 'ID',
+      domainCol: 'Domaine',
+      titleCol: 'Titre',
+      summaryCol: 'Résumé',
+    },
+    moderation: {
+      heading: 'Signalements d’abus & Modération utilisateurs',
+      defaultReason: 'Examiné selon les règles de la communauté',
+      reasonLabel: 'Motif de modération',
+      reasonAria: 'Motif d’audit de modération',
+      reasonRequired: 'Le motif de modération est obligatoire.',
+      tableAria: 'Tableau des signalements d’abus',
+      reportIdCol: 'ID signalement',
+      targetCol: 'Cible',
+      reasonCol: 'Motif',
+      statusCol: 'Statut',
+      decisionCol: 'Décision',
+      reviewBtn: 'Examiner',
+      reviewAria: (reportId) =>
+        `Marquer le signalement ${reportId} comme examiné`,
+      reviewedStatus: (reportId) => `Signalement ${reportId} marqué EXAMINÉ`,
+      actionBtn: 'Sanctionner',
+      actionAria: (reportId) => `Sanctionner le signalement ${reportId}`,
+      actionedStatus: (reportId) => `Signalement ${reportId} sanctionné`,
+      dismissBtn: 'Rejeter',
+      dismissAria: (reportId) => `Rejeter le signalement ${reportId}`,
+      dismissedStatus: (reportId) => `Signalement ${reportId} rejeté`,
+      noReports: 'Aucun signalement d’abus en attente.',
+      suspendFormAria: 'Formulaire de suspension utilisateur',
+      suspendHeading: 'Suspendre un compte utilisateur',
+      suspendUserIdLabel: 'ID utilisateur cible',
+      suspendUserIdAria: 'ID utilisateur à suspendre',
+      suspendDurationLabel: 'Durée (jours, vide pour indéterminée)',
+      suspendDurationAria: 'Durée de suspension en jours',
+      suspendReasonLabel: 'Motif de suspension',
+      suspendReasonAria: 'Motif d’audit de suspension',
+      suspendSubmitBtn: 'Suspendre l’utilisateur',
+      suspendSubmitAria: 'Suspendre l’utilisateur',
+      suspendUserAndReasonRequired:
+        'L’ID utilisateur cible et le motif de suspension sont requis.',
+      suspendDurationInvalid:
+        'La durée de suspension doit être un nombre positif de jours.',
+      suspendedStatus: (userId) => `Utilisateur ${userId} suspendu`,
+    },
+    auditLog: {
+      heading: 'Journal d’audit immuable',
+      immutableBadgeStrong: 'Ajout seul · Journal d’audit immuable',
+      immutableBadgeRest:
+        'Les entrées ne peuvent être ni modifiées ni supprimées.',
+      filterActionLabel: 'Filtrer par action',
+      filterActionAria: 'Filtrer le journal d’audit par action',
+      allActions: 'Toutes les actions',
+      filterTargetLabel: 'Filtrer par type de cible',
+      filterTargetAria: 'Filtrer le journal d’audit par type de cible',
+      tableAria: 'Tableau du journal d’audit admin immuable',
+      timestampCol: 'Horodatage',
+      actorCol: 'Acteur',
+      roleCol: 'Rôle',
+      actionCol: 'Action',
+      targetCol: 'Cible',
+      reasonCol: 'Motif',
+      noLogs: 'Aucune entrée du journal ne correspond au filtre.',
+    },
+    roles: {
+      heading: 'Gestion des rôles administrateur',
+      formAria: 'Formulaire d’attribution de rôle administrateur',
+      userIdLabel: 'ID utilisateur',
+      userIdAria: 'ID utilisateur admin cible',
+      roleLabel: 'Rôle',
+      roleAria: 'Sélection du rôle administrateur',
+      reasonLabel: 'Motif d’audit',
+      reasonAria: 'Motif d’audit d’attribution de rôle',
+      assignBtn: 'Attribuer le rôle',
+      assignAria: 'Attribuer un rôle administrateur',
+      userAndReasonRequired: 'L’ID utilisateur cible et le motif sont requis.',
+      assignedStatus: (role, userId) => `Rôle ${role} attribué à ${userId}`,
+      tableAria: 'Tableau des attributions de rôles administrateur',
+      grantedAtCol: 'Accordé le',
+      statusCol: 'Statut',
+      actionCol: 'Action',
+      activeStatus: 'ACTIF',
+      revokedStatus: 'RÉVOQUÉ',
+      revokeBtn: 'Révoquer',
+      revokeAria: (userId) => `Révoquer le rôle de ${userId}`,
+      defaultRevokeReason: 'Rôle révoqué par SUPER_ADMIN',
+      revokedStatusMsg: (userId) => `Rôle révoqué pour ${userId}`,
+      noRoles: 'Aucune attribution de rôle administrateur trouvée.',
+    },
+  },
+};
 
 export const ADMIN_TAB_LABELS: Readonly<Record<AdminWebTab, string>> = {
   FOOD: 'Food Moderation',
@@ -67,6 +569,8 @@ export interface AdminWebAppProps {
   actorLabel?: string;
   actorRole: AdminRole | null;
   initialTab?: AdminWebTab;
+  locale?: AdminWebLocale;
+  onLocaleChange?: (locale: AdminWebLocale) => void;
   foods?: readonly AdminFoodItemRow[];
   foodOverrides?: readonly AdminFoodOverride[];
   foodReports?: readonly FoodReport[];
@@ -182,6 +686,8 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
     actorLabel,
     actorRole,
     initialTab,
+    locale: initialLocale = 'en',
+    onLocaleChange,
     foods = [],
     foodOverrides = [],
     foodReports = [],
@@ -200,6 +706,19 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
     onAssignAdminRole,
     onRevokeAdminRole,
   } = props;
+
+  const normalizedInitialLocale: AdminWebLocale =
+    initialLocale === 'fr' ? 'fr' : 'en';
+  const [localeOverride, setLocaleOverride] = useState<{
+    base: AdminWebLocale;
+    value: AdminWebLocale;
+  } | null>(null);
+  const locale: AdminWebLocale =
+    localeOverride && localeOverride.base === normalizedInitialLocale
+      ? localeOverride.value
+      : normalizedInitialLocale;
+
+  const t = ADMIN_COPY[locale];
 
   const visibleTabs = useMemo(
     () => getVisibleAdminTabs(actorRole),
@@ -233,11 +752,24 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
 
   // Moderation tab form state
   const [moderationReason, setModerationReason] = useState<string>(
-    'Reviewed per community guidelines',
+    ADMIN_COPY[initialLocale === 'fr' ? 'fr' : 'en'].moderation.defaultReason,
   );
   const [suspendTargetUserId, setSuspendTargetUserId] = useState<string>('');
   const [suspendDurationDays, setSuspendDurationDays] = useState<string>('7');
   const [suspendReason, setSuspendReason] = useState<string>('');
+
+  const selectLocale = (nextLocale: AdminWebLocale) => {
+    setLocaleOverride({ base: normalizedInitialLocale, value: nextLocale });
+    setModerationReason((prev) =>
+      prev === ADMIN_COPY[locale].moderation.defaultReason
+        ? ADMIN_COPY[nextLocale].moderation.defaultReason
+        : prev,
+    );
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = nextLocale;
+    }
+    onLocaleChange?.(nextLocale);
+  };
 
   // Audit log filter state
   const [auditActionFilter, setAuditActionFilter] = useState<
@@ -294,29 +826,24 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
       await work();
       setStatusMessage(label);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Admin action failed',
-      );
+      setErrorMessage(err instanceof Error ? err.message : t.actionFailed);
     }
   }
 
   // Explicit RBAC Access Denied Gate when actorRole is null (§185)
   if (!actorRole) {
     return (
-      <main aria-label="GymTrack Admin Console" data-testid="admin-web-root">
+      <main aria-label={t.appTitle} data-testid="admin-web-root" lang={locale}>
         <header>
-          <h1>GymTrack Admin Console</h1>
+          <h1>{t.appTitle}</h1>
         </header>
         <section
           role="alert"
           aria-live="assertive"
           data-testid="admin-access-denied"
         >
-          <h2>Access Denied — Admin Role Required</h2>
-          <p>
-            An active administrative role (SUPPORT, MODERATOR, CONTENT_ADMIN, or
-            SUPER_ADMIN) is required to access the GymTrack Admin Console.
-          </p>
+          <h2>{t.accessDeniedHeading}</h2>
+          <p>{t.accessDeniedBody}</p>
         </section>
       </main>
     );
@@ -370,17 +897,37 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
   }
 
   return (
-    <main aria-label="GymTrack Admin Console" data-testid="admin-web-root">
+    <main aria-label={t.appTitle} data-testid="admin-web-root" lang={locale}>
       <header>
-        <h1>GymTrack Admin Console</h1>
-        <p data-testid="admin-actor-badge">
-          Signed in as {actorLabel ?? actorId ?? 'Admin'} · Role:{' '}
-          <strong>{actorRole}</strong>
-        </p>
+        <h1>{t.appTitle}</h1>
+        <div className="header-controls">
+          <p data-testid="admin-actor-badge">
+            {t.signedInAs} {actorLabel ?? actorId ?? t.defaultActor} ·{' '}
+            {t.roleLabel}: <strong>{actorRole}</strong>
+          </p>
+          <div role="group" aria-label={t.localeGroupLabel}>
+            <button
+              type="button"
+              data-testid="admin-locale-en"
+              aria-pressed={locale === 'en'}
+              onClick={() => selectLocale('en')}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              data-testid="admin-locale-fr"
+              aria-pressed={locale === 'fr'}
+              onClick={() => selectLocale('fr')}
+            >
+              FR
+            </button>
+          </div>
+        </div>
       </header>
 
-      <nav aria-label="Admin sections">
-        <div role="tablist" aria-label="Admin navigation tabs">
+      <nav aria-label={t.navLabel}>
+        <div role="tablist" aria-label={t.tablistLabel}>
           {visibleTabs.map((tab, index) => {
             const isSelected = activeTab === tab;
             return (
@@ -396,7 +943,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                 onClick={() => setSelectedTab(tab)}
                 onKeyDown={(event) => handleTabKeyDown(event, index)}
               >
-                {ADMIN_TAB_LABELS[tab]}
+                {t.tabs[tab]}
               </button>
             );
           })}
@@ -422,34 +969,37 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
           aria-labelledby="admin-tab-FOOD"
           data-testid="admin-panel-FOOD"
         >
-          <h2>Food Moderation &amp; Data Quality</h2>
+          <h2>{t.food.heading}</h2>
           {isFoodReadOnly ? (
             <p data-testid="food-readonly-badge">
-              Read-only inspection mode (role {actorRole} cannot modify foods or
-              resolve reports).
+              {t.food.readOnlyBadge(actorRole)}
             </p>
           ) : (
             <div>
-              <label htmlFor="admin-food-reason">Audit reason</label>
+              <label htmlFor="admin-food-reason">
+                {t.food.auditReasonLabel}
+              </label>
               <input
                 id="admin-food-reason"
                 type="text"
-                aria-label="Food moderation audit reason"
-                placeholder="Enter audit reason (required)"
+                aria-label={t.food.auditReasonAria}
+                placeholder={t.food.auditReasonPlaceholder}
                 value={foodReason}
                 onChange={(event) => setFoodReason(event.target.value)}
               />
             </div>
           )}
 
-          <table aria-label="Food moderation table">
+          <table aria-label={t.food.tableAria}>
             <thead>
               <tr>
-                <th scope="col">Food ID</th>
-                <th scope="col">Name</th>
-                <th scope="col">Provider</th>
-                <th scope="col">Status</th>
-                {!isFoodReadOnly ? <th scope="col">Actions</th> : null}
+                <th scope="col">{t.food.foodIdCol}</th>
+                <th scope="col">{t.food.nameCol}</th>
+                <th scope="col">{t.food.providerCol}</th>
+                <th scope="col">{t.food.statusCol}</th>
+                {!isFoodReadOnly ? (
+                  <th scope="col">{t.food.actionsCol}</th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -479,16 +1029,16 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                           <button
                             disabled={!onVerifyFood}
                             type="button"
-                            aria-label={`Verify ${food.name}`}
+                            aria-label={t.food.verifyAria(food.name)}
                             data-testid={`verify-food-${food.foodId}`}
                             onClick={() => {
                               const trimmedReason = foodReason.trim();
                               if (!trimmedReason) {
-                                setErrorMessage('Audit reason is required.');
+                                setErrorMessage(t.food.auditReasonRequired);
                                 return;
                               }
                               void runAction(
-                                `Verified ${food.foodId}`,
+                                t.food.verifiedStatus(food.foodId),
                                 async () => {
                                   await onVerifyFood?.({
                                     foodId: food.foodId,
@@ -499,7 +1049,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                               );
                             }}
                           >
-                            Verify
+                            {t.food.verifyBtn}
                           </button>
                         ) : null}
 
@@ -507,16 +1057,16 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                           <button
                             disabled={!onDisableFood}
                             type="button"
-                            aria-label={`Disable ${food.name}`}
+                            aria-label={t.food.disableAria(food.name)}
                             data-testid={`disable-food-${food.foodId}`}
                             onClick={() => {
                               const trimmedReason = foodReason.trim();
                               if (!trimmedReason) {
-                                setErrorMessage('Audit reason is required.');
+                                setErrorMessage(t.food.auditReasonRequired);
                                 return;
                               }
                               void runAction(
-                                `Disabled ${food.foodId}`,
+                                t.food.disabledStatus(food.foodId),
                                 async () => {
                                   await onDisableFood?.({
                                     foodId: food.foodId,
@@ -527,7 +1077,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                               );
                             }}
                           >
-                            Disable
+                            {t.food.disableBtn}
                           </button>
                         ) : null}
 
@@ -535,8 +1085,8 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                           <span>
                             <input
                               type="text"
-                              aria-label={`Canonical food ID for ${food.name}`}
-                              placeholder="Canonical food ID"
+                              aria-label={t.food.canonicalAria(food.name)}
+                              placeholder={t.food.canonicalPlaceholder}
                               value={mergeTarget}
                               onChange={(event) =>
                                 setMergeTargets((prev) => ({
@@ -548,23 +1098,24 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                             <button
                               disabled={!onMergeDuplicateFoods}
                               type="button"
-                              aria-label={`Merge ${food.name}`}
+                              aria-label={t.food.mergeAria(food.name)}
                               data-testid={`merge-food-${food.foodId}`}
                               onClick={() => {
                                 const trimmedReason = foodReason.trim();
                                 const trimmedTarget = mergeTarget.trim();
                                 if (!trimmedReason) {
-                                  setErrorMessage('Audit reason is required.');
+                                  setErrorMessage(t.food.auditReasonRequired);
                                   return;
                                 }
                                 if (!trimmedTarget) {
-                                  setErrorMessage(
-                                    'Canonical food ID is required to merge.',
-                                  );
+                                  setErrorMessage(t.food.canonicalRequired);
                                   return;
                                 }
                                 void runAction(
-                                  `Merged ${food.foodId} into ${trimmedTarget}`,
+                                  t.food.mergedStatus(
+                                    food.foodId,
+                                    trimmedTarget,
+                                  ),
                                   async () => {
                                     await onMergeDuplicateFoods?.({
                                       duplicateFoodId: food.foodId,
@@ -576,7 +1127,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                                 );
                               }}
                             >
-                              Merge
+                              {t.food.mergeBtn}
                             </button>
                           </span>
                         ) : null}
@@ -587,24 +1138,24 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
               })}
               {foods.length === 0 ? (
                 <tr>
-                  <td colSpan={isFoodReadOnly ? 4 : 5}>
-                    No food items loaded.
-                  </td>
+                  <td colSpan={isFoodReadOnly ? 4 : 5}>{t.food.noFoods}</td>
                 </tr>
               ) : null}
             </tbody>
           </table>
 
-          <h3>Food Correction Reports</h3>
-          <table aria-label="Food correction reports table">
+          <h3>{t.food.reportsHeading}</h3>
+          <table aria-label={t.food.reportsTableAria}>
             <thead>
               <tr>
-                <th scope="col">Report ID</th>
-                <th scope="col">Food</th>
-                <th scope="col">Provider</th>
-                <th scope="col">Reason</th>
-                <th scope="col">Status</th>
-                {canResolveFoodReports ? <th scope="col">Actions</th> : null}
+                <th scope="col">{t.food.reportIdCol}</th>
+                <th scope="col">{t.food.foodCol}</th>
+                <th scope="col">{t.food.providerCol}</th>
+                <th scope="col">{t.food.reasonCol}</th>
+                <th scope="col">{t.food.statusCol}</th>
+                {canResolveFoodReports ? (
+                  <th scope="col">{t.food.actionsCol}</th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -620,16 +1171,16 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                       <button
                         disabled={!onResolveFoodReport}
                         type="button"
-                        aria-label={`Resolve food report ${report.id}`}
+                        aria-label={t.food.resolveAria(report.id)}
                         data-testid={`resolve-food-report-${report.id}`}
                         onClick={() => {
                           const trimmedReason = foodReason.trim();
                           if (!trimmedReason) {
-                            setErrorMessage('Audit reason is required.');
+                            setErrorMessage(t.food.auditReasonRequired);
                             return;
                           }
                           void runAction(
-                            `Resolved food report ${report.id}`,
+                            t.food.resolvedStatus(report.id),
                             async () => {
                               await onResolveFoodReport?.({
                                 reportId: report.id,
@@ -640,21 +1191,21 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                           );
                         }}
                       >
-                        Resolve
+                        {t.food.resolveBtn}
                       </button>
                       <button
                         disabled={!onResolveFoodReport}
                         type="button"
-                        aria-label={`Mark food report ${report.id} submitted`}
+                        aria-label={t.food.markSubmittedAria(report.id)}
                         data-testid={`submit-food-report-${report.id}`}
                         onClick={() => {
                           const trimmedReason = foodReason.trim();
                           if (!trimmedReason) {
-                            setErrorMessage('Audit reason is required.');
+                            setErrorMessage(t.food.auditReasonRequired);
                             return;
                           }
                           void runAction(
-                            `Marked food report ${report.id} submitted`,
+                            t.food.submittedStatus(report.id),
                             async () => {
                               await onResolveFoodReport?.({
                                 reportId: report.id,
@@ -665,7 +1216,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                           );
                         }}
                       >
-                        Mark Submitted
+                        {t.food.markSubmittedBtn}
                       </button>
                     </td>
                   ) : null}
@@ -674,7 +1225,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
               {foodReports.length === 0 ? (
                 <tr>
                   <td colSpan={canResolveFoodReports ? 6 : 5}>
-                    No food reports pending.
+                    {t.food.noReports}
                   </td>
                 </tr>
               ) : null}
@@ -690,27 +1241,28 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
           aria-labelledby="admin-tab-CONTENT"
           data-testid="admin-panel-CONTENT"
         >
-          <h2>Content Catalog Manager</h2>
+          <h2>{t.content.heading}</h2>
           <form
-            aria-label="Content catalog audit form"
+            aria-label={t.content.formAria}
             onSubmit={(event) => {
               event.preventDefault();
               if (!onRecordContentAction) return;
               const trimmedTarget = contentTargetId.trim();
               const trimmedReason = contentReason.trim();
               if (!trimmedTarget || !trimmedReason) {
-                setErrorMessage('Target ID and audit reason are required.');
+                setErrorMessage(t.content.targetAndReasonRequired);
                 return;
               }
               void runAction(
-                `Recorded ${effectiveContentAction} for ${trimmedTarget}`,
+                t.content.recordedStatus(effectiveContentAction, trimmedTarget),
                 async () => {
                   await onRecordContentAction?.({
                     action: effectiveContentAction,
                     targetId: trimmedTarget,
                     reason: trimmedReason,
                     details: {
-                      summary: contentSummary.trim() || 'Updated catalog item',
+                      summary:
+                        contentSummary.trim() || t.content.defaultSummary,
                     },
                   });
                 },
@@ -718,10 +1270,12 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
             }}
           >
             <div>
-              <label htmlFor="content-action-select">Catalog Domain</label>
+              <label htmlFor="content-action-select">
+                {t.content.domainLabel}
+              </label>
               <select
                 id="content-action-select"
-                aria-label="Catalog domain action"
+                aria-label={t.content.domainAria}
                 value={effectiveContentAction}
                 onChange={(event) =>
                   setContentAction(event.target.value as ContentCatalogAction)
@@ -729,40 +1283,42 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
               >
                 {permittedContentActions.map((action) => (
                   <option key={action} value={action}>
-                    {CONTENT_ACTION_LABELS[action]}
+                    {t.contentActions[action]}
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label htmlFor="content-target-id">Target ID</label>
+              <label htmlFor="content-target-id">
+                {t.content.targetIdLabel}
+              </label>
               <input
                 id="content-target-id"
                 type="text"
-                aria-label="Content target ID"
+                aria-label={t.content.targetIdAria}
                 value={contentTargetId}
                 onChange={(event) => setContentTargetId(event.target.value)}
               />
             </div>
 
             <div>
-              <label htmlFor="content-summary">Change Summary</label>
+              <label htmlFor="content-summary">{t.content.summaryLabel}</label>
               <input
                 id="content-summary"
                 type="text"
-                aria-label="Content change summary"
+                aria-label={t.content.summaryAria}
                 value={contentSummary}
                 onChange={(event) => setContentSummary(event.target.value)}
               />
             </div>
 
             <div>
-              <label htmlFor="content-reason">Audit Reason</label>
+              <label htmlFor="content-reason">{t.content.reasonLabel}</label>
               <input
                 id="content-reason"
                 type="text"
-                aria-label="Content audit reason"
+                aria-label={t.content.reasonAria}
                 value={contentReason}
                 onChange={(event) => setContentReason(event.target.value)}
               />
@@ -771,28 +1327,28 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
             <button
               disabled={!onRecordContentAction}
               type="submit"
-              aria-label="Record content catalog change"
+              aria-label={t.content.submitAria}
               data-testid="submit-content-action"
             >
-              Record Content Change
+              {t.content.submitBtn}
             </button>
           </form>
 
           {contentItems.length > 0 ? (
-            <table aria-label="Managed catalog items">
+            <table aria-label={t.content.itemsTableAria}>
               <thead>
                 <tr>
-                  <th scope="col">ID</th>
-                  <th scope="col">Domain</th>
-                  <th scope="col">Title</th>
-                  <th scope="col">Summary</th>
+                  <th scope="col">{t.content.idCol}</th>
+                  <th scope="col">{t.content.domainCol}</th>
+                  <th scope="col">{t.content.titleCol}</th>
+                  <th scope="col">{t.content.summaryCol}</th>
                 </tr>
               </thead>
               <tbody>
                 {contentItems.map((item) => (
                   <tr key={`${item.action}:${item.id}`}>
                     <td>{item.id}</td>
-                    <td>{CONTENT_ACTION_LABELS[item.action]}</td>
+                    <td>{t.contentActions[item.action]}</td>
                     <td>{item.title}</td>
                     <td>{item.summary ?? ''}</td>
                   </tr>
@@ -811,29 +1367,31 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
           aria-labelledby="admin-tab-MODERATION"
           data-testid="admin-panel-MODERATION"
         >
-          <h2>Abuse Reports &amp; User Moderation</h2>
+          <h2>{t.moderation.heading}</h2>
 
           {canReviewAbuseReports ? (
             <div>
               <div>
-                <label htmlFor="moderation-reason">Moderation Reason</label>
+                <label htmlFor="moderation-reason">
+                  {t.moderation.reasonLabel}
+                </label>
                 <input
                   id="moderation-reason"
                   type="text"
-                  aria-label="Moderation audit reason"
+                  aria-label={t.moderation.reasonAria}
                   value={moderationReason}
                   onChange={(event) => setModerationReason(event.target.value)}
                 />
               </div>
 
-              <table aria-label="Abuse reports table">
+              <table aria-label={t.moderation.tableAria}>
                 <thead>
                   <tr>
-                    <th scope="col">Report ID</th>
-                    <th scope="col">Target</th>
-                    <th scope="col">Reason</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Decision</th>
+                    <th scope="col">{t.moderation.reportIdCol}</th>
+                    <th scope="col">{t.moderation.targetCol}</th>
+                    <th scope="col">{t.moderation.reasonCol}</th>
+                    <th scope="col">{t.moderation.statusCol}</th>
+                    <th scope="col">{t.moderation.decisionCol}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -852,16 +1410,16 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                         <button
                           disabled={!onModerateAbuseReport}
                           type="button"
-                          aria-label={`Mark abuse report ${report.id} reviewed`}
+                          aria-label={t.moderation.reviewAria(report.id)}
                           data-testid={`review-abuse-report-${report.id}`}
                           onClick={() => {
                             const trimmedReason = moderationReason.trim();
                             if (!trimmedReason) {
-                              setErrorMessage('Moderation reason is required.');
+                              setErrorMessage(t.moderation.reasonRequired);
                               return;
                             }
                             void runAction(
-                              `Marked report ${report.id} REVIEWED`,
+                              t.moderation.reviewedStatus(report.id),
                               async () => {
                                 await onModerateAbuseReport?.({
                                   reportId: report.id,
@@ -872,21 +1430,21 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                             );
                           }}
                         >
-                          Review
+                          {t.moderation.reviewBtn}
                         </button>
                         <button
                           disabled={!onModerateAbuseReport}
                           type="button"
-                          aria-label={`Action abuse report ${report.id}`}
+                          aria-label={t.moderation.actionAria(report.id)}
                           data-testid={`action-abuse-report-${report.id}`}
                           onClick={() => {
                             const trimmedReason = moderationReason.trim();
                             if (!trimmedReason) {
-                              setErrorMessage('Moderation reason is required.');
+                              setErrorMessage(t.moderation.reasonRequired);
                               return;
                             }
                             void runAction(
-                              `Actioned report ${report.id}`,
+                              t.moderation.actionedStatus(report.id),
                               async () => {
                                 await onModerateAbuseReport?.({
                                   reportId: report.id,
@@ -897,21 +1455,21 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                             );
                           }}
                         >
-                          Action
+                          {t.moderation.actionBtn}
                         </button>
                         <button
                           disabled={!onModerateAbuseReport}
                           type="button"
-                          aria-label={`Dismiss abuse report ${report.id}`}
+                          aria-label={t.moderation.dismissAria(report.id)}
                           data-testid={`dismiss-abuse-report-${report.id}`}
                           onClick={() => {
                             const trimmedReason = moderationReason.trim();
                             if (!trimmedReason) {
-                              setErrorMessage('Moderation reason is required.');
+                              setErrorMessage(t.moderation.reasonRequired);
                               return;
                             }
                             void runAction(
-                              `Dismissed report ${report.id}`,
+                              t.moderation.dismissedStatus(report.id),
                               async () => {
                                 await onModerateAbuseReport?.({
                                   reportId: report.id,
@@ -922,14 +1480,14 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                             );
                           }}
                         >
-                          Dismiss
+                          {t.moderation.dismissBtn}
                         </button>
                       </td>
                     </tr>
                   ))}
                   {abuseReports.length === 0 ? (
                     <tr>
-                      <td colSpan={5}>No abuse reports in queue.</td>
+                      <td colSpan={5}>{t.moderation.noReports}</td>
                     </tr>
                   ) : null}
                 </tbody>
@@ -939,16 +1497,14 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
 
           {canManageUsers ? (
             <form
-              aria-label="User suspension form"
+              aria-label={t.moderation.suspendFormAria}
               onSubmit={(event) => {
                 event.preventDefault();
                 if (!onSuspendUser) return;
                 const trimmedUserId = suspendTargetUserId.trim();
                 const trimmedReason = suspendReason.trim();
                 if (!trimmedUserId || !trimmedReason) {
-                  setErrorMessage(
-                    'Target user ID and suspension reason are required.',
-                  );
+                  setErrorMessage(t.moderation.suspendUserAndReasonRequired);
                   return;
                 }
                 const parsedDays = suspendDurationDays.trim()
@@ -958,27 +1514,30 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                   parsedDays !== undefined &&
                   (!Number.isFinite(parsedDays) || parsedDays <= 0)
                 ) {
-                  setErrorMessage(
-                    'Suspension duration must be a positive number of days.',
-                  );
+                  setErrorMessage(t.moderation.suspendDurationInvalid);
                   return;
                 }
-                void runAction(`Suspended user ${trimmedUserId}`, async () => {
-                  await onSuspendUser?.({
-                    targetUserId: trimmedUserId,
-                    reason: trimmedReason,
-                    durationDays: parsedDays,
-                  });
-                });
+                void runAction(
+                  t.moderation.suspendedStatus(trimmedUserId),
+                  async () => {
+                    await onSuspendUser?.({
+                      targetUserId: trimmedUserId,
+                      reason: trimmedReason,
+                      durationDays: parsedDays,
+                    });
+                  },
+                );
               }}
             >
-              <h3>Suspend User Account</h3>
+              <h3>{t.moderation.suspendHeading}</h3>
               <div>
-                <label htmlFor="suspend-user-id">Target User ID</label>
+                <label htmlFor="suspend-user-id">
+                  {t.moderation.suspendUserIdLabel}
+                </label>
                 <input
                   id="suspend-user-id"
                   type="text"
-                  aria-label="Target user ID to suspend"
+                  aria-label={t.moderation.suspendUserIdAria}
                   value={suspendTargetUserId}
                   onChange={(event) =>
                     setSuspendTargetUserId(event.target.value)
@@ -987,12 +1546,12 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
               </div>
               <div>
                 <label htmlFor="suspend-duration-days">
-                  Duration (days, blank for indefinite)
+                  {t.moderation.suspendDurationLabel}
                 </label>
                 <input
                   id="suspend-duration-days"
                   type="text"
-                  aria-label="Suspension duration in days"
+                  aria-label={t.moderation.suspendDurationAria}
                   value={suspendDurationDays}
                   onChange={(event) =>
                     setSuspendDurationDays(event.target.value)
@@ -1000,11 +1559,13 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                 />
               </div>
               <div>
-                <label htmlFor="suspend-reason">Suspension Reason</label>
+                <label htmlFor="suspend-reason">
+                  {t.moderation.suspendReasonLabel}
+                </label>
                 <input
                   id="suspend-reason"
                   type="text"
-                  aria-label="Suspension audit reason"
+                  aria-label={t.moderation.suspendReasonAria}
                   value={suspendReason}
                   onChange={(event) => setSuspendReason(event.target.value)}
                 />
@@ -1012,10 +1573,10 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
               <button
                 disabled={!onSuspendUser}
                 type="submit"
-                aria-label="Suspend user"
+                aria-label={t.moderation.suspendSubmitAria}
                 data-testid="submit-suspend-user"
               >
-                Suspend User
+                {t.moderation.suspendSubmitBtn}
               </button>
             </form>
           ) : null}
@@ -1029,17 +1590,19 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
           aria-labelledby="admin-tab-AUDIT_LOG"
           data-testid="admin-panel-AUDIT_LOG"
         >
-          <h2>Immutable Audit Log</h2>
+          <h2>{t.auditLog.heading}</h2>
           <p data-testid="audit-log-immutable-badge">
-            <strong>Append-Only · Immutable Audit Log</strong> — Entries cannot
-            be edited or deleted.
+            <strong>{t.auditLog.immutableBadgeStrong}</strong> —{' '}
+            {t.auditLog.immutableBadgeRest}
           </p>
 
           <div>
-            <label htmlFor="audit-action-filter">Filter by Action</label>
+            <label htmlFor="audit-action-filter">
+              {t.auditLog.filterActionLabel}
+            </label>
             <select
               id="audit-action-filter"
-              aria-label="Filter audit logs by action"
+              aria-label={t.auditLog.filterActionAria}
               value={auditActionFilter}
               onChange={(event) => {
                 const nextAction = event.target.value as
@@ -1051,7 +1614,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                 });
               }}
             >
-              <option value="ALL">All Actions</option>
+              <option value="ALL">{t.auditLog.allActions}</option>
               {ADMIN_ACTION_TYPES.map((action) => (
                 <option key={action} value={action}>
                   {action}
@@ -1060,12 +1623,12 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
             </select>
 
             <label htmlFor="audit-target-type-filter">
-              Filter by Target Type
+              {t.auditLog.filterTargetLabel}
             </label>
             <input
               id="audit-target-type-filter"
               type="text"
-              aria-label="Filter audit logs by target type"
+              aria-label={t.auditLog.filterTargetAria}
               value={auditTargetTypeFilter}
               onChange={(event) => {
                 const nextTargetType = event.target.value;
@@ -1079,15 +1642,15 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
             />
           </div>
 
-          <table aria-label="Immutable admin audit log table">
+          <table aria-label={t.auditLog.tableAria}>
             <thead>
               <tr>
-                <th scope="col">Timestamp</th>
-                <th scope="col">Actor</th>
-                <th scope="col">Role</th>
-                <th scope="col">Action</th>
-                <th scope="col">Target</th>
-                <th scope="col">Reason</th>
+                <th scope="col">{t.auditLog.timestampCol}</th>
+                <th scope="col">{t.auditLog.actorCol}</th>
+                <th scope="col">{t.auditLog.roleCol}</th>
+                <th scope="col">{t.auditLog.actionCol}</th>
+                <th scope="col">{t.auditLog.targetCol}</th>
+                <th scope="col">{t.auditLog.reasonCol}</th>
               </tr>
             </thead>
             <tbody>
@@ -1105,7 +1668,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
               ))}
               {filteredAuditLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={6}>No audit log entries match the filter.</td>
+                  <td colSpan={6}>{t.auditLog.noLogs}</td>
                 </tr>
               ) : null}
             </tbody>
@@ -1120,21 +1683,21 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
           aria-labelledby="admin-tab-ROLES"
           data-testid="admin-panel-ROLES"
         >
-          <h2>Admin Role Management</h2>
+          <h2>{t.roles.heading}</h2>
 
           <form
-            aria-label="Assign admin role form"
+            aria-label={t.roles.formAria}
             onSubmit={(event) => {
               event.preventDefault();
               if (!onAssignAdminRole) return;
               const trimmedUserId = roleTargetUserId.trim();
               const trimmedReason = roleReason.trim();
               if (!trimmedUserId || !trimmedReason) {
-                setErrorMessage('Target user ID and reason are required.');
+                setErrorMessage(t.roles.userAndReasonRequired);
                 return;
               }
               void runAction(
-                `Assigned ${roleSelection} to ${trimmedUserId}`,
+                t.roles.assignedStatus(roleSelection, trimmedUserId),
                 async () => {
                   await onAssignAdminRole?.({
                     targetUserId: trimmedUserId,
@@ -1146,20 +1709,20 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
             }}
           >
             <div>
-              <label htmlFor="role-target-user-id">User ID</label>
+              <label htmlFor="role-target-user-id">{t.roles.userIdLabel}</label>
               <input
                 id="role-target-user-id"
                 type="text"
-                aria-label="Target admin user ID"
+                aria-label={t.roles.userIdAria}
                 value={roleTargetUserId}
                 onChange={(event) => setRoleTargetUserId(event.target.value)}
               />
             </div>
             <div>
-              <label htmlFor="role-select">Role</label>
+              <label htmlFor="role-select">{t.roles.roleLabel}</label>
               <select
                 id="role-select"
-                aria-label="Admin role selection"
+                aria-label={t.roles.roleAria}
                 value={roleSelection}
                 onChange={(event) =>
                   setRoleSelection(event.target.value as AdminRole)
@@ -1173,11 +1736,11 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
               </select>
             </div>
             <div>
-              <label htmlFor="role-reason">Audit Reason</label>
+              <label htmlFor="role-reason">{t.roles.reasonLabel}</label>
               <input
                 id="role-reason"
                 type="text"
-                aria-label="Role assignment audit reason"
+                aria-label={t.roles.reasonAria}
                 value={roleReason}
                 onChange={(event) => setRoleReason(event.target.value)}
               />
@@ -1185,21 +1748,21 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
             <button
               disabled={!onAssignAdminRole}
               type="submit"
-              aria-label="Assign admin role"
+              aria-label={t.roles.assignAria}
               data-testid="submit-assign-role"
             >
-              Assign Role
+              {t.roles.assignBtn}
             </button>
           </form>
 
-          <table aria-label="Admin role assignments table">
+          <table aria-label={t.roles.tableAria}>
             <thead>
               <tr>
-                <th scope="col">User ID</th>
-                <th scope="col">Role</th>
-                <th scope="col">Granted At</th>
-                <th scope="col">Status</th>
-                <th scope="col">Action</th>
+                <th scope="col">{t.roles.userIdLabel}</th>
+                <th scope="col">{t.roles.roleLabel}</th>
+                <th scope="col">{t.roles.grantedAtCol}</th>
+                <th scope="col">{t.roles.statusCol}</th>
+                <th scope="col">{t.roles.actionCol}</th>
               </tr>
             </thead>
             <tbody>
@@ -1211,19 +1774,23 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                   <td>{assignment.userId}</td>
                   <td>{assignment.role}</td>
                   <td>{assignment.grantedAt}</td>
-                  <td>{assignment.revokedAt ? 'REVOKED' : 'ACTIVE'}</td>
+                  <td>
+                    {assignment.revokedAt
+                      ? t.roles.revokedStatus
+                      : t.roles.activeStatus}
+                  </td>
                   <td>
                     {!assignment.revokedAt ? (
                       <button
                         disabled={!onRevokeAdminRole}
                         type="button"
-                        aria-label={`Revoke role for ${assignment.userId}`}
+                        aria-label={t.roles.revokeAria(assignment.userId)}
                         data-testid={`revoke-role-${assignment.userId}`}
                         onClick={() => {
                           const trimmedReason =
-                            roleReason.trim() || 'Role revoked by SUPER_ADMIN';
+                            roleReason.trim() || t.roles.defaultRevokeReason;
                           void runAction(
-                            `Revoked role for ${assignment.userId}`,
+                            t.roles.revokedStatusMsg(assignment.userId),
                             async () => {
                               await onRevokeAdminRole?.({
                                 targetUserId: assignment.userId,
@@ -1233,7 +1800,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
                           );
                         }}
                       >
-                        Revoke
+                        {t.roles.revokeBtn}
                       </button>
                     ) : null}
                   </td>
@@ -1241,7 +1808,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
               ))}
               {adminRoles.length === 0 ? (
                 <tr>
-                  <td colSpan={5}>No admin role assignments found.</td>
+                  <td colSpan={5}>{t.roles.noRoles}</td>
                 </tr>
               ) : null}
             </tbody>

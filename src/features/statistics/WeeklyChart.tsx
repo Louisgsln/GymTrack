@@ -18,6 +18,7 @@ export function WeeklyChart({
   const t = useTranslation();
   const c = useTheme();
   const locale = usePreferences((s) => s.locale);
+  const colon = locale === 'fr' ? '\u202f:' : ':';
   const [offset, setOffset] = useState(0);
   const size = 12;
   const safeOffset = Math.min(
@@ -42,7 +43,7 @@ export function WeeklyChart({
             month: 'short',
             year: 'numeric',
           });
-        const label = `${date(point.start)} – ${date(point.end)} : ${format(point.value)}`;
+        const label = `${date(point.start)} – ${date(point.end)}${colon} ${format(point.value)}`;
         return (
           <View
             key={point.start}
@@ -54,15 +55,16 @@ export function WeeklyChart({
             <View
               importantForAccessibility="no-hide-descendants"
               style={{
-                height: 14,
-                backgroundColor: c.raised,
-                borderRadius: 4,
+                height: 10,
+                backgroundColor: c.soft,
+                borderRadius: 999,
                 overflow: 'hidden',
               }}
             >
               <View
                 style={{
-                  height: 14,
+                  height: 10,
+                  borderRadius: 999,
                   width: `${max ? ((point.value ?? 0) / max) * 100 : 0}%`,
                   backgroundColor: c.accent,
                 }}

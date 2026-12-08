@@ -17,6 +17,15 @@ export const healthActivityFr = {
   'healthActivity.water.deleteLog': 'Supprimer {amount}',
   'healthActivity.water.invalidAmount':
     'Saisissez une quantité strictement positive (max 20 000 ml).',
+  'healthActivity.water.goalLabel': 'Objectif quotidien ({unit})',
+  'healthActivity.water.editGoal': 'Modifier l’objectif',
+  'healthActivity.water.saveGoal': 'Enregistrer l’objectif',
+  'healthActivity.water.cancelGoal': 'Annuler',
+  'healthActivity.water.invalidGoal':
+    'Saisissez un objectif strictement positif (max 20 000 ml).',
+  'healthActivity.water.actionError':
+    'Impossible de mettre à jour votre hydratation pour le moment.',
+  'healthActivity.common.delete': 'Supprimer',
 
   // Activity, Cardio, Steps & Calorie Adjustment (§98–§101)
   'healthActivity.activity.title': 'Activité & Cardio',
@@ -74,6 +83,8 @@ export const healthActivityFr = {
     'Aucune activité enregistrée aujourd’hui.',
   'healthActivity.activity.deleteActivity': 'Supprimer l’activité {label}',
   'healthActivity.activity.deleteSteps': 'Supprimer les pas ({steps})',
+  'healthActivity.activity.actionError':
+    'Impossible d’enregistrer cette modification pour le moment.',
 
   // Intermittent Fasting (§102, optional, non-medical)
   'healthActivity.fasting.title': 'Jeûne intermittent (facultatif)',
@@ -105,6 +116,12 @@ export const healthActivityFr = {
   'healthActivity.fasting.status.ACTIVE': 'En cours',
   'healthActivity.fasting.status.COMPLETED': 'Terminé',
   'healthActivity.fasting.status.CANCELLED': 'Annulé',
+  'healthActivity.fasting.saveBeforeStart':
+    'Enregistrez d’abord le protocole pour débloquer le démarrage.',
+  'healthActivity.fasting.saveError': 'Impossible d’enregistrer le protocole.',
+  'healthActivity.fasting.startError': 'Impossible de démarrer le jeûne.',
+  'healthActivity.fasting.endError': 'Impossible de terminer le jeûne.',
+  'healthActivity.fasting.cancelError': 'Impossible d’annuler le jeûne.',
 } as const;
 
 export type HealthActivityKey = keyof typeof healthActivityFr;
@@ -128,6 +145,15 @@ export const healthActivityEn: Record<HealthActivityKey, string> = {
   'healthActivity.water.deleteLog': 'Delete {amount}',
   'healthActivity.water.invalidAmount':
     'Enter a strictly positive amount (max 20,000 ml).',
+  'healthActivity.water.goalLabel': 'Daily goal ({unit})',
+  'healthActivity.water.editGoal': 'Edit goal',
+  'healthActivity.water.saveGoal': 'Save goal',
+  'healthActivity.water.cancelGoal': 'Cancel',
+  'healthActivity.water.invalidGoal':
+    'Enter a strictly positive goal (max 20,000 ml).',
+  'healthActivity.water.actionError':
+    'Unable to update your hydration right now.',
+  'healthActivity.common.delete': 'Delete',
 
   // Activity, Cardio, Steps & Calorie Adjustment (§98–§101)
   'healthActivity.activity.title': 'Activity & Cardio',
@@ -184,6 +210,8 @@ export const healthActivityEn: Record<HealthActivityKey, string> = {
   'healthActivity.activity.emptyEntries': 'No activities logged today.',
   'healthActivity.activity.deleteActivity': 'Delete activity {label}',
   'healthActivity.activity.deleteSteps': 'Delete steps ({steps})',
+  'healthActivity.activity.actionError':
+    'Unable to save this change right now.',
 
   // Intermittent Fasting (§102, optional, non-medical)
   'healthActivity.fasting.title': 'Intermittent fasting (optional)',
@@ -215,6 +243,12 @@ export const healthActivityEn: Record<HealthActivityKey, string> = {
   'healthActivity.fasting.status.ACTIVE': 'Active',
   'healthActivity.fasting.status.COMPLETED': 'Completed',
   'healthActivity.fasting.status.CANCELLED': 'Cancelled',
+  'healthActivity.fasting.saveBeforeStart':
+    'Save your protocol first to unlock starting a fast.',
+  'healthActivity.fasting.saveError': 'Unable to save protocol.',
+  'healthActivity.fasting.startError': 'Unable to start fast.',
+  'healthActivity.fasting.endError': 'Unable to complete fast.',
+  'healthActivity.fasting.cancelError': 'Unable to cancel fast.',
 };
 
 export function tHealthActivity(

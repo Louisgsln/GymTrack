@@ -7,7 +7,11 @@ import {
   WEB_COMPANION_ROUTES,
   type WebCompanionRoute,
 } from '../../src/types/adminAudit';
-import type { WebCompanionLocale, WebCompanionSnapshot } from './model';
+import {
+  DEFAULT_COMPANION_ROUTE,
+  type WebCompanionLocale,
+  type WebCompanionSnapshot,
+} from './model';
 import { WebCompanionApp } from './WebCompanionApp';
 
 interface ReactDomServerModule {
@@ -322,11 +326,20 @@ iframe {
 ${desktopLayout}
 `.trim();
 
+export function serializeSafeJsonForScript(data: unknown): string {
+  return JSON.stringify(data)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 function resolveValidRoute(route?: WebCompanionRoute): WebCompanionRoute {
   if (route && WEB_COMPANION_ROUTES.includes(route)) {
     return route;
   }
-  return 'login';
+  return DEFAULT_COMPANION_ROUTE;
 }
 
 function resolveValidLocale(
@@ -367,6 +380,16 @@ export function renderWebCompanionDocument(
     }),
   );
 
+  const bootstrapJson = serializeSafeJsonForScript({
+    route,
+    locale,
+    theme,
+    diaryDate: snapshot.diary.diaryDate,
+    startDate: snapshot.reports.startDate,
+    endDate: snapshot.reports.endDate,
+    displayName: snapshot.profile.profile?.displayName ?? null,
+  });
+
   return `<!DOCTYPE html>
 <html lang="${escapeHtml(locale)}" data-theme="${escapeHtml(theme)}">
 <head>
@@ -379,7 +402,7 @@ ${COMPANION_CSS}
   </style>
 </head>
 <body>
-<div id="gymtrack-browser">${markup}</div><script defer src="/assets/gymtrack.js"></script>
+<div id="gymtrack-browser">${markup}</div><script id="gymtrack-companion-data" type="application/json">${bootstrapJson}</script><script defer src="/assets/gymtrack.js"></script>
 </body>
 </html>`;
 }

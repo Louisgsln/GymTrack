@@ -19,6 +19,9 @@ import { usePreferences } from '../src/store/preferences';
 import { setup } from './helpers/database';
 
 vi.mock('react-native', () => ({
+  BackHandler: {
+    addEventListener: () => ({ remove: () => undefined }),
+  },
   Text: 'Text',
   Image: 'Image',
   View: 'View',

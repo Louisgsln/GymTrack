@@ -20,11 +20,17 @@ export interface FollowRequestsViewProps {
   onCancel?(requestId: string): Promise<void> | void;
 }
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function resolveDisplayName(
   userId: string,
+  fallback: string,
   userNames?: Record<string, string>,
 ): string {
-  return userNames?.[userId] ?? userId.slice(0, 8);
+  const known = userNames?.[userId]?.trim();
+  if (known) return known;
+  return UUID_PATTERN.test(userId) ? fallback : userId;
 }
 
 export function FollowRequestsView({
@@ -86,7 +92,11 @@ export function FollowRequestsView({
         ) : (
           <View style={styles.list}>
             {incomingRequests.map((req) => {
-              const name = resolveDisplayName(req.requesterId, userNames);
+              const name = resolveDisplayName(
+                req.requesterId,
+                t('socialFeed.author.fallback'),
+                userNames,
+              );
               const disabled = isSubmitting || busyId !== null;
               return (
                 <View
@@ -135,7 +145,11 @@ export function FollowRequestsView({
             <Label muted>{t('socialFeed.requests.outgoingTitle')}</Label>
             <View style={styles.list}>
               {outgoingRequests.map((req) => {
-                const name = resolveDisplayName(req.targetId, userNames);
+                const name = resolveDisplayName(
+                  req.targetId,
+                  t('socialFeed.author.fallback'),
+                  userNames,
+                );
                 const disabled = isSubmitting || busyId !== null;
                 return (
                   <View

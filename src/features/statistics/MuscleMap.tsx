@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 import Svg, { G, Path } from 'react-native-svg';
 import { Label } from '../../components/ui';
+import { useTranslation } from '../../i18n/useTranslation';
 import { useTheme } from '../../theme/useTheme';
 import figures from './anatomy.json';
 import type { MuscleRole, MuscleRow } from './muscles';
@@ -8,7 +9,6 @@ import type { MuscleRole, MuscleRow } from './muscles';
 export function MuscleMap({
   rows,
   role,
-  locale,
   onSelect,
 }: {
   rows: MuscleRow[];
@@ -17,14 +17,15 @@ export function MuscleMap({
   onSelect: (muscle: string) => void;
 }) {
   const c = useTheme();
+  const t = useTranslation();
   const counts = new Map(rows.map((row) => [row.muscle, row[role].sets]));
   const maximum = Math.max(1, ...counts.values());
   return (
     <View
       style={{
-        backgroundColor: c.raised,
-        borderRadius: 12,
-        paddingVertical: 12,
+        backgroundColor: c.soft,
+        borderRadius: 16,
+        paddingVertical: 14,
       }}
     >
       <View style={{ flexDirection: 'row', justifyContent: 'space-evenly' }}>
@@ -38,7 +39,7 @@ export function MuscleMap({
             >
               <Path
                 d={figures[face].outline}
-                fill={c.raised}
+                fill={c.surface}
                 stroke={c.border}
               />
               {figures[face].muscles.map((muscle) => {
@@ -66,13 +67,7 @@ export function MuscleMap({
               })}
             </Svg>
             <Label muted>
-              {face === 'front'
-                ? locale === 'fr'
-                  ? 'Face'
-                  : 'Front'
-                : locale === 'fr'
-                  ? 'Dos'
-                  : 'Back'}
+              {t(face === 'front' ? 'muscleMapFront' : 'muscleMapBack')}
             </Label>
           </View>
         ))}

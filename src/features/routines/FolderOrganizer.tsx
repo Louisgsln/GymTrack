@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Alert } from 'react-native';
-import { Button, Card, Field, Label } from '../../components/ui';
+import { Alert, StyleSheet, View } from 'react-native';
+import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { ReorderButtons } from '../../components/ReorderButtons';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
+import { useTheme } from '../../theme/useTheme';
 import type { Routine, RoutineFolder } from '../../types/entities';
 import { folderRows } from './folderDrag';
 import { FolderDragBoard } from './FolderDragBoard';
@@ -19,6 +20,7 @@ export function FolderOrganizer({
   run(action: () => Promise<unknown>, key?: string): Promise<boolean>;
 }) {
   const t = useTranslation();
+  const c = useTheme();
   const { routineFolders, routines: service } = useServices();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
@@ -42,57 +44,66 @@ export function FolderOrganizer({
             maxLength={160}
             editable={!pending}
           />
-          <Button
-            title={t(editing ? 'renameFolder' : 'createFolder')}
-            disabled={pending || !name.trim()}
-            onPress={() => {
-              void run(async () => {
-                if (editing) await routineFolders.rename(editing, name);
-                else await routineFolders.create(name);
-                setName('');
-                setEditing(null);
-              }, 'folder-name');
-            }}
-          />
-          {editing && (
+          <Row>
             <Button
-              secondary
-              title={t('cancel')}
-              disabled={pending}
+              title={t(editing ? 'renameFolder' : 'createFolder')}
+              disabled={pending || !name.trim()}
               onPress={() => {
-                setEditing(null);
-                setName('');
+                void run(async () => {
+                  if (editing) await routineFolders.rename(editing, name);
+                  else await routineFolders.create(name);
+                  setName('');
+                  setEditing(null);
+                }, 'folder-name');
               }}
             />
-          )}
-          {moveRoutine && (
-            <Card>
-              <Label>{`${t('moveRoutine')} · ${moveRoutine.name}`}</Label>
-              {[null, ...folders].map((folder) => (
-                <Button
-                  key={folder?.id ?? 'root'}
-                  title={`${t('moveToFolder')} · ${folder?.name ?? t('unfiledRoutines')}`}
-                  disabled={
-                    pending || moveRoutine.folderId === (folder?.id ?? null)
-                  }
-                  onPress={() => {
-                    void run(async () => {
-                      await routineFolders.moveRoutine(
-                        moveRoutine.id,
-                        folder?.id ?? null,
-                      );
-                      setMoving(null);
-                    }, 'move-routine');
-                  }}
-                />
-              ))}
+            {editing && (
               <Button
                 secondary
                 title={t('cancel')}
                 disabled={pending}
-                onPress={() => setMoving(null)}
+                onPress={() => {
+                  setEditing(null);
+                  setName('');
+                }}
               />
-            </Card>
+            )}
+          </Row>
+          {moveRoutine && (
+            <View
+              style={[
+                styles.moveBox,
+                { backgroundColor: c.soft, borderColor: c.border },
+              ]}
+            >
+              <Label>{`${t('moveRoutine')} · ${moveRoutine.name}`}</Label>
+              <Row>
+                {[null, ...folders].map((folder) => (
+                  <Button
+                    key={folder?.id ?? 'root'}
+                    title={`${t('moveToFolder')} · ${folder?.name ?? t('unfiledRoutines')}`}
+                    disabled={
+                      pending || moveRoutine.folderId === (folder?.id ?? null)
+                    }
+                    onPress={() => {
+                      void run(async () => {
+                        await routineFolders.moveRoutine(
+                          moveRoutine.id,
+                          folder?.id ?? null,
+                        );
+                        setMoving(null);
+                      }, 'move-routine');
+                    }}
+                  />
+                ))}
+                <Button
+                  secondary
+                  title={t('cancel')}
+                  disabled={pending}
+                  onPress={() => setMoving(null)}
+                />
+              </Row>
+            </View>
           )}
           <FolderDragBoard
             rows={folderRows(
@@ -116,7 +127,7 @@ export function FolderOrganizer({
               );
             }}
             controls={(row) => (
-              <>
+              <Row>
                 {(row.kind === 'folder' || row.kind === 'routine') && (
                   <ReorderButtons
                     id={row.id!}
@@ -183,7 +194,7 @@ export function FolderOrganizer({
                     />
                   </>
                 )}
-              </>
+              </Row>
             )}
           />
         </>
@@ -191,3 +202,11 @@ export function FolderOrganizer({
     </Card>
   );
 }
+const styles = StyleSheet.create({
+  moveBox: {
+    borderRadius: 14,
+    padding: 12,
+    gap: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+});

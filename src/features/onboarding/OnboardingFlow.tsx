@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tOnboarding, type OnboardingMessageKey } from '../../i18n/onboarding';
@@ -496,6 +496,20 @@ export function OnboardingFlow({
     setSubmitError(null);
     setStep((prev) => clampOnboardingStepIndex(prev - 1));
   };
+
+  useEffect(() => {
+    if (step === 0 || typeof BackHandler?.addEventListener !== 'function') {
+      return;
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (busyRef.current) return true;
+      setFieldErrors({});
+      setSubmitError(null);
+      setStep((prev) => clampOnboardingStepIndex(prev - 1));
+      return true;
+    });
+    return () => sub.remove();
+  }, [step]);
 
   const handleNext = () => {
     if (busyRef.current || step >= ONBOARDING_STEP_COUNT - 1) return;

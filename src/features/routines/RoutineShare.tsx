@@ -28,7 +28,7 @@ export function RoutineShare({ id, onClose }: { id: string; onClose(): void }) {
       {query.data && (
         <>
           <Field
-            label={t('importContent')}
+            label={t('exportContent')}
             value={query.data}
             multiline
             editable={false}

@@ -1,10 +1,15 @@
 import {
   expoRestNotifications,
   installRestNotificationHandler,
+  resetRestNotificationsModuleCache,
 } from '../src/features/training/restNotificationsNative';
 import { beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   platform: { OS: 'android' },
+  constants: {
+    executionEnvironment: 'standalone' as string | undefined,
+    appOwnership: null as string | null,
+  },
   permission: {
     granted: false,
     canAskAgain: true,
@@ -19,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   handler: vi.fn(),
 }));
 vi.mock('react-native', () => ({ Platform: mocks.platform }));
+vi.mock('expo-constants', () => ({ default: mocks.constants }));
 vi.mock('expo-notifications', () => ({
   setNotificationChannelAsync: mocks.channel,
   getPermissionsAsync: mocks.get,
@@ -35,7 +41,10 @@ vi.mock('expo-notifications', () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetRestNotificationsModuleCache();
   mocks.platform.OS = 'android';
+  mocks.constants.executionEnvironment = 'standalone';
+  mocks.constants.appOwnership = null;
   mocks.permission = { granted: false, canAskAgain: true, ios: undefined };
   mocks.get.mockImplementation(async () => mocks.permission);
   mocks.request.mockResolvedValue({ granted: true });
@@ -95,7 +104,7 @@ it('checks the durable timer before presenting in foreground and never changes t
     .fn()
     .mockResolvedValueOnce(true)
     .mockResolvedValueOnce(false);
-  installRestNotificationHandler(accepts);
+  await installRestNotificationHandler(accepts);
   const handler = mocks.handler.mock.calls[0]![0].handleNotification;
   expect(await handler({ request: { identifier: 'current' } })).toEqual({
     shouldShowBanner: true,
@@ -110,4 +119,29 @@ it('checks the durable timer before presenting in foreground and never changes t
     shouldSetBadge: false,
   });
   expect(accepts.mock.calls).toEqual([['current'], ['obsolete']]);
+});
+
+it('skips loading expo-notifications on Expo Go Android to avoid SDK 53+ runtime errors', async () => {
+  mocks.platform.OS = 'android';
+  mocks.constants.executionEnvironment = 'storeClient';
+  const accepts = vi.fn().mockResolvedValue(true);
+
+  await installRestNotificationHandler(accepts);
+  expect(await expoRestNotifications.permission(true)).toBe(false);
+  expect(await expoRestNotifications.scheduled()).toEqual([]);
+  await expoRestNotifications.schedule({
+    id: 'gymtrack-rest:expo-go',
+    deadline: '2026-09-12T12:01:00.000Z',
+    title: 'Rest complete',
+    body: 'Time for your next set.',
+  });
+  await expoRestNotifications.cancel('gymtrack-rest:expo-go');
+
+  expect(mocks.handler).not.toHaveBeenCalled();
+  expect(mocks.channel).not.toHaveBeenCalled();
+  expect(mocks.get).not.toHaveBeenCalled();
+  expect(mocks.request).not.toHaveBeenCalled();
+  expect(mocks.schedule).not.toHaveBeenCalled();
+  expect(mocks.list).not.toHaveBeenCalled();
+  expect(mocks.cancel).not.toHaveBeenCalled();
 });

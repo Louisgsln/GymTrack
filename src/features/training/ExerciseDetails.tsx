@@ -1,10 +1,11 @@
 import { muscles, equipment, taxonomyLabel } from './taxonomy';
 import { usePreferences } from '../../store/preferences';
 import { useRef, useState } from 'react';
-import { Modal, View } from 'react-native';
+import { Modal, StyleSheet, View } from 'react-native';
 import { CircleAction } from '../../components/mobile';
 import { Button, Label, Page } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
+import { useTheme } from '../../theme/useTheme';
 import type { Exercise } from '../../types/entities';
 import { ExerciseMedia } from '../media/WorkoutMedia';
 
@@ -58,6 +59,7 @@ export function ExerciseDetails({
   inline?: boolean;
 }) {
   const t = useTranslation();
+  const c = useTheme();
   const locale = usePreferences((s) => s.locale);
   const busyRef = useRef(false);
   const [pending, setPending] = useState(false);
@@ -66,19 +68,26 @@ export function ExerciseDetails({
   };
   const body = (
     <>
-      <Label large>{exercise.name}</Label>
-      <Label>{`${t('exerciseAliases')} · ${exercise.aliases?.join(', ') || '—'}`}</Label>
-      <Label>{`${t('exerciseSource')} · ${t(exercise.source === 'GYMTRACK' ? 'sourceGymTrack' : exercise.source === 'IMPORTED' ? 'sourceImported' : 'sourceCustom')}`}</Label>
-      <Button
-        title={t('closeExerciseDetails')}
-        disabled={pending}
-        onPress={close}
-      />
-      <Label>{`${t('muscle')} · ${taxonomyLabel(muscles, exercise.primaryMuscle, locale)}`}</Label>
-      <Label>{`${t('secondaryMuscles')} · ${exercise.secondaryMuscles.map((value) => taxonomyLabel(muscles, value, locale)).join(', ') || '—'}`}</Label>
-      <Label>{`${t('equipment')} · ${taxonomyLabel(equipment, exercise.equipment, locale)}`}</Label>
-      <Label>{`${t('exerciseTracking')} · ${t(exercise.trackingType)}`}</Label>
-      <Label>{`${t('restSeconds')} · ${exercise.defaultRestSeconds}`}</Label>
+      <View style={styles.header}>
+        <View style={styles.grow}>
+          <Label large>{exercise.name}</Label>
+        </View>
+        <CircleAction
+          icon="x"
+          label={t('closeExerciseDetails')}
+          disabled={pending}
+          onPress={close}
+        />
+      </View>
+      <View style={[styles.infoBox, { backgroundColor: c.soft }]}>
+        <Label>{`${t('exerciseAliases')} · ${exercise.aliases?.join(', ') || '—'}`}</Label>
+        <Label>{`${t('exerciseSource')} · ${t(exercise.source === 'GYMTRACK' ? 'sourceGymTrack' : exercise.source === 'IMPORTED' ? 'sourceImported' : 'sourceCustom')}`}</Label>
+        <Label>{`${t('muscle')} · ${taxonomyLabel(muscles, exercise.primaryMuscle, locale)}`}</Label>
+        <Label>{`${t('secondaryMuscles')} · ${exercise.secondaryMuscles.map((value) => taxonomyLabel(muscles, value, locale)).join(', ') || '—'}`}</Label>
+        <Label>{`${t('equipment')} · ${taxonomyLabel(equipment, exercise.equipment, locale)}`}</Label>
+        <Label>{`${t('exerciseTracking')} · ${t(exercise.trackingType)}`}</Label>
+        <Label>{`${t('restSeconds')} · ${exercise.defaultRestSeconds}`}</Label>
+      </View>
       <Label large>{t('exerciseInstructions')}</Label>
       <Label>{exercise.instructions || t('noExerciseInstructions')}</Label>
       <ExerciseMedia
@@ -99,3 +108,17 @@ export function ExerciseDetails({
     </Modal>
   );
 }
+const styles = StyleSheet.create({
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  grow: { flex: 1, minWidth: 0 },
+  infoBox: {
+    borderRadius: 14,
+    padding: 12,
+    gap: 6,
+  },
+});

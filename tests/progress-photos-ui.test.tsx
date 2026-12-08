@@ -292,6 +292,11 @@ describe('ProgressPhotosView UI', () => {
       />,
     );
 
+    // Visible button label is clean (no concatenated date)
+    expect(allText()).not.toContain(
+      `${progressPhotosEn['progressPhotos.delete.request']} · 2026-07-01`,
+    );
+
     // Step 1: Request delete -> does not delete yet
     await tap(
       `${progressPhotosEn['progressPhotos.delete.request']} · 2026-07-01`,
@@ -315,6 +320,14 @@ describe('ProgressPhotosView UI', () => {
     await tap(progressPhotosEn['progressPhotos.delete.confirm']);
     expect(onDeletePhoto).toHaveBeenCalledTimes(1);
     expect(onDeletePhoto).toHaveBeenCalledWith(PHOTO_FRONT_OLD.photo.id);
+
+    // Async delete failure shows error alert
+    onDeletePhoto.mockRejectedValueOnce(new Error('DELETE_FAILED'));
+    await tap(
+      `${progressPhotosEn['progressPhotos.delete.request']} · 2026-07-01`,
+    );
+    await tap(progressPhotosEn['progressPhotos.delete.confirm']);
+    expect(allText()).toContain(progressPhotosEn['progressPhotos.add.error']);
   });
 
   it('selects 2 photos and launches PhotoComparisonView then returns to gallery', async () => {

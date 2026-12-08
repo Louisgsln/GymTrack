@@ -15,6 +15,9 @@ import History from '../app/history';
 import { usePreferences } from '../src/store/preferences';
 import { fr } from '../src/i18n/messages';
 import { circuitSequence } from '../src/features/training/supersets';
+import { Card } from '../src/components/ui';
+import { RoutineEditor } from '../src/features/routines/RoutineEditor';
+import { ProgramEditor } from '../src/features/programs/ProgramEditor';
 let services: Awaited<ReturnType<typeof setup>>;
 vi.mock('../src/features/media/MediaViewer', () => ({
   MediaViewer: () => null,
@@ -336,6 +339,7 @@ vi.mock('expo-router', () => ({ router: { navigate: native.navigate } }));
 // Only the OS host boundary is replaced. UI, hooks, services, repositories and SQLite are real.
 vi.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: () => {} }) },
+  BackHandler: { addEventListener: () => ({ remove: () => {} }) },
   Text: 'Text',
   Image: 'Image',
   View: 'View',
@@ -466,7 +470,22 @@ it('creates and edits a routine through the UI, then starts its real durable wor
 it('requires review before sharing or importing and treats share-sheet cancellation as no publication', async () => {
   await services.routines.create('Portable');
   await mount();
+  await tap(`${fr.routineActions} · Portable`);
   await tap(fr.shareRoutine);
+  expect(
+    root.root.findAll(
+      (node) =>
+        String(node.type) === 'TextInput' &&
+        node.props.accessibilityLabel === fr.exportContent,
+    ),
+  ).toHaveLength(1);
+  expect(
+    root.root.findAll(
+      (node) =>
+        String(node.type) === 'TextInput' &&
+        node.props.accessibilityLabel === fr.importContent,
+    ),
+  ).toHaveLength(0);
   expect(native.share).not.toHaveBeenCalled();
   await tap(fr.shareSystem);
   const payload = native.share.mock.calls[0]![0] as { message: string };
@@ -483,6 +502,7 @@ it('requires review before sharing or importing and treats share-sheet cancellat
 it('does not delete a routine until the destructive confirmation is accepted', async () => {
   await services.routines.create('Keep until confirmed');
   await mount();
+  await tap(`${fr.routineActions} · Keep until confirmed`);
   await tap(fr.remove);
   expect(await services.routines.list()).toHaveLength(1);
   const buttons = native.alert.mock.calls[0]![2] as {
@@ -576,4 +596,44 @@ it('shows an explicit empty previous state for a first workout and labels its fi
   await tap(fr.complete);
   expect(text()).toContain(fr.firstRecord);
   expect(text()).toContain(`${fr.MAX_ESTIMATED_1RM} · 20 kg`);
+});
+
+it('flattens nested Cards in RoutineEditor, keeps FolderDragBoard responder on handle only, and hides retry while loading', async () => {
+  const exercise = await services.training.createExercise(exerciseInput);
+  const routine = await services.routines.create('Flat');
+  await services.routines.addExercise(routine.id, exercise.id);
+  const folder = await services.routineFolders.create('Upper');
+  await mount();
+  await tap(fr.organizeFolders);
+  const dropRow = root.root.find(
+    (node) =>
+      String(node.type) === 'View' &&
+      node.props.nativeID === `drop-folder-${folder.id}`,
+  );
+  expect(dropRow.props.onStartShouldSetResponder).toBeUndefined();
+  const dragHandle = root.root.find(
+    (node) =>
+      String(node.type) === 'View' &&
+      node.props.nativeID === `drag-folder-${folder.id}`,
+  );
+  expect(dragHandle.props.onStartShouldSetResponder()).toBe(true);
+  await tap(fr.editRoutine);
+  const cards = root.root.findAllByType(Card);
+  expect(cards.length).toBeGreaterThan(0);
+  for (const card of cards) {
+    const innerCards = card.findAllByType(Card).filter((c) => c !== card);
+    expect(innerCards).toHaveLength(0);
+  }
+  await act(async () => root.unmount());
+  const neverDetail = new Promise<never>(() => {});
+  vi.spyOn(services.routines, 'detail').mockReturnValueOnce(neverDetail);
+  await mount(<RoutineEditor id={routine.id} onClose={() => {}} />);
+  expect(button(fr.retry)).toBeUndefined();
+  await act(async () => root.unmount());
+  const program = await services.programs.create('Pending');
+  vi.spyOn(services.programs, 'detail').mockReturnValueOnce(
+    new Promise<never>(() => {}),
+  );
+  await mount(<ProgramEditor id={program.id} onClose={() => {}} />);
+  expect(button(fr.retry)).toBeUndefined();
 });

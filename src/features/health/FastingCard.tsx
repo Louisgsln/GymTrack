@@ -202,11 +202,7 @@ export function FastingCard({
         enabled: enabled && acknowledged,
       });
     } catch {
-      setErrorMessage(
-        locale === 'fr'
-          ? 'Impossible d’enregistrer le protocole.'
-          : 'Unable to save protocol.',
-      );
+      setErrorMessage(t('healthActivity.fasting.saveError'));
     } finally {
       setBusy(false);
     }
@@ -228,6 +224,7 @@ export function FastingCard({
       targetHours = FASTING_PROTOCOL_PRESETS[protocol].fastingHours;
     }
     setCustomError(null);
+    setErrorMessage(null);
     setBusy(true);
     try {
       await onStartFast({
@@ -235,11 +232,7 @@ export function FastingCard({
         targetHours,
       });
     } catch {
-      setErrorMessage(
-        locale === 'fr'
-          ? 'Impossible de démarrer le jeûne.'
-          : 'Unable to start fast.',
-      );
+      setErrorMessage(t('healthActivity.fasting.startError'));
     } finally {
       setBusy(false);
     }
@@ -247,15 +240,12 @@ export function FastingCard({
 
   const handleEnd = async () => {
     if (!activeFast || busy) return;
+    setErrorMessage(null);
     setBusy(true);
     try {
       await onEndFast(activeFast.id);
     } catch {
-      setErrorMessage(
-        locale === 'fr'
-          ? 'Impossible de terminer le jeûne.'
-          : 'Unable to complete fast.',
-      );
+      setErrorMessage(t('healthActivity.fasting.endError'));
     } finally {
       setBusy(false);
     }
@@ -263,15 +253,12 @@ export function FastingCard({
 
   const handleCancel = async () => {
     if (!activeFast || busy) return;
+    setErrorMessage(null);
     setBusy(true);
     try {
       await onCancelFast(activeFast.id);
     } catch {
-      setErrorMessage(
-        locale === 'fr'
-          ? 'Impossible d’annuler le jeûne.'
-          : 'Unable to cancel fast.',
-      );
+      setErrorMessage(t('healthActivity.fasting.cancelError'));
     } finally {
       setBusy(false);
     }
@@ -474,9 +461,7 @@ export function FastingCard({
             <View style={styles.section}>
               {!isOptInSaved ? (
                 <Label muted>
-                  {locale === 'fr'
-                    ? 'Enregistrez d’abord le protocole pour débloquer le démarrage.'
-                    : 'Save your protocol first to unlock starting a fast.'}
+                  {t('healthActivity.fasting.saveBeforeStart')}
                 </Label>
               ) : null}
               <Button

@@ -28,6 +28,10 @@ export const socialSharingFr = {
   'socialSharing.diary.statusActive': 'Active',
   'socialSharing.diary.statusRevoked': 'Révoquée',
   'socialSharing.diary.revokePermission': 'Révoquer',
+  'socialSharing.diary.saveError':
+    'Impossible d’enregistrer cette autorisation.',
+  'socialSharing.diary.revokeError':
+    'Impossible de révoquer cette autorisation.',
 
   // Share Links (§141)
   'socialSharing.links.title': 'Liens de partage révocables',
@@ -47,6 +51,13 @@ export const socialSharingFr = {
   'socialSharing.links.expiresAt': 'Expire le : {date}',
   'socialSharing.links.noExpiry': 'Sans date d’expiration',
   'socialSharing.links.revoke': 'Révoquer le lien',
+  'socialSharing.links.createError': 'Impossible de créer le lien de partage.',
+  'socialSharing.links.revokeError': 'Impossible de révoquer ce lien.',
+  'socialSharing.links.shareAction': 'Copier / Partager le lien',
+  'socialSharing.links.shareReady': 'Lien de partage prêt à être envoyé.',
+  'socialSharing.links.shareError':
+    'Impossible de partager ce lien pour le moment.',
+  'socialSharing.links.defaultLabel': 'Lien de partage',
 
   // Friend Diary Viewer (§140–§142)
   'socialSharing.viewer.title': 'Journal partagé de {name}',
@@ -63,6 +74,8 @@ export const socialSharingFr = {
   'socialSharing.viewer.copyMeal': 'Copier le repas',
   'socialSharing.viewer.copiedMeal': 'Repas copié dans votre journal',
   'socialSharing.viewer.copying': 'Copie en cours…',
+  'socialSharing.viewer.copyError':
+    'Impossible de copier ce repas pour le moment.',
   'socialSharing.viewer.error.USER_BLOCKED':
     'Accès bloqué : ce journal n’est pas accessible.',
   'socialSharing.viewer.error.SOCIAL_PRIVACY_DENIED':
@@ -93,6 +106,10 @@ export const socialSharingFr = {
   'socialSharing.leaderboards.youBadge': 'Vous',
   'socialSharing.leaderboards.empty':
     'Aucun participant éligible pour ce classement.',
+  'socialSharing.leaderboards.soloNotice':
+    'Vous êtes seul dans ce classement local pour le moment. Les amis qui activent la participation apparaîtront ici.',
+  'socialSharing.leaderboards.optInError':
+    'Impossible de mettre à jour votre participation au classement.',
   'socialSharing.leaderboards.unit.workouts': '{value} séances',
   'socialSharing.leaderboards.unit.kg': '{value} kg',
   'socialSharing.leaderboards.unit.days': '{value} j',
@@ -117,6 +134,18 @@ export const socialSharingFr = {
   'socialSharing.comparison.error.SOCIAL_PRIVACY_DENIED':
     'Cet utilisateur n’a pas activé le partage de comparaison.',
   'socialSharing.comparison.empty': 'Aucune comparaison sélectionnée.',
+  'socialSharing.comparison.noOptedInFriends':
+    'Aucun ami suivi n’a encore activé le partage de comparaison. Le consentement est toujours géré par chaque membre dans ses propres paramètres de confidentialité.',
+  'socialSharing.comparison.selectFriendHint':
+    'Sélectionnez un ami suivi pour vérifier si une comparaison mutuelle est disponible.',
+  'socialSharing.comparison.viewerOptInOff':
+    'Activez « Autoriser les comparaisons » dans votre profil social pour comparer vos statistiques avec vos amis volontaires.',
+  'socialSharing.comparison.enableOwnOptIn':
+    'Activer mon partage de comparaison',
+  'socialSharing.comparison.disableOwnOptIn':
+    'Désactiver mon partage de comparaison',
+  'socialSharing.comparison.optInError':
+    'Impossible de mettre à jour votre consentement de comparaison.',
 } as const;
 
 export type SocialSharingMessageKey = keyof typeof socialSharingFr;
@@ -150,6 +179,8 @@ export const socialSharingEn: Record<SocialSharingMessageKey, string> = {
   'socialSharing.diary.statusActive': 'Active',
   'socialSharing.diary.statusRevoked': 'Revoked',
   'socialSharing.diary.revokePermission': 'Revoke',
+  'socialSharing.diary.saveError': 'Unable to save this permission.',
+  'socialSharing.diary.revokeError': 'Unable to revoke this permission.',
 
   // Share Links (§141)
   'socialSharing.links.title': 'Revocable Share Links',
@@ -168,6 +199,12 @@ export const socialSharingEn: Record<SocialSharingMessageKey, string> = {
   'socialSharing.links.expiresAt': 'Expires: {date}',
   'socialSharing.links.noExpiry': 'No expiration set',
   'socialSharing.links.revoke': 'Revoke link',
+  'socialSharing.links.createError': 'Unable to create share link.',
+  'socialSharing.links.revokeError': 'Unable to revoke this share link.',
+  'socialSharing.links.shareAction': 'Copy / Share link',
+  'socialSharing.links.shareReady': 'Share link ready to send.',
+  'socialSharing.links.shareError': 'Unable to share this link right now.',
+  'socialSharing.links.defaultLabel': 'Share link',
 
   // Friend Diary Viewer (§140–§142)
   'socialSharing.viewer.title': '{name}’s Shared Diary',
@@ -184,6 +221,7 @@ export const socialSharingEn: Record<SocialSharingMessageKey, string> = {
   'socialSharing.viewer.copyMeal': 'Copy Meal',
   'socialSharing.viewer.copiedMeal': 'Meal copied to your diary',
   'socialSharing.viewer.copying': 'Copying…',
+  'socialSharing.viewer.copyError': 'Unable to copy this meal right now.',
   'socialSharing.viewer.error.USER_BLOCKED':
     'Access blocked: this diary is not accessible.',
   'socialSharing.viewer.error.SOCIAL_PRIVACY_DENIED':
@@ -214,6 +252,10 @@ export const socialSharingEn: Record<SocialSharingMessageKey, string> = {
   'socialSharing.leaderboards.youBadge': 'You',
   'socialSharing.leaderboards.empty':
     'No eligible participants for this leaderboard.',
+  'socialSharing.leaderboards.soloNotice':
+    'Only your profile is shown in this local leaderboard so far. Friends who opt in will appear here.',
+  'socialSharing.leaderboards.optInError':
+    'Unable to update your leaderboard participation.',
   'socialSharing.leaderboards.unit.workouts': '{value} workouts',
   'socialSharing.leaderboards.unit.kg': '{value} kg',
   'socialSharing.leaderboards.unit.days': '{value} d',
@@ -238,6 +280,16 @@ export const socialSharingEn: Record<SocialSharingMessageKey, string> = {
   'socialSharing.comparison.error.SOCIAL_PRIVACY_DENIED':
     'This user has not opted into training comparisons.',
   'socialSharing.comparison.empty': 'No comparison selected.',
+  'socialSharing.comparison.noOptedInFriends':
+    'No followed friends have opted into training comparisons yet. Consent is always controlled by each member in their own privacy settings.',
+  'socialSharing.comparison.selectFriendHint':
+    'Select a followed friend to check whether a mutual comparison is available.',
+  'socialSharing.comparison.viewerOptInOff':
+    'Enable "Allow user comparisons" in your social privacy settings to compare stats with opted-in friends.',
+  'socialSharing.comparison.enableOwnOptIn': 'Enable my comparison opt-in',
+  'socialSharing.comparison.disableOwnOptIn': 'Disable my comparison opt-in',
+  'socialSharing.comparison.optInError':
+    'Unable to update your comparison opt-in.',
 };
 
 export function tSocialSharing(

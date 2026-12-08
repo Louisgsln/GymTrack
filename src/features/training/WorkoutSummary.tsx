@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
-import { Modal, View } from 'react-native';
+import { Modal, StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CircleAction } from '../../components/mobile';
 import { Button, Field, Label, Page, Row } from '../../components/ui';
 import { useServices } from '../../providers/AppProvider';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -45,12 +46,17 @@ export function WorkoutSummary({
   });
   const content = (
     <>
-      <Label large>{t('summaryTitle')}</Label>
-      <Button
-        title={t('summaryBack')}
-        disabled={pending || mediaPending}
-        onPress={close}
-      />
+      <View style={styles.header}>
+        <CircleAction
+          icon="arrow-left"
+          label={t('summaryBack')}
+          disabled={pending || mediaPending}
+          onPress={close}
+        />
+        <View style={styles.grow}>
+          <Label large>{t('summaryTitle')}</Label>
+        </View>
+      </View>
       {query.isPending && <Label>{t('loading')}</Label>}
       {query.isError && (
         <>
@@ -247,3 +253,11 @@ function Editor({
     </>
   );
 }
+const styles = StyleSheet.create({
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  grow: { flex: 1, minWidth: 0 },
+});

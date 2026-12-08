@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { BackHandler } from 'react-native';
 import { Page, Button } from '../src/components/ui';
 import { Programs } from '../src/features/programs/Programs';
 import { useTranslation } from '../src/i18n/useTranslation';
@@ -18,6 +19,19 @@ export default function Plan() {
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const close = () => setScreen({ type: 'library' });
   const edit = (id: string) => setScreen({ type: 'edit', id });
+  useEffect(() => {
+    if (
+      screen.type === 'library' ||
+      typeof BackHandler?.addEventListener !== 'function'
+    ) {
+      return;
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setScreen({ type: 'library' });
+      return true;
+    });
+    return () => sub.remove();
+  }, [screen.type]);
   return (
     <Page insetTop={false}>
       {screen.type === 'programs' ? (

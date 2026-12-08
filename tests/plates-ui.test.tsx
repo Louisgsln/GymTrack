@@ -232,3 +232,21 @@ it('guards duplicate saves and disables edits/unit switches while the exact conf
   expect(text()).toContain(fr.plateSaved);
   expect((await services.plateCalculator.load()).kg?.targetWeight).toBe(100);
 });
+
+it('applies 1-tap Olympic 20 kg and 45 lb presets with standard plates and calculates immediately', async () => {
+  await mount();
+  await tap(fr.plateCalculator);
+  await tap(fr.platePresetOlympicKg);
+  expect(field(`${fr.plateBar} (kg)`).props.value).toBe('20');
+  expect(field(`${fr.plateTarget} (kg)`).props.value).toBe('100');
+  await tap(fr.plateCalculate);
+  expect(text()).toContain(fr.plateExact);
+  expect(text()).toContain(`${fr.plateAchieved} : 100 kg`);
+  await tap(fr.platePresetOlympicLb);
+  expect(field(`${fr.plateBar} (lb)`).props.value).toBe('45');
+  expect(field(`${fr.plateTarget} (lb)`).props.value).toBe('135');
+  await tap(fr.plateCalculate);
+  expect(text()).toContain(fr.plateExact);
+  expect(text()).toContain(`${fr.plateAchieved} : 135 lb`);
+  expect(await services.plateCalculator.load()).toEqual({ kg: null, lb: null });
+});

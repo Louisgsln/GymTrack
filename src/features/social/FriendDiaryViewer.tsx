@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
-import { Button, Card, Label, Row } from '../../components/ui';
+import { Card, Label, Row } from '../../components/ui';
 import {
   tSocialSharing,
   type SocialSharingMessageKey,
@@ -57,13 +57,17 @@ export function FriendDiaryViewer({
   const [copiedMealKeys, setCopiedMealKeys] = useState<Record<string, boolean>>(
     {},
   );
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   const handleCopyMeal = async (group: SharedDiaryMealGroup, key: string) => {
     if (isCopying || copyingMealKey !== null) return;
+    setCopyError(null);
     setCopyingMealKey(key);
     try {
       await onCopyMeal(group);
       setCopiedMealKeys((prev) => ({ ...prev, [key]: true }));
+    } catch {
+      setCopyError(t('socialSharing.viewer.copyError'));
     } finally {
       setCopyingMealKey(null);
     }
@@ -178,6 +182,18 @@ export function FriendDiaryViewer({
 
       <Card>
         <Label large>{t('socialSharing.viewer.mealsTitle')}</Label>
+        {copyError ? (
+          <Text
+            accessibilityRole="alert"
+            style={{
+              color: theme.danger,
+              fontSize: typography.caption,
+              fontWeight: '600',
+            }}
+          >
+            {copyError}
+          </Text>
+        ) : null}
         {!sharedDiary.sharedFields.foods ? (
           <Label muted>{t('socialSharing.viewer.foodsHidden')}</Label>
         ) : !sharedDiary.meals || sharedDiary.meals.length === 0 ? (
@@ -254,17 +270,40 @@ export function FriendDiaryViewer({
                   </Text>
                 ) : null}
 
-                <Button
-                  title={
+                <Pressable
+                  testID={`copy-meal-${group.meal}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={
                     busyThis
                       ? t('socialSharing.viewer.copying')
                       : `${t('socialSharing.viewer.copyMeal')}: ${group.meal}`
                   }
+                  accessibilityState={{ disabled: busyThis }}
                   disabled={busyThis}
                   onPress={() => {
                     void handleCopyMeal(group, mealKey);
                   }}
-                />
+                  style={({ pressed }) => [
+                    styles.copyBtn,
+                    {
+                      backgroundColor: theme.accent,
+                      opacity: busyThis ? 0.45 : pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      color: theme.accentText,
+                      fontSize: 15,
+                      fontWeight: '600',
+                      textAlign: 'center',
+                    }}
+                  >
+                    {busyThis
+                      ? t('socialSharing.viewer.copying')
+                      : t('socialSharing.viewer.copyMeal')}
+                  </Text>
+                </Pressable>
               </View>
             );
           })
@@ -292,5 +331,12 @@ const styles = StyleSheet.create({
   },
   foodRow: {
     gap: spacing.xs,
+  },
+  copyBtn: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 14,
+    justifyContent: 'center',
   },
 });

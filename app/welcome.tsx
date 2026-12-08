@@ -15,12 +15,13 @@ import { AppText } from '../src/components/AppText';
 import { Icon } from '../src/components/Icon';
 import { useAppSession, useServices } from '../src/providers/AppProvider';
 import { usePreferences } from '../src/store/preferences';
+import { tMineral } from '../src/i18n/mineralCopy';
 import { useTheme } from '../src/theme/useTheme';
 import { TrainingPhoto } from '../src/components/WorkoutHero';
 
 export default function Welcome() {
   const c = useTheme(),
-    fr = usePreferences((s) => s.locale) === 'fr',
+    locale = usePreferences((s) => s.locale),
     { authSync } = useServices(),
     { enter } = useAppSession();
   const { height, width, fontScale } = useWindowDimensions();
@@ -97,7 +98,7 @@ export default function Welcome() {
               color: c.text,
             }}
           >
-            {fr ? 'Votre carnet\nde sport.' : 'Your training\njournal.'}
+            {tMineral(locale, 'mineral.welcome.title')}
           </AppText>
           <AppText
             style={{
@@ -106,9 +107,7 @@ export default function Welcome() {
               color: c.muted,
             }}
           >
-            {fr
-              ? 'Séances, repas et progrès au même endroit.'
-              : 'Workouts, meals and progress in one place.'}
+            {tMineral(locale, 'mineral.welcome.subtitle')}
           </AppText>
         </View>
         <View style={{ gap: 8, marginTop: 'auto' }}>
@@ -139,13 +138,12 @@ export default function Welcome() {
                     color: primary ? c.accentText : c.text,
                   }}
                 >
-                  {primary
-                    ? fr
-                      ? 'Créer mon compte'
-                      : 'Create an account'
-                    : fr
-                      ? 'Me connecter'
-                      : 'Sign in'}
+                  {tMineral(
+                    locale,
+                    primary
+                      ? 'mineral.welcome.createAccount'
+                      : 'mineral.welcome.signIn',
+                  )}
                 </AppText>
                 {primary && (
                   <Icon name="arrow-right" color={c.accentText} size={18} />
@@ -163,12 +161,12 @@ export default function Welcome() {
             <AppText
               style={{ fontSize: 15, color: c.accent, fontWeight: '600' }}
             >
-              {fr ? 'Continuer sans compte' : 'Continue without an account'}
+              {tMineral(locale, 'mineral.welcome.continueGuest')}
             </AppText>
           </Pressable>
           {error && (
             <AppText accessibilityRole="alert" style={{ color: c.danger }}>
-              {fr ? 'Réessayez pour continuer.' : 'Try again to continue.'}
+              {tMineral(locale, 'mineral.welcome.retryError')}
             </AppText>
           )}
         </View>

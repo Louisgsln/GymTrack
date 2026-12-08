@@ -115,11 +115,11 @@ describe('§270–§274 Complete Unified Product Scenario (Training × Nutrition
       s = await setup(dbPath, ownerId);
       s.clock.value = '2026-09-04T08:00:00.000Z';
 
-      // Verify schema is migrated to SQLite v18
+      // Verify schema is migrated to SQLite v19
       const migrationRow = await s.db.first<{ maxVersion: number }>(
         'SELECT MAX(version) AS maxVersion FROM schema_migrations',
       );
-      expect(migrationRow?.maxVersion).toBe(18);
+      expect(migrationRow?.maxVersion).toBe(19);
 
       // ---------------------------------------------------------------------
       // 1. Progressive 6-Step Onboarding (§11, §270)

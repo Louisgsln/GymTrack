@@ -1,9 +1,12 @@
+import { get as httpGet } from 'node:http';
+import { gunzipSync } from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { randomUUID, type UUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { migrations } from '../src/database/migrations';
 import type { SeedDemoWorkspaceResult } from '../scripts/seed';
 import {
   assignAdminRole,
@@ -175,8 +178,54 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       expect(healthJson).toEqual({
         ok: true,
         mode: 'companion',
-        schemaVersion: 18,
+        schemaVersion: migrations.length,
       });
+
+      // 1b. Clean /health endpoint on companion
+      const cleanHealthRes = await fetch(`${serverHandle.url}/health`);
+      expect(cleanHealthRes.status).toBe(200);
+      expectSecurityHeaders(cleanHealthRes);
+      expect(await cleanHealthRes.json()).toEqual({
+        ok: true,
+        mode: 'companion',
+        schemaVersion: migrations.length,
+      });
+
+      // 1c. Default GET / opens directly on diary dashboard (not blocking login/CONFIG_REQUIRED)
+      const defaultRootRes = await fetch(`${serverHandle.url}/`);
+      expect(defaultRootRes.status).toBe(200);
+      expectSecurityHeaders(defaultRootRes);
+      const defaultRootHtml = await defaultRootRes.text();
+      expect(defaultRootHtml).toContain('Journal alimentaire');
+      expect(defaultRootHtml).toContain('Bol Avoine Protéiné');
+      expect(defaultRootHtml).not.toContain(
+        'data-testid="cloud-config-notice"',
+      );
+
+      // 1d. Clean paths (/diary, /progress, /profile, /routines, /reports, /export, /login)
+      for (const [cleanPath, expectedSnippet] of [
+        ['/diary', 'Journal alimentaire'],
+        ['/progress', 'Vue globale des progrès'],
+        ['/profile', 'Profil, Consentements'],
+        ['/routines', 'Routines &amp; Dossiers'],
+        ['/reports', 'Rapports imprimables'],
+        ['/export', 'Exports de données RGPD'],
+        ['/login', 'data-testid="cloud-config-notice"'],
+      ] as const) {
+        const cleanRes = await fetch(`${serverHandle.url}${cleanPath}`);
+        expect(cleanRes.status).toBe(200);
+        expectSecurityHeaders(cleanRes);
+        const cleanHtml = await cleanRes.text();
+        expect(cleanHtml).toContain(expectedSnippet);
+      }
+
+      // 1e. Unknown ?route=... returns real 404 NOT_FOUND instead of 200 Login
+      const unknownRouteRes = await fetch(
+        `${serverHandle.url}/?route=inconnue`,
+      );
+      expect(unknownRouteRes.status).toBe(404);
+      expectSecurityHeaders(unknownRouteRes);
+      expect(await unknownRouteRes.json()).toEqual({ error: 'NOT_FOUND' });
 
       // 2. GET /?route=diary&lang=fr (SSR HTML + security headers + real SQLite data + no private leaks)
       const diaryRes = await fetch(
@@ -305,12 +354,66 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       expect(csp).toContain("form-action 'self'");
       expect(faviconRes.headers.get('permissions-policy')).toBeTruthy();
 
-      // 8. Pre-built browser asset served cleanly from web/dist/gymtrack.js
+      // 8. Pre-built browser asset served cleanly with Cache-Control and gzip compression
       const scriptRes = await fetch(`${serverHandle.url}/assets/gymtrack.js`);
       expect(scriptRes.status).toBe(200);
       expectSecurityHeaders(scriptRes);
+      expect(scriptRes.headers.get('cache-control')).toContain('max-age=');
       const scriptBody = await scriptRes.text();
       expect(scriptBody.length).toBeGreaterThan(1000);
+
+      // 9. Raw gzip verification (>= 1 KB text/JSON/JS compressed when Accept-Encoding: gzip)
+      const rawGzipScript = await rawHttpGet(
+        `${serverHandle.url}/assets/gymtrack.js`,
+        { 'Accept-Encoding': 'gzip' },
+      );
+      expect(rawGzipScript.statusCode).toBe(200);
+      expect(rawGzipScript.headers['content-encoding']).toBe('gzip');
+      expect(rawGzipScript.headers.vary).toContain('Accept-Encoding');
+      expect(rawGzipScript.headers['cache-control']).toContain('max-age=');
+      expect(gunzipSync(rawGzipScript.body).toString('utf8')).toBe(scriptBody);
+
+      const rawGzipSnapshot = await rawHttpGet(
+        `${serverHandle.url}/api/snapshot`,
+        { 'Accept-Encoding': 'gzip' },
+      );
+      expect(rawGzipSnapshot.statusCode).toBe(200);
+      expect(rawGzipSnapshot.headers['content-encoding']).toBe('gzip');
+      expect(
+        (
+          JSON.parse(
+            gunzipSync(rawGzipSnapshot.body).toString('utf8'),
+          ) as WebCompanionSnapshot
+        ).ownerId,
+      ).toBe(ownerId);
+
+      // 10. SSR <script type="application/json"> escapes U+2028 and U+2029 in companion renderer
+      const specialSnapshot: WebCompanionSnapshot = {
+        ...snapshot,
+        profile: {
+          ...snapshot.profile,
+          profile: snapshot.profile.profile
+            ? {
+                ...snapshot.profile.profile,
+                displayName: 'Line\u2028Sep\u2029</script>',
+              }
+            : null,
+        },
+      };
+      const escapedCompanionHtml = renderWebCompanionDocument(specialSnapshot, {
+        route: 'profile',
+        locale: 'fr',
+      });
+      const companionScriptMatch =
+        /<script id="gymtrack-companion-data" type="application\/json">([\s\S]*?)<\/script>/.exec(
+          escapedCompanionHtml,
+        );
+      expect(companionScriptMatch?.[1]).toBeTruthy();
+      expect(companionScriptMatch![1]).not.toContain('\u2028');
+      expect(companionScriptMatch![1]).not.toContain('\u2029');
+      expect(companionScriptMatch![1]).toContain('\\u2028');
+      expect(companionScriptMatch![1]).toContain('\\u2029');
+      expect(companionScriptMatch![1]).not.toContain('</script>');
     } finally {
       if (serverHandle) {
         await serverHandle.close();
@@ -350,7 +453,7 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
         seeded.close();
       }
 
-      // 1. Unauthorized actor server: Access Denied on GET / and 403 on GET /api/audit-logs
+      // 1. Unauthorized actor server: 403 on /, /api/audit-logs, /api/health, /health, and /assets/gymtrack.js
       unauthorizedServer = await createGymTrackWebServer({
         mode: 'admin',
         dbPath,
@@ -362,13 +465,33 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       const unauthHealthRes = await fetch(
         `${unauthorizedServer.url}/api/health`,
       );
-      expect(unauthHealthRes.status).toBe(200);
+      expect(unauthHealthRes.status).toBe(403);
       expectSecurityHeaders(unauthHealthRes);
       expect(await unauthHealthRes.json()).toEqual({
-        ok: true,
-        mode: 'admin',
-        schemaVersion: 18,
+        error: 'ADMIN_ROLE_REQUIRED',
       });
+
+      const unauthCleanHealthRes = await fetch(
+        `${unauthorizedServer.url}/health`,
+      );
+      expect(unauthCleanHealthRes.status).toBe(403);
+      expectSecurityHeaders(unauthCleanHealthRes);
+
+      const unauthScriptRes = await fetch(
+        `${unauthorizedServer.url}/assets/gymtrack.js`,
+      );
+      expect(unauthScriptRes.status).toBe(403);
+      expectSecurityHeaders(unauthScriptRes);
+      expect(await unauthScriptRes.json()).toEqual({
+        error: 'ADMIN_ROLE_REQUIRED',
+      });
+
+      // Localized FR 403 access denied page
+      const deniedFrRes = await fetch(`${unauthorizedServer.url}/?lang=fr`);
+      expect(deniedFrRes.status).toBe(403);
+      const deniedFrHtml = await deniedFrRes.text();
+      expect(deniedFrHtml).toContain('<html lang="fr"');
+      expect(deniedFrHtml).toContain('Accès refusé');
 
       const deniedPageRes = await fetch(`${unauthorizedServer.url}/`);
       expect(deniedPageRes.status).toBe(403);
@@ -463,13 +586,57 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       expect(filteredPayload.auditLogs[0]?.action).toBe('VERIFY_FOOD');
       expect(filteredPayload.auditLogs[0]?.targetId).toBe('off-3017620422003');
 
-      // Direct admin renderer smoke check (escapes custom title cleanly)
+      // Authorized SUPER_ADMIN can access /api/health and /assets/gymtrack.js
+      const authHealthRes = await fetch(`${authorizedServer.url}/api/health`);
+      expect(authHealthRes.status).toBe(200);
+      expect(await authHealthRes.json()).toEqual({
+        ok: true,
+        mode: 'admin',
+        schemaVersion: migrations.length,
+      });
+
+      const authScriptRes = await fetch(
+        `${authorizedServer.url}/assets/gymtrack.js`,
+      );
+      expect(authScriptRes.status).toBe(200);
+      expect(authScriptRes.headers.get('cache-control')).toContain('max-age=');
+
+      // Localized FR admin page via ?lang=fr
+      const adminFrRes = await fetch(
+        `${authorizedServer.url}/?tab=AUDIT_LOG&lang=fr`,
+      );
+      expect(adminFrRes.status).toBe(200);
+      const adminFrHtml = await adminFrRes.text();
+      expect(adminFrHtml).toContain('<html lang="fr"');
+      expect(adminFrHtml).toContain('Console Admin GymTrack');
+      expect(adminFrHtml).toContain('Journal d’audit immuable');
+
+      // Direct admin renderer smoke check (escapes custom title, U+2028, and U+2029 cleanly)
       const customDoc = renderAdminWebDocument(
         { actorRole: null },
-        { title: 'Admin <Restricted>', theme: 'light' },
+        { title: 'Admin <Restricted>', theme: 'light', locale: 'fr' },
       );
       expect(customDoc).toContain('<title>Admin &lt;Restricted&gt;</title>');
-      expect(customDoc).toContain('data-theme="light"');
+      expect(customDoc).toContain('<html lang="fr" data-theme="light">');
+
+      const escapedAdminDoc = renderAdminWebDocument(
+        {
+          actorId: superAdminId,
+          actorLabel: 'Admin\u2028Line\u2029</script>',
+          actorRole: 'SUPER_ADMIN',
+        },
+        { locale: 'fr' },
+      );
+      const adminScriptMatch =
+        /<script id="gymtrack-admin-data" type="application\/json">([\s\S]*?)<\/script>/.exec(
+          escapedAdminDoc,
+        );
+      expect(adminScriptMatch?.[1]).toBeTruthy();
+      expect(adminScriptMatch![1]).not.toContain('\u2028');
+      expect(adminScriptMatch![1]).not.toContain('\u2029');
+      expect(adminScriptMatch![1]).toContain('\\u2028');
+      expect(adminScriptMatch![1]).toContain('\\u2029');
+      expect(adminScriptMatch![1]).not.toContain('</script>');
     } finally {
       if (unauthorizedServer) {
         await unauthorizedServer.close();
@@ -984,7 +1151,7 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       expect(await healthRes.json()).toEqual({
         ok: true,
         mode: 'companion',
-        schemaVersion: 18,
+        schemaVersion: migrations.length,
       });
 
       const diaryRes = await fetch(
@@ -1023,13 +1190,15 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
 
     try {
       const healthRes = await fetch(`${serverProcess.url}/api/health`);
-      expect(healthRes.status).toBe(200);
+      expect(healthRes.status).toBe(403);
       expectSecurityHeaders(healthRes);
       expect(await healthRes.json()).toEqual({
-        ok: true,
-        mode: 'admin',
-        schemaVersion: 18,
+        error: 'ADMIN_ROLE_REQUIRED',
       });
+
+      const scriptRes = await fetch(`${serverProcess.url}/assets/gymtrack.js`);
+      expect(scriptRes.status).toBe(403);
+      expectSecurityHeaders(scriptRes);
 
       const rootRes = await fetch(`${serverProcess.url}/`);
       expect(rootRes.status).toBe(403);
@@ -1043,6 +1212,31 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
     }
   }, 20_000);
 });
+
+function rawHttpGet(
+  url: string,
+  headers: Record<string, string> = {},
+): Promise<{
+  statusCode: number;
+  headers: Record<string, string | string[] | undefined>;
+  body: Buffer;
+}> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const req = httpGet(url, { headers }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.once('end', () => {
+        resolvePromise({
+          statusCode: res.statusCode ?? 0,
+          headers: res.headers,
+          body: Buffer.concat(chunks),
+        });
+      });
+      res.once('error', rejectPromise);
+    });
+    req.once('error', rejectPromise);
+  });
+}
 
 function runNodeCliSubprocess(
   args: string[],

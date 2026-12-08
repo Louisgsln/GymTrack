@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { BackHandler, View } from 'react-native';
 import {
   Heading,
   CircleAction,
@@ -6,7 +6,7 @@ import {
   Sheet,
   MenuRow,
 } from '../../components/mobile';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -439,6 +439,44 @@ export function BoundDiaryView({
 
   const [analyticsTab, setAnalyticsTab] =
     useState<AnalyticsSubTab>('DASHBOARD');
+  useEffect(() => {
+    const canGoBack =
+      toolsOpen ||
+      editingEntry !== null ||
+      (section === 'MEALS_RECIPES' && mealsSubView !== 'LIST') ||
+      (section === 'ANALYTICS' && analyticsTab !== 'DASHBOARD') ||
+      section !== 'DIARY';
+    if (!canGoBack || typeof BackHandler?.addEventListener !== 'function') {
+      return;
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (toolsOpen) {
+        setToolsOpen(false);
+        return true;
+      }
+      if (editingEntry !== null) {
+        setEditingEntry(null);
+        setEditError(null);
+        return true;
+      }
+      if (section === 'MEALS_RECIPES' && mealsSubView !== 'LIST') {
+        setEditingRecipe(undefined);
+        setEditingSavedMeal(null);
+        setMealsSubView('LIST');
+        return true;
+      }
+      if (section === 'ANALYTICS' && analyticsTab !== 'DASHBOARD') {
+        setAnalyticsTab('DASHBOARD');
+        return true;
+      }
+      if (section !== 'DIARY') {
+        setSection('DIARY');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [analyticsTab, editingEntry, mealsSubView, section, toolsOpen]);
   const [dashboardModeOverride, setDashboardModeOverride] =
     useState<NutritionDashboardMode | null>(null);
   const [customNutrientsOverride, setCustomNutrientsOverride] = useState<

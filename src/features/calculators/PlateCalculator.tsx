@@ -1,10 +1,13 @@
 import { useRef, useState } from 'react';
-import { Modal } from 'react-native';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AppText } from '../../components/AppText';
+import { CircleAction } from '../../components/mobile';
 import { Button, Card, Field, Label, Page, Row } from '../../components/ui';
 import { useServices } from '../../providers/AppProvider';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
+import { useTheme } from '../../theme/useTheme';
 import { reportError } from '../../utils/errors';
 import {
   calculatePlates,
@@ -22,6 +25,36 @@ type Draft = {
   target: string;
   bar: string;
   plates: { id: number; weight: string; count: string }[];
+};
+const OLYMPIC_PRESETS: Record<
+  Unit,
+  { target: string; bar: string; plates: { weight: string; count: string }[] }
+> = {
+  kg: {
+    target: '100',
+    bar: '20',
+    plates: [
+      { weight: '25', count: '2' },
+      { weight: '20', count: '4' },
+      { weight: '15', count: '2' },
+      { weight: '10', count: '2' },
+      { weight: '5', count: '2' },
+      { weight: '2.5', count: '2' },
+      { weight: '1.25', count: '2' },
+    ],
+  },
+  lb: {
+    target: '135',
+    bar: '45',
+    plates: [
+      { weight: '45', count: '4' },
+      { weight: '35', count: '2' },
+      { weight: '25', count: '2' },
+      { weight: '10', count: '2' },
+      { weight: '5', count: '2' },
+      { weight: '2.5', count: '2' },
+    ],
+  },
 };
 const draftOf = (value: PlateConfiguration | null): Draft => ({
   target: value ? String(value.targetWeight) : '',
@@ -58,8 +91,12 @@ export function PlateCalculator({ onClose }: { onClose(): void }) {
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <Page>
-        <Label large>{t('plateCalculator')}</Label>
-        <Button title={t('plateClose')} onPress={onClose} />
+        <View style={styles.header}>
+          <View style={styles.grow}>
+            <Label large>{t('plateCalculator')}</Label>
+          </View>
+          <CircleAction icon="x" label={t('plateClose')} onPress={onClose} />
+        </View>
         {query.isError && (
           <>
             <Label>{t('plateLoadError')}</Label>
@@ -79,6 +116,7 @@ export function PlateCalculator({ onClose }: { onClose(): void }) {
 }
 function Editor({ saved }: { saved: Saved }) {
   const t = useTranslation();
+  const c = useTheme();
   const locale = usePreferences((s) => s.locale);
   const preferredUnit = usePreferences((s) => s.weightUnit);
   const [unit, setUnit] = useState<Unit>(preferredUnit);
@@ -99,6 +137,23 @@ function Editor({ saved }: { saved: Saved }) {
     new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(v);
   const edit = (next: Draft) => {
     setDrafts({ ...drafts, [unit]: next });
+    setResult(null);
+    setNotice(null);
+  };
+  const applyPreset = (presetUnit: Unit) => {
+    const preset = OLYMPIC_PRESETS[presetUnit];
+    const currentTarget = drafts[presetUnit].target.trim();
+    const nextDraft: Draft = {
+      target: currentTarget || preset.target,
+      bar: preset.bar,
+      plates: preset.plates.map((p) => ({
+        id: nextId.current++,
+        weight: p.weight,
+        count: p.count,
+      })),
+    };
+    setUnit(presetUnit);
+    setDrafts((previous) => ({ ...previous, [presetUnit]: nextDraft }));
     setResult(null);
     setNotice(null);
   };
@@ -129,22 +184,60 @@ function Editor({ saved }: { saved: Saved }) {
   };
   return (
     <>
-      <Row>
-        {(['kg', 'lb'] as const).map((value) => (
+      <View style={[styles.segmented, { backgroundColor: c.soft }]}>
+        {(['kg', 'lb'] as const).map((value) => {
+          const active = unit === value;
+          return (
+            <Pressable
+              key={value}
+              accessibilityRole="button"
+              accessibilityLabel={value}
+              accessibilityState={{ selected: active, disabled: pending }}
+              disabled={pending}
+              onPress={() => {
+                setUnit(value);
+                setResult(null);
+                setNotice(null);
+              }}
+              style={({ pressed }) => [
+                styles.segment,
+                {
+                  backgroundColor: active ? c.surface : 'transparent',
+                  opacity: pending ? 0.45 : pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <AppText
+                style={{
+                  color: active ? c.text : c.muted,
+                  fontSize: 14,
+                  fontWeight: '600',
+                  textAlign: 'center',
+                }}
+              >
+                {value}
+              </AppText>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={[styles.presetBox, { backgroundColor: c.soft }]}>
+        <Label muted>{t('platePresetsTitle')}</Label>
+        <Row>
           <Button
-            key={value}
-            title={value}
-            selected={unit === value}
-            secondary={unit !== value}
+            title={t('platePresetOlympicKg')}
+            secondary
             disabled={pending}
-            onPress={() => {
-              setUnit(value);
-              setResult(null);
-              setNotice(null);
-            }}
+            onPress={() => applyPreset('kg')}
           />
-        ))}
-      </Row>
+          <Button
+            title={t('platePresetOlympicLb')}
+            secondary
+            disabled={pending}
+            onPress={() => applyPreset('lb')}
+          />
+        </Row>
+      </View>
       <Label muted>{t('plateUnitsHelp')}</Label>
       <Field
         label={`${t('plateTarget')} (${unit})`}
@@ -165,7 +258,13 @@ function Editor({ saved }: { saved: Saved }) {
       <Label large>{t('plateInventory')}</Label>
       <Label muted>{t('plateInventoryHelp')}</Label>
       {draft.plates.map((p, i) => (
-        <Card key={p.id}>
+        <View
+          key={p.id}
+          style={[
+            styles.subBox,
+            { backgroundColor: c.soft, borderColor: c.border },
+          ]}
+        >
           <Field
             label={`${t('plateWeight')} ${i + 1} (${unit})`}
             value={p.weight}
@@ -193,7 +292,7 @@ function Editor({ saved }: { saved: Saved }) {
               })
             }
           />
-        </Card>
+        </View>
       ))}
       <Button
         title={t('plateAdd')}
@@ -259,7 +358,13 @@ function Editor({ saved }: { saved: Saved }) {
               )}
               <Label>{`${t('plateTotalCount')} : ${result.plateCount}`}</Label>
               {(['plateLeft', 'plateRight'] as const).map((side) => (
-                <Card key={side}>
+                <View
+                  key={side}
+                  style={[
+                    styles.subBox,
+                    { backgroundColor: c.soft, borderColor: c.border },
+                  ]}
+                >
                   <Label large>{t(side)}</Label>
                   {result.perSide.length ? (
                     result.perSide.map((p) => (
@@ -270,7 +375,7 @@ function Editor({ saved }: { saved: Saved }) {
                   ) : (
                     <Label>{t('plateNoDiscs')}</Label>
                   )}
-                </Card>
+                </View>
               ))}
             </>
           )}
@@ -279,3 +384,36 @@ function Editor({ saved }: { saved: Saved }) {
     </>
   );
 }
+const styles = StyleSheet.create({
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  grow: { flex: 1, minWidth: 0 },
+  segmented: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  segment: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 10,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  presetBox: {
+    borderRadius: 14,
+    padding: 12,
+    gap: 8,
+  },
+  subBox: {
+    borderRadius: 14,
+    padding: 12,
+    gap: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+});

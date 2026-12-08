@@ -16,6 +16,7 @@ import { socialMigration } from './socialMigration';
 import { ecosystemPlatformMigration } from './ecosystemPlatformMigration';
 import { adminAuditMigration } from './adminAuditMigration';
 import { removeAiCoachMigration } from './removeAiCoachMigration';
+import { performanceIndexesMigration } from './performanceIndexesMigration';
 
 export const migrations = [
   {
@@ -87,6 +88,7 @@ export const migrations = [
   ecosystemPlatformMigration,
   adminAuditMigration,
   removeAiCoachMigration,
+  performanceIndexesMigration,
 ] as const;
 
 export async function migrate(db: Database): Promise<void> {

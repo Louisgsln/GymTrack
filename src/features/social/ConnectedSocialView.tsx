@@ -1,8 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { tSocialFeed } from '../../i18n/socialFeed';
+import { tSocialSharing } from '../../i18n/socialSharing';
 import { tUiPolish } from '../../i18n/uiPolish';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
@@ -80,6 +82,56 @@ export interface BoundSocialViewProps {
 
 export type ConnectedSocialViewProps = Omit<BoundSocialViewProps, 'social'>;
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface StoredKnownUser {
+  displayName: string;
+  username?: string;
+}
+
+function knownUsersSettingKey(ownerId: string): string {
+  return `social-known-users:${ownerId}`;
+}
+
+function parseKnownUsers(
+  raw: string | undefined,
+): Record<string, StoredKnownUser> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    const result: Record<string, StoredKnownUser> = {};
+    for (const [id, entry] of Object.entries(parsed)) {
+      if (
+        UUID_PATTERN.test(id) &&
+        entry &&
+        typeof entry === 'object' &&
+        !Array.isArray(entry)
+      ) {
+        const record = entry as Record<string, unknown>;
+        const displayName =
+          typeof record.displayName === 'string'
+            ? record.displayName.trim()
+            : '';
+        const username =
+          typeof record.username === 'string' ? record.username.trim() : '';
+        if (displayName.length > 0 || username.length > 0) {
+          result[id] = {
+            displayName: displayName || `@${username}`,
+            ...(username ? { username } : {}),
+          };
+        }
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
 export function ConnectedSocialView(props: ConnectedSocialViewProps) {
   const { social } = useServices();
   return <BoundSocialView {...props} social={social} />;
@@ -118,12 +170,24 @@ export function BoundSocialView({
     useState<FriendDiaryErrorCode | null>(null);
 
   const [selectedPeerId, setSelectedPeerId] = useState<string>('');
-  const [peerDisplayName, setPeerDisplayName] = useState<string>('');
-  const [peerOptIn, setPeerOptIn] = useState<boolean>(false);
   const [comparisonResult, setComparisonResult] =
     useState<SafeUserComparisonResult | null>(null);
   const [comparisonError, setComparisonError] =
     useState<ComparisonErrorCode | null>(null);
+  const [comparisonOptInBusy, setComparisonOptInBusy] = useState(false);
+  const [comparisonOptInError, setComparisonOptInError] = useState<
+    string | null
+  >(null);
+
+  const [memberQuery, setMemberQuery] = useState('');
+  const [memberAlias, setMemberAlias] = useState('');
+  const [inspectedUserId, setInspectedUserId] = useState<string | null>(null);
+  const [pendingBlockUserId, setPendingBlockUserId] = useState<string | null>(
+    null,
+  );
+  const [directoryBusy, setDirectoryBusy] = useState(false);
+  const [directoryError, setDirectoryError] = useState<string | null>(null);
+  const [directorySuccess, setDirectorySuccess] = useState<string | null>(null);
 
   const [reportTarget, setReportTarget] = useState<{
     targetType: ReportTargetType;
@@ -141,6 +205,7 @@ export function BoundSocialView({
         incomingRequests,
         outgoingRequests,
         blockedIds,
+        blocks,
         feedItems,
         groups,
         permissions,
@@ -152,6 +217,8 @@ export function BoundSocialView({
         exercises,
         workoutExercises,
         workoutSets,
+        userProfiles,
+        knownUsersRow,
         streaks,
       ] = await Promise.all([
         social.graph.getPrivacySettings(),
@@ -160,6 +227,7 @@ export function BoundSocialView({
         social.graph.listPendingFollowRequests({ direction: 'INCOMING' }),
         social.graph.listPendingFollowRequests({ direction: 'OUTGOING' }),
         social.graph.listAllBlockedRelations(),
+        social.graph.listBlocks(),
         social.feed.listVisible({ scope: feedScope }),
         social.groups.list(),
         social.diarySharing.listPermissions(),
@@ -171,8 +239,51 @@ export function BoundSocialView({
         social.repo.list('exercises'),
         social.repo.list('workout_exercises'),
         social.repo.list('workout_sets'),
+        social.repo.list('user_profiles'),
+        social.db.first<{ value: string }>(
+          'SELECT value FROM local_settings WHERE key = ?',
+          [knownUsersSettingKey(social.ownerId)],
+        ),
         computeUserStreaks(social.repo, social.ownerId, todayDate),
       ]);
+
+      const storedKnownUsers = parseKnownUsers(knownUsersRow?.value);
+      const authorNames: Record<string, string> = {};
+      const knownUsersById = new Map<
+        string,
+        { userId: string; displayName: string; username?: string }
+      >();
+
+      for (const [uid, info] of Object.entries(storedKnownUsers)) {
+        authorNames[uid] = info.displayName;
+        knownUsersById.set(uid, {
+          userId: uid,
+          displayName: info.displayName,
+          ...(info.username ? { username: info.username } : {}),
+        });
+      }
+
+      let ownerDisplayName = locale === 'fr' ? 'Vous' : 'You';
+      let ownerUsername: string | undefined;
+      for (const profile of userProfiles) {
+        if (profile.deletedAt) continue;
+        const resolved =
+          profile.displayName?.trim() ||
+          (profile.username ? `@${profile.username}` : '');
+        if (profile.ownerId === social.ownerId) {
+          if (resolved) ownerDisplayName = resolved;
+          if (profile.username) ownerUsername = profile.username;
+        } else if (resolved) {
+          authorNames[profile.ownerId] = resolved;
+          knownUsersById.set(profile.ownerId, {
+            userId: profile.ownerId,
+            displayName: resolved,
+            ...(profile.username ? { username: profile.username } : {}),
+          });
+        }
+      }
+      authorNames[social.ownerId] = ownerDisplayName;
+      const knownUsers = [...knownUsersById.values()];
 
       const commentsByTarget: Record<string, Comment[]> = {};
       for (const item of feedItems) {
@@ -326,6 +437,11 @@ export function BoundSocialView({
         incomingRequests,
         outgoingRequests,
         blockedIds,
+        blocks,
+        authorNames,
+        ownerDisplayName,
+        ownerUsername,
+        knownUsers,
         feedItems,
         commentsByTarget,
         groupSummaries,
@@ -506,6 +622,208 @@ export function BoundSocialView({
     [invalidateSocial, selectedGroupId, social],
   );
 
+  const handleDeleteGroup = useCallback(
+    async (groupId: string) => {
+      await social.db.transaction(async (tx) => {
+        const existing = await social.repo.get('community_groups', groupId, tx);
+        await social.repo.save(
+          'community_groups',
+          {
+            ...existing,
+            archived: true,
+            deletedAt: social.repo.runtime.now(),
+          },
+          tx,
+        );
+      });
+      setSelectedGroupId(null);
+      await invalidateSocial();
+    },
+    [invalidateSocial, social],
+  );
+
+  const persistKnownUserAlias = useCallback(
+    async (userId: string, alias?: string) => {
+      const cleaned = alias?.trim() ?? '';
+      if (!cleaned) return;
+      const username = cleaned.startsWith('@')
+        ? cleaned.slice(1).toLowerCase()
+        : undefined;
+      const displayName = cleaned.startsWith('@')
+        ? cleaned.slice(1) || cleaned
+        : cleaned;
+      await social.db.transaction(async (tx) => {
+        const row = await tx.first<{ value: string }>(
+          'SELECT value FROM local_settings WHERE key = ?',
+          [knownUsersSettingKey(social.ownerId)],
+        );
+        const current = parseKnownUsers(row?.value);
+        current[userId] = {
+          displayName,
+          ...(username ? { username } : {}),
+        };
+        await tx.run(
+          'INSERT INTO local_settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+          [knownUsersSettingKey(social.ownerId), JSON.stringify(current)],
+        );
+      });
+    },
+    [social],
+  );
+
+  const resolveDirectoryTarget = useCallback(
+    (
+      rawQuery: string,
+      knownUsers: readonly {
+        userId: string;
+        displayName: string;
+        username?: string;
+      }[],
+    ): { userId: string; alias?: string } | null => {
+      const trimmed = rawQuery.trim();
+      if (!trimmed) return null;
+      const normalized = trimmed.replace(/^@/, '').toLowerCase();
+      const matched = knownUsers.find(
+        (u) =>
+          u.userId.toLowerCase() === trimmed.toLowerCase() ||
+          u.displayName.toLowerCase() === normalized ||
+          u.username?.toLowerCase() === normalized,
+      );
+      if (matched) {
+        return {
+          userId: matched.userId,
+          alias: memberAlias.trim() || undefined,
+        };
+      }
+      if (UUID_PATTERN.test(trimmed)) {
+        return { userId: trimmed, alias: memberAlias.trim() || undefined };
+      }
+      return null;
+    },
+    [memberAlias],
+  );
+
+  const handleFollowMember = useCallback(
+    async (targetId: string, alias?: string) => {
+      if (directoryBusy) return;
+      setDirectoryError(null);
+      setDirectorySuccess(null);
+      if (targetId === social.ownerId) {
+        setDirectoryError(
+          tSocialFeed(locale, 'socialFeed.directory.selfError'),
+        );
+        return;
+      }
+      setDirectoryBusy(true);
+      try {
+        if (alias) {
+          await persistKnownUserAlias(targetId, alias);
+        }
+        await social.graph.follow({ followeeId: targetId });
+        setMemberQuery('');
+        setMemberAlias('');
+        setDirectorySuccess(
+          tSocialFeed(locale, 'socialFeed.directory.followSuccess'),
+        );
+        await invalidateSocial();
+      } catch (error) {
+        if (
+          error instanceof DomainError &&
+          error.code === 'SELF_ACTION_NOT_ALLOWED'
+        ) {
+          setDirectoryError(
+            tSocialFeed(locale, 'socialFeed.directory.selfError'),
+          );
+        } else {
+          setDirectoryError(
+            tSocialFeed(locale, 'socialFeed.directory.actionError'),
+          );
+        }
+      } finally {
+        setDirectoryBusy(false);
+      }
+    },
+    [directoryBusy, invalidateSocial, locale, persistKnownUserAlias, social],
+  );
+
+  const handleUnfollowMember = useCallback(
+    async (targetId: string) => {
+      if (directoryBusy) return;
+      setDirectoryError(null);
+      setDirectorySuccess(null);
+      setDirectoryBusy(true);
+      try {
+        await social.graph.unfollow({ followeeId: targetId });
+        await invalidateSocial();
+      } catch {
+        setDirectoryError(
+          tSocialFeed(locale, 'socialFeed.directory.actionError'),
+        );
+      } finally {
+        setDirectoryBusy(false);
+      }
+    },
+    [directoryBusy, invalidateSocial, locale, social],
+  );
+
+  const handleBlockMember = useCallback(
+    async (targetId: string, alias?: string) => {
+      if (directoryBusy) return;
+      setDirectoryError(null);
+      setDirectorySuccess(null);
+      if (targetId === social.ownerId) {
+        setDirectoryError(
+          tSocialFeed(locale, 'socialFeed.directory.selfError'),
+        );
+        return;
+      }
+      setDirectoryBusy(true);
+      try {
+        if (alias) {
+          await persistKnownUserAlias(targetId, alias);
+        }
+        await social.graph.block({ blockedId: targetId });
+        setPendingBlockUserId(null);
+        setMemberQuery('');
+        setMemberAlias('');
+        setDirectorySuccess(
+          tSocialFeed(locale, 'socialFeed.directory.blockSuccess'),
+        );
+        await invalidateSocial();
+      } catch {
+        setDirectoryError(
+          tSocialFeed(locale, 'socialFeed.directory.actionError'),
+        );
+      } finally {
+        setDirectoryBusy(false);
+      }
+    },
+    [directoryBusy, invalidateSocial, locale, persistKnownUserAlias, social],
+  );
+
+  const handleUnblockMember = useCallback(
+    async (targetId: string) => {
+      if (directoryBusy) return;
+      setDirectoryError(null);
+      setDirectorySuccess(null);
+      setDirectoryBusy(true);
+      try {
+        await social.graph.unblock({ blockedId: targetId });
+        setDirectorySuccess(
+          tSocialFeed(locale, 'socialFeed.directory.unblockSuccess'),
+        );
+        await invalidateSocial();
+      } catch {
+        setDirectoryError(
+          tSocialFeed(locale, 'socialFeed.directory.actionError'),
+        );
+      } finally {
+        setDirectoryBusy(false);
+      }
+    },
+    [directoryBusy, invalidateSocial, locale, social],
+  );
+
   const handleCreatePermission = useCallback(
     async (input: DiarySharePermissionFormPayload) => {
       await social.diarySharing.createPermission({
@@ -608,83 +926,96 @@ export function BoundSocialView({
     }
   }, [invalidateSocial, locale, shareLookupDate, shareLookupToken, social]);
 
-  const handleLoadComparison = useCallback(() => {
-    const data = socialQuery.data;
-    if (!data) return;
-    const peerId =
-      selectedPeerId && selectedPeerId !== social.ownerId
-        ? selectedPeerId
-        : 'peer-comparison-target';
-    const resolvedName =
-      peerDisplayName.trim() ||
-      (selectedPeerId
-        ? selectedPeerId.slice(0, 8)
-        : locale === 'fr'
-          ? 'Partenaire'
-          : 'Peer');
-
-    const peerWorkoutPosts = data.feedItems.filter(
-      (item) => item.kind === 'WORKOUT_POST' && item.authorId === peerId,
-    );
-    const peerVolume = peerWorkoutPosts.reduce(
-      (sum, item) =>
-        item.kind === 'WORKOUT_POST'
-          ? sum + (item.workoutPost.summary.totalVolumeKg ?? 0)
-          : sum,
-      0,
-    );
-    const peerPrs = peerWorkoutPosts.reduce(
-      (sum, item) =>
-        item.kind === 'WORKOUT_POST'
-          ? sum + (item.workoutPost.summary.prCount ?? 0)
-          : sum,
-      0,
-    );
-
-    try {
-      const result = social.leaderboards.buildUserComparison({
-        viewer: {
-          userId: social.ownerId,
-          displayName: locale === 'fr' ? 'Vous' : 'You',
-          comparisonOptIn: data.privacySettings.comparisonOptIn,
-          workoutsLast30Days: data.localMetrics.workoutsLast30Days,
-          weeklyVolumeKg: data.localMetrics.weeklyVolumeKg,
-          prCount: data.localMetrics.prCount,
-          consistencyStreakDays: data.localMetrics.consistencyStreakDays,
-        },
-        peer: {
-          userId: peerId,
-          displayName: resolvedName,
-          comparisonOptIn: peerOptIn,
-          workoutsLast30Days: peerWorkoutPosts.length,
-          weeklyVolumeKg: Math.round(peerVolume * 10) / 10,
-          prCount: peerPrs,
-          consistencyStreakDays: peerWorkoutPosts.length > 0 ? 1 : 0,
-        },
-        blockedIds: data.blockedIds,
-      });
-      setComparisonResult(result);
-      setComparisonError(null);
-    } catch (error) {
-      setComparisonResult(null);
-      if (
-        error instanceof DomainError &&
-        (error.code === 'USER_BLOCKED' ||
-          error.code === 'SOCIAL_PRIVACY_DENIED')
-      ) {
-        setComparisonError(error.code);
-      } else {
-        setComparisonError('SOCIAL_PRIVACY_DENIED');
+  const handleLoadComparison = useCallback(
+    (peerIdOverride?: string) => {
+      const data = socialQuery.data;
+      if (!data) return;
+      const peerId = peerIdOverride ?? selectedPeerId;
+      if (!peerId || peerId === social.ownerId) {
+        setComparisonResult(null);
+        setComparisonError(null);
+        return;
       }
+      const resolvedName =
+        data.authorNames[peerId] ??
+        tSocialFeed(locale, 'socialFeed.author.fallback');
+
+      const peerWorkoutPosts = data.feedItems.filter(
+        (item) => item.kind === 'WORKOUT_POST' && item.authorId === peerId,
+      );
+      const peerVolume = peerWorkoutPosts.reduce(
+        (sum, item) =>
+          item.kind === 'WORKOUT_POST'
+            ? sum + (item.workoutPost.summary.totalVolumeKg ?? 0)
+            : sum,
+        0,
+      );
+      const peerPrs = peerWorkoutPosts.reduce(
+        (sum, item) =>
+          item.kind === 'WORKOUT_POST'
+            ? sum + (item.workoutPost.summary.prCount ?? 0)
+            : sum,
+        0,
+      );
+
+      try {
+        // Honest privacy enforcement: peer consent is never forged by the viewer locally.
+        const result = social.leaderboards.buildUserComparison({
+          viewer: {
+            userId: social.ownerId,
+            displayName: data.ownerDisplayName,
+            comparisonOptIn: data.privacySettings.comparisonOptIn,
+            workoutsLast30Days: data.localMetrics.workoutsLast30Days,
+            weeklyVolumeKg: data.localMetrics.weeklyVolumeKg,
+            prCount: data.localMetrics.prCount,
+            consistencyStreakDays: data.localMetrics.consistencyStreakDays,
+          },
+          peer: {
+            userId: peerId,
+            displayName: resolvedName,
+            comparisonOptIn: false,
+            workoutsLast30Days: peerWorkoutPosts.length,
+            weeklyVolumeKg: Math.round(peerVolume * 10) / 10,
+            prCount: peerPrs,
+            consistencyStreakDays: peerWorkoutPosts.length > 0 ? 1 : 0,
+          },
+          blockedIds: data.blockedIds,
+        });
+        setComparisonResult(result);
+        setComparisonError(null);
+      } catch (error) {
+        setComparisonResult(null);
+        if (
+          error instanceof DomainError &&
+          (error.code === 'USER_BLOCKED' ||
+            error.code === 'SOCIAL_PRIVACY_DENIED')
+        ) {
+          setComparisonError(error.code);
+        } else {
+          setComparisonError('SOCIAL_PRIVACY_DENIED');
+        }
+      }
+    },
+    [locale, selectedPeerId, social, socialQuery.data],
+  );
+
+  const handleToggleOwnComparisonOptIn = useCallback(async () => {
+    const data = socialQuery.data;
+    if (!data || comparisonOptInBusy) return;
+    setComparisonOptInError(null);
+    setComparisonOptInBusy(true);
+    try {
+      await handleSavePrivacy({
+        comparisonOptIn: !data.privacySettings.comparisonOptIn,
+      });
+    } catch {
+      setComparisonOptInError(
+        tSocialSharing(locale, 'socialSharing.comparison.optInError'),
+      );
+    } finally {
+      setComparisonOptInBusy(false);
     }
-  }, [
-    locale,
-    peerDisplayName,
-    peerOptIn,
-    selectedPeerId,
-    social,
-    socialQuery.data,
-  ]);
+  }, [comparisonOptInBusy, handleSavePrivacy, locale, socialQuery.data]);
 
   const handleMarkNotificationRead = useCallback(
     async (notificationId: string) => {
@@ -718,7 +1049,8 @@ export function BoundSocialView({
       participants: [
         {
           userId: social.ownerId,
-          displayName: locale === 'fr' ? 'Vous' : 'You',
+          displayName:
+            data?.ownerDisplayName ?? (locale === 'fr' ? 'Vous' : 'You'),
           leaderboardOptIn: data?.privacySettings.leaderboardOptIn ?? false,
           isFriend: true,
           workoutCount: localMetrics?.workoutCount ?? 0,
@@ -778,9 +1110,7 @@ export function BoundSocialView({
           viewerId={social.ownerId}
           scope={feedScope}
           items={data.feedItems}
-          authorNames={{
-            [social.ownerId]: locale === 'fr' ? 'Vous' : 'You',
-          }}
+          authorNames={data.authorNames}
           commentsByTarget={data.commentsByTarget}
           shareableWorkouts={data.shareableWorkouts}
           onChangeScope={setFeedScope}
@@ -804,6 +1134,7 @@ export function BoundSocialView({
             approvedPosts={data.activeGroupDetail.approvedPosts}
             pendingPosts={data.activeGroupDetail.pendingPosts}
             commentsByPostId={data.activeGroupDetail.commentsByPostId}
+            authorNames={data.authorNames}
             onBack={() => setSelectedGroupId(null)}
             onJoinGroup={handleJoinGroup}
             onLeaveGroup={handleLeaveGroup}
@@ -812,6 +1143,7 @@ export function BoundSocialView({
             onAddComment={handleAddGroupComment}
             onApproveMember={handleApproveGroupMember}
             onBanMember={handleBanGroupMember}
+            onDeleteGroup={handleDeleteGroup}
           />
         ) : (
           <GroupsView
@@ -933,74 +1265,89 @@ export function BoundSocialView({
             <Label muted>
               {tUiPolish(locale, 'uiPolish.social.comparison.loaderSubtitle')}
             </Label>
+            {!data.privacySettings.comparisonOptIn ? (
+              <Label muted>
+                {tSocialSharing(
+                  locale,
+                  'socialSharing.comparison.viewerOptInOff',
+                )}
+              </Label>
+            ) : null}
+            <Row>
+              <Button
+                testID="comparison-own-opt-in-toggle"
+                title={
+                  data.privacySettings.comparisonOptIn
+                    ? tSocialSharing(
+                        locale,
+                        'socialSharing.comparison.disableOwnOptIn',
+                      )
+                    : tSocialSharing(
+                        locale,
+                        'socialSharing.comparison.enableOwnOptIn',
+                      )
+                }
+                secondary={data.privacySettings.comparisonOptIn}
+                selected={data.privacySettings.comparisonOptIn}
+                disabled={comparisonOptInBusy}
+                onPress={() => {
+                  void handleToggleOwnComparisonOptIn();
+                }}
+              />
+            </Row>
+            {comparisonOptInError ? (
+              <Text
+                accessibilityRole="alert"
+                style={{ color: theme.danger, fontSize: 13 }}
+              >
+                {comparisonOptInError}
+              </Text>
+            ) : null}
             {data.following.length > 0 ? (
               <View style={{ gap: 8 }}>
                 <Label muted>
-                  {tUiPolish(
+                  {tSocialSharing(
                     locale,
-                    'uiPolish.social.comparison.followingLabel',
+                    'socialSharing.comparison.selectFriendHint',
                   )}
                 </Label>
                 <Row>
                   {data.following.map((follow) => {
-                    const label = follow.followeeId.slice(0, 8);
+                    const label =
+                      data.authorNames[follow.followeeId] ??
+                      tSocialFeed(locale, 'socialFeed.author.fallback');
                     const selected = selectedPeerId === follow.followeeId;
                     return (
                       <Button
                         key={follow.id}
+                        testID={`comparison-peer-${follow.followeeId}`}
                         title={label}
                         selected={selected}
                         secondary={!selected}
                         onPress={() => {
                           setSelectedPeerId(follow.followeeId);
-                          setPeerDisplayName(label);
+                          handleLoadComparison(follow.followeeId);
                         }}
                       />
                     );
                   })}
                 </Row>
               </View>
-            ) : (
-              <Label muted>
-                {tUiPolish(locale, 'uiPolish.social.comparison.noFollowing')}
-              </Label>
-            )}
-            <Field
-              label={tUiPolish(
+            ) : null}
+            <Label muted>
+              {tSocialSharing(
                 locale,
-                'uiPolish.social.comparison.peerNameLabel',
+                'socialSharing.comparison.noOptedInFriends',
               )}
-              placeholder={tUiPolish(
-                locale,
-                'uiPolish.social.comparison.peerNamePlaceholder',
-              )}
-              value={peerDisplayName}
-              onChangeText={setPeerDisplayName}
-            />
-            <Row>
-              <Button
-                title={tUiPolish(
-                  locale,
-                  'uiPolish.social.comparison.peerOptInToggle',
-                )}
-                selected={peerOptIn}
-                secondary={!peerOptIn}
-                onPress={() => setPeerOptIn((prev) => !prev)}
-              />
-              <Button
-                title={tUiPolish(
-                  locale,
-                  'uiPolish.social.comparison.compareButton',
-                )}
-                onPress={handleLoadComparison}
-              />
-            </Row>
+            </Label>
           </Card>
-          <UserComparisonView
-            locale={locale}
-            comparison={comparisonResult}
-            errorCode={comparisonError}
-          />
+          {comparisonResult || comparisonError ? (
+            <UserComparisonView
+              locale={locale}
+              comparison={comparisonResult}
+              errorCode={comparisonError}
+            />
+          ) : null}
         </View>
       )}
 
@@ -1018,22 +1365,391 @@ export function BoundSocialView({
 
       {subTab === 'SOCIAL_PROFILE' && (
         <View style={{ gap: 12 }}>
-          <SocialProfileView
-            locale={locale}
-            profile={{
-              userId: social.ownerId,
-              displayName: locale === 'fr' ? 'Votre profil' : 'Your Profile',
-              followingCount: data.following.length,
-              followerCount: data.followers.length,
-            }}
-            isOwnProfile
-            privacySettings={data.privacySettings}
-            onSavePrivacySettings={handleSavePrivacy}
-          />
+          {inspectedUserId ? (
+            <View style={{ gap: 12 }}>
+              <Row>
+                <Button
+                  testID="back-to-own-social-profile"
+                  title={tSocialFeed(
+                    locale,
+                    'socialFeed.directory.backToOwnProfile',
+                  )}
+                  secondary
+                  onPress={() => setInspectedUserId(null)}
+                />
+              </Row>
+              <SocialProfileView
+                locale={locale}
+                profile={{
+                  userId: inspectedUserId,
+                  displayName:
+                    data.authorNames[inspectedUserId] ??
+                    tSocialFeed(locale, 'socialFeed.author.fallback'),
+                  username: data.knownUsers.find(
+                    (u) => u.userId === inspectedUserId,
+                  )?.username,
+                  followingCount: 0,
+                  followerCount: data.following.some(
+                    (f) => f.followeeId === inspectedUserId,
+                  )
+                    ? 1
+                    : 0,
+                }}
+                isOwnProfile={false}
+                isFollowing={data.following.some(
+                  (f) => f.followeeId === inspectedUserId,
+                )}
+                isBlocked={data.blockedIds.includes(inspectedUserId)}
+                isSubmitting={directoryBusy}
+                onFollow={() => handleFollowMember(inspectedUserId)}
+                onUnfollow={() => handleUnfollowMember(inspectedUserId)}
+                onBlock={() => handleBlockMember(inspectedUserId)}
+                onUnblock={() => handleUnblockMember(inspectedUserId)}
+                onReport={() =>
+                  setReportTarget({
+                    targetType: 'USER',
+                    targetId: inspectedUserId,
+                    targetOwnerId: inspectedUserId,
+                  })
+                }
+              />
+            </View>
+          ) : (
+            <SocialProfileView
+              locale={locale}
+              profile={{
+                userId: social.ownerId,
+                displayName: data.ownerDisplayName,
+                username: data.ownerUsername,
+                followingCount: data.following.length,
+                followerCount: data.followers.length,
+              }}
+              isOwnProfile
+              privacySettings={data.privacySettings}
+              onSavePrivacySettings={handleSavePrivacy}
+            />
+          )}
+
+          <Card>
+            <Label large>
+              {tSocialFeed(locale, 'socialFeed.directory.title')}
+            </Label>
+            <Label muted>
+              {tSocialFeed(locale, 'socialFeed.directory.subtitle')}
+            </Label>
+
+            <Field
+              label={tSocialFeed(locale, 'socialFeed.directory.searchLabel')}
+              placeholder={tSocialFeed(
+                locale,
+                'socialFeed.directory.searchPlaceholder',
+              )}
+              value={memberQuery}
+              onChangeText={(next) => {
+                setMemberQuery(next);
+                setDirectoryError(null);
+                setDirectorySuccess(null);
+              }}
+            />
+            <Field
+              label={tSocialFeed(locale, 'socialFeed.directory.aliasLabel')}
+              placeholder={tSocialFeed(
+                locale,
+                'socialFeed.directory.aliasPlaceholder',
+              )}
+              value={memberAlias}
+              onChangeText={setMemberAlias}
+            />
+
+            {data.knownUsers.length > 0 ? (
+              <Row>
+                {data.knownUsers
+                  .filter((user) => {
+                    const q = memberQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      user.displayName.toLowerCase().includes(q) ||
+                      (user.username?.toLowerCase().includes(q) ?? false) ||
+                      user.userId.toLowerCase().includes(q)
+                    );
+                  })
+                  .slice(0, 6)
+                  .map((user) => (
+                    <Button
+                      key={user.userId}
+                      testID={`directory-pick-${user.userId}`}
+                      title={
+                        user.username
+                          ? `${user.displayName} (@${user.username})`
+                          : user.displayName
+                      }
+                      secondary
+                      onPress={() => {
+                        setMemberQuery(
+                          user.username
+                            ? `@${user.username}`
+                            : user.displayName,
+                        );
+                        setDirectoryError(null);
+                      }}
+                    />
+                  ))}
+              </Row>
+            ) : null}
+
+            {directoryError ? (
+              <Text
+                accessibilityRole="alert"
+                style={{ color: theme.danger, fontSize: 13, fontWeight: '600' }}
+              >
+                {directoryError}
+              </Text>
+            ) : null}
+            {directorySuccess ? (
+              <Text
+                accessibilityRole="alert"
+                style={{ color: theme.accent, fontSize: 13, fontWeight: '600' }}
+              >
+                {directorySuccess}
+              </Text>
+            ) : null}
+
+            <Row>
+              <Button
+                testID="directory-follow-submit"
+                title={tSocialFeed(locale, 'socialFeed.directory.followAction')}
+                disabled={directoryBusy}
+                onPress={() => {
+                  const target = resolveDirectoryTarget(
+                    memberQuery,
+                    data.knownUsers,
+                  );
+                  if (!target) {
+                    setDirectoryError(
+                      tSocialFeed(locale, 'socialFeed.directory.invalidTarget'),
+                    );
+                    return;
+                  }
+                  void handleFollowMember(target.userId, target.alias);
+                }}
+              />
+              <Button
+                testID="directory-block-submit"
+                title={tSocialFeed(locale, 'socialFeed.directory.blockAction')}
+                secondary
+                disabled={directoryBusy}
+                onPress={() => {
+                  const target = resolveDirectoryTarget(
+                    memberQuery,
+                    data.knownUsers,
+                  );
+                  if (!target) {
+                    setDirectoryError(
+                      tSocialFeed(locale, 'socialFeed.directory.invalidTarget'),
+                    );
+                    return;
+                  }
+                  void handleBlockMember(target.userId, target.alias);
+                }}
+              />
+            </Row>
+
+            <Label muted>
+              {tSocialFeed(locale, 'socialFeed.directory.followingTitle', {
+                count: data.following.length,
+              })}
+            </Label>
+            {data.following.length === 0 ? (
+              <Label muted>
+                {tSocialFeed(locale, 'socialFeed.directory.followingEmpty')}
+              </Label>
+            ) : (
+              data.following.map((follow) => {
+                const name =
+                  data.authorNames[follow.followeeId] ??
+                  tSocialFeed(locale, 'socialFeed.author.fallback');
+                const isConfirmingBlock =
+                  pendingBlockUserId === follow.followeeId;
+                return (
+                  <View
+                    key={follow.id}
+                    style={[
+                      styles.memberRow,
+                      {
+                        backgroundColor: theme.raised,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
+                    <Label>{name}</Label>
+                    <Row>
+                      <Pressable
+                        testID={`inspect-member-${follow.followeeId}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${tSocialFeed(locale, 'socialFeed.directory.inspectAction')} · ${name}`}
+                        onPress={() => setInspectedUserId(follow.followeeId)}
+                        style={({ pressed }) => [
+                          styles.inlineBtn,
+                          {
+                            backgroundColor: theme.surface,
+                            opacity: pressed ? 0.7 : 1,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[styles.inlineBtnText, { color: theme.text }]}
+                        >
+                          {tSocialFeed(
+                            locale,
+                            'socialFeed.directory.inspectAction',
+                          )}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        testID={`unfollow-member-${follow.followeeId}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${tSocialFeed(locale, 'socialFeed.directory.unfollowAction')} · ${name}`}
+                        disabled={directoryBusy}
+                        onPress={() => {
+                          void handleUnfollowMember(follow.followeeId);
+                        }}
+                        style={({ pressed }) => [
+                          styles.inlineBtn,
+                          {
+                            backgroundColor: theme.surface,
+                            opacity: directoryBusy ? 0.45 : pressed ? 0.7 : 1,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[styles.inlineBtnText, { color: theme.text }]}
+                        >
+                          {tSocialFeed(
+                            locale,
+                            'socialFeed.directory.unfollowAction',
+                          )}
+                        </Text>
+                      </Pressable>
+                      {!isConfirmingBlock ? (
+                        <Pressable
+                          testID={`block-member-${follow.followeeId}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${tSocialFeed(locale, 'socialFeed.directory.blockAction')} · ${name}`}
+                          disabled={directoryBusy}
+                          onPress={() =>
+                            setPendingBlockUserId(follow.followeeId)
+                          }
+                          style={({ pressed }) => [
+                            styles.inlineBtn,
+                            {
+                              backgroundColor: theme.surface,
+                              opacity: directoryBusy ? 0.45 : pressed ? 0.7 : 1,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.inlineBtnText,
+                              { color: theme.danger },
+                            ]}
+                          >
+                            {tSocialFeed(
+                              locale,
+                              'socialFeed.directory.blockAction',
+                            )}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </Row>
+                    {isConfirmingBlock ? (
+                      <Row>
+                        <Button
+                          testID={`confirm-block-member-${follow.followeeId}`}
+                          title={tSocialFeed(
+                            locale,
+                            'socialFeed.profile.blockConfirm',
+                          )}
+                          disabled={directoryBusy}
+                          onPress={() => {
+                            void handleBlockMember(follow.followeeId);
+                          }}
+                        />
+                        <Button
+                          title={tSocialFeed(
+                            locale,
+                            'socialFeed.profile.blockCancel',
+                          )}
+                          secondary
+                          disabled={directoryBusy}
+                          onPress={() => setPendingBlockUserId(null)}
+                        />
+                      </Row>
+                    ) : null}
+                  </View>
+                );
+              })
+            )}
+
+            {data.blocks.length > 0 ? (
+              <View style={{ gap: 8 }}>
+                <Label muted>
+                  {tSocialFeed(locale, 'socialFeed.directory.blockedTitle', {
+                    count: data.blocks.length,
+                  })}
+                </Label>
+                {data.blocks.map((block) => {
+                  const name =
+                    data.authorNames[block.blockedId] ??
+                    tSocialFeed(locale, 'socialFeed.author.fallback');
+                  return (
+                    <View
+                      key={block.id}
+                      style={[
+                        styles.memberRow,
+                        {
+                          backgroundColor: theme.raised,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                    >
+                      <Label>{name}</Label>
+                      <Pressable
+                        testID={`unblock-member-${block.blockedId}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${tSocialFeed(locale, 'socialFeed.directory.unblockAction')} · ${name}`}
+                        disabled={directoryBusy}
+                        onPress={() => {
+                          void handleUnblockMember(block.blockedId);
+                        }}
+                        style={({ pressed }) => [
+                          styles.inlineBtn,
+                          {
+                            backgroundColor: theme.surface,
+                            opacity: directoryBusy ? 0.45 : pressed ? 0.7 : 1,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[styles.inlineBtnText, { color: theme.text }]}
+                        >
+                          {tSocialFeed(
+                            locale,
+                            'socialFeed.directory.unblockAction',
+                          )}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : null}
+          </Card>
+
           <FollowRequestsView
             locale={locale}
             incomingRequests={data.incomingRequests}
             outgoingRequests={data.outgoingRequests}
+            userNames={data.authorNames}
             onAccept={async (requestId) => {
               await social.graph.respondToFollowRequest({
                 requestId,
@@ -1073,3 +1789,24 @@ export function BoundSocialView({
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  memberRow: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+  },
+  inlineBtn: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    justifyContent: 'center',
+  },
+  inlineBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+});

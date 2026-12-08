@@ -41,6 +41,10 @@ export const groupsNotifsFr = {
   'groupsNotifs.groups.action.requestJoin': 'Demander à rejoindre',
   'groupsNotifs.groups.action.leave': 'Quitter le groupe',
   'groupsNotifs.groups.empty': 'Aucun groupe trouvé pour le moment.',
+  'groupsNotifs.groups.createError':
+    'Impossible de créer ce groupe pour le moment.',
+  'groupsNotifs.groups.actionError':
+    'Impossible d’effectuer cette action pour le moment.',
 
   // Group detail, posts, comments & moderation queue (§144–§145)
   'groupsNotifs.detail.back': 'Retour aux groupes',
@@ -70,6 +74,21 @@ export const groupsNotifsFr = {
   'groupsNotifs.detail.action.remove': 'Retirer',
   'groupsNotifs.detail.action.approveMember': 'Accepter le membre',
   'groupsNotifs.detail.action.banMember': 'Bannir',
+  'groupsNotifs.detail.action.deleteGroup': 'Supprimer le groupe',
+  'groupsNotifs.detail.deleteGroupConfirmPrompt':
+    'Supprimer définitivement le groupe « {name} » ? Cette action est irréversible.',
+  'groupsNotifs.detail.deleteGroupConfirm': 'Confirmer la suppression',
+  'groupsNotifs.detail.banMemberConfirmPrompt':
+    'Bannir {member} de ce groupe ? Ce membre ne pourra plus publier ni rejoindre.',
+  'groupsNotifs.detail.banMemberConfirm': 'Confirmer le bannissement',
+  'groupsNotifs.detail.cancelAction': 'Annuler',
+  'groupsNotifs.detail.authorFallback': 'Membre GymTrack',
+  'groupsNotifs.detail.actionError':
+    'Impossible d’effectuer cette action pour le moment.',
+  'groupsNotifs.detail.postError':
+    'Impossible de publier ce message pour le moment.',
+  'groupsNotifs.detail.commentError':
+    'Impossible d’ajouter ce commentaire pour le moment.',
   'groupsNotifs.detail.postsTitle': 'Publications approuvées',
   'groupsNotifs.detail.postsEmpty':
     'Aucune publication approuvée pour le moment.',
@@ -89,6 +108,9 @@ export const groupsNotifsFr = {
   'groupsNotifs.notifications.allRead': 'Tout est lu',
   'groupsNotifs.notifications.markAllRead': 'Tout marquer comme lu',
   'groupsNotifs.notifications.markRead': 'Marquer comme lu',
+  'groupsNotifs.notifications.tapToRead': 'Appuyez pour marquer comme lu',
+  'groupsNotifs.notifications.actionError':
+    'Impossible de mettre à jour vos notifications pour le moment.',
   'groupsNotifs.notifications.readBadge': 'Lu',
   'groupsNotifs.notifications.unreadBadge': 'Non lu',
   'groupsNotifs.notifications.filter.ALL': 'Toutes',
@@ -173,6 +195,9 @@ export const groupsNotifsEn: Record<GroupsNotifsMessageKey, string> = {
   'groupsNotifs.groups.action.requestJoin': 'Request to join',
   'groupsNotifs.groups.action.leave': 'Leave group',
   'groupsNotifs.groups.empty': 'No groups found yet.',
+  'groupsNotifs.groups.createError': 'Unable to create this group right now.',
+  'groupsNotifs.groups.actionError':
+    'Unable to complete this action right now.',
 
   // Group detail, posts, comments & moderation queue (§144–§145)
   'groupsNotifs.detail.back': 'Back to groups',
@@ -201,6 +226,19 @@ export const groupsNotifsEn: Record<GroupsNotifsMessageKey, string> = {
   'groupsNotifs.detail.action.remove': 'Remove',
   'groupsNotifs.detail.action.approveMember': 'Approve member',
   'groupsNotifs.detail.action.banMember': 'Ban',
+  'groupsNotifs.detail.action.deleteGroup': 'Delete group',
+  'groupsNotifs.detail.deleteGroupConfirmPrompt':
+    'Permanently delete "{name}"? This action cannot be undone.',
+  'groupsNotifs.detail.deleteGroupConfirm': 'Confirm delete',
+  'groupsNotifs.detail.banMemberConfirmPrompt':
+    'Ban {member} from this group? They will no longer be able to post or rejoin.',
+  'groupsNotifs.detail.banMemberConfirm': 'Confirm ban',
+  'groupsNotifs.detail.cancelAction': 'Cancel',
+  'groupsNotifs.detail.authorFallback': 'GymTrack member',
+  'groupsNotifs.detail.actionError':
+    'Unable to complete this action right now.',
+  'groupsNotifs.detail.postError': 'Unable to publish this post right now.',
+  'groupsNotifs.detail.commentError': 'Unable to add this comment right now.',
   'groupsNotifs.detail.postsTitle': 'Approved posts',
   'groupsNotifs.detail.postsEmpty': 'No approved posts yet.',
   'groupsNotifs.detail.authorBy': 'By {author}',
@@ -218,6 +256,9 @@ export const groupsNotifsEn: Record<GroupsNotifsMessageKey, string> = {
   'groupsNotifs.notifications.allRead': 'All caught up',
   'groupsNotifs.notifications.markAllRead': 'Mark all read',
   'groupsNotifs.notifications.markRead': 'Mark read',
+  'groupsNotifs.notifications.tapToRead': 'Tap to mark as read',
+  'groupsNotifs.notifications.actionError':
+    'Unable to update your notifications right now.',
   'groupsNotifs.notifications.readBadge': 'Read',
   'groupsNotifs.notifications.unreadBadge': 'Unread',
   'groupsNotifs.notifications.filter.ALL': 'All',

@@ -81,6 +81,8 @@ export function ShareCardModal({
     }
   };
 
+  const colon = locale === 'fr' ? ' : ' : ': ';
+
   return (
     <Card>
       <Row>
@@ -98,7 +100,7 @@ export function ShareCardModal({
       <Row>
         {input.bodyWeightKg !== undefined ? (
           <Button
-            title={`${t('platform.shareCard.includeWeight')}: ${
+            title={`${t('platform.shareCard.includeWeight')}${colon}${
               includeWeight
                 ? t('platform.shareCard.optInOn')
                 : t('platform.shareCard.optInOff')
@@ -114,7 +116,7 @@ export function ShareCardModal({
 
         {input.caloriesKcal !== undefined ? (
           <Button
-            title={`${t('platform.shareCard.includeCalories')}: ${
+            title={`${t('platform.shareCard.includeCalories')}${colon}${
               includeCalories
                 ? t('platform.shareCard.optInOn')
                 : t('platform.shareCard.optInOff')
@@ -178,11 +180,12 @@ export function ShareCardModal({
       ) : null}
 
       {shareError && (
-        <Label>
-          {locale === 'fr'
-            ? 'Le partage a échoué. Réessaie.'
-            : 'Sharing failed. Try again.'}
-        </Label>
+        <Text
+          accessibilityRole="alert"
+          style={[styles.errorText, { color: theme.danger }]}
+        >
+          {t('platform.shareCard.shareError')}
+        </Text>
       )}
       <Button
         disabled={sharing}
@@ -221,5 +224,9 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
     minWidth: 110,
     gap: spacing.xs,
+  },
+  errorText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
   },
 });

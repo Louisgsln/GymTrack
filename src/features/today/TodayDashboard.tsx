@@ -14,6 +14,7 @@ import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Label, Row } from '../../components/ui';
 import { tToday, type TodayMessageKey } from '../../i18n/today';
+import { tMineral } from '../../i18n/mineralCopy';
 import { tUiPolish } from '../../i18n/uiPolish';
 import type { FeatureDiscoveryTip } from '../../services/personalization';
 import { radius } from '../../theme/radius';
@@ -264,7 +265,7 @@ export function TodayDashboard({
       }
       title={
         summary.activeWorkout?.title ??
-        (locale === 'fr' ? 'Votre séance' : 'Your workout')
+        tMineral(locale, 'mineral.today.defaultWorkoutTitle')
       }
     >
       {(summary.activeWorkout || summary.workoutsCompletedToday > 0) && (
@@ -437,7 +438,7 @@ export function TodayDashboard({
           />
           <CircleAction
             icon="ellipsis"
-            label={locale === 'fr' ? 'Options nutrition' : 'Nutrition options'}
+            label={tMineral(locale, 'mineral.today.nutritionOptions')}
             onPress={() => setFoodTools(true)}
           />
         </View>
@@ -816,12 +817,12 @@ export function TodayDashboard({
           <Group>
             <MenuRow
               icon="notebook"
-              label={locale === 'fr' ? 'Astuces GymTrack' : 'GymTrack tips'}
+              label={tMineral(locale, 'mineral.today.tipsTitle')}
               onPress={() => setDiscoveryOpen(true)}
             />
           </Group>
           <Sheet
-            title={locale === 'fr' ? 'Astuces GymTrack' : 'GymTrack tips'}
+            title={tMineral(locale, 'mineral.today.tipsTitle')}
             visible={discoveryOpen}
             onClose={() => setDiscoveryOpen(false)}
           >
@@ -841,7 +842,7 @@ export function TodayDashboard({
         </>
       )}
       <Sheet
-        title={locale === 'fr' ? 'Options nutrition' : 'Nutrition options'}
+        title={tMineral(locale, 'mineral.today.nutritionOptions')}
         visible={foodTools}
         onClose={() => setFoodTools(false)}
       >

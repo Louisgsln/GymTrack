@@ -71,6 +71,7 @@ export function GroupsView({
   const [visibility, setVisibility] = useState<GroupVisibility>('PUBLIC');
   const [requiresPostModeration, setRequiresPostModeration] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [busyLocal, setBusyLocal] = useState(false);
 
   const busy = isSubmitting || busyLocal;
@@ -125,6 +126,8 @@ export function GroupsView({
       setVisibility('PUBLIC');
       setRequiresPostModeration(false);
       setShowCreateForm(false);
+    } catch {
+      setFormError(t('groupsNotifs.groups.createError'));
     } finally {
       setBusyLocal(false);
     }
@@ -132,9 +135,12 @@ export function GroupsView({
 
   const handleJoin = async (groupId: string) => {
     if (busy) return;
+    setActionError(null);
     setBusyLocal(true);
     try {
       await onJoinGroup(groupId);
+    } catch {
+      setActionError(t('groupsNotifs.groups.actionError'));
     } finally {
       setBusyLocal(false);
     }
@@ -142,9 +148,12 @@ export function GroupsView({
 
   const handleLeave = async (groupId: string) => {
     if (busy || !onLeaveGroup) return;
+    setActionError(null);
     setBusyLocal(true);
     try {
       await onLeaveGroup(groupId);
+    } catch {
+      setActionError(t('groupsNotifs.groups.actionError'));
     } finally {
       setBusyLocal(false);
     }
@@ -190,6 +199,15 @@ export function GroupsView({
             }}
           />
         </Row>
+
+        {actionError ? (
+          <Text
+            accessibilityRole="alert"
+            style={[styles.errorText, { color: theme.danger }]}
+          >
+            {actionError}
+          </Text>
+        ) : null}
       </Card>
 
       {showCreateForm && (
@@ -370,29 +388,78 @@ export function GroupsView({
               </Row>
 
               <Row>
-                <Button
-                  title={`${t('groupsNotifs.groups.action.open')} · ${group.name}`}
-                  secondary={!isActive}
+                <Pressable
+                  testID={`group-open-${group.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t('groupsNotifs.groups.action.open')} · ${group.name}`}
                   onPress={() => onSelectGroup(group.id)}
-                />
+                  style={({ pressed }) => [
+                    styles.actionBtn,
+                    {
+                      backgroundColor: isActive ? theme.accent : theme.raised,
+                      opacity: pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.actionBtnText,
+                      { color: isActive ? theme.accentText : theme.text },
+                    ]}
+                  >
+                    {t('groupsNotifs.groups.action.open')}
+                  </Text>
+                </Pressable>
                 {!isActive && !isPending && !isBanned && (
-                  <Button
-                    title={`${joinLabel} · ${group.name}`}
+                  <Pressable
+                    testID={`group-join-${group.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${joinLabel} · ${group.name}`}
+                    accessibilityState={{ disabled: busy }}
                     disabled={busy}
                     onPress={() => {
                       void handleJoin(group.id);
                     }}
-                  />
+                    style={({ pressed }) => [
+                      styles.actionBtn,
+                      {
+                        backgroundColor: theme.accent,
+                        opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.actionBtnText,
+                        { color: theme.accentText },
+                      ]}
+                    >
+                      {joinLabel}
+                    </Text>
+                  </Pressable>
                 )}
                 {isActive && onLeaveGroup && membership?.role !== 'OWNER' && (
-                  <Button
-                    title={`${t('groupsNotifs.groups.action.leave')} · ${group.name}`}
-                    secondary
+                  <Pressable
+                    testID={`group-leave-${group.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${t('groupsNotifs.groups.action.leave')} · ${group.name}`}
+                    accessibilityState={{ disabled: busy }}
                     disabled={busy}
                     onPress={() => {
                       void handleLeave(group.id);
                     }}
-                  />
+                    style={({ pressed }) => [
+                      styles.actionBtn,
+                      {
+                        backgroundColor: theme.raised,
+                        opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.actionBtnText, { color: theme.text }]}>
+                      {t('groupsNotifs.groups.action.leave')}
+                    </Text>
+                  </Pressable>
                 )}
               </Row>
             </Card>
@@ -451,5 +518,17 @@ const styles = StyleSheet.create({
   errorText: {
     fontSize: typography.caption,
     fontWeight: '600',
+  },
+  actionBtn: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 14,
+    justifyContent: 'center',
+  },
+  actionBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });

@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { Button, Card, Field, Label } from '../../components/ui';
+import { StyleSheet, View } from 'react-native';
+import { Button, Field, Label, Row } from '../../components/ui';
 import { ReorderButtons } from '../../components/ReorderButtons';
 import { SetTargetFields } from '../training/SetTargetFields';
 import type { RoutineDetail } from './model';
 import type { RoutineService } from '../../services/routines';
 import { useTranslation } from '../../i18n/useTranslation';
+import { useTheme } from '../../theme/useTheme';
 import { ExerciseDetailsButton } from '../training/ExerciseDetails';
 export function RoutineExerciseEditor({
   entry,
@@ -20,11 +22,20 @@ export function RoutineExerciseEditor({
   onValidity(id: string, valid: boolean): void;
 }) {
   const t = useTranslation();
+  const c = useTheme();
   const [restValid, setRestValid] = useState(true);
   return (
-    <Card>
-      <Label large>{entry.exercise.name}</Label>
-      <ExerciseDetailsButton exercise={entry.exercise} disabled={pending} />
+    <View style={styles.root}>
+      <View style={styles.header}>
+        <View style={styles.title}>
+          <Label large>{entry.exercise.name}</Label>
+        </View>
+        <ExerciseDetailsButton
+          exercise={entry.exercise}
+          disabled={pending}
+          compact
+        />
+      </View>
       <Field
         label={t('exerciseNotes')}
         defaultValue={entry.item.notes}
@@ -56,50 +67,60 @@ export function RoutineExerciseEditor({
         }}
       />
       {!restValid && <Label>{t('validation')}</Label>}
-      {entry.sets.map((set, index) => (
-        <Card key={set.id}>
-          <Label>{`${t('set')} ${index + 1}`}</Label>
-          <SetTargetFields
-            targets={set}
-            trackingType={entry.exercise.trackingType}
-            disabled={pending}
-            onValidity={(valid) => onValidity(set.id, valid)}
-            onChange={(patch, field) => {
-              void run(
-                () => routines.updateSet(set.id, patch),
-                `${set.id}-${field}`,
-              );
-            }}
-          />
-          <ReorderButtons
-            ids={entry.sets.map((s) => s.id)}
-            id={set.id}
-            disabled={pending}
-            onReorder={(ids) => {
-              void run(() => routines.reorderSets(entry.item.id, ids));
-            }}
-          />
-          <Button
-            title={t('duplicate')}
-            secondary
-            disabled={pending}
-            onPress={() => {
-              void run(() => routines.addSet(entry.item.id, set.id));
-            }}
-          />
-          <Button
-            title={t('remove')}
-            secondary
-            disabled={pending}
-            onPress={() => {
-              void run(async () => {
-                await routines.removeSet(set.id);
-                onValidity(set.id, true);
-              });
-            }}
-          />
-        </Card>
-      ))}
+      <View style={styles.setList}>
+        {entry.sets.map((set, index) => (
+          <View
+            key={set.id}
+            style={[
+              styles.setRow,
+              { backgroundColor: c.soft, borderColor: c.border },
+            ]}
+          >
+            <Label muted>{`${t('set')} ${index + 1}`}</Label>
+            <SetTargetFields
+              targets={set}
+              trackingType={entry.exercise.trackingType}
+              disabled={pending}
+              onValidity={(valid) => onValidity(set.id, valid)}
+              onChange={(patch, field) => {
+                void run(
+                  () => routines.updateSet(set.id, patch),
+                  `${set.id}-${field}`,
+                );
+              }}
+            />
+            <Row>
+              <ReorderButtons
+                ids={entry.sets.map((s) => s.id)}
+                id={set.id}
+                disabled={pending}
+                onReorder={(ids) => {
+                  void run(() => routines.reorderSets(entry.item.id, ids));
+                }}
+              />
+              <Button
+                title={t('duplicate')}
+                secondary
+                disabled={pending}
+                onPress={() => {
+                  void run(() => routines.addSet(entry.item.id, set.id));
+                }}
+              />
+              <Button
+                title={t('remove')}
+                secondary
+                disabled={pending}
+                onPress={() => {
+                  void run(async () => {
+                    await routines.removeSet(set.id);
+                    onValidity(set.id, true);
+                  });
+                }}
+              />
+            </Row>
+          </View>
+        ))}
+      </View>
       <Button
         title={t('addSet')}
         secondary
@@ -108,6 +129,23 @@ export function RoutineExerciseEditor({
           void run(() => routines.addSet(entry.item.id));
         }}
       />
-    </Card>
+    </View>
   );
 }
+const styles = StyleSheet.create({
+  root: { gap: 10 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  title: { flex: 1, minWidth: 0 },
+  setList: { gap: 8 },
+  setRow: {
+    borderRadius: 14,
+    padding: 12,
+    gap: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+});

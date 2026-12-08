@@ -333,6 +333,13 @@ describe('Wave 7 diary sharing, leaderboards & user comparison UI + i18n', () =>
 
     await tap('Revoke link');
     expect(onRevokeLink).toHaveBeenCalledWith(LINK_ID);
+
+    // Async revoke rejection displays visible error alert instead of failing silently
+    onRevokeLink.mockRejectedValueOnce(new Error('REVOKE_FAILED'));
+    await tap('Revoke link');
+    expect(allText()).toContain(
+      tSocialSharing('en', 'socialSharing.links.revokeError'),
+    );
   });
 
   it('renders FriendDiaryViewer with 1-tap Copy Meal and clear blocked/revoked/expired states', async () => {
@@ -504,6 +511,55 @@ describe('Wave 7 diary sharing, leaderboards & user comparison UI + i18n', () =>
       expect(text).not.toContain(
         socialSharingFr['socialSharing.viewer.error.SOCIAL_PRIVACY_DENIED'],
       );
+    } finally {
+      s.close();
+    }
+  });
+
+  it('shows honest peer comparison state in BoundSocialView without fake peer opt-in toggle', async () => {
+    const s = await setup(':memory:', randomUUID());
+    try {
+      usePreferences.setState({ locale: 'fr' });
+      const client = createLocalQueryClient();
+      await mount(
+        <QueryClientProvider client={client}>
+          <BoundSocialView
+            social={s.social}
+            initialSubTab="LEADERBOARDS"
+            referenceDate="2026-09-05"
+          />
+        </QueryClientProvider>,
+      );
+
+      for (let i = 0; i < 30; i += 1) {
+        if (
+          allText().includes(
+            socialSharingFr['socialSharing.leaderboards.title'],
+          )
+        )
+          break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+
+      const text = allText();
+      expect(text).toContain(
+        socialSharingFr['socialSharing.comparison.noOptedInFriends'],
+      );
+      expect(text).not.toContain('peer-comparison-target');
+
+      // Viewer can toggle their OWN comparison opt-in cleanly
+      const ownOptInBtn = nodes('Pressable').find(
+        (n) => n.props.testID === 'comparison-own-opt-in-toggle',
+      );
+      expect(ownOptInBtn).toBeDefined();
+      await act(async () => {
+        await ownOptInBtn!.props.onPress();
+      });
+
+      const updatedPrivacy = await s.social.graph.getPrivacySettings();
+      expect(updatedPrivacy.comparisonOptIn).toBe(true);
     } finally {
       s.close();
     }

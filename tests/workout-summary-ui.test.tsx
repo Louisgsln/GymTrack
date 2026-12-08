@@ -27,6 +27,7 @@ vi.mock('../src/features/media/MediaViewer', () => ({
 vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
 vi.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: () => {} }) },
+  BackHandler: { addEventListener: () => ({ remove: () => {} }) },
   Text: 'Text',
   Image: 'Image',
   View: 'View',
@@ -280,7 +281,8 @@ it('opens PlateCalculator from Workout options without nesting two Modals (P0 #2
   expect(nodes('Modal')).toHaveLength(1);
   await tap(fr.plateCalculator);
   expect(nodes('Modal')).toHaveLength(1);
-  expect(text()).toContain(fr.plateClose);
+  expect(text()).toContain(fr.plateCalculator);
+  expect(button(fr.plateClose)).toBeDefined();
   await tap(fr.plateClose);
   expect(nodes('Modal')).toHaveLength(1);
 });

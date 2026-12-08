@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import {
@@ -107,6 +107,7 @@ export function ActivityView({
 
   const [stepsText, setStepsText] = useState('');
   const [stepsError, setStepsError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const metPreview = useMemo(() => {
@@ -184,7 +185,7 @@ export function ActivityView({
       setDistanceText('');
       setCaloriesText('');
     } catch {
-      setActivityError(t('healthActivity.activity.invalidActivity'));
+      setActivityError(t('healthActivity.activity.actionError'));
     } finally {
       setBusy(false);
     }
@@ -203,7 +204,33 @@ export function ActivityView({
       await onLogSteps(parsedSteps);
       setStepsText('');
     } catch {
-      setStepsError(t('healthActivity.activity.invalidSteps'));
+      setStepsError(t('healthActivity.activity.actionError'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteStepEntry = async (stepEntryId: string) => {
+    if (!onDeleteStepEntry || busy) return;
+    setStepsError(null);
+    setBusy(true);
+    try {
+      await onDeleteStepEntry(stepEntryId);
+    } catch {
+      setStepsError(t('healthActivity.activity.actionError'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteActivity = async (activityId: string) => {
+    if (!onDeleteActivity || busy) return;
+    setDeleteError(null);
+    setBusy(true);
+    try {
+      await onDeleteActivity(activityId);
+    } catch {
+      setDeleteError(t('healthActivity.activity.actionError'));
     } finally {
       setBusy(false);
     }
@@ -403,16 +430,29 @@ export function ActivityView({
               <Label>{`${entry.steps} · ${formatActivitySource(entry.source, locale)}`}</Label>
             </View>
             {onDeleteStepEntry ? (
-              <Button
-                title={t('healthActivity.activity.deleteSteps', {
+              <Pressable
+                testID={`steps-delete-${entry.id}`}
+                accessibilityRole="button"
+                accessibilityLabel={t('healthActivity.activity.deleteSteps', {
                   steps: entry.steps,
                 })}
-                secondary
+                accessibilityState={{ disabled: busy }}
                 disabled={busy}
                 onPress={() => {
-                  void onDeleteStepEntry(entry.id);
+                  void handleDeleteStepEntry(entry.id);
                 }}
-              />
+                style={({ pressed }) => [
+                  styles.deleteBtn,
+                  {
+                    backgroundColor: c.raised,
+                    opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.deleteBtnText, { color: c.danger }]}>
+                  {t('healthActivity.common.delete')}
+                </Text>
+              </Pressable>
             ) : null}
           </View>
         ))}
@@ -420,6 +460,14 @@ export function ActivityView({
 
       <Card>
         <Label large>{t('healthActivity.activity.entriesTitle')}</Label>
+        {deleteError ? (
+          <Text
+            accessibilityRole="alert"
+            style={[styles.errorText, { color: c.danger }]}
+          >
+            {deleteError}
+          </Text>
+        ) : null}
         {summary.activities.length === 0 ? (
           <Label muted>{t('healthActivity.activity.emptyEntries')}</Label>
         ) : (
@@ -438,16 +486,32 @@ export function ActivityView({
                 </Label>
               </View>
               {onDeleteActivity ? (
-                <Button
-                  title={t('healthActivity.activity.deleteActivity', {
-                    label: entry.label,
-                  })}
-                  secondary
+                <Pressable
+                  testID={`activity-delete-${entry.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(
+                    'healthActivity.activity.deleteActivity',
+                    {
+                      label: entry.label,
+                    },
+                  )}
+                  accessibilityState={{ disabled: busy }}
                   disabled={busy}
                   onPress={() => {
-                    void onDeleteActivity(entry.id);
+                    void handleDeleteActivity(entry.id);
                   }}
-                />
+                  style={({ pressed }) => [
+                    styles.deleteBtn,
+                    {
+                      backgroundColor: c.raised,
+                      opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.deleteBtnText, { color: c.danger }]}>
+                    {t('healthActivity.common.delete')}
+                  </Text>
+                </Pressable>
               ) : null}
             </View>
           ))
@@ -489,5 +553,17 @@ const styles = StyleSheet.create({
   entryMeta: {
     flex: 1,
     gap: 2,
+  },
+  deleteBtn: {
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 14,
+    justifyContent: 'center',
+  },
+  deleteBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });

@@ -375,7 +375,7 @@ describe('WebCompanionApp — semantic HTML, ARIA landmarks, keyboard nav & all 
     systemRef = undefined;
   });
 
-  it('renders ARIA landmarks, skip link, honest UNCONFIGURED login banner, and refuses fake cloud login', async () => {
+  it('opens directly on diary dashboard by default and renders explicit login banner when requested', async () => {
     await mount(<WebCompanionApp snapshot={snapshot} />);
 
     // Skip-to-content link
@@ -392,16 +392,22 @@ describe('WebCompanionApp — semantic HTML, ARIA landmarks, keyboard nav & all 
     const main = root!.root.findByType('main');
     expect(main.props.id).toBe('main-content');
 
-    // All 8 route buttons rendered in nav with login active
+    // All 8 route buttons rendered in nav with diary active by default (no blocking login banner)
     const navButtons = nav.findAllByType('button');
     expect(navButtons).toHaveLength(8);
-    expect(navButtons[0]?.props['data-route']).toBe('login');
-    expect(navButtons[0]?.props['aria-current']).toBe('page');
-    for (let i = 1; i < navButtons.length; i++) {
-      expect(navButtons[i]?.props['aria-current']).toBeUndefined();
-    }
+    expect(navButtons[1]?.props['data-route']).toBe('diary');
+    expect(navButtons[1]?.props['aria-current']).toBe('page');
+    expect(
+      root!.root.findAll(
+        (node) => node.props['data-testid'] === 'cloud-config-notice',
+      ),
+    ).toHaveLength(0);
+    expect(renderedText()).toContain('Protein Oatmeal Bowl');
 
-    // Honest UNCONFIGURED / CONFIG_REQUIRED alert rendered
+    // Navigating explicitly to login shows honest UNCONFIGURED / CONFIG_REQUIRED alert
+    await act(async () => {
+      navButtons[0]!.props.onClick();
+    });
     const alert = root!.root.find(
       (node) => node.props['data-testid'] === 'cloud-config-notice',
     );
@@ -417,6 +423,122 @@ describe('WebCompanionApp — semantic HTML, ARIA landmarks, keyboard nav & all 
     expect(renderedText()).toContain(
       'CONFIG_REQUIRED: Configure Supabase credentials before signing in.',
     );
+  });
+
+  it('supports header light/dark theme toggle, diary date picker, and leak-free French localization', async () => {
+    const onThemeChange = vi.fn();
+    const onLocaleChange = vi.fn();
+    const onDateChange = vi.fn();
+
+    await mount(
+      <WebCompanionApp
+        snapshot={snapshot}
+        locale="fr"
+        theme="light"
+        onThemeChange={onThemeChange}
+        onLocaleChange={onLocaleChange}
+        onDateChange={onDateChange}
+      />,
+    );
+
+    // Theme toggle in header
+    const themeBtn = root!.root.find(
+      (node) =>
+        node.type === 'button' &&
+        node.props['data-testid'] === 'companion-theme-toggle',
+    );
+    expect(themeBtn.props['aria-pressed']).toBe(false);
+    expect(collectText(themeBtn)).toBe('Thème sombre');
+    await act(async () => {
+      themeBtn.props.onClick();
+    });
+    expect(onThemeChange).toHaveBeenCalledWith('dark');
+    expect(themeBtn.props['aria-pressed']).toBe(true);
+    expect(collectText(themeBtn)).toBe('Thème clair');
+
+    // Diary date picker: previous day, next day, and direct input
+    const prevBtn = root!.root.find(
+      (node) =>
+        node.type === 'button' &&
+        node.props['data-testid'] === 'diary-prev-day',
+    );
+    const nextBtn = root!.root.find(
+      (node) =>
+        node.type === 'button' &&
+        node.props['data-testid'] === 'diary-next-day',
+    );
+    const dateInput = root!.root.find(
+      (node) =>
+        node.type === 'input' &&
+        node.props['data-testid'] === 'diary-date-input',
+    );
+    expect(dateInput.props.value).toBe('2026-09-05');
+
+    await act(async () => {
+      prevBtn.props.onClick();
+    });
+    expect(onDateChange).toHaveBeenCalledWith('2026-09-04');
+
+    await act(async () => {
+      nextBtn.props.onClick();
+    });
+    expect(onDateChange).toHaveBeenCalledWith('2026-09-05');
+
+    await act(async () => {
+      dateInput.props.onChange({ target: { value: '2026-09-01' } });
+    });
+    expect(onDateChange).toHaveBeenCalledWith('2026-09-01');
+
+    // Diary FR uses P / G / L (not P / C / F)
+    const diaryFrText = renderedText();
+    expect(diaryFrText).toContain('P 180g / G 240g / L 80g');
+    expect(diaryFrText).not.toContain('/ C ');
+    expect(diaryFrText).not.toContain('/ F ');
+
+    // Recipes FR translates P / G / L, budget level, and allergens (no MEDIUM, dairy, gluten)
+    const navButtons = root!.root.findByType('nav').findAllByType('button');
+    await act(async () => {
+      navButtons
+        .find((b) => b.props['data-route'] === 'recipes')!
+        .props.onClick();
+    });
+    const recipesFrText = renderedText();
+    expect(recipesFrText).toContain('/ G ');
+    expect(recipesFrText).toContain('/ L ');
+    expect(recipesFrText).not.toContain('MEDIUM');
+    expect(recipesFrText).not.toContain('dairy');
+    expect(recipesFrText).toContain('Produits laitiers');
+
+    // Profile FR translates allergens and consent types (no PRIVACY, peanuts)
+    await act(async () => {
+      navButtons
+        .find((b) => b.props['data-route'] === 'profile')!
+        .props.onClick();
+    });
+    const profileFrText = renderedText();
+    expect(profileFrText).toContain('Confidentialité');
+    expect(profileFrText).toContain('Arachides');
+    expect(profileFrText).not.toContain('PRIVACY');
+    expect(profileFrText).not.toContain('peanuts');
+
+    // Login FR translates UNCONFIGURED -> Non configuré
+    await act(async () => {
+      navButtons
+        .find((b) => b.props['data-route'] === 'login')!
+        .props.onClick();
+    });
+    const loginFrText = renderedText();
+    expect(loginFrText).toContain('Non configuré');
+    expect(loginFrText).not.toContain('UNCONFIGURED');
+
+    // Switch back to EN via header button
+    const enBtn = root!.root
+      .findAllByType('button')
+      .find((btn) => collectText(btn) === 'EN');
+    await act(async () => {
+      enBtn!.props.onClick();
+    });
+    expect(onLocaleChange).toHaveBeenCalledWith('en');
   });
 
   it('navigates across all 8 routes via keyboard shortcuts 1..8 and renders real SQLite data on each route', async () => {

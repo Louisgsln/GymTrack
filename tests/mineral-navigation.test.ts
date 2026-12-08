@@ -10,7 +10,13 @@ describe('GymTrack shortcuts', () => {
   it.each([
     ['gymtrack://today', '/'],
     ['gymtrack://train?action=resume', '/train'],
-    ['gymtrack://workout/abc', '/train'],
+    ['gymtrack://workout/abc', '/train?entityId=abc'],
+    [
+      'gymtrack://diary/entry-42?date=2026-09-15',
+      '/diary?date=2026-09-15&entityId=entry-42',
+    ],
+    ['gymtrack://account/register', '/account/register'],
+    ['https://gymtrack.app/account/register', '/account/register'],
     [
       'gymtrack://diary?date=2026-02-31&action=barcode',
       '/diary?action=barcode',
@@ -23,6 +29,14 @@ describe('GymTrack shortcuts', () => {
     ['gymtrack://profile', '/profile'],
     ['gymtrack://plan', '/plan'],
     ['gymtrack://progress?section=activity', '/progress?section=activity'],
+    [
+      'gymtrack://progress?section=invalid&date=2026-02-31&extra=drop',
+      '/progress',
+    ],
+    [
+      'gymtrack://meal-plan/plan-1?date=2026-09-15',
+      '/meal-plan?date=2026-09-15&entityId=plan-1',
+    ],
     ['/notifications', '/notifications'],
   ])('opens %s during cold and warm starts', (path, expected) => {
     for (const initial of [true, false])

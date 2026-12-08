@@ -114,11 +114,11 @@ describe('§206 E2E Training — routine -> workout -> sets/superset/rest -> PR 
       s = await setup(dbPath, ownerId);
       s.clock.value = '2026-09-05T08:00:00.000Z';
 
-      // Verify schema is at SQLite v18
+      // Verify schema is at SQLite v19
       const migrationRow = await s.db.first<{ maxVersion: number }>(
         'SELECT MAX(version) AS maxVersion FROM schema_migrations',
       );
-      expect(migrationRow?.maxVersion).toBe(18);
+      expect(migrationRow?.maxVersion).toBe(19);
 
       // 1. Seed baseline workout on previous day so PR improvements are clearly measurable
       const bench = await s.training.createExercise({

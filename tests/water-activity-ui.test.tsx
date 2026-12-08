@@ -192,11 +192,46 @@ describe('WaterCard UI (§96–§97)', () => {
     await tap('Add');
     expect(onAddWater).toHaveBeenNthCalledWith(4, 500);
 
-    // Delete a recent log
+    // Delete a recent log (clean visible label without concatenated amount)
+    expect(allText()).not.toContain('Delete 0.5 L');
     await tap('Delete 0.5 L');
     expect(onDeleteLog).toHaveBeenCalledWith(
       '11111111-1111-4111-8111-111111111111',
     );
+  });
+
+  it('allows editing dailyGoalMl inline and catches async errors visibly', async () => {
+    const onAddWater = vi.fn().mockRejectedValueOnce(new Error('ADD_FAILED'));
+    const onChangeGoal = vi.fn();
+
+    await mount(
+      <WaterCard
+        locale="en"
+        summary={sampleSummary}
+        prefs={DEFAULT_WATER_PREFS}
+        onAddWater={onAddWater}
+        onChangeGoal={onChangeGoal}
+      />,
+    );
+
+    // Async quick-add rejection shows visible error
+    await tap('+250 ml');
+    expect(allText()).toContain(
+      healthActivityEn['healthActivity.water.actionError'],
+    );
+
+    // Edit daily goal inline: invalid blocked, valid submitted in ml
+    await tap(healthActivityEn['healthActivity.water.editGoal']);
+    await typeText('Daily goal (ml)', '0');
+    await tap(healthActivityEn['healthActivity.water.saveGoal']);
+    expect(allText()).toContain(
+      healthActivityEn['healthActivity.water.invalidGoal'],
+    );
+    expect(onChangeGoal).not.toHaveBeenCalled();
+
+    await typeText('Daily goal (ml)', '3000');
+    await tap(healthActivityEn['healthActivity.water.saveGoal']);
+    expect(onChangeGoal).toHaveBeenCalledWith(3000);
   });
 });
 
@@ -319,7 +354,9 @@ describe('ActivityView UI (§98–§101)', () => {
     await tap('Save steps');
     expect(onLogSteps).toHaveBeenCalledWith(10400);
 
-    // Delete handlers
+    // Delete handlers (clean visible "Delete" text without concatenated entity labels)
+    expect(allText()).not.toContain('Delete activity Morning Run');
+    expect(allText()).not.toContain('Delete steps (8500)');
     await tap('Delete activity Morning Run');
     expect(onDeleteActivity).toHaveBeenCalledWith(
       '44444444-4444-4444-8444-444444444444',
@@ -327,6 +364,13 @@ describe('ActivityView UI (§98–§101)', () => {
     await tap('Delete steps (8500)');
     expect(onDeleteStepEntry).toHaveBeenCalledWith(
       '55555555-5555-4555-8555-555555555555',
+    );
+
+    // Async delete rejection displays visible alert
+    onDeleteActivity.mockRejectedValueOnce(new Error('DEL_FAIL'));
+    await tap('Delete activity Morning Run');
+    expect(allText()).toContain(
+      healthActivityEn['healthActivity.activity.actionError'],
     );
   });
 });

@@ -1,6 +1,7 @@
-import { Pressable, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
-import { Button, Label, Row } from '../../components/ui';
+import { CircleAction } from '../../components/mobile';
+import { Card, Label } from '../../components/ui';
 import { useTheme } from '../../theme/useTheme';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
@@ -34,29 +35,36 @@ export function HistoryCalendar({
   const previous = shiftMonth(month, -1);
   const next = shiftMonth(month, 1);
   return (
-    <>
-      <Label large>
-        {displayDay(month, locale, { month: 'long', year: 'numeric' })}
-      </Label>
-      <Row>
-        <Button
-          title={t('previousMonth')}
-          secondary
+    <Card>
+      <View style={styles.monthHeader}>
+        <CircleAction
+          icon="arrow-left"
+          label={t('previousMonth')}
           disabled={!monthIntersects(previous, range)}
           onPress={() => previous && onMonth(previous)}
         />
-        <Button
-          title={t('nextMonth')}
-          secondary
+        <View style={styles.monthTitle}>
+          <Label large>
+            {displayDay(month, locale, { month: 'long', year: 'numeric' })}
+          </Label>
+        </View>
+        <CircleAction
+          icon="arrow-right"
+          label={t('nextMonth')}
           disabled={!monthIntersects(next, range)}
           onPress={() => next && onMonth(next)}
         />
-      </Row>
-      <View style={{ flexDirection: 'row' }}>
+      </View>
+      <View style={styles.weekRow}>
         {Array.from({ length: 7 }, (_, i) => (
           <Text
             key={i}
-            style={{ flex: 1, textAlign: 'center', color: c.muted }}
+            style={{
+              flex: 1,
+              textAlign: 'center',
+              color: c.muted,
+              fontSize: 12,
+            }}
           >
             {displayDay(`2026-09-${String(7 + i).padStart(2, '0')}`, locale, {
               weekday: 'short',
@@ -64,7 +72,7 @@ export function HistoryCalendar({
           </Text>
         ))}
       </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+      <View style={styles.grid}>
         {calendarDays(month).map((day, index) => {
           if (!day)
             return (
@@ -90,8 +98,12 @@ export function HistoryCalendar({
                 minHeight: 52,
                 alignItems: 'center',
                 justifyContent: 'center',
-                borderRadius: 8,
-                backgroundColor: selected ? c.accent : c.surface,
+                borderRadius: 12,
+                backgroundColor: selected
+                  ? c.accent
+                  : count > 0
+                    ? c.soft
+                    : c.surface,
                 opacity: disabled
                   ? 0.35
                   : day.slice(0, 7) === month.slice(0, 7)
@@ -99,12 +111,17 @@ export function HistoryCalendar({
                     : 0.65,
               }}
             >
-              <Text style={{ color: selected ? c.accentText : c.text }}>
+              <Text
+                style={{
+                  color: selected ? c.accentText : c.text,
+                  fontWeight: selected || count > 0 ? '600' : '400',
+                }}
+              >
                 {Number(day.slice(-2))}
               </Text>
               <Text
                 style={{
-                  color: selected ? c.accentText : c.muted,
+                  color: selected ? c.accentText : c.accent,
                   fontSize: 11,
                 }}
               >
@@ -115,6 +132,17 @@ export function HistoryCalendar({
         })}
       </View>
       <Label muted>{t('calendarHelp')}</Label>
-    </>
+    </Card>
   );
 }
+const styles = StyleSheet.create({
+  monthHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  monthTitle: { flex: 1, alignItems: 'center' },
+  weekRow: { flexDirection: 'row' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap' },
+});

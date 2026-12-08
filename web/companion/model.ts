@@ -43,6 +43,71 @@ import { DomainError } from '../../src/utils/errors';
 
 export type WebCompanionLocale = 'fr' | 'en';
 
+export const DEFAULT_COMPANION_ROUTE: WebCompanionRoute = 'diary';
+
+export const CLEAN_COMPANION_ROUTE_PATHS: Readonly<
+  Record<string, WebCompanionRoute>
+> = {
+  '/login': 'login',
+  '/diary': 'diary',
+  '/dashboard': 'diary',
+  '/history': 'history',
+  '/progress': 'progress',
+  '/reports': 'reports',
+  '/recipes': 'recipes',
+  '/routines': 'routines',
+  '/profile': 'profile',
+  '/export': 'profile',
+};
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Resolve a clean companion URL pathname (e.g. `/diary`, `/export`) to a route, or `null`. */
+export function resolveCompanionPathRoute(
+  pathname: string,
+): WebCompanionRoute | null {
+  const normalized =
+    pathname.length > 1 && pathname.endsWith('/')
+      ? pathname.slice(0, -1)
+      : pathname;
+  if (Object.hasOwn(CLEAN_COMPANION_ROUTE_PATHS, normalized)) {
+    return CLEAN_COMPANION_ROUTE_PATHS[normalized] ?? null;
+  }
+  return null;
+}
+
+/** Resolve an explicit `?route=` query parameter to a valid companion route, or `null` if unknown. */
+export function resolveCompanionQueryRoute(
+  raw: string | null,
+): WebCompanionRoute | null {
+  if (!raw) return null;
+  if ((WEB_COMPANION_ROUTES as readonly string[]).includes(raw)) {
+    return raw as WebCompanionRoute;
+  }
+  if (raw === 'dashboard') return 'diary';
+  if (raw === 'export') return 'profile';
+  return null;
+}
+
+/** Shift a `YYYY-MM-DD` UTC date string by `deltaDays`. */
+export function shiftCompanionIsoDate(
+  isoDate: string,
+  deltaDays: number,
+): string {
+  if (!ISO_DATE_RE.test(isoDate) || !Number.isInteger(deltaDays)) {
+    return isoDate;
+  }
+  const [yearStr, monthStr, dayStr] = isoDate.split('-');
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const day = Number(dayStr);
+  const date = new Date(Date.UTC(year, month - 1, day + deltaDays));
+  if (Number.isNaN(date.getTime())) {
+    return isoDate;
+  }
+  return date.toISOString().slice(0, 10);
+}
+
 export interface LoadWebCompanionOptions {
   diaryDate: string;
   startDate: string;

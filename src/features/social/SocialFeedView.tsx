@@ -122,11 +122,17 @@ const REACTION_ICONS: Record<LikeReaction, string> = {
   STRONG: '💪',
 };
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function resolveAuthorName(
   authorId: string,
+  fallback: string,
   authorNames?: Record<string, string>,
 ): string {
-  return authorNames?.[authorId] ?? authorId.slice(0, 8);
+  const known = authorNames?.[authorId]?.trim();
+  if (known) return known;
+  return UUID_PATTERN.test(authorId) ? fallback : authorId;
 }
 
 function getBaseLikeEntry(item: FeedItem): OptimisticLikeEntry {
@@ -619,13 +625,17 @@ export function SocialFeedView({
           const targetKey = makeLikeTargetKey(targetType, item.id);
           const likeEntry =
             optimisticLikes[targetKey] ?? getBaseLikeEntry(item);
-          const authorLabel = resolveAuthorName(item.authorId, authorNames);
+          const authorLabel = resolveAuthorName(
+            item.authorId,
+            t('socialFeed.author.fallback'),
+            authorNames,
+          );
           const isOwn = item.authorId === viewerId;
           const commentsExpanded = Boolean(expandedComments[targetKey]);
           const itemComments = commentsByTarget[targetKey] ?? [];
-          const likeButtonTitle = likeEntry.liked
+          const reactionSummary = likeEntry.liked
             ? t('socialFeed.like.activeAction', { count: likeEntry.count })
-            : t('socialFeed.like.action', { count: likeEntry.count });
+            : t('socialFeed.like.count', { count: likeEntry.count });
 
           return (
             <Card key={targetKey}>
@@ -711,18 +721,71 @@ export function SocialFeedView({
               ) : null}
 
               <Row>
-                <Button
-                  title={likeButtonTitle}
-                  secondary={!likeEntry.liked}
-                  selected={likeEntry.liked}
-                  disabled={likeEntry.pending}
-                  onPress={() => {
-                    void handleOptimisticLike(
-                      item,
-                      likeEntry.liked ? (likeEntry.reaction ?? 'LIKE') : 'LIKE',
-                    );
-                  }}
-                />
+                {likeReactions.map((reaction) => {
+                  const reactionLabel = tUiPolish(
+                    locale,
+                    REACTION_LABEL_KEYS[reaction],
+                  );
+                  const isActiveReaction =
+                    likeEntry.liked && likeEntry.reaction === reaction;
+                  return (
+                    <Pressable
+                      key={`${targetKey}-reaction-${reaction}`}
+                      testID={`reaction-${reaction}-${item.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={tUiPolish(
+                        locale,
+                        'uiPolish.social.reaction.aria',
+                        { reaction: reactionLabel },
+                      )}
+                      accessibilityState={{
+                        selected: isActiveReaction,
+                        disabled: likeEntry.pending,
+                      }}
+                      disabled={likeEntry.pending}
+                      onPress={() => {
+                        void handleOptimisticLike(item, reaction);
+                      }}
+                      style={[
+                        styles.reactionChip,
+                        {
+                          backgroundColor: isActiveReaction
+                            ? theme.accent
+                            : theme.raised,
+                          borderColor: isActiveReaction
+                            ? theme.accent
+                            : theme.border,
+                          opacity: likeEntry.pending ? 0.5 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          {
+                            color: isActiveReaction
+                              ? theme.accentText
+                              : theme.text,
+                          },
+                        ]}
+                      >
+                        {`${REACTION_ICONS[reaction]} ${reactionLabel}`}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                <Text
+                  testID={`reaction-count-${item.id}`}
+                  style={[
+                    styles.metaText,
+                    { color: likeEntry.liked ? theme.accent : theme.muted },
+                  ]}
+                >
+                  {reactionSummary}
+                </Text>
+              </Row>
+
+              <Row>
                 <Button
                   title={t('socialFeed.comments.toggle', {
                     count: Math.max(item.commentCount, itemComments.length),
@@ -805,61 +868,6 @@ export function SocialFeedView({
                 </View>
               ) : null}
 
-              <Row>
-                {likeReactions.map((reaction) => {
-                  const reactionLabel = tUiPolish(
-                    locale,
-                    REACTION_LABEL_KEYS[reaction],
-                  );
-                  const isActiveReaction =
-                    likeEntry.liked && likeEntry.reaction === reaction;
-                  return (
-                    <Pressable
-                      key={`${targetKey}-reaction-${reaction}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={tUiPolish(
-                        locale,
-                        'uiPolish.social.reaction.aria',
-                        { reaction: reactionLabel },
-                      )}
-                      accessibilityState={{
-                        selected: isActiveReaction,
-                        disabled: likeEntry.pending,
-                      }}
-                      disabled={likeEntry.pending}
-                      onPress={() => {
-                        void handleOptimisticLike(item, reaction);
-                      }}
-                      style={[
-                        styles.reactionChip,
-                        {
-                          backgroundColor: isActiveReaction
-                            ? theme.accent
-                            : theme.raised,
-                          borderColor: isActiveReaction
-                            ? theme.accent
-                            : theme.border,
-                          opacity: likeEntry.pending ? 0.5 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          {
-                            color: isActiveReaction
-                              ? theme.accentText
-                              : theme.text,
-                          },
-                        ]}
-                      >
-                        {`${REACTION_ICONS[reaction]} ${reactionLabel}`}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </Row>
-
               {commentsExpanded ? (
                 <View
                   style={[
@@ -878,7 +886,11 @@ export function SocialFeedView({
                         <Text
                           style={[styles.commentAuthor, { color: theme.text }]}
                         >
-                          {resolveAuthorName(comment.authorId, authorNames)}
+                          {resolveAuthorName(
+                            comment.authorId,
+                            t('socialFeed.author.fallback'),
+                            authorNames,
+                          )}
                         </Text>
                         <Text
                           style={[styles.commentBody, { color: theme.text }]}
@@ -960,7 +972,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   chip: {
-    minHeight: 38,
+    minHeight: 44,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
     borderRadius: radius.sm,
@@ -972,8 +984,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   reactionChip: {
-    minHeight: 34,
-    paddingHorizontal: spacing.sm,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
     borderRadius: radius.pill,
     borderWidth: 1,

@@ -21,16 +21,30 @@ export function CompanionSync() {
     if (!bridge) return;
     let previous = '';
     let active = true,
+      appActive = (AppState.currentState ?? 'active') === 'active',
       reading = false,
       dirty = false,
-      delay: ReturnType<typeof setTimeout>;
+      delay: ReturnType<typeof setTimeout> | undefined,
+      timer: ReturnType<typeof setInterval> | null = null;
     const schedule = () => {
+      if (!active || !appActive) return;
       dirty = true;
-      clearTimeout(delay);
+      if (delay !== undefined) clearTimeout(delay);
       delay = setTimeout(refresh, 400);
     };
+    const startTimer = () => {
+      if (timer === null && active) {
+        timer = setInterval(schedule, 60000);
+      }
+    };
+    const stopTimer = () => {
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
     async function refresh() {
-      if (!active || reading || !dirty) return;
+      if (!active || !appActive || reading || !dirty) return;
       dirty = false;
       reading = true;
       try {
@@ -54,25 +68,39 @@ export function CompanionSync() {
         if (active) reportError('companions', error);
       } finally {
         reading = false;
-        if (active && dirty) schedule();
+        if (active && appActive && dirty) schedule();
       }
     }
-    schedule();
+    if (appActive) {
+      startTimer();
+      schedule();
+    }
     const foreground = AppState.addEventListener('change', (state) => {
-      if (state === 'active') schedule();
+      if (state === 'active') {
+        appActive = true;
+        startTimer();
+        schedule();
+      } else {
+        appActive = false;
+        stopTimer();
+        if (delay !== undefined) {
+          clearTimeout(delay);
+          delay = undefined;
+        }
+      }
     });
     const updates = client.getQueryCache().subscribe((e) => {
       if (
+        appActive &&
         e.type === 'updated' &&
         (e.action.type === 'success' || e.action.type === 'invalidate')
       )
         schedule();
     });
-    const timer = setInterval(schedule, 60000);
     return () => {
       active = false;
-      clearTimeout(delay);
-      clearInterval(timer);
+      if (delay !== undefined) clearTimeout(delay);
+      stopTimer();
       updates();
       foreground.remove();
     };

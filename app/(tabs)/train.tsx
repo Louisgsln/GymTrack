@@ -11,14 +11,14 @@ import { Page, Label, Button } from '../../src/components/ui';
 import { useTraining } from '../../src/hooks/useTraining';
 import { useAction } from '../../src/hooks/useAction';
 import { useTranslation } from '../../src/i18n/useTranslation';
+import { tMineral } from '../../src/i18n/mineralCopy';
 import { usePreferences } from '../../src/store/preferences';
 import { ActiveWorkout } from '../../src/features/training/ActiveWorkout';
 import { PlateCalculator } from '../../src/features/calculators/PlateCalculator';
 
 export default function Train() {
   const t = useTranslation(),
-    locale = usePreferences((s) => s.locale),
-    fr = locale === 'fr';
+    locale = usePreferences((s) => s.locale);
   const { data, training, isError, refetch } = useTraining(),
     { run, pending, error } = useAction();
   const [plates, setPlates] = useState(false);
@@ -52,7 +52,10 @@ export default function Train() {
       <Heading title={t('train')} testID="train-screen" />
       {data ? (
         <>
-          <WorkoutHero training title={fr ? 'Séance libre' : 'Open workout'}>
+          <WorkoutHero
+            training
+            title={tMineral(locale, 'mineral.train.openWorkout')}
+          >
             <Button
               testID="workout-start"
               title={t('start')}
@@ -62,7 +65,9 @@ export default function Train() {
               }
             />
           </WorkoutHero>
-          <SectionTitle>{fr ? 'Préparation' : 'Preparation'}</SectionTitle>
+          <SectionTitle>
+            {tMineral(locale, 'mineral.train.sectionPreparation')}
+          </SectionTitle>
           <Group>
             <MenuRow
               label={t('routines')}
@@ -74,7 +79,7 @@ export default function Train() {
           {latest && (
             <>
               <SectionTitle>
-                {fr ? 'Dernière séance' : 'Last workout'}
+                {tMineral(locale, 'mineral.train.sectionLastWorkout')}
               </SectionTitle>
               <Group>
                 <MenuRow

@@ -15,6 +15,7 @@ import { CircleAction, Heading } from '../../src/components/mobile';
 import { Button, Field } from '../../src/components/ui';
 import { useAppSession, useServices } from '../../src/providers/AppProvider';
 import { usePreferences } from '../../src/store/preferences';
+import { tMineral, type MineralCopyKey } from '../../src/i18n/mineralCopy';
 import { useTheme } from '../../src/theme/useTheme';
 import { fontFace } from '../../src/theme/typography';
 import {
@@ -29,74 +30,18 @@ import {
 import { DomainError } from '../../src/utils/errors';
 
 type Mode = 'login' | 'register' | 'forgot' | 'recovery';
-const copy = {
-  fr: {
-    login: 'Connexion',
-    register: 'Créer un compte',
-    forgot: 'Mot de passe oublié',
-    recovery: 'Nouveau mot de passe',
-    email: 'Adresse e-mail',
-    password: 'Mot de passe',
-    signIn: 'Me connecter',
-    signUp: 'Créer mon compte',
-    reset: 'Envoyer le lien',
-    save: 'Enregistrer le mot de passe',
-    back: 'Retour',
-    show: 'Afficher le mot de passe',
-    hide: 'Masquer le mot de passe',
-    short: 'Utilisez au moins 8 caractères.',
-    invalid: 'Saisissez une adresse e-mail valide.',
-    empty: 'Saisissez votre mot de passe.',
-    wrong: 'Vérifiez votre adresse e-mail et votre mot de passe.',
-    used: 'Un compte utilise déjà cette adresse.',
-    unavailable: 'Le service de compte est momentanément indisponible.',
-    expired: 'Ce lien a expiré. Demandez un nouveau lien sur cet appareil.',
-    confirm: 'Confirmez votre adresse',
-    confirmHint: 'Ouvrez le message reçu à cette adresse, puis connectez-vous.',
-    sent: 'Consultez votre messagerie',
-    sentHint:
-      'Si un compte existe, un lien vous permettra de choisir un nouveau mot de passe sur cet appareil.',
-    changed: 'Mot de passe mis à jour',
-    changedHint: 'Vous pouvez maintenant vous connecter.',
-    guest: 'Continuer sans compte',
-    waiting: 'Un instant…',
-    forgotHint: 'Recevez un lien de réinitialisation par e-mail.',
-    retry: 'Demander un nouveau lien',
-  },
-  en: {
-    login: 'Sign in',
-    register: 'Create an account',
-    forgot: 'Forgot password',
-    recovery: 'New password',
-    email: 'Email address',
-    password: 'Password',
-    signIn: 'Sign in',
-    signUp: 'Create my account',
-    reset: 'Send reset link',
-    save: 'Save password',
-    back: 'Back',
-    show: 'Show password',
-    hide: 'Hide password',
-    short: 'Use at least 8 characters.',
-    invalid: 'Enter a valid email address.',
-    empty: 'Enter your password.',
-    wrong: 'Check your email and password.',
-    used: 'An account already uses this email.',
-    unavailable: 'The account service is temporarily unavailable.',
-    expired: 'This link has expired. Request a new link on this device.',
-    confirm: 'Confirm your email',
-    confirmHint: 'Open the message sent to this address, then sign in.',
-    sent: 'Check your inbox',
-    sentHint:
-      'If an account exists, use the link to choose a new password on this device.',
-    changed: 'Password updated',
-    changedHint: 'You can now sign in.',
-    guest: 'Continue without an account',
-    waiting: 'One moment…',
-    forgotHint: 'Get a password reset link by email.',
-    retry: 'Request a new link',
-  },
+const MODE_TITLE_KEYS: Record<Mode, MineralCopyKey> = {
+  login: 'mineral.account.login',
+  register: 'mineral.account.register',
+  forgot: 'mineral.account.forgot',
+  recovery: 'mineral.account.recovery',
 };
+const DONE_TITLE_KEYS: Record<'confirm' | 'sent' | 'changed', MineralCopyKey> =
+  {
+    confirm: 'mineral.account.confirm',
+    sent: 'mineral.account.sent',
+    changed: 'mineral.account.changed',
+  };
 function TextAction({
   text,
   onPress,
@@ -131,7 +76,8 @@ function TextAction({
 }
 function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
   const c = useTheme(),
-    l = copy[usePreferences((s) => s.locale)],
+    locale = usePreferences((s) => s.locale),
+    m = (key: MineralCopyKey) => tMineral(locale, key),
     { authSync } = useServices(),
     { enter, reloadAccount } = useAppSession();
   const { width, height, fontScale } = useWindowDimensions();
@@ -168,7 +114,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
         router.replace('/');
       }
     } catch {
-      setError(l.unavailable);
+      setError(m('mineral.account.unavailable'));
     } finally {
       lock.current = false;
       setBusy(false);
@@ -181,7 +127,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
       try {
         validateEmail(email);
       } catch {
-        setError(l.invalid);
+        setError(m('mineral.account.invalid'));
         return;
       }
     }
@@ -189,12 +135,12 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
       try {
         validatePasswordStrength(password);
       } catch {
-        setError(l.short);
+        setError(m('mineral.account.short'));
         return;
       }
     }
     if (mode === 'login' && !password) {
-      setError(l.empty);
+      setError(m('mineral.account.empty'));
       return;
     }
     lock.current = true;
@@ -251,14 +197,14 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
       } else
         setError(
           reason === 'AUTH_INVALID_CREDENTIALS'
-            ? l.wrong
+            ? m('mineral.account.wrong')
             : reason === 'AUTH_EMAIL_IN_USE'
-              ? l.used
+              ? m('mineral.account.used')
               : reason === 'AUTH_WEAK_PASSWORD'
-                ? l.short
+                ? m('mineral.account.short')
                 : reason === 'AUTH_SESSION_EXPIRED'
-                  ? l.expired
-                  : l.unavailable,
+                  ? m('mineral.account.expired')
+                  : m('mineral.account.unavailable'),
         );
     } finally {
       lock.current = false;
@@ -293,7 +239,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
           >
             <CircleAction
               icon="arrow-left"
-              label={l.back}
+              label={m('mineral.common.back')}
               onPress={() =>
                 router.canGoBack() ? router.back() : router.replace('/')
               }
@@ -311,18 +257,18 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
           </View>
           <View style={{ marginTop: compact ? 10 : 30, gap: 10 }}>
             <Heading
-              title={done ? l[done] : l[mode]}
+              title={m(done ? DONE_TITLE_KEYS[done] : MODE_TITLE_KEYS[mode])}
               testID={mode === 'forgot' ? 'auth-forgot-screen' : 'auth-' + mode}
             />
             {done || mode === 'forgot' ? (
               <AppText style={{ color: c.muted, fontSize: 16, lineHeight: 24 }}>
                 {done === 'confirm'
-                  ? l.confirmHint
+                  ? m('mineral.account.confirmHint')
                   : done === 'sent'
-                    ? l.sentHint
+                    ? m('mineral.account.sentHint')
                     : done === 'changed'
-                      ? l.changedHint
-                      : l.forgotHint}
+                      ? m('mineral.account.changedHint')
+                      : m('mineral.account.forgotHint')}
               </AppText>
             ) : null}
           </View>
@@ -333,13 +279,16 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                   {email.trim()}
                 </AppText>
               )}
-              <Button title={l.signIn} onPress={() => go('login')} />
+              <Button
+                title={m('mineral.account.signIn')}
+                onPress={() => go('login')}
+              />
             </>
           ) : (
             <>
               {mode !== 'recovery' && (
                 <Field
-                  label={l.email}
+                  label={m('mineral.account.email')}
                   testID="auth-email"
                   value={email}
                   onChangeText={(value) => {
@@ -357,9 +306,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                       ? void submit()
                       : passwordRef.current?.focus()
                   }
-                  placeholder={
-                    l === copy.fr ? 'nom@exemple.com' : 'name@example.com'
-                  }
+                  placeholder={m('mineral.account.emailPlaceholder')}
                   editable={!busy}
                 />
               )}
@@ -368,7 +315,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                   <AppText
                     style={{ fontSize: 14, color: c.text, fontWeight: '600' }}
                   >
-                    {l.password}
+                    {m('mineral.account.password')}
                   </AppText>
                   <View
                     style={{
@@ -383,7 +330,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                   >
                     <TextInput
                       ref={passwordRef}
-                      accessibilityLabel={l.password}
+                      accessibilityLabel={m('mineral.account.password')}
                       testID="auth-password"
                       value={password}
                       onChangeText={(v) => {
@@ -413,13 +360,17 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                     />
                     <CircleAction
                       icon="eye"
-                      label={visible ? l.hide : l.show}
+                      label={m(
+                        visible
+                          ? 'mineral.account.hide'
+                          : 'mineral.account.show',
+                      )}
                       onPress={() => setVisible(!visible)}
                     />
                   </View>
                   {mode !== 'login' && (
                     <AppText style={{ fontSize: 13, color: c.muted }}>
-                      {l.short}
+                      {m('mineral.account.short')}
                     </AppText>
                   )}
                 </View>
@@ -427,7 +378,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
               {mode === 'login' && (
                 <View style={{ alignItems: 'flex-end', marginTop: -12 }}>
                   <TextAction
-                    text={l.forgot}
+                    text={m('mineral.account.forgot')}
                     disabled={busy}
                     onPress={() => go('forgot')}
                     testID="auth-forgot"
@@ -440,31 +391,38 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                   accessibilityLiveRegion="polite"
                   style={{ color: c.danger, fontSize: 14 }}
                 >
-                  {error || l.expired}
+                  {error || m('mineral.account.expired')}
                 </AppText>
               )}
               {mode === 'recovery' && !code ? (
-                <Button title={l.retry} onPress={() => go('forgot')} />
+                <Button
+                  title={m('mineral.account.retry')}
+                  onPress={() => go('forgot')}
+                />
               ) : (
                 <Button
                   testID="auth-submit"
                   title={
                     busy
-                      ? l.waiting
+                      ? m('mineral.account.waiting')
                       : mode === 'login'
-                        ? l.signIn
+                        ? m('mineral.account.signIn')
                         : mode === 'register'
-                          ? l.signUp
+                          ? m('mineral.account.signUp')
                           : mode === 'forgot'
-                            ? l.reset
-                            : l.save
+                            ? m('mineral.account.reset')
+                            : m('mineral.account.save')
                   }
                   disabled={busy}
                   onPress={() => void submit()}
                 />
               )}
               <TextAction
-                text={mode === 'login' ? l.register : l.signIn}
+                text={m(
+                  mode === 'login'
+                    ? 'mineral.account.register'
+                    : 'mineral.account.signIn',
+                )}
                 disabled={busy}
                 onPress={() => go(mode === 'login' ? 'register' : 'login')}
               />
@@ -472,7 +430,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
           )}
           <View style={{ marginTop: 'auto' }}>
             <TextAction
-              text={l.guest}
+              text={m('mineral.account.guest')}
               disabled={busy}
               onPress={() => void guest()}
               testID="auth-guest"

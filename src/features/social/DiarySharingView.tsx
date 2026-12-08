@@ -111,11 +111,20 @@ export function DiarySharingView({
         shareWater: isPrivate ? false : shareWater,
       });
     } catch {
-      setActionError(
-        locale === 'fr'
-          ? 'Impossible d’enregistrer cette autorisation.'
-          : 'Unable to save this permission.',
-      );
+      setActionError(t('socialSharing.diary.saveError'));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleRevokePermission = async (permissionId: string) => {
+    if (busy) return;
+    setActionError(null);
+    setBusyLocal(true);
+    try {
+      await onRevokePermission(permissionId);
+    } catch {
+      setActionError(t('socialSharing.diary.revokeError'));
     } finally {
       setBusyLocal(false);
     }
@@ -137,11 +146,20 @@ export function DiarySharingView({
       setLinkLabel('');
       setLinkExpiresAt('');
     } catch {
-      setActionError(
-        locale === 'fr'
-          ? 'Impossible de créer le lien de partage.'
-          : 'Unable to create share link.',
-      );
+      setActionError(t('socialSharing.links.createError'));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  const handleRevokeLink = async (linkId: string) => {
+    if (busy) return;
+    setActionError(null);
+    setBusyLocal(true);
+    try {
+      await onRevokeLink(linkId);
+    } catch {
+      setActionError(t('socialSharing.links.revokeError'));
     } finally {
       setBusyLocal(false);
     }
@@ -155,30 +173,17 @@ export function DiarySharingView({
         await onShareToken({ token, label });
       } else if (typeof Share?.share === 'function') {
         await Share.share({
-          title:
-            label ??
-            (locale === 'fr'
-              ? 'Lien de partage GymTrack'
-              : 'GymTrack diary share link'),
+          title: label ?? t('socialSharing.links.defaultLabel'),
           message: token,
         });
       }
-      setShareFeedback(
-        locale === 'fr'
-          ? 'Lien de partage prêt à être envoyé.'
-          : 'Share link ready to send.',
-      );
+      setShareFeedback(t('socialSharing.links.shareReady'));
     } catch {
-      setActionError(
-        locale === 'fr'
-          ? 'Impossible de partager ce lien pour le moment.'
-          : 'Unable to share this link right now.',
-      );
+      setActionError(t('socialSharing.links.shareError'));
     }
   };
 
-  const shareActionTitle =
-    locale === 'fr' ? 'Copier / Partager le lien' : 'Copy / Share link';
+  const shareActionTitle = t('socialSharing.links.shareAction');
 
   const renderToggle = (
     label: string,
@@ -419,7 +424,7 @@ export function DiarySharingView({
                     disabled={busy}
                     title={t('socialSharing.diary.revokePermission')}
                     onPress={() => {
-                      void onRevokePermission(permission.id);
+                      void handleRevokePermission(permission.id);
                     }}
                   />
                 ) : null}
@@ -541,7 +546,7 @@ export function DiarySharingView({
                       fontWeight: '600',
                     }}
                   >
-                    {`${link.label ?? (locale === 'fr' ? 'Lien de partage' : 'Share link')} — ${
+                    {`${link.label ?? t('socialSharing.links.defaultLabel')} — ${
                       isRevoked
                         ? t('socialSharing.diary.statusRevoked')
                         : t('socialSharing.diary.statusActive')
@@ -582,7 +587,7 @@ export function DiarySharingView({
                       disabled={busy}
                       title={t('socialSharing.links.revoke')}
                       onPress={() => {
-                        void onRevokeLink(link.id);
+                        void handleRevokeLink(link.id);
                       }}
                     />
                   </Row>

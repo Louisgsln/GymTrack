@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { AppText } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
 import type { MessageKey } from '../../i18n/messages';
+import { useTheme } from '../../theme/useTheme';
 import { fromKg } from '../training/calculations';
 import { displayDay } from '../history/dates';
 import {
@@ -41,8 +44,10 @@ export function WorkoutStatistics({
   refresh(): void;
 }) {
   const t = useTranslation();
+  const c = useTheme();
   const locale = usePreferences((s) => s.locale),
     unit = usePreferences((s) => s.weightUnit);
+  const colon = locale === 'fr' ? '\u202f:' : ':';
   const [period, setPeriod] = useState<StatisticsPeriod>('1M');
   const { now, update } = useStatisticsClock();
   const [exerciseId, setExerciseId] = useState<string>();
@@ -74,49 +79,108 @@ export function WorkoutStatistics({
   );
   return (
     <>
-      <Row>
-        {statisticsPeriods.map((p) => (
-          <Button
-            key={p}
-            title={p}
-            selected={period === p}
-            secondary={period !== p}
-            onPress={() => setPeriod(p)}
-          />
-        ))}
-      </Row>
-      <Label>{`${displayDay(stats.range.start, locale)} – ${displayDay(stats.range.end, locale)}`}</Label>
-      <Button
-        title={t('statsRefresh')}
-        secondary
-        onPress={() => {
-          update();
-          refresh();
-        }}
-      />
+      <View style={[styles.segmented, { backgroundColor: c.soft }]}>
+        {statisticsPeriods.map((p) => {
+          const active = period === p;
+          return (
+            <Pressable
+              key={p}
+              accessibilityRole="button"
+              accessibilityLabel={p}
+              accessibilityState={{ selected: active }}
+              onPress={() => setPeriod(p)}
+              style={({ pressed }) => [
+                styles.segment,
+                {
+                  backgroundColor: active ? c.accent : 'transparent',
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <AppText
+                style={{
+                  color: active ? c.accentText : c.text,
+                  fontSize: 13,
+                  fontWeight: '600',
+                  textAlign: 'center',
+                }}
+              >
+                {p}
+              </AppText>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={styles.rangeRow}>
+        <View style={styles.grow}>
+          <Label>{`${displayDay(stats.range.start, locale)} – ${displayDay(stats.range.end, locale)}`}</Label>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('statsRefresh')}
+          onPress={() => {
+            update();
+            refresh();
+          }}
+          style={({ pressed }) => [
+            styles.pill,
+            {
+              backgroundColor: c.soft,
+              opacity: pressed ? 0.75 : 1,
+            },
+          ]}
+        >
+          <AppText style={{ color: c.accent, fontSize: 13, fontWeight: '600' }}>
+            {t('statsRefresh')}
+          </AppText>
+        </Pressable>
+      </View>
       <Label muted>{t('statsRules')}</Label>
       {stats.totals.workouts === 0 && <Label>{t('statsEmpty')}</Label>}
       <Card>
         <Label large>{t('statsDashboard')}</Label>
-        <Label>{`${t('statsWorkoutsPerWeek')} : ${number(stats.workoutsPerWeek)}`}</Label>
-        <Label>{`${t('statsSetsPerWeek')} : ${number(stats.setsPerWeek)}`}</Label>
-        <Label
-          muted
-        >{`${stats.weeks.length} ${t('statsWeekDenominator')}`}</Label>
-        <Label>{`${t('volume')} : ${format('volumeKg', stats.totals.volumeKg)}`}</Label>
-        <Label>{`${t('statsTrainingTime')} : ${format('seconds', stats.totals.seconds)}`}</Label>
-        <Label>{`${t('statsCurrentStreak')} : ${stats.currentStreak}`}</Label>
+        <View style={[styles.metricBox, { backgroundColor: c.soft }]}>
+          <Label>{`${t('statsWorkoutsPerWeek')}${colon} ${number(stats.workoutsPerWeek)}`}</Label>
+          <Label>{`${t('statsSetsPerWeek')}${colon} ${number(stats.setsPerWeek)}`}</Label>
+          <Label
+            muted
+          >{`${stats.weeks.length} ${t('statsWeekDenominator')}`}</Label>
+          <Label>{`${t('volume')}${colon} ${format('volumeKg', stats.totals.volumeKg)}`}</Label>
+          <Label>{`${t('statsTrainingTime')}${colon} ${format('seconds', stats.totals.seconds)}`}</Label>
+          <Label>{`${t('statsCurrentStreak')}${colon} ${stats.currentStreak}`}</Label>
+        </View>
         <Label muted>{t('statsStreakHelp')}</Label>
         <Row>
-          {(Object.keys(dashboardLabels) as DashboardMetric[]).map((key) => (
-            <Button
-              key={key}
-              title={t(dashboardLabels[key])}
-              secondary={metric !== key}
-              selected={metric === key}
-              onPress={() => setMetric(key)}
-            />
-          ))}
+          {(Object.keys(dashboardLabels) as DashboardMetric[]).map((key) => {
+            const active = metric === key;
+            const title = t(dashboardLabels[key]);
+            return (
+              <Pressable
+                key={key}
+                accessibilityRole="button"
+                accessibilityLabel={title}
+                accessibilityState={{ selected: active }}
+                onPress={() => setMetric(key)}
+                style={({ pressed }) => [
+                  styles.pill,
+                  {
+                    backgroundColor: active ? c.accent : c.soft,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <AppText
+                  style={{
+                    color: active ? c.accentText : c.text,
+                    fontSize: 13,
+                    fontWeight: '600',
+                  }}
+                >
+                  {title}
+                </AppText>
+              </Pressable>
+            );
+          })}
         </Row>
         <WeeklyChart
           key={`${period}:${metric}`}
@@ -145,15 +209,36 @@ export function WorkoutStatistics({
             />
             {filtered.length === 0 && <Label>{t('statsNoMatch')}</Label>}
             <Row>
-              {filtered.slice(0, limit).map((e) => (
-                <Button
-                  key={e.id}
-                  title={`${e.name} · ${taxonomyLabel(equipment, e.equipment, locale)}`}
-                  selected={e.id === stats.selected?.id}
-                  secondary={e.id !== stats.selected?.id}
-                  onPress={() => setExerciseId(e.id)}
-                />
-              ))}
+              {filtered.slice(0, limit).map((e) => {
+                const active = e.id === stats.selected?.id;
+                const title = `${e.name} · ${taxonomyLabel(equipment, e.equipment, locale)}`;
+                return (
+                  <Pressable
+                    key={e.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={title}
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setExerciseId(e.id)}
+                    style={({ pressed }) => [
+                      styles.pill,
+                      {
+                        backgroundColor: active ? c.accent : c.soft,
+                        opacity: pressed ? 0.75 : 1,
+                      },
+                    ]}
+                  >
+                    <AppText
+                      style={{
+                        color: active ? c.accentText : c.text,
+                        fontSize: 13,
+                        fontWeight: '600',
+                      }}
+                    >
+                      {title}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
             </Row>
             {filtered.length > limit && (
               <Button
@@ -164,21 +249,44 @@ export function WorkoutStatistics({
             )}
             <Label large>{stats.selected?.name}</Label>
             <Label muted>{t('statsExerciseRules')}</Label>
-            {(Object.keys(exerciseLabels) as ExerciseMetric[]).map((key) => (
-              <Label
-                key={key}
-              >{`${t(exerciseLabels[key])} : ${format(key, stats.exercise[key])}`}</Label>
-            ))}
-            <Row>
+            <View style={[styles.metricBox, { backgroundColor: c.soft }]}>
               {(Object.keys(exerciseLabels) as ExerciseMetric[]).map((key) => (
-                <Button
+                <Label
                   key={key}
-                  title={t(exerciseLabels[key])}
-                  secondary={exerciseMetric !== key}
-                  selected={exerciseMetric === key}
-                  onPress={() => setExerciseMetric(key)}
-                />
+                >{`${t(exerciseLabels[key])}${colon} ${format(key, stats.exercise[key])}`}</Label>
               ))}
+            </View>
+            <Row>
+              {(Object.keys(exerciseLabels) as ExerciseMetric[]).map((key) => {
+                const active = exerciseMetric === key;
+                const title = t(exerciseLabels[key]);
+                return (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="button"
+                    accessibilityLabel={title}
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setExerciseMetric(key)}
+                    style={({ pressed }) => [
+                      styles.pill,
+                      {
+                        backgroundColor: active ? c.accent : c.soft,
+                        opacity: pressed ? 0.75 : 1,
+                      },
+                    ]}
+                  >
+                    <AppText
+                      style={{
+                        color: active ? c.accentText : c.text,
+                        fontSize: 13,
+                        fontWeight: '600',
+                      }}
+                    >
+                      {title}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
             </Row>
             <WeeklyChart
               key={`${period}:${exerciseMetric}:${stats.selected?.id}`}
@@ -196,3 +304,38 @@ export function WorkoutStatistics({
     </>
   );
 }
+const styles = StyleSheet.create({
+  segmented: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  segment: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 10,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  rangeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  grow: { flex: 1, minWidth: 0 },
+  pill: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 999,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  metricBox: {
+    borderRadius: 14,
+    padding: 12,
+    gap: 6,
+  },
+});

@@ -762,22 +762,32 @@ describe('SocialFeedView 4 reactions & BoundSocialView local wiring', () => {
         'LeaderboardsView reflects real local workout volume (500 kg)',
       );
 
-      // Without peer opt-in -> SOCIAL_PRIVACY_DENIED error shown
-      await typeInto(
-        uiPolishEn['uiPolish.social.comparison.peerNameLabel'],
-        'Alex',
-      );
-      await tap(uiPolishEn['uiPolish.social.comparison.compareButton']);
+      // Honest comparison state: no forged peer toggle, shows noOptedInFriends and viewer's own opt-in toggle
       expect(allText()).toContain(
-        socialSharingEn['socialSharing.comparison.error.SOCIAL_PRIVACY_DENIED'],
+        socialSharingEn['socialSharing.comparison.noOptedInFriends'],
       );
+      expect(allText()).toContain(
+        socialSharingEn['socialSharing.comparison.viewerOptInOff'],
+      );
+      const ownOptInButton = nodes('Pressable').find(
+        (n) => n.props.testID === 'comparison-own-opt-in-toggle',
+      );
+      expect(ownOptInButton).toBeDefined();
 
-      // Toggle peer opt-in ON -> comparison renders real viewer metrics vs peer
-      await tap(uiPolishEn['uiPolish.social.comparison.peerOptInToggle']);
-      await tap(uiPolishEn['uiPolish.social.comparison.compareButton']);
-      expect(allText()).toContain('Alex');
+      // Toggle viewer's own comparison opt-in ON -> persists real privacy setting
+      await tap(socialSharingEn['socialSharing.comparison.enableOwnOptIn']);
+      await waitFor(
+        () =>
+          allText().includes(
+            socialSharingEn['socialSharing.comparison.disableOwnOptIn'],
+          ),
+        'Own comparison opt-in updated to enabled',
+      );
       expect(allText()).toContain(
-        socialSharingEn['socialSharing.comparison.privacyBadge'],
+        socialSharingEn['socialSharing.comparison.noOptedInFriends'],
+      );
+      expect((await s.social.graph.getPrivacySettings()).comparisonOptIn).toBe(
+        true,
       );
     } finally {
       s.close();
