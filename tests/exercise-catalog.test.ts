@@ -130,6 +130,42 @@ it('does not overwrite a corrupted installation receipt or silently reinstall du
   }
 });
 
+it('seamlessly upgrades an existing 11-exercise v1 receipt to the full expanded catalog without duplicating or losing history', async () => {
+  const s = await setup();
+  try {
+    const key = `exercise_catalog:${s.ownerId}:v1`;
+    const legacyIds = await s.db.transaction(async (tx) => {
+      const ids: string[] = [];
+      for (const entry of coreExerciseCatalog) {
+        const saved = await s.repo.save(
+          'exercises',
+          {
+            ...s.repo.base(),
+            ...entry,
+          },
+          tx,
+        );
+        ids.push(saved.id);
+      }
+      await tx.run('INSERT INTO local_settings(key,value) VALUES (?,?)', [
+        key,
+        JSON.stringify(ids),
+      ]);
+      return ids;
+    });
+
+    const upgradedIds = await installExerciseCatalog(s.repo);
+    expect(upgradedIds).toHaveLength(exerciseCatalog.length);
+    expect(upgradedIds.slice(0, coreExerciseCatalog.length)).toEqual(legacyIds);
+    expect(await s.repo.list('exercises')).toHaveLength(exerciseCatalog.length);
+    // Second run is a pure no-op
+    expect(await installExerciseCatalog(s.repo)).toEqual(upgradedIds);
+    expect(await s.repo.list('exercises')).toHaveLength(exerciseCatalog.length);
+  } finally {
+    s.close();
+  }
+});
+
 it('normalizes aliases, drops duplicate/name equivalents and rejects count, type and length violations', () => {
   expect(
     parseExerciseAliases(
