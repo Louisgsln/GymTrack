@@ -108,7 +108,15 @@ export class AuthService {
   }
 
   async initialize(): Promise<AuthState> {
-    const raw = await this.sessionStore.getItem(this.storageKey);
+    let raw: string | null;
+    try {
+      raw = await this.sessionStore.getItem(this.storageKey);
+    } catch (error) {
+      if (this.transport.isConfigured()) throw error;
+      // Local-only installs can use SQLite while the native keychain is unavailable.
+      // Leave stored credentials intact so they can be restored on a later launch.
+      return this.getState();
+    }
     if (!raw) {
       this.session = null;
       this.hasUnmigratedLocalData = false;

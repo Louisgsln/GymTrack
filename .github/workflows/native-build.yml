@@ -35,7 +35,7 @@ jobs:
       - run: npx expo prebuild --platform android --no-install
       - name: Assemble phone and Wear OS
         working-directory: android
-        run: ./gradlew :app:assembleRelease :gymtrackWear:assembleRelease -PreactNativeArchitectures=arm64-v8a --max-workers=2 --stacktrace
+        run: ./gradlew :app:assembleRelease :gymtrackWear:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --max-workers=2 --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: GymTrack-Android
@@ -45,6 +45,37 @@ jobs:
         with:
           name: GymTrack-Wear-OS
           path: wear/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+  android-ui:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: GymTrack-Android
+          path: apk
+      - name: Prepare Maestro and hardware acceleration
+        run: |
+          bash scripts/install-maestro.sh "$RUNNER_TEMP/gymtrack-maestro"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash scripts/verify-android.sh
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: GymTrack-Android-apercus
+          path: screenshots/
           if-no-files-found: error
   ios:
     runs-on: macos-26
@@ -77,6 +108,7 @@ jobs:
           mkdir -p "$products"
           ditto -x -k "$RUNNER_TEMP/previous/GymTrack-Simulator.zip" "$products"
           npx expo export:embed --platform ios --entry-file node_modules/expo-router/entry.js --bundle-output "$products/GYMTRACK.app/main.jsbundle" --assets-dest "$products/GYMTRACK.app" --dev false --minify true
+          codesign --force --sign - --timestamp=none --preserve-metadata=identifier,entitlements,flags "$products/GYMTRACK.app"
       - run: npx expo prebuild --platform ios --no-install
         if: inputs.simulator_build == ''
       - run: pod install --project-directory=ios
@@ -88,7 +120,7 @@ jobs:
           set -o pipefail
           xcodebuild -workspace ios/GYMTRACK.xcworkspace -scheme GYMTRACK -configuration Release \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Build" \
-            CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/xcode.log" | xcbeautify
+            ARCHS="$(uname -m)" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=SIMULATOR0 build | tee "$RUNNER_TEMP/xcode.log" | xcbeautify
       - name: Package the simulator application
         run: |
           app="$RUNNER_TEMP/Build/Build/Products/Release-iphonesimulator/GYMTRACK.app"
@@ -103,6 +135,7 @@ jobs:
       - name: Launch and verify all five tabs
         run: bash scripts/verify-ios.sh "$RUNNER_TEMP/Build/Build/Products/Release-iphonesimulator/GYMTRACK.app"
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: GymTrack-iPhone-apercus
           path: screenshots/

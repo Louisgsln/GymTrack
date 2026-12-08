@@ -263,6 +263,54 @@ describe('AuthService & Per-Account Database Isolation (§10, §167)', () => {
     expect(() => databaseNameForAccount('not-a-uuid')).toThrow(DomainError);
   });
 
+  it('opens the local database when the keychain is unavailable and restores a readable offline session later', async () => {
+    const localOwnerId = randomUUID();
+    const session: AuthSession = {
+      accountId: randomUUID(),
+      email: 'offline@example.com',
+      provider: 'EMAIL',
+      accessToken: 'offline-access',
+      refreshToken: 'offline-refresh',
+      expiresAt: '2027-01-01T00:00:00Z',
+      emailVerified: true,
+    };
+    const sessionStore = createMemorySessionStore({
+      [AUTH_SESSION_STORAGE_KEY]: JSON.stringify(session),
+    });
+    vi.spyOn(sessionStore, 'getItem').mockRejectedValueOnce(
+      new Error('Keychain unavailable'),
+    );
+    const auth = new AuthService({
+      transport: createSupabaseAuthTransport({ url: '', anonKey: '' }),
+      sessionStore,
+      localOwnerId,
+    });
+    expect(await auth.initialize()).toMatchObject({
+      status: 'UNCONFIGURED',
+      activeOwnerId: localOwnerId,
+      databaseName: LOCAL_DATABASE_NAME,
+    });
+    expect(await auth.initialize()).toMatchObject({
+      status: 'AUTHENTICATED',
+      activeOwnerId: session.accountId,
+    });
+  });
+
+  it('reports an unreadable keychain when an account provider is configured', async () => {
+    const sessionStore = createMemorySessionStore();
+    const error = new Error('Keychain unavailable');
+    vi.spyOn(sessionStore, 'getItem').mockRejectedValueOnce(error);
+    const auth = new AuthService({
+      transport: createSupabaseAuthTransport({
+        url: 'https://demo.supabase.co',
+        anonKey: 'test-key',
+      }),
+      sessionStore,
+      localOwnerId: randomUUID(),
+    });
+    await expect(auth.initialize()).rejects.toBe(error);
+  });
+
   it('validates email & password, persists sessions in SecureStore, handles refresh & sign-out cleanly', async () => {
     const localOwnerId = randomUUID();
     const accountA = randomUUID();
