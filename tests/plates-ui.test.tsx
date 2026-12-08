@@ -112,6 +112,7 @@ it('calculates both sides offline without remounting or changing an active worko
   expect(button(fr.complete).props.disabled).toBe(true);
   const before = await services.training.state(),
     queue = await services.db.all('SELECT * FROM sync_queue');
+  await tap('Options de la séance');
   await tap(fr.plateCalculator);
   await fill();
   await tap(fr.plateCalculate);
@@ -127,7 +128,8 @@ it('calculates both sides offline without remounting or changing an active worko
   expect(button(fr.plateCalculate).props.disabled).toBe(true);
   await tap(`${fr.plateRemove} 1`);
   expect(button(fr.plateCalculate).props.disabled).toBe(false);
-  await act(async () => nodes('Modal')[0]!.props.onRequestClose());
+  await act(async () => nodes('Modal').at(-1)!.props.onRequestClose());
+  await tap('Fermer');
   await settle();
   expect(root!.root.findByType(ActiveWorkout)).toBe(active);
   expect(button(fr.complete).props.disabled).toBe(true);

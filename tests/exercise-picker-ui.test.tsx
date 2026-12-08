@@ -255,7 +255,7 @@ it('adds an ordered multiple selection to a routine in English using the same pi
   expect((await services.training.state()).active).toBeNull();
 });
 
-it('renders a local thumbnail, handles image failure and reload, and keeps the placeholder for missing media', async () => {
+it('renders a local thumbnail, handles image failure and reload, and omits missing thumbnails', async () => {
   const a = await services.training.createExercise({
     ...exerciseInput,
     name: 'Photo',
@@ -269,7 +269,7 @@ it('renders a local thumbnail, handles image failure and reload, and keeps the p
   await openForm();
   expect(nodes('Image')).toHaveLength(1);
   expect(nodes('Image')[0]!.props.source.uri).toContain('/exercise/');
-  expect(text()).toContain(fr.noExerciseThumbnail);
+  expect(text()).not.toContain(fr.noExerciseThumbnail);
   await act(async () => nodes('Image')[0]!.props.onError());
   expect(nodes('Image')).toHaveLength(0);
   await tap(`${fr.retryThumbnail} · Photo`);

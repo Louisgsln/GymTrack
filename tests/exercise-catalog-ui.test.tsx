@@ -117,6 +117,7 @@ it('finds a seeded exercise by French alias, shows provenance and adds it offlin
 it('validates and stores custom aliases, clears the draft and excludes catalog entries from Custom', async () => {
   await installExerciseCatalog(services.repo);
   await openForm();
+  await tap('Nouvel exercice');
   await type(fr.exerciseName, 'Personal press');
   await type(fr.muscle, 'chest');
   await type(fr.equipment, 'barbell');
@@ -138,6 +139,7 @@ it('validates and stores custom aliases, clears the draft and excludes catalog e
     aliases: ['Développé maison'],
     source: 'CUSTOM',
   });
+  await tap(fr.library);
   await type(fr.search, 'developpe');
   await tap(fr.exerciseFilters);
   await tap(fr.filterCustom);

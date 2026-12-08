@@ -24,6 +24,7 @@ export function Page({
       style={{ flex: 1, backgroundColor: c.background }}
     >
       <ScrollView
+        automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.page}
       >

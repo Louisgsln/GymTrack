@@ -1,4 +1,6 @@
 import { View } from 'react-native';
+import { CircleAction, Sheet } from '../../components/mobile';
+import { usePreferences } from '../../store/preferences';
 import { useTheme } from '../../theme/useTheme';
 import { IconButton } from '../../components/Icon';
 import { type ReactNode, useRef, useState, useSyncExternalStore } from 'react';
@@ -34,6 +36,9 @@ export function RestTimer({
     queryKey: ['restSettings', workout.ownerId],
     queryFn: () => restTimer.settings(),
   });
+  const fr = usePreferences((s) => s.locale) === 'fr',
+    settingsTitle = fr ? 'Réglages du repos' : 'Rest settings';
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const busy = useRef(false);
   const [submitted, setSubmitted] = useState(false);
   const locked = pending || submitted;
@@ -64,6 +69,35 @@ export function RestTimer({
     };
     execute(() => restTimer.command(request));
   };
+  const timerControls = (
+    <Row>
+      <Button
+        title={t('minus15')}
+        secondary
+        disabled={locked || remaining === 0}
+        onPress={() => command({ type: 'ADJUST', seconds: -15 })}
+      />
+      <Button
+        title={t('plus15')}
+        secondary
+        disabled={locked || remaining >= 3600}
+        onPress={() => command({ type: 'ADJUST', seconds: 15 })}
+      />
+      <Button
+        title={t('skip')}
+        secondary
+        disabled={locked || !workout.restEndsAt}
+        onPress={() => command({ type: 'SKIP' })}
+      />
+
+      <IconButton
+        name="play"
+        label={t('startRest')}
+        disabled={locked || !valid || !query.data || query.isError}
+        onPress={() => command({ type: 'START', seconds: Number(seconds) })}
+      />
+    </Row>
+  );
   const footer = (
     <View
       style={{
@@ -87,123 +121,123 @@ export function RestTimer({
         }}
       >
         <View>
-          <Label
-            large
-          >{`${t('rest')} · ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`}</Label>
+          <Label large>
+            {workout.restEndsAt
+              ? `${t('rest')} · ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`
+              : t('rest')}
+          </Label>
           {workout.restEndsAt && remaining === 0 && (
             <Label>{t('restComplete')}</Label>
           )}
         </View>
-        <Row>
-          <Button
-            title={t('minus15')}
-            secondary
-            disabled={locked || remaining === 0}
-            onPress={() => command({ type: 'ADJUST', seconds: -15 })}
-          />
-          <Button
-            title={t('plus15')}
-            secondary
-            disabled={locked || remaining >= 3600}
-            onPress={() => command({ type: 'ADJUST', seconds: 15 })}
-          />
-          <Button
-            title={t('skip')}
-            secondary
-            disabled={locked || !workout.restEndsAt}
-            onPress={() => command({ type: 'SKIP' })}
-          />
-
-          <IconButton
-            name="play"
-            label={t('startRest')}
-            disabled={locked || !valid || !query.data || query.isError}
-            onPress={() => command({ type: 'START', seconds: Number(seconds) })}
-          />
-        </Row>
+        {!settingsOpen &&
+          (workout.restEndsAt ? (
+            timerControls
+          ) : (
+            <CircleAction
+              icon="play"
+              primary
+              label={t('startRest')}
+              disabled={locked || !valid || !query.data || query.isError}
+              onPress={() =>
+                command({ type: 'START', seconds: Number(seconds) })
+              }
+            />
+          ))}
+        <CircleAction
+          icon="sliders-horizontal"
+          label={settingsTitle}
+          onPress={() => setSettingsOpen(true)}
+        />
       </View>
     </View>
   );
   return (
     <Page footer={footer}>
       {children}
-      <Card>
-        <Label large>{t('rest')}</Label>
-        <Row>
-          {restPresets.map((value) => (
-            <Button
-              key={value}
-              title={`${value} ${t('restSecondsShort')}`}
-              secondary
-              selected={Number(seconds) === value}
-              disabled={locked}
-              onPress={() => setDraft(String(value))}
-            />
-          ))}
-        </Row>
-        <Field
-          label={t('customRestSeconds')}
-          value={seconds}
-          editable={!locked}
-          onChangeText={setDraft}
-          keyboardType="number-pad"
-          maxLength={4}
-        />
-        {!valid && <Label>{t('validation')}</Label>}
+      <Sheet
+        title={settingsTitle}
+        visible={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+      >
+        <Card>
+          {timerControls}
+          <Row>
+            {restPresets.map((value) => (
+              <Button
+                key={value}
+                title={`${value} ${t('restSecondsShort')}`}
+                secondary
+                selected={Number(seconds) === value}
+                disabled={locked}
+                onPress={() => setDraft(String(value))}
+              />
+            ))}
+          </Row>
+          <Field
+            label={t('customRestSeconds')}
+            value={seconds}
+            editable={!locked}
+            onChangeText={setDraft}
+            keyboardType="number-pad"
+            maxLength={4}
+          />
+          {!valid && <Label>{t('validation')}</Label>}
 
-        <Label muted>{t('restTimerHelp')}</Label>
-        <Label>
-          {t(
-            status === 'off'
-              ? 'restNotificationsOff'
-              : status === 'denied'
-                ? 'restNotificationsDenied'
-                : status === 'error'
-                  ? 'restNotificationsError'
-                  : status === 'scheduled'
-                    ? 'restNotificationsScheduled'
-                    : 'restNotificationsReady',
-          )}
-        </Label>
-        <Button
-          title={t(
-            query.data?.notifications
-              ? 'disableRestNotifications'
-              : 'enableRestNotifications',
-          )}
-          secondary
-          disabled={locked || !query.data || query.isError}
-          onPress={() => {
-            execute(() =>
-              query.data?.notifications
-                ? restNotifications.disable()
-                : restNotifications.enable(),
-            );
-          }}
-        />
-        {(status === 'denied' || status === 'error') && (
+          <Label muted>{t('restTimerHelp')}</Label>
+          <Label>
+            {t(
+              status === 'off'
+                ? 'restNotificationsOff'
+                : status === 'denied'
+                  ? 'restNotificationsDenied'
+                  : status === 'error'
+                    ? 'restNotificationsError'
+                    : status === 'scheduled'
+                      ? 'restNotificationsScheduled'
+                      : 'restNotificationsReady',
+            )}
+          </Label>
           <Button
-            title={t('retryRestNotifications')}
+            title={t(
+              query.data?.notifications
+                ? 'disableRestNotifications'
+                : 'enableRestNotifications',
+            )}
             secondary
-            disabled={locked}
+            disabled={locked || !query.data || query.isError}
             onPress={() => {
-              execute(() => restNotifications.reconcile());
+              execute(() =>
+                query.data?.notifications
+                  ? restNotifications.disable()
+                  : restNotifications.enable(),
+              );
             }}
           />
-        )}
-        {query.isError && (
-          <>
-            <Label>{t('error')}</Label>
+          {(status === 'denied' || status === 'error') && (
             <Button
-              title={t('retryRestSettings')}
+              title={t('retryRestNotifications')}
               secondary
+              disabled={locked}
               onPress={() => {
-                void query.refetch();
+                execute(() => restNotifications.reconcile());
               }}
             />
-          </>
-        )}
-      </Card>
+          )}
+          {query.isError && (
+            <>
+              <Label>{t('error')}</Label>
+              <Button
+                title={t('retryRestSettings')}
+                secondary
+                onPress={() => {
+                  void query.refetch();
+                }}
+              />
+            </>
+          )}
+        </Card>
+      </Sheet>
     </Page>
   );
 }

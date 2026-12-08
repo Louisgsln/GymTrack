@@ -2,6 +2,7 @@ import { muscles, equipment, taxonomyLabel } from './taxonomy';
 import { usePreferences } from '../../store/preferences';
 import { useRef, useState } from 'react';
 import { Modal } from 'react-native';
+import { CircleAction } from '../../components/mobile';
 import { Button, Label, Page } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import type { Exercise } from '../../types/entities';
@@ -10,20 +11,31 @@ import { ExerciseMedia } from '../media/WorkoutMedia';
 export function ExerciseDetailsButton({
   exercise,
   disabled = false,
+  compact = false,
 }: {
   exercise: Exercise;
   disabled?: boolean;
+  compact?: boolean;
 }) {
   const t = useTranslation();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button
-        title={`${t('exerciseDetails')} · ${exercise.name}`}
-        secondary
-        disabled={disabled}
-        onPress={() => setOpen(true)}
-      />
+      {compact ? (
+        <CircleAction
+          icon="ellipsis"
+          label={`${t('exerciseDetails')} · ${exercise.name}`}
+          disabled={disabled}
+          onPress={() => setOpen(true)}
+        />
+      ) : (
+        <Button
+          title={`${t('exerciseDetails')} · ${exercise.name}`}
+          secondary
+          disabled={disabled}
+          onPress={() => setOpen(true)}
+        />
+      )}
       {open && (
         <ExerciseDetails exercise={exercise} onClose={() => setOpen(false)} />
       )}

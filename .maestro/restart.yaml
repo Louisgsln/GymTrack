@@ -15,6 +15,18 @@ appId: app.gymtrack.mobile
     id: workout-start
 - assertVisible:
     id: active-workout-title
+- tapOn:
+    id: workout-add-exercise
+- scrollUntilVisible:
+    element:
+      text: '^Ajouter un exercice · Barbell Bench Press$'
+    direction: DOWN
+    timeout: 30000
+- tapOn: '^Ajouter un exercice · Barbell Bench Press$'
+- assertVisible: '^Exercice ajouté$'
+- tapOn:
+    id: sheet-close
+- assertVisible: '^Barbell Bench Press$'
 - stopApp
 - launchApp
 - extendedWaitUntil:

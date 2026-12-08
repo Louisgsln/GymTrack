@@ -83,6 +83,7 @@ async function mount(element = <Train />) {
     );
   });
   await settle();
+  await tap('Réglages du repos');
 }
 const nodes = (type: string) =>
   root!.root.findAll((n) => String(n.type) === type);

@@ -2,7 +2,10 @@ import { TaxonomyPicker } from './TaxonomyPicker';
 import { muscles, equipment, taxonomyLabel } from './taxonomy';
 import { usePreferences } from '../../store/preferences';
 import { useRef, useState } from 'react';
-import { Image } from 'react-native';
+import { Image, View } from 'react-native';
+import { CircleAction } from '../../components/mobile';
+import { AppText } from '../../components/AppText';
+import { useTheme } from '../../theme/useTheme';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -42,15 +45,9 @@ function ExerciseThumbnail({ exercise }: { exercise: Exercise }) {
           accessibilityLabel={`${t('exerciseThumbnail')} · ${exercise.name}`}
           onError={() => setFailed(uri)}
         />
-      ) : (
-        <Label muted>
-          {query.isError || (uri && failed === uri)
-            ? t('thumbnailUnavailable')
-            : query.isPending
-              ? t('loading')
-              : t('noExerciseThumbnail')}
-        </Label>
-      )}
+      ) : query.isError || (failed && uri === failed) ? (
+        <Label muted>{t('thumbnailUnavailable')}</Label>
+      ) : null}
       {(query.isError || (uri && failed === uri)) && (
         <Button
           title={`${t('retryThumbnail')} · ${exercise.name}`}
@@ -74,11 +71,13 @@ export function ExerciseLibrary({
 }: ExerciseLibraryProps) {
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
+  const c = useTheme();
   const [filters, setFilters] = useState(emptyExerciseFilters);
   const [expanded, setExpanded] = useState(false);
   const [page, setPage] = useState(0);
   const [multiple, setMultiple] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
+  const [lastAdded, setLastAdded] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const busy = useRef(false);
   const query = useQuery({
@@ -103,6 +102,7 @@ export function ExerciseLibrary({
       busy.current = true;
       try {
         await onAddMany(ids, requestId);
+        setLastAdded(ids);
         setSelected([]);
         setSubmitted(false);
       } finally {
@@ -115,6 +115,7 @@ export function ExerciseLibrary({
       <Label>{t('library')}</Label>
       {query.isPending && <Label muted>{t('loading')}</Label>}
       <Field
+        testID="exercise-search"
         label={t('search')}
         value={filters.search}
         onChangeText={(search) => filter({ search })}
@@ -264,44 +265,85 @@ export function ExerciseLibrary({
       {results
         .slice(visiblePage * 30, (visiblePage + 1) * 30)
         .map((exercise) => (
-          <Card key={exercise.id}>
-            <Label large>{exercise.name}</Label>
-            <Label>{`${t('muscle')} · ${taxonomyLabel(muscles, exercise.primaryMuscle, locale)}`}</Label>
-            <Label>{`${t('equipment')} · ${taxonomyLabel(equipment, exercise.equipment, locale)}`}</Label>
-            <ExerciseThumbnail exercise={exercise} />
-            <Button
-              title={`${t(state.favorites.includes(exercise.id) ? 'removeExerciseFavorite' : 'addExerciseFavorite')} · ${exercise.name}`}
-              secondary
-              disabled={locked || !query.data || query.isError}
-              onPress={() => {
-                const enabled = !state.favorites.includes(exercise.id);
-                void run(() =>
-                  training.library.setFavorite(exercise.id, enabled),
-                );
-              }}
-            />
-            <Button
-              title={`${t(multiple ? 'selectExercise' : 'addExercise')} · ${exercise.name}`}
-              secondary
-              selected={multiple ? selected.includes(exercise.id) : undefined}
-              disabled={
-                locked ||
-                (multiple &&
-                  selected.length >= 100 &&
-                  !selected.includes(exercise.id))
-              }
-              onPress={() => {
-                if (multiple)
-                  setSelected((ids) =>
-                    ids.includes(exercise.id)
-                      ? ids.filter((id) => id !== exercise.id)
-                      : [...ids, exercise.id],
+          <View
+            key={exercise.id}
+            style={{
+              paddingVertical: 8,
+              gap: 5,
+              borderBottomWidth: 1,
+              borderColor: c.border,
+            }}
+          >
+            <View
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+            >
+              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                <AppText
+                  style={{ fontWeight: '600', color: c.text, fontSize: 16 }}
+                >
+                  {exercise.name}
+                </AppText>
+                <AppText style={{ color: c.muted, fontSize: 13 }}>
+                  {taxonomyLabel(muscles, exercise.primaryMuscle, locale)} ·{' '}
+                  {taxonomyLabel(equipment, exercise.equipment, locale)}
+                </AppText>
+              </View>
+              <CircleAction
+                icon="star"
+                primary={state.favorites.includes(exercise.id)}
+                selected={state.favorites.includes(exercise.id)}
+                label={`${t(state.favorites.includes(exercise.id) ? 'removeExerciseFavorite' : 'addExerciseFavorite')} · ${exercise.name}`}
+                disabled={locked || !query.data || query.isError}
+                onPress={() => {
+                  const enabled = !state.favorites.includes(exercise.id);
+                  void run(() =>
+                    training.library.setFavorite(exercise.id, enabled),
                   );
-                else submit([exercise.id]);
-              }}
-            />
-            <ExerciseDetailsButton exercise={exercise} disabled={locked} />
-          </Card>
+                }}
+              />
+              <ExerciseDetailsButton
+                compact
+                exercise={exercise}
+                disabled={locked}
+              />
+              <CircleAction
+                icon={
+                  (multiple ? selected : lastAdded).includes(exercise.id)
+                    ? 'check'
+                    : 'plus'
+                }
+                primary={(multiple ? selected : lastAdded).includes(
+                  exercise.id,
+                )}
+                label={`${t(multiple ? 'selectExercise' : 'addExercise')} · ${exercise.name}`}
+                selected={multiple ? selected.includes(exercise.id) : undefined}
+                disabled={
+                  locked ||
+                  (multiple &&
+                    selected.length >= 100 &&
+                    !selected.includes(exercise.id))
+                }
+                onPress={() => {
+                  if (multiple)
+                    setSelected((ids) =>
+                      ids.includes(exercise.id)
+                        ? ids.filter((id) => id !== exercise.id)
+                        : [...ids, exercise.id],
+                    );
+                  else submit([exercise.id]);
+                }}
+              />
+            </View>
+            {lastAdded.includes(exercise.id) && (
+              <AppText
+                accessibilityLiveRegion="polite"
+                style={{ color: c.accent, fontSize: 13 }}
+              >
+                {locale === 'fr' ? 'Exercice ajouté' : 'Exercise added'}
+              </AppText>
+            )}
+            <ExerciseThumbnail exercise={exercise} />
+          </View>
         ))}
       {results.length > 30 && (
         <Row>

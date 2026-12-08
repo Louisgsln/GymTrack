@@ -33,6 +33,7 @@ it('creates an exercise with validated secondary muscles, deduplicates its prima
       </QueryClientProvider>,
     );
   });
+  await tap('Nouvel exercice');
   const input = (label: string) =>
     nodes('TextInput').find((n) => n.props.accessibilityLabel === label)!;
   for (const [label, value] of [

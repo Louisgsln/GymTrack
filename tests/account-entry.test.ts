@@ -72,6 +72,18 @@ it('routes confirmation and PKCE recovery links without forwarding unrelated cre
     }),
   ).toBe('/account/recovery?code=a%2Bb');
 });
+it('preserves the previous email link when sending a replacement fails', async () => {
+  await sendRecovery('member@example.com');
+  const records = [...mock.store.entries()];
+  mock.send.mockRejectedValueOnce(new Error('offline'));
+  await expect(sendRecovery('member@example.com')).rejects.toThrow('offline');
+  expect([...mock.store.entries()]).toEqual(records);
+  mock.store.set(records[0]![0], '{');
+  await expect(
+    finishRecovery('email-code', 'example-pass-123'),
+  ).rejects.toMatchObject({ code: 'AUTH_SESSION_EXPIRED' });
+  expect(mock.exchange).not.toHaveBeenCalled();
+});
 it('binds a recovery exchange to the address and retries a password update without consuming a second code', async () => {
   const email = 'person@example.com';
   await sendRecovery(email);

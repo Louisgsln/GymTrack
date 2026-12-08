@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { Alert, AppState, View } from 'react-native';
 import { RestTimer } from './RestTimer';
+import { Heading, CircleAction, Sheet } from '../../components/mobile';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useAction } from '../../hooks/useAction';
@@ -31,6 +32,9 @@ export function ActiveWorkout({
 }) {
   const t = useTranslation();
   const { run, retry, pending, error } = useAction();
+  const [details, setDetails] = useState(false);
+  const fr = usePreferences((s) => s.locale) === 'fr',
+    optionsLabel = fr ? 'Options de la séance' : 'Workout options';
   const [picker, setPicker] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [guided, setGuided] = useState(false);
@@ -74,47 +78,65 @@ export function ActiveWorkout({
   const blocked = pending || Object.values(invalidRows).some(Boolean);
   const onValidity = (id: string, valid: boolean) =>
     setInvalidRows((previous) => ({ ...previous, [id]: !valid }));
+  const failure = error && (
+    <>
+      <Label>{t('error')}</Label>
+      <Button
+        title={t('retry')}
+        disabled={pending}
+        onPress={() => void retry()}
+      />
+    </>
+  );
+  const review = reviewing && (
+    <WorkoutSummary
+      workoutId={workout.id}
+      onClose={() => setReviewing(false)}
+    />
+  );
   return (
     <RestTimer {...{ workout, now, run, pending }}>
-      <View style={{ gap: 8 }}>
-        <Label muted>{t('train')}</Label>
-        <Label title testID="active-workout-title">
-          {workout.title}
-        </Label>
+      <Heading
+        title={workout.title}
+        detail={fr ? 'Séance en cours' : 'Workout in progress'}
+        testID="active-workout-title"
+        action={
+          <CircleAction
+            icon="ellipsis"
+            label={optionsLabel}
+            onPress={() => setDetails(true)}
+          />
+        }
+      />
+      <Card>
         <Row>
-          <View style={{ flex: 1, minWidth: 120 }}>
-            <Label metric>{clock}</Label>
+          <View style={{ flex: 1, minWidth: 100 }}>
             <Label muted>{t('elapsed')}</Label>
+            <Label metric>{clock}</Label>
           </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Label large>
-              {summary.completedSets + ' / ' + sessionSets.length}
-            </Label>
-            <Label muted>{t('completedSets')}</Label>
-          </View>
+          {sessionSets.length > 0 && (
+            <View style={{ alignItems: 'flex-end' }}>
+              <Label muted>{t('completedSets')}</Label>
+              <Label large>
+                {summary.completedSets + ' / ' + sessionSets.length}
+              </Label>
+            </View>
+          )}
         </Row>
-        <Row>
+        {summary.volumeKg > 0 && (
           <Label muted>
             {Number(fromKg(summary.volumeKg, unit).toFixed(1)) + ' ' + unit}
           </Label>
-          <Label muted>
-            {t(
-              error
-                ? 'error'
-                : pending
-                  ? 'saving'
-                  : blocked
-                    ? 'validation'
-                    : 'saved',
-            )}
-          </Label>
-        </Row>
-      </View>
-      <Button
-        title={t('finish')}
-        disabled={blocked || error}
-        onPress={() => setReviewing(true)}
-      />
+        )}
+        {blocked && <Label muted>{t(pending ? 'saving' : 'validation')}</Label>}
+      </Card>
+      {items.length > 0 && (
+        <Button
+          title={t('finish')}
+          disabled={blocked || error}
+          onPress={() => setReviewing(true)}
+        />
+      )}
       {nextItem && (
         <Card>
           <Label>{`${t('nextExercise')} · ${labels[nextItem.id] ?? ''} ${data.exercises.find((e) => e.id === nextItem.exerciseId)?.name} · ${t('set')} ${
@@ -136,63 +158,68 @@ export function ActiveWorkout({
         .map((item) => (
           <Card key={item.id}>
             <Label large>
-              {labels[item.id] ? `${labels[item.id]} · ` : ''}
-              {data.sets
-                .filter((s) => s.workoutExerciseId === item.id)
-                .sort((a, b) => a.position - b.position)
-                .map(
-                  (set, index) =>
-                    (!guided || !nextSet || set.id === nextSet.id) && (
-                      <View key={set.id} style={{ gap: 6 }}>
-                        <PreviousSet
-                          previous={data.performance.previousBySetId[set.id]}
-                          trackingType={
-                            data.exercises.find((e) => e.id === item.exerciseId)
-                              ?.trackingType ?? 'WEIGHT_REPS'
-                          }
-                        />
-                        <SetRow
-                          options={
-                            <ReorderButtons
-                              ids={data.sets
-                                .filter((s) => s.workoutExerciseId === item.id)
-                                .sort((a, b) => a.position - b.position)
-                                .map((s) => s.id)}
-                              id={set.id}
-                              disabled={pending}
-                              onReorder={(ids) => {
-                                void run(() =>
-                                  training.reorderSets(item.id, ids),
-                                );
-                              }}
-                            />
-                          }
-                          trackingType={
-                            data.exercises.find((e) => e.id === item.exerciseId)
-                              ?.trackingType ?? 'WEIGHT_REPS'
-                          }
-                          {...{
-                            set,
-                            index,
-                            training,
-                            run,
-                            pending,
-                            onValidity,
-                          }}
-                        />
-                      </View>
-                    ),
-                )}
-              <Button
-                title={t('addSet')}
-                secondary
-                disabled={pending}
-                onPress={() => {
-                  void run(() => training.addSet(item.id));
-                }}
-              />
-              {data.exercises.find((e) => e.id === item.exerciseId)?.name}
+              {labels[item.id] ? labels[item.id] + ' · ' : ''}
+              {
+                data.exercises.find(
+                  (exercise) => exercise.id === item.exerciseId,
+                )?.name
+              }
             </Label>
+            {data.sets
+              .filter((s) => s.workoutExerciseId === item.id)
+              .sort((a, b) => a.position - b.position)
+              .map(
+                (set, index) =>
+                  (!guided || !nextSet || set.id === nextSet.id) && (
+                    <View key={set.id} style={{ gap: 6 }}>
+                      <PreviousSet
+                        previous={data.performance.previousBySetId[set.id]}
+                        trackingType={
+                          data.exercises.find((e) => e.id === item.exerciseId)
+                            ?.trackingType ?? 'WEIGHT_REPS'
+                        }
+                      />
+                      <SetRow
+                        options={
+                          <ReorderButtons
+                            ids={data.sets
+                              .filter((s) => s.workoutExerciseId === item.id)
+                              .sort((a, b) => a.position - b.position)
+                              .map((s) => s.id)}
+                            id={set.id}
+                            disabled={pending}
+                            onReorder={(ids) => {
+                              void run(() =>
+                                training.reorderSets(item.id, ids),
+                              );
+                            }}
+                          />
+                        }
+                        trackingType={
+                          data.exercises.find((e) => e.id === item.exerciseId)
+                            ?.trackingType ?? 'WEIGHT_REPS'
+                        }
+                        {...{
+                          set,
+                          index,
+                          training,
+                          run,
+                          pending,
+                          onValidity,
+                        }}
+                      />
+                    </View>
+                  ),
+              )}
+            <Button
+              title={t('addSet')}
+              secondary
+              disabled={pending}
+              onPress={() => {
+                void run(() => training.addSet(item.id));
+              }}
+            />
+
             {data.exercises.find((e) => e.id === item.exerciseId) && (
               <ExerciseDetailsButton
                 exercise={data.exercises.find((e) => e.id === item.exerciseId)!}
@@ -219,12 +246,18 @@ export function ActiveWorkout({
         provisional
       />
       <Button
+        testID="workout-add-exercise"
         title={t('addExercise')}
         disabled={pending}
-        secondary
+        secondary={items.length > 0}
         onPress={() => setPicker((open) => !open)}
       />
-      {picker && (
+      <Sheet
+        title={t('addExercise')}
+        visible={picker}
+        onClose={() => setPicker(false)}
+      >
+        {failure}
         <ExercisePicker
           exercises={data.exercises}
           onAddMany={(ids, requestId) =>
@@ -232,80 +265,87 @@ export function ActiveWorkout({
           }
           {...{ training, run, pending }}
         />
-      )}
-      {error && (
-        <>
-          <Label>{t('error')}</Label>
-          <Button
-            title={t('retry')}
-            disabled={pending}
-            onPress={() => {
-              void retry();
+      </Sheet>
+      {!picker && !details && failure}
+      <Sheet
+        title={optionsLabel}
+        visible={details}
+        onClose={() => {
+          onValidity('title', true);
+          setDetails(false);
+        }}
+      >
+        {failure}
+        <Card>
+          <Field
+            label={t('workoutTitle')}
+            defaultValue={workout.title}
+            maxLength={160}
+            onChangeText={(title) => {
+              onValidity('title', !!title.trim());
+              if (title.trim())
+                void run(
+                  () => training.editWorkout(workout.id, { title }),
+                  'title',
+                );
             }}
           />
-        </>
-      )}
-      <Card>
-        <Field
-          label={t('workoutTitle')}
-          defaultValue={workout.title}
-          maxLength={160}
-          onChangeText={(title) => {
-            onValidity('title', !!title.trim());
-            if (title.trim())
+          {invalidRows.title && <Label>{t('validation')}</Label>}
+          <Field
+            label={t('notes')}
+            defaultValue={workout.notes}
+            multiline
+            maxLength={10000}
+            onChangeText={(notes) => {
               void run(
-                () => training.editWorkout(workout.id, { title }),
-                'title',
+                () => training.editWorkout(workout.id, { notes }),
+                'notes',
               );
-          }}
-        />
-        <Field
-          label={t('notes')}
-          defaultValue={workout.notes}
-          multiline
-          maxLength={10000}
-          onChangeText={(notes) => {
-            void run(
-              () => training.editWorkout(workout.id, { notes }),
-              'notes',
-            );
-          }}
-        />
-      </Card>
-      {tools}
-      <GroupEditor
-        parent={{ workoutId: workout.id }}
-        items={items.map((item) => ({
-          ...item,
-          name:
-            data.exercises.find((e) => e.id === item.exerciseId)?.name ?? '',
-        }))}
-        groups={data.groups.filter((g) => g.workoutId === workout.id)}
-        {...{ run, pending }}
-      />
-      {reviewing && (
-        <WorkoutSummary
-          workoutId={workout.id}
-          onClose={() => setReviewing(false)}
-        />
-      )}
-      <Button
-        title={t('discard')}
-        secondary
-        disabled={pending}
-        onPress={() =>
-          Alert.alert(t('discardTitle'), t('discardBody'), [
-            { text: t('cancel'), style: 'cancel' },
-            {
-              text: t('discard'),
-              style: 'destructive',
-              onPress: () => {
-                void run(() => training.finish(workout.id, true));
+            }}
+          />
+        </Card>
+        {tools}
+        {items.length > 1 && (
+          <GroupEditor
+            parent={{ workoutId: workout.id }}
+            items={items.map((item) => ({
+              ...item,
+              name:
+                data.exercises.find((e) => e.id === item.exerciseId)?.name ??
+                '',
+            }))}
+            groups={data.groups.filter((g) => g.workoutId === workout.id)}
+            {...{ run, pending }}
+          />
+        )}
+        <Button
+          title={t('discard')}
+          secondary
+          disabled={pending}
+          onPress={() =>
+            Alert.alert(t('discardTitle'), t('discardBody'), [
+              { text: t('cancel'), style: 'cancel' },
+              {
+                text: t('discard'),
+                style: 'destructive',
+                onPress: () => {
+                  void run(() => training.finish(workout.id, true));
+                },
               },
-            },
-          ])
-        }
-      />
+            ])
+          }
+        />
+        {!items.length && (
+          <Button
+            secondary
+            title={t('finish')}
+            disabled={blocked || error}
+            onPress={() => setReviewing(true)}
+          />
+        )}
+        {review}
+      </Sheet>
+      {!details && review}
     </RestTimer>
   );
 }

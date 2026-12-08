@@ -4,3 +4,4 @@ appId: app.gymtrack.mobile
     id: tab-train
 - assertVisible:
     id: active-workout-title
+- assertVisible: '^Barbell Bench Press$'

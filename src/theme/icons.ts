@@ -1,5 +1,6 @@
 // Lucide SVG artwork, licensed under ISC. See assets/Lucide-LICENSE.txt.
 export const iconPaths = {
+  star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>',
   x: '<path d="m18 6-12 12M6 6l12 12"/>',
   'arrow-right': '<path d="M5 12h14m-7-7 7 7-7 7"/>',
   'arrow-left': '<path d="M19 12H5m7 7-7-7 7-7"/>',

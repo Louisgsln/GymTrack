@@ -156,6 +156,7 @@ it('handles empty workouts with no calories estimate and translates the summary 
   await services.training.start('Empty');
   usePreferences.setState({ locale: 'en', weightUnit: 'lb' });
   await mount();
+  await tap('Workout options');
   await tap(en.finish);
   expect(text()).toContain(en.summaryNoRecords);
   expect(text()).toContain(`${en.summaryExercises} · 0`);

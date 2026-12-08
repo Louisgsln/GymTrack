@@ -97,6 +97,7 @@ async function openForm() {
   await tap(fr.addExercise);
 }
 async function fill(name = 'Custom move') {
+  await tap('Nouvel exercice');
   await type(fr.exerciseName, name);
   await type(fr.muscle, 'Chest');
   await type(fr.equipment, 'Other');
@@ -110,7 +111,7 @@ it.each(exerciseTypes)(
     await fill();
     await tap(fr[trackingType]);
     await tap(fr.createExercise);
-    expect(nodes('Modal')).toHaveLength(1);
+    expect(nodes('Modal')).toHaveLength(2);
     expect(text()).toContain('Move slowly');
     expect(text()).toContain(`${fr.exerciseTracking} · ${fr[trackingType]}`);
     const exercise = (await services.training.state()).exercises[0]!;
@@ -120,7 +121,9 @@ it.each(exerciseTypes)(
       defaultRestSeconds: 45,
     });
     await tap(fr.closeExerciseDetails);
+    await tap(fr.library);
     await tap(`${fr.addExercise} · Custom move`);
+    await tap('Fermer');
     const expected: Record<typeof trackingType, string[]> = {
       WEIGHT_REPS: [`${fr.weight} (kg)`, fr.reps],
       BODYWEIGHT_REPS: [fr.reps],
@@ -165,7 +168,7 @@ it('validates rest and retries a lost creation acknowledgement with the same ide
   expect((await services.training.state()).exercises).toHaveLength(1);
   const queue = await services.db.all('SELECT * FROM sync_queue');
   await tap(fr.retry);
-  expect(nodes('Modal')).toHaveLength(1);
+  expect(nodes('Modal')).toHaveLength(2);
   expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
 });
 it('adds durable exercise media, retries selection failure and blocks closing while the picker is pending', async () => {

@@ -250,6 +250,7 @@ it('creates a tri-set offline in the UI, guides round navigation, then confirms 
     await services.training.updateSet(set.id, { weightKg: 20, reps: 8 });
   onlineManager.setOnline(false);
   await mount(<Train />);
+  await tap('Options de la séance');
   await tap(fr.organizeExercises);
   for (const name of ['Press', 'Fly', 'Row'])
     await tap(`${fr.selectGroup} · ${name}`);
@@ -262,7 +263,7 @@ it('creates a tri-set offline in the UI, guides round navigation, then confirms 
       .join('\n');
   expect(text()).toContain('A3 · Row');
   expect(text()).toContain(fr.triSet);
-  await tap(fr.organizeExercises);
+  await tap('Fermer');
   await tap(fr.followCircuit);
   expect(
     root.root.findAll(
@@ -282,6 +283,7 @@ it('creates a tri-set offline in the UI, guides round navigation, then confirms 
     '2026-09-05T12:02:00.000Z',
   );
   await tap(fr.showAllSets);
+  await tap('Options de la séance');
   await tap(fr.organizeExercises);
   await tap(fr.dissolveGroup);
   expect((await services.training.state()).groups).toHaveLength(1);

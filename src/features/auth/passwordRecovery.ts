@@ -36,19 +36,25 @@ export async function sendRecovery(emailInput: string) {
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
     .replace(/=+$/, '');
+  await transport.requestPasswordReset(email, challenge);
   await store.setItem(
     key,
     JSON.stringify({ verifier, email, sentAt: Date.now() }),
   );
-  await transport.requestPasswordReset(email, challenge);
 }
 export async function finishRecovery(code: string, password: string) {
   validatePasswordStrength(password);
   const saved = await store.getItem(key);
-  const value = saved ? pending.safeParse(JSON.parse(saved)) : null;
+  let record: unknown;
+  try {
+    record = saved && JSON.parse(saved);
+  } catch {
+    throw new DomainError('AUTH_SESSION_EXPIRED');
+  }
+  const value = pending.safeParse(record);
   if (
     !code ||
-    !value?.success ||
+    !value.success ||
     Date.now() - value.data.sentAt > 24 * 60 * 60 * 1000
   )
     throw new DomainError('AUTH_SESSION_EXPIRED');

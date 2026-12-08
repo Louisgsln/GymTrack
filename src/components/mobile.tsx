@@ -58,6 +58,7 @@ export function CircleAction({
   onPress,
   testID,
   primary = false,
+  selected,
   disabled = false,
 }: {
   icon: IconName;
@@ -65,6 +66,7 @@ export function CircleAction({
   onPress(): void;
   testID?: string;
   primary?: boolean;
+  selected?: boolean;
   disabled?: boolean;
 }) {
   const c = useTheme();
@@ -74,13 +76,13 @@ export function CircleAction({
       accessibilityLabel={label}
       testID={testID}
       disabled={disabled}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, selected }}
       onPress={onPress}
       style={({ pressed }) => [
         s.circle,
         {
           backgroundColor: primary ? c.accent : c.soft,
-          opacity: pressed ? 0.7 : 1,
+          opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
         },
       ]}
     >
@@ -139,6 +141,7 @@ export function MenuRow({
         {
           backgroundColor: pressed ? c.raised : c.surface,
           borderColor: c.border,
+          opacity: disabled ? 0.45 : 1,
         },
       ]}
     >
@@ -218,8 +221,8 @@ export function Sheet({
     >
       <View style={s.shade}>
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={locale === 'fr' ? 'Fermer' : 'Close'}
+          accessible={false}
+          importantForAccessibility="no"
           onPress={onClose}
           style={StyleSheet.absoluteFill}
         />
@@ -249,6 +252,7 @@ export function Sheet({
             />
           </View>
           <ScrollView
+            automaticallyAdjustKeyboardInsets
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ gap: 10, paddingBottom: 16 }}
           >

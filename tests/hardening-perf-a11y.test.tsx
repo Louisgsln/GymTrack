@@ -125,7 +125,12 @@ function assertInteractiveControlsAccessible(
   screenName: string,
 ) {
   const pressables = renderer.root.findAll(
-    (n) => String(n.type) === 'Pressable',
+    (n) =>
+      String(n.type) === 'Pressable' &&
+      !(
+        n.props.accessible === false &&
+        n.props.importantForAccessibility === 'no'
+      ),
   );
   const inputs = renderer.root.findAll((n) => String(n.type) === 'TextInput');
 
@@ -725,6 +730,13 @@ describe('§194 Accessibility across key screens', () => {
           .props.onPress();
       });
     await open('Options du jour');
+    expect(
+      r.root.findAll(
+        (n) =>
+          String(n.type) === 'Pressable' &&
+          n.props.accessibilityLabel === 'Fermer',
+      ),
+    ).toHaveLength(1);
     expect(
       assertInteractiveControlsAccessible(r, 'Day options').pressables.map(
         (n) => n.props.accessibilityLabel,

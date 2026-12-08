@@ -100,6 +100,7 @@ async function openForm() {
 
 it('creates canonical values from French choices, toggles secondary roles and displays both languages offline', async () => {
   await openForm();
+  await tap('Nouvel exercice');
   await type(fr.exerciseName, 'Choix guidés');
   await tap(fr.choosePrimaryMuscle);
   expect(
@@ -176,6 +177,7 @@ it('combines selected secondary-muscle and equipment filters across languages an
 
 it('keeps free extensions available when reference search has no result', async () => {
   await openForm();
+  await tap('Nouvel exercice');
   await tap(fr.choosePrimaryMuscle);
   await type(
     `${fr.taxonomySearch} · ${fr.choosePrimaryMuscle}`,
