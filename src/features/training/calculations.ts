@@ -1,5 +1,14 @@
 import type { WorkoutSet } from '../../types/entities';
 const KG_PER_LB = 0.45359237;
+export function formatWorkoutTime(seconds: number) {
+  return [
+    ...(seconds >= 3600 ? [Math.floor(seconds / 3600)] : []),
+    Math.floor(seconds / 60) % 60,
+    seconds % 60,
+  ]
+    .map((part) => String(part).padStart(2, '0'))
+    .join(':');
+}
 export const toKg = (weight: number, unit: 'kg' | 'lb') =>
   unit === 'kg' ? weight : weight * KG_PER_LB;
 export const fromKg = (weight: number, unit: 'kg' | 'lb') =>

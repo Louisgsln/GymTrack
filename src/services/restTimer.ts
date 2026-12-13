@@ -3,7 +3,7 @@ import type { EntityRepository } from '../repositories/entities';
 import type { SqlConnection } from '../database/connection';
 import { DomainError } from '../utils/errors';
 
-export const restPresets = [30, 45, 60, 90, 120, 180, 300] as const;
+export const restPresets = [30, 45, 60, 90, 120, 150, 180, 300] as const;
 const settingsSchema = z
   .object({
     version: z.literal(1),
@@ -78,7 +78,8 @@ export class RestTimerService {
           JSON.stringify(request)
         )
           throw new DomainError('CONFLICT');
-        return;
+        // A retry after a lost acknowledgement must read the latest deadline, not apply the delta again.
+        return this.repo.get('workouts', request.workoutId, tx);
       }
       const workout = await this.repo.get('workouts', request.workoutId, tx);
       if (workout.status !== 'ACTIVE') throw new DomainError('WORKOUT_CLOSED');
@@ -106,7 +107,7 @@ export class RestTimerService {
         );
         deadline = end > now ? new Date(end).toISOString() : null;
       }
-      await this.repo.save(
+      const saved = await this.repo.save(
         'workouts',
         { ...workout, restEndsAt: deadline },
         tx,
@@ -115,6 +116,7 @@ export class RestTimerService {
         key,
         JSON.stringify(request),
       ]);
+      return saved;
     });
   }
 }

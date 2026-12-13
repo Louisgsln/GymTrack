@@ -10,33 +10,51 @@ import {
   calendarDays,
   displayDay,
   inRange,
+  localDay,
   monthIntersects,
+  sessionCount,
   shiftMonth,
   type DateRange,
 } from './dates';
 
-export function HistoryCalendar({
+interface MonthCalendarProps {
+  month: string;
+  range: DateRange | null;
+  selectedDay: string | null;
+  highlight?: DateRange | null;
+  onMonth(month: string): void;
+  onDay(day: string): void;
+}
+
+export function HistoryCalendar(
+  props: MonthCalendarProps & { counts: Map<string, number> },
+) {
+  const locale = usePreferences((s) => s.locale);
+  return (
+    <Card>
+      <MonthCalendar {...props} locale={locale} />
+    </Card>
+  );
+}
+
+export function MonthCalendar({
   month,
   range,
   counts,
   selectedDay,
+  highlight,
   onMonth,
   onDay,
-}: {
-  month: string;
-  range: DateRange | null;
-  counts: Map<string, number>;
-  selectedDay: string | null;
-  onMonth(month: string): void;
-  onDay(day: string): void;
-}) {
+  locale,
+}: MonthCalendarProps & { counts?: Map<string, number>; locale: 'fr' | 'en' }) {
   const c = useTheme();
   const t = useTranslation();
-  const locale = usePreferences((s) => s.locale);
+  const today = localDay(new Date());
+  const title = displayDay(month, locale, { month: 'long', year: 'numeric' });
   const previous = shiftMonth(month, -1);
   const next = shiftMonth(month, 1);
   return (
-    <Card>
+    <>
       <View style={styles.monthHeader}>
         <CircleAction
           icon="arrow-left"
@@ -45,9 +63,7 @@ export function HistoryCalendar({
           onPress={() => previous && onMonth(previous)}
         />
         <View style={styles.monthTitle}>
-          <Label large>
-            {displayDay(month, locale, { month: 'long', year: 'numeric' })}
-          </Label>
+          <Label large>{title.charAt(0).toUpperCase() + title.slice(1)}</Label>
         </View>
         <CircleAction
           icon="arrow-right"
@@ -71,84 +87,108 @@ export function HistoryCalendar({
             }}
           >
             {displayDay(`2026-09-${String(7 + i).padStart(2, '0')}`, locale, {
-              weekday: 'short',
-            })}
+              weekday: 'narrow',
+            }).toUpperCase()}
           </Text>
         ))}
       </View>
       <View style={styles.grid}>
         {calendarDays(month).map((day, index) => {
           if (!day) return <View key={index} style={styles.emptyCell} />;
-          const count = counts.get(day) ?? 0;
+          const count = counts?.get(day) ?? 0;
+          const dayLabel = displayDay(day, locale, { dateStyle: 'full' });
           const disabled = !inRange(day, range);
           const selected = selectedDay === day;
+          const within = !!highlight && inRange(day, highlight);
+          const endpoint = day === highlight?.start || day === highlight?.end;
+          const current = day === today;
+          const emphasized = selected || endpoint || count > 0 || current;
           const inCurrentMonth = day.slice(0, 7) === month.slice(0, 7);
           return (
             <Pressable
               key={day}
-              testID={`history-day-${day}`}
+              testID={`${counts ? 'history' : 'calendar'}-day-${day}`}
               accessibilityRole="button"
-              accessibilityLabel={`${displayDay(day, locale, { dateStyle: 'full' })} · ${count} ${t('historySessions')}`}
+              accessibilityLabel={
+                counts
+                  ? `${dayLabel} · ${sessionCount(count, locale)}`
+                  : dayLabel
+              }
               accessibilityState={{ selected, disabled }}
               disabled={disabled}
-              hitSlop={2}
-              onPress={() => onDay(day)}
+              onPress={() => !disabled && onDay(day)}
               style={({ pressed }) => ({
                 width: '14.285714%',
-                minHeight: 46,
-                paddingVertical: 4,
-                paddingHorizontal: 1,
+                minHeight: counts || highlight !== undefined ? 44 : 40,
                 alignItems: 'center',
                 justifyContent: 'center',
-                borderRadius: 10,
-                backgroundColor: selected
-                  ? c.accent
-                  : count > 0
-                    ? c.soft
-                    : pressed
-                      ? c.raised
-                      : c.surface,
                 opacity: disabled
-                  ? 0.35
+                  ? 0.3
                   : pressed
-                    ? 0.78
-                    : inCurrentMonth
+                    ? 0.72
+                    : inCurrentMonth || selected || within
                       ? 1
-                      : 0.65,
+                      : 0.54,
               })}
             >
-              <Text
-                numberOfLines={1}
-                style={{
-                  color: selected ? c.accentText : c.text,
-                  fontSize: 13,
-                  lineHeight: 16,
-                  fontWeight: selected || count > 0 ? '600' : '400',
-                  fontFamily: fontFace(
-                    selected || count > 0 ? '600' : '400',
-                    true,
-                  ),
-                }}
+              <View
+                style={[
+                  styles.date,
+                  {
+                    backgroundColor: selected
+                      ? c.primary
+                      : endpoint
+                        ? c.accent
+                        : within || count
+                          ? c.soft
+                          : 'transparent',
+                    borderColor:
+                      current && !selected && !endpoint
+                        ? c.accent
+                        : 'transparent',
+                    borderRadius: within && !endpoint ? 9 : 20,
+                  },
+                ]}
               >
-                {Number(day.slice(-2))}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={{
-                  color: selected ? c.accentText : c.accent,
-                  fontSize: 10,
-                  lineHeight: 12,
-                  fontFamily: fontFace('600', true),
-                }}
-              >
-                {count ? `• ${count}` : ' '}
-              </Text>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  style={{
+                    color: selected
+                      ? c.onPrimary
+                      : endpoint
+                        ? c.accentText
+                        : current || count
+                          ? c.accent
+                          : c.text,
+                    fontSize: 15,
+                    lineHeight: 20,
+                    fontFamily: fontFace(emphasized ? '700' : '500', true),
+                  }}
+                >
+                  {Number(day.slice(-2))}
+                </Text>
+                {!!count && (
+                  <View style={styles.marks}>
+                    {Array.from({ length: Math.min(count, 3) }, (_, n) => (
+                      <View
+                        key={n}
+                        style={[
+                          styles.dot,
+                          {
+                            backgroundColor: selected ? c.onPrimary : c.accent,
+                          },
+                        ]}
+                      />
+                    ))}
+                  </View>
+                )}
+              </View>
             </Pressable>
           );
         })}
       </View>
-      <Label muted>{t('calendarHelp')}</Label>
-    </Card>
+    </>
   );
 }
 const styles = StyleSheet.create({
@@ -161,14 +201,22 @@ const styles = StyleSheet.create({
   monthTitle: { flex: 1, alignItems: 'center' },
   weekRow: {
     flexDirection: 'row',
-    marginHorizontal: -4,
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    marginHorizontal: -4,
     rowGap: 2,
   },
+  date: {
+    width: '100%',
+    maxWidth: 39,
+    minHeight: 39,
+    borderWidth: 1.2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  marks: { position: 'absolute', bottom: 3, flexDirection: 'row', gap: 2 },
+  dot: { width: 4, height: 4, borderRadius: 2 },
   emptyCell: {
     width: '14.285714%',
     minHeight: 46,

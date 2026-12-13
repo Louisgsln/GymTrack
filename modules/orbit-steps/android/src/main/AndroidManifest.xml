@@ -1,0 +1,28 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.health.READ_STEPS" />
+
+  <queries>
+    <intent>
+      <action android:name="android.health.connect.action.HEALTH_HOME_SETTINGS" />
+    </intent>
+  </queries>
+
+  <application>
+    <activity
+      android:name="app.orbit.steps.StepsPrivacyActivity"
+      android:exported="false"
+      android:label="@string/orbit_steps_privacy_title"
+      android:theme="@android:style/Theme.Material.Light.Dialog.Alert" />
+
+    <activity-alias
+      android:name="app.orbit.steps.StepsPermissionUsage"
+      android:targetActivity="app.orbit.steps.StepsPrivacyActivity"
+      android:exported="true"
+      android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+        <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+      </intent-filter>
+    </activity-alias>
+  </application>
+</manifest>

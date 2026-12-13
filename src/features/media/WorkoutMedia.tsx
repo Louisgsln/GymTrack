@@ -1,6 +1,9 @@
-import { useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { Fragment, useRef, useState } from 'react';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AppText } from '../../components/AppText';
+import { Icon } from '../../components/Icon';
+import { useTheme } from '../../theme/useTheme';
 import { Button, Card, Field, Label } from '../../components/ui';
 import { useServices } from '../../providers/AppProvider';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -11,9 +14,11 @@ import type { MessageKey } from '../../i18n/messages';
 export function WorkoutMedia({
   workoutId,
   disabled = false,
+  compact = false,
   onPendingChange,
 }: {
   workoutId: string;
+  compact?: boolean;
   disabled?: boolean;
   onPendingChange?(value: boolean): void;
 }) {
@@ -21,6 +26,7 @@ export function WorkoutMedia({
     <Attachments
       parentId={workoutId}
       scope="workout"
+      compact={compact}
       disabled={disabled}
       onPendingChange={onPendingChange}
     />
@@ -44,15 +50,18 @@ export function ExerciseMedia({
 function Attachments({
   parentId,
   scope,
+  compact = false,
   disabled = false,
   onPendingChange,
 }: {
   parentId: string;
   scope: 'workout' | 'exercise';
+  compact?: boolean;
   disabled?: boolean;
   onPendingChange?(value: boolean): void;
 }) {
   const t = useTranslation();
+  const c = useTheme();
   const services = useServices();
   const mediaService =
     scope === 'workout' ? services.workoutMedia : services.exerciseMedia;
@@ -104,19 +113,54 @@ function Attachments({
     }
   };
   const selected = query.data?.items.find((row) => row.media.id === viewed);
+  const addMedia = () => {
+    void run(() => mediaService.select(parentId));
+  };
+  const Container = compact ? Fragment : Card;
   return (
-    <Card>
-      <Label large>
-        {t(scope === 'workout' ? 'workoutMedia' : 'exerciseMedia')}
-      </Label>
-      <Label muted>{t('mediaLocalHelp')}</Label>
-      <Button
-        title={t('addWorkoutMedia')}
-        disabled={pending || disabled}
-        onPress={() => {
-          void run(() => mediaService.select(parentId));
-        }}
-      />
+    <Container>
+      {compact ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('addWorkoutMedia')}
+          accessibilityHint={t('mediaLocalHelp')}
+          disabled={pending || disabled}
+          onPress={addMedia}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            gap: 8,
+            minHeight: 54,
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderColor: c.border,
+            paddingTop: 9,
+            alignItems: 'center',
+            opacity: pending || disabled ? 0.45 : pressed ? 0.65 : 1,
+          })}
+        >
+          <Icon name="photo" color={c.accent} size={19} />
+          <View style={{ flex: 1, gap: 3 }}>
+            <AppText style={{ fontWeight: '700', fontSize: 15, color: c.text }}>
+              {t('summaryMedia')}
+            </AppText>
+            <AppText style={{ fontSize: 13, color: c.muted }}>
+              {t('summaryMediaLocal')}
+            </AppText>
+          </View>
+          <Icon name="plus" color={c.accent} size={21} />
+        </Pressable>
+      ) : (
+        <>
+          <Label large>
+            {t(scope === 'workout' ? 'workoutMedia' : 'exerciseMedia')}
+          </Label>
+          <Label muted>{t('mediaLocalHelp')}</Label>
+          <Button
+            title={t('addWorkoutMedia')}
+            disabled={pending || disabled}
+            onPress={addMedia}
+          />
+        </>
+      )}
       {pending && <Label>{t('saving')}</Label>}
       {error && (
         <>
@@ -156,7 +200,7 @@ function Attachments({
           />
         </>
       )}
-      {query.data?.items.length === 0 && (
+      {!compact && query.data?.items.length === 0 && (
         <Label muted>{t('noWorkoutMedia')}</Label>
       )}
       {query.data?.items.map(({ media, uri }, index) => (
@@ -208,7 +252,7 @@ function Attachments({
           onClose={() => setViewed(null)}
         />
       )}
-    </Card>
+    </Container>
   );
 }
 function Caption({

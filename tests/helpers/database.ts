@@ -43,7 +43,6 @@ import {
   ExerciseMediaService,
 } from '../../src/services/workoutMedia';
 import { memoryMedia } from './media';
-import { PlateCalculatorService } from '../../src/services/plateCalculator';
 import { WarmupCalculatorService } from '../../src/services/warmupCalculator';
 import { WorkoutSummaryService } from '../../src/services/workoutSummary';
 import type {
@@ -272,7 +271,6 @@ export async function setup(path = ':memory:', ownerId = randomUUID()) {
       media.picker,
       mediaQueue,
     ),
-    plateCalculator: new PlateCalculatorService(repo),
     warmupCalculator: new WarmupCalculatorService(repo),
     workoutSummary: new WorkoutSummaryService(repo),
     clock,

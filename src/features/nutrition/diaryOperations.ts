@@ -353,9 +353,13 @@ export interface ComputedFoodEntryPayload {
   foodBrand: string | null;
 }
 
-function resolveServingScale(
+/** Shared by the portion preview and the entry written to the diary. */
+export function resolveServingScale(
   food: CanonicalFoodItem,
-  serving: FoodServingOption,
+  serving: Pick<
+    FoodServingOption,
+    'unit' | 'amount' | 'gramWeight' | 'mlVolume'
+  >,
   servingsCount: number,
 ): { scale: number; grams: number | null } {
   if (food.baseUnit === 'g') {

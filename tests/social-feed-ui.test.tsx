@@ -258,7 +258,7 @@ describe('SocialFeedView UI', () => {
       />,
     );
 
-    expect(allText()).toContain('Membre GymTrack');
+    expect(allText()).toContain('Membre Orbit');
     expect(allText()).not.toContain(FRIEND_ID.slice(0, 8));
   });
 

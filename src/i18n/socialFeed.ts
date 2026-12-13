@@ -1,3 +1,5 @@
+import { APP_NAME } from '../constants/brand';
+
 export const socialFeedFr = {
   // Feed header & scopes (§139, §143)
   'socialFeed.title': 'Fil social & communauté',
@@ -72,7 +74,7 @@ export const socialFeedFr = {
   'socialFeed.like.count': '{count} réaction(s)',
   'socialFeed.like.rollbackError':
     'Impossible d’enregistrer votre réaction. Le compteur a été restauré.',
-  'socialFeed.author.fallback': 'Membre GymTrack',
+  'socialFeed.author.fallback': `Membre ${APP_NAME}`,
 
   // Member directory & search/follow/block
   'socialFeed.directory.title': 'Trouver et suivre des membres',
@@ -264,7 +266,7 @@ export const socialFeedEn: Record<SocialFeedMessageKey, string> = {
   'socialFeed.like.count': '{count} reaction(s)',
   'socialFeed.like.rollbackError':
     'Could not save your reaction. Like count was restored.',
-  'socialFeed.author.fallback': 'GymTrack member',
+  'socialFeed.author.fallback': `${APP_NAME} member`,
 
   // Member directory & search/follow/block
   'socialFeed.directory.title': 'Find & Follow Members',

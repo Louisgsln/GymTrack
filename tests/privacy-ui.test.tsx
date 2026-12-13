@@ -292,7 +292,7 @@ describe('ExportImportView UI', () => {
     const shareUri = vi.fn(async () => {});
     const delivered = await deliverMobileExportFile(
       {
-        filename: 'gymtrack-export-2026-09-05.json',
+        filename: 'Orbit-export-2026-09-05.json',
         content: '{"schemaVersion":1,"ok":true}',
         mimeType: 'application/json',
         dialogTitle: 'JSON',
@@ -310,13 +310,13 @@ describe('ExportImportView UI', () => {
     );
     expect(delivered.status).toBe('SHARED');
     expect(delivered.fileUri).toBe(
-      'file:///cache/gymtrack-export-2026-09-05.json',
+      'file:///cache/Orbit-export-2026-09-05.json',
     );
     expect(written.get(delivered.fileUri!)).toBe(
       '{"schemaVersion":1,"ok":true}',
     );
     expect(shareUri).toHaveBeenCalledWith(
-      'file:///cache/gymtrack-export-2026-09-05.json',
+      'file:///cache/Orbit-export-2026-09-05.json',
       {
         mimeType: 'application/json',
         dialogTitle: 'JSON',
@@ -326,7 +326,7 @@ describe('ExportImportView UI', () => {
 
     const savedOnly = await deliverMobileExportFile(
       {
-        filename: 'gymtrack-report.html',
+        filename: 'Orbit-report.html',
         content: '<!DOCTYPE html><html></html>',
         mimeType: 'text/html',
       },
@@ -363,17 +363,17 @@ describe('ExportImportView UI', () => {
     await tap('Exporter en JSON');
     expect(onShareFile).toHaveBeenCalledWith(
       expect.objectContaining({
-        filename: 'gymtrack-export-2026-09-05.json',
+        filename: 'Orbit-export-2026-09-05.json',
         content: '{"schemaVersion":1}',
         mimeType: 'application/json',
       }),
     );
-    expect(allText()).toContain('gymtrack-export-2026-09-05.json');
+    expect(allText()).toContain('Orbit-export-2026-09-05.json');
 
     await tap('Générer le rapport imprimable');
     expect(onShareFile).toHaveBeenCalledWith(
       expect.objectContaining({
-        filename: 'gymtrack-report-2026-08-06-2026-09-05.html',
+        filename: 'Orbit-report-2026-08-06-2026-09-05.html',
         mimeType: 'text/html',
       }),
     );
@@ -398,7 +398,7 @@ describe('ExportImportView UI', () => {
     await tap('Générer le rapport imprimable');
     expect(onShareFile).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        filename: 'gymtrack-report-2026-08-30-2026-09-05.html',
+        filename: 'Orbit-report-2026-08-30-2026-09-05.html',
         mimeType: 'text/html',
       }),
     );

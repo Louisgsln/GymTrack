@@ -106,7 +106,7 @@ it('creates canonical values from French choices, toggles secondary roles and di
   const primaryOptions = nodes('Pressable').filter((n) =>
     n.props.accessibilityLabel?.startsWith(`${fr.choosePrimaryMuscle} · `),
   );
-  expect(primaryOptions).toHaveLength(19);
+  expect(primaryOptions).toHaveLength(21);
   const upperChestOption = button(
     `${fr.choosePrimaryMuscle} · Haut des pectoraux`,
   );
@@ -126,7 +126,7 @@ it('creates canonical values from French choices, toggles secondary roles and di
     nodes('Pressable').filter((n) =>
       n.props.accessibilityLabel?.startsWith(`${fr.chooseEquipment} · `),
     ),
-  ).toHaveLength(13);
+  ).toHaveLength(18);
   await type(`${fr.taxonomySearch} · ${fr.chooseEquipment}`, 'dumbbell');
   expect(button(`${fr.chooseEquipment} · Barre`)).toBeUndefined();
   await tap(`${fr.chooseEquipment} · Haltère`);
@@ -139,13 +139,13 @@ it('creates canonical values from French choices, toggles secondary roles and di
     secondaryMuscles: ['front_delts'],
     equipment: 'dumbbell',
   });
-  expect(text()).toContain('Haut des pectoraux');
-  expect(text()).toContain('Deltoïdes antérieurs');
+  // Secondary muscles remain available to filters but are hidden on the detail sheet.
+  expect(text()).toContain('Haut des pectoraux · Haltère');
+  expect(text()).not.toContain('Deltoïdes antérieurs');
   const queue = await services.db.all('SELECT * FROM sync_queue');
   await act(async () => usePreferences.setState({ locale: 'en' }));
-  expect(text()).toContain('Upper chest');
-  expect(text()).toContain('Front delts');
-  expect(text()).toContain('Dumbbell');
+  expect(text()).toContain('Upper chest · Dumbbell');
+  expect(text()).not.toContain('Front delts');
   await tap(en.closeExerciseDetails);
   expect(await services.repo.list('exercises')).toEqual(records);
   expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);

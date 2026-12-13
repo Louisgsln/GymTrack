@@ -761,6 +761,15 @@ describe('unified search ranking, barcode validation/lookup, and food reports (Â
   it('ranks exact > prefix > alias/brand, boosts favorites & recents, deduplicates, and paginates', async () => {
     const s = await setup();
     try {
+      // Isolate the three records under test from new catalog variants, e.g. banana desserts.
+      const internalProvider = new InternalFoodProvider();
+      vi.spyOn(internalProvider, 'search').mockResolvedValue({
+        provider: 'INTERNAL',
+        status: 'OK',
+        data: INTERNAL_FOOD_CATALOG.filter(
+          (food) => food.externalId === 'banana',
+        ),
+      });
       const custom = new CustomFoodService(s.repo);
       const customBanana = await custom.createUserFood({
         name: 'Banane',
@@ -807,6 +816,7 @@ describe('unified search ranking, barcode validation/lookup, and food reports (Â
 
       const res = await searchFoods({
         query: 'banane',
+        internalProvider,
         customFoods: custom,
         cacheDb: s.db,
         remoteProviders: [mockRemote],
@@ -826,6 +836,7 @@ describe('unified search ranking, barcode validation/lookup, and food reports (Â
 
       const page2 = await searchFoods({
         query: 'banane',
+        internalProvider,
         customFoods: custom,
         cacheDb: s.db,
         remoteProviders: [mockRemote],
@@ -841,6 +852,7 @@ describe('unified search ranking, barcode validation/lookup, and food reports (Â
       // Offline search degrades gracefully and surfaces provider OFFLINE status
       const offlineRes = await searchFoods({
         query: 'banane',
+        internalProvider,
         customFoods: custom,
         cacheDb: s.db,
         remoteProviders: [mockRemote],

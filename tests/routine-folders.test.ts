@@ -13,6 +13,89 @@ beforeEach(async () => {
   s = await setup();
 });
 afterEach(() => s.close());
+it('summarizes only visible routines, keeping empty rows, repeated exercises and the saved order', async () => {
+  const folder = await s.routineFolders.create('PPL');
+  const routine = await s.routines.create('Push', folder.id);
+  const empty = await s.routines.create('Blank', folder.id);
+  await s.routines.create('Outside the page');
+  const press = await s.training.createExercise(exerciseInput);
+  const fly = await s.training.createExercise({
+    ...exerciseInput,
+    name: 'Fly',
+  });
+  const first = await s.routines.addExercise(routine.id, press.id);
+  const second = await s.routines.addExercise(routine.id, fly.id);
+  const last = await s.routines.addExercise(routine.id, press.id);
+  const extra = await s.routines.addSet(first.id);
+  await s.routines.reorderExercises(routine.id, [second.id, first.id, last.id]);
+  const ids = [routine.id, empty.id];
+  expect(await s.routineFolders.summaries(ids)).toEqual({
+    [routine.id]: {
+      exerciseIds: [fly.id, press.id, press.id],
+      setCount: 4,
+      estimatedSeconds: 4 * 40 + 3 * 90,
+    },
+    [empty.id]: { exerciseIds: [], setCount: 0, estimatedSeconds: 0 },
+  });
+  await s.routines.removeSet(extra.id);
+  await s.routines.removeExercise(last.id);
+  const soleSet = (await s.routines.detail(routine.id)).exercises[0]!.sets[0]!;
+  await s.routines.removeSet(soleSet.id);
+  await s.routines.remove(empty.id);
+  expect(await s.routineFolders.summaries(ids)).toEqual({
+    [routine.id]: {
+      exerciseIds: [fly.id, press.id],
+      setCount: 1,
+      estimatedSeconds: 40,
+    },
+  });
+  const stranger = new EntityRepository(s.db, randomUUID(), s.repo.runtime);
+  expect(await new RoutineFolderService(stranger).summaries(ids)).toEqual({});
+  expect(await s.routineFolders.summaries([])).toEqual({});
+});
+it('estimates timed and rep sets, skipping the final rest after reordering or removing sets', async () => {
+  const { id } = await s.routines.create('Intervals');
+  const press = await s.training.createExercise(exerciseInput);
+  const a = await s.routines.addExercise(id, press.id);
+  const b = await s.routines.addExercise(id, press.id);
+  const [first, second] = (await s.routines.detail(id)).exercises.map(
+    (entry) => entry.sets[0]!.id,
+  );
+  const estimate = async () =>
+    (await s.routineFolders.summaries([id]))[id]!.estimatedSeconds;
+  await s.routines.updateSet(first!, { reps: 12, durationSeconds: 0 });
+  await s.routines.updateSet(second!, { reps: 6, durationSeconds: 50 });
+  await s.routines.updateExercise(a.id, { restSeconds: 25 });
+  expect(await estimate()).toBe(36 + 25 + 50);
+  await s.routines.reorderExercises(id, [b.id, a.id]);
+  expect(await estimate()).toBe(50 + 90 + 36);
+  await s.routines.updateExercise(b.id, { restSeconds: 0 });
+  expect(await estimate()).toBe(50 + 36);
+  await s.routines.updateExercise(b.id, { restSeconds: 60 });
+  await s.routines.removeSet(first!);
+  expect(await estimate()).toBe(50);
+  await s.routines.removeSet(second!);
+  expect(await estimate()).toBe(0);
+});
+it('uses one shared rest per superset round even when members have different set counts', async () => {
+  const { id } = await s.routines.create('Circuit');
+  const press = await s.training.createExercise(exerciseInput);
+  const a = await s.routines.addExercise(id, press.id);
+  const b = await s.routines.addExercise(id, press.id);
+  const c = await s.routines.addExercise(id, press.id);
+  await s.routines.addSet(a.id);
+  await s.routines.addSet(b.id);
+  await s.routines.addSet(b.id);
+  const group = await s.supersets.create({ routineId: id }, [a.id, b.id], 45);
+  const estimate = async () =>
+    (await s.routineFolders.summaries([id]))[id]!.estimatedSeconds;
+  expect(await estimate()).toBe(6 * 40 + 3 * 45);
+  await s.routines.reorderExercises(id, [c.id, a.id, b.id]);
+  await s.supersets.updateRest(group.id, 30);
+  expect(await estimate()).toBe(6 * 40 + 90 + 2 * 30);
+  await s.supersets.dissolve(group.id);
+  expect(await estimate()).toBe(6 * 40 + 5 * 90);
+});
 it('creates, renames and reorders folders; moves and inserts routines within isolated sibling lists', async () => {
   const a = await s.routineFolders.create('PPL');
   const b = await s.routineFolders.create('Travel');

@@ -5,6 +5,7 @@ coverage/
 .env
 .env.*
 !.env.example
+supabase/.temp/
 *.db
 *.db-shm
 *.db-wal
@@ -16,3 +17,6 @@ web/dist/
 /ios/
 *.log
 artifacts/
+# Private, licensed exercise demos and Metro's generated native entry.
+/assets/movekit/
+/src/data/moveKitAssets.native.ts

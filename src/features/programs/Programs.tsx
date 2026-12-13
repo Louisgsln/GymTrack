@@ -1,11 +1,27 @@
 import { useState } from 'react';
-import { Alert } from 'react-native';
-import { SectionTitle } from '../../components/mobile';
+import { router } from 'expo-router';
+import { useRoutines } from '../../hooks/useRoutines';
+import { Alert, StyleSheet, View, Pressable } from 'react-native';
+import { AppText } from '../../components/AppText';
+import { Icon } from '../../components/Icon';
+import { useTheme } from '../../theme/useTheme';
+import { usePreferences } from '../../store/preferences';
+import { tMineral } from '../../i18n/mineralCopy';
+import { PlannerArt } from '../routines/PlannerArt';
+import { PlanningHeader } from '../routines/PlanningHeader';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { ReorderButtons } from '../../components/ReorderButtons';
-import { usePrograms } from '../../hooks/usePrograms';
+import { useProgramWeek, usePrograms } from '../../hooks/usePrograms';
 import { useAction } from '../../hooks/useAction';
 import { useTranslation } from '../../i18n/useTranslation';
+import {
+  CircleAction,
+  MenuRow,
+  Group,
+  Sheet,
+  SectionTitle,
+} from '../../components/mobile';
+import { WeeklyPlan } from './WeeklyPlan';
 import { ProgramEditor } from './ProgramEditor';
 export function Programs({ onClose }: { onClose(): void }) {
   const [selected, setSelected] = useState<string | null>(null);
@@ -23,8 +39,15 @@ function ProgramLibrary({
   onClose(): void;
 }) {
   const t = useTranslation();
+  const c = useTheme();
+  const locale = usePreferences((s) => s.locale);
+  const { data: week } = useProgramWeek();
+  const [menuId, setMenuId] = useState<string | null>(null);
   const { programs, data, isError, refetch } = usePrograms();
-  const { run, retry, pending, error } = useAction();
+  const library = useRoutines();
+  const { run, retry, pending, error, clearError } = useAction();
+  const selected = data?.find((p) => p.id === menuId);
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [page, setPage] = useState(0);
   const size = 20;
@@ -34,28 +57,104 @@ function ProgramLibrary({
   );
   return (
     <>
-      <SectionTitle>{t('programs')}</SectionTitle>
-      <Label muted>{t('programHelp')}</Label>
-      <Card>
+      <PlanningHeader
+        title={t('programs')}
+        onBack={onClose}
+        disabled={pending}
+      />
+      {data &&
+        (library.data ? (
+          library.data.length ? (
+            <WeeklyPlan
+              disabled={pending}
+              library={{ routines: library.data, programs: data }}
+            />
+          ) : (
+            <Card>
+              <View style={styles.intro}>
+                <PlannerArt size={111} program />
+                <AppText style={[styles.title, { color: c.text }]}>
+                  {tMineral(locale, 'mineral.week.first')}
+                </AppText>
+                <AppText style={[styles.hint, { color: c.muted }]}>
+                  {tMineral(locale, 'mineral.week.firstHint')}
+                </AppText>
+              </View>
+              <Button
+                title={t('routines')}
+                onPress={() => router.navigate('/plan')}
+              />
+            </Card>
+          )
+        ) : library.isError ? (
+          <Button
+            title={t('retry')}
+            secondary
+            onPress={() => void library.refetch()}
+          />
+        ) : (
+          <Label muted>{t('loading')}</Label>
+        ))}
+      {!!data?.length && (
+        <View style={styles.section}>
+          <View style={styles.copy}>
+            <SectionTitle>
+              {tMineral(locale, 'mineral.week.groups')}
+            </SectionTitle>
+            <AppText style={[styles.detail, { color: c.muted }]}>
+              {tMineral(locale, 'mineral.week.groupHint')}
+            </AppText>
+          </View>
+          <CircleAction
+            icon="plus"
+            label={t('createProgram')}
+            disabled={pending}
+            onPress={() => setCreating(true)}
+          />
+        </View>
+      )}
+      {data?.length === 0 && !!library.data?.length && (
+        <Button
+          secondary
+          title={t('createProgram')}
+          disabled={pending}
+          onPress={() => setCreating(true)}
+        />
+      )}
+      <Sheet
+        keyboardAware
+        title={t('createProgram')}
+        visible={creating}
+        onClose={() => {
+          if (pending) return;
+          setCreating(false);
+          setName('');
+          clearError('create-program');
+        }}
+      >
+        <Label muted>{t('programHelp')}</Label>
         <Field
+          autoFocus
           label={t('programName')}
           value={name}
           onChangeText={setName}
           maxLength={160}
           editable={!pending}
         />
+        {error && <Label>{t('error')}</Label>}
         <Button
-          title={t('createProgram')}
+          title={tMineral(locale, 'mineral.train.create')}
           disabled={pending || !name.trim()}
           onPress={() => {
             void run(async () => {
-              const created = await programs.create(name);
+              const created = await programs.create(name.trim());
+              setCreating(false);
               setName('');
               onEdit(created.id);
             }, 'create-program');
           }}
         />
-      </Card>
+      </Sheet>
       {!data ? (
         <Card>
           <Label>{t(isError ? 'error' : 'loading')}</Label>
@@ -68,43 +167,95 @@ function ProgramLibrary({
             />
           )}
         </Card>
-      ) : !data.length ? (
-        <Label muted>{t('noPrograms')}</Label>
       ) : (
-        data.slice(current * size, (current + 1) * size).map((program) => (
-          <Card key={program.id}>
-            <Label large>{program.name}</Label>
-            {!!program.notes && <Label muted>{program.notes}</Label>}
-            <Button
-              title={`${t('openProgram')} · ${program.name}`}
-              disabled={pending}
-              onPress={() => onEdit(program.id)}
-            />
-            <Row>
-              <Button
-                secondary
-                title={t('duplicate')}
+        data.slice(current * size, (current + 1) * size).map((program) => {
+          const count = week?.filter((e) => e.program.id === program.id).length;
+          const detail =
+            count === undefined
+              ? t('openProgram')
+              : count
+                ? count +
+                  ' ' +
+                  tMineral(
+                    locale,
+                    count === 1 ? 'mineral.train.single' : 'mineral.train.many',
+                  )
+                : t('emptyProgram');
+          return (
+            <View
+              style={[styles.program, { backgroundColor: c.surface }]}
+              key={program.id}
+            >
+              <Pressable
+                accessibilityRole="button"
+                disabled={pending}
+                accessibilityLabel={t('openProgram') + ' · ' + program.name}
+                accessibilityHint={detail}
+                style={({ pressed }) => [
+                  styles.edit,
+                  { opacity: pressed ? 0.66 : 1 },
+                ]}
+                onPress={() => onEdit(program.id)}
+              >
+                <PlannerArt program size={58} />
+                <View style={styles.copy}>
+                  <AppText
+                    numberOfLines={2}
+                    style={[styles.name, { color: c.text }]}
+                  >
+                    {program.name}
+                  </AppText>
+                  <AppText style={[styles.detail, { color: c.muted }]}>
+                    {detail}
+                  </AppText>
+                  {!!program.notes && (
+                    <AppText
+                      numberOfLines={2}
+                      style={[styles.detail, { color: c.muted }]}
+                    >
+                      {program.notes}
+                    </AppText>
+                  )}
+                </View>
+                <Icon name="chevron-right" color={c.muted} size={17} />
+              </Pressable>
+              <CircleAction
+                icon="ellipsis"
+                disabled={pending}
+                label={t('programActions') + ' · ' + program.name}
+                onPress={() => setMenuId(program.id)}
+              />
+            </View>
+          );
+        })
+      )}
+      <Sheet
+        title={selected?.name ?? t('programActions')}
+        visible={!!selected}
+        onClose={() => setMenuId(null)}
+      >
+        {selected && data && (
+          <>
+            <Group>
+              <MenuRow
+                label={t('duplicate')}
+                icon="layers"
                 disabled={pending}
                 onPress={() => {
+                  setMenuId(null);
                   void run(() =>
                     programs.duplicate(
-                      program.id,
-                      `${program.name.slice(0, 140)} · ${t('routineCopied')}`,
+                      selected.id,
+                      selected.name.slice(0, 140) + ' · ' + t('routineCopied'),
                     ),
                   );
                 }}
               />
-              <ReorderButtons
-                id={program.id}
-                ids={data.map((p) => p.id)}
-                disabled={pending}
-                onReorder={(ids) => {
-                  void run(() => programs.reorder(ids), 'program-order');
-                }}
-              />
-              <Button
-                secondary
-                title={`${t('deleteProgram')} · ${program.name}`}
+              <MenuRow
+                label={t('deleteProgram')}
+                accessibilityLabel={t('deleteProgram') + ' · ' + selected.name}
+                icon="x"
+                destructive
                 disabled={pending}
                 onPress={() =>
                   Alert.alert(t('deleteProgram'), t('deleteProgramBody'), [
@@ -113,16 +264,27 @@ function ProgramLibrary({
                       text: t('remove'),
                       style: 'destructive',
                       onPress: () => {
-                        void run(() => programs.remove(program.id));
+                        setMenuId(null);
+                        void run(() => programs.remove(selected.id));
                       },
                     },
                   ])
                 }
               />
-            </Row>
-          </Card>
-        ))
-      )}
+            </Group>
+            {data.length > 1 && (
+              <ReorderButtons
+                id={selected.id}
+                ids={data.map((p) => p.id)}
+                disabled={pending}
+                onReorder={(ids) => {
+                  void run(() => programs.reorder(ids), 'program-order');
+                }}
+              />
+            )}
+          </>
+        )}
+      </Sheet>
       {data && data.length > size && (
         <Row>
           <Button
@@ -139,7 +301,7 @@ function ProgramLibrary({
           />
         </Row>
       )}
-      {error && (
+      {error && !creating && (
         <Card>
           <Label>{t('error')}</Label>
           <Button
@@ -151,12 +313,40 @@ function ProgramLibrary({
           />
         </Card>
       )}
-      <Button
-        title={t('close')}
-        secondary
-        disabled={pending}
-        onPress={onClose}
-      />
     </>
   );
 }
+const styles = StyleSheet.create({
+  intro: { alignItems: 'center', gap: 9 },
+  section: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    paddingHorizontal: 3,
+  },
+  title: {
+    fontSize: 21,
+    fontWeight: '800',
+    letterSpacing: -0.65,
+    textAlign: 'center',
+  },
+  hint: { fontSize: 14, lineHeight: 20, textAlign: 'center', marginBottom: 8 },
+  program: {
+    borderRadius: 23,
+    paddingRight: 12,
+    gap: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  edit: {
+    flex: 1,
+    paddingVertical: 11,
+    paddingLeft: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  copy: { flex: 1, gap: 4 },
+  name: { fontSize: 17, fontWeight: '700', letterSpacing: -0.45 },
+  detail: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
+});

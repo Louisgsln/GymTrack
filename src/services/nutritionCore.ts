@@ -20,6 +20,7 @@ import {
   deleteMealSlot,
   ensureDefaultMealSlots,
   listMealSlots,
+  type MealContents,
   renameMealSlot,
   reorderMealSlots,
 } from './mealSlots';
@@ -116,7 +117,8 @@ export function createNutritionCoreServices(
     reorderMealSlots: (orderedSlotIds: string[]) =>
       reorderMealSlots(db, repo, ownerId, orderedSlotIds),
     archiveMealSlot: (slotId: string) => archiveMealSlot(repo, ownerId, slotId),
-    deleteMealSlot: (slotId: string) => deleteMealSlot(repo, ownerId, slotId),
+    deleteMealSlot: (slotId: string, contents?: MealContents) =>
+      deleteMealSlot(repo, ownerId, slotId, contents),
 
     getDayDiary: (diaryDate: string) =>
       getDayDiary(db, repo, ownerId, diaryDate),

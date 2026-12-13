@@ -433,6 +433,53 @@ describe('local-date streaks without UTC drift (§111)', () => {
 });
 
 describe('progress overview, weekly digest & neutral food group insights (§107–§109)', () => {
+  it('averages recorded daily step totals over the selected inclusive period', async () => {
+    const sys = await setup();
+    try {
+      const referenceDate = '2026-03-31';
+      const report = (periodDays: number) =>
+        buildProgressOverview(sys.repo, sys.ownerId, {
+          referenceDate,
+          periodDays,
+        });
+      expect(await report(30)).not.toHaveProperty('averageStepsPeriod');
+
+      await sys.db.transaction(async (tx) => {
+        for (const entry of [
+          { diaryDate: '2025-12-31', steps: 20000 },
+          { diaryDate: '2026-01-01', steps: 12000 },
+          { diaryDate: '2026-03-02', steps: 8000 },
+          { diaryDate: '2026-03-25', steps: 1000 },
+          { diaryDate: '2026-03-25', steps: 3001 },
+          { diaryDate: referenceDate, steps: 10000 },
+          { diaryDate: referenceDate, steps: 0, source: 'GARMIN' },
+          { diaryDate: '2026-04-01', steps: 20000 },
+        ] as const) {
+          await sys.repo.save(
+            'step_entries',
+            stepEntryInput(sys.repo, entry),
+            tx,
+          );
+        }
+      });
+
+      // The synced zero supersedes the manual 10,000. March 25 counts once.
+      for (const [days, expected] of [
+        [1, 0],
+        [7, 2001],
+        [30, 4000],
+        [90, 6000],
+      ] as const) {
+        expect(await report(days)).toMatchObject({
+          averageStepsPeriod: expected,
+          averageSteps7d: 2001,
+        });
+      }
+    } finally {
+      sys.close();
+    }
+  });
+
   it('unifies weight, measurements, training volume, nutrition adherence, water, steps, weekly digest, and neutral food group insights', async () => {
     const sys = await setup();
     try {

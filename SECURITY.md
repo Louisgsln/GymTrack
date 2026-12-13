@@ -1,4 +1,4 @@
-# Sécurité GYMTRACK
+# Sécurité Orbit
 
 ## Garanties implémentées et vérifiées (Lots 1–29, SQLite v17 / PostgreSQL #18)
 

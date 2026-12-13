@@ -4,10 +4,20 @@ import {
   useMemo,
   useRef,
   useState,
-  type ComponentRef,
   type ComponentType,
 } from 'react';
-import { Modal, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import {
+  AppState,
+  Linking,
+  Modal,
+  Pressable,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
+import { loadCameraRuntime } from './cameraRuntime';
 import { AppText as Text } from '../../components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type {
@@ -16,14 +26,16 @@ import type {
   PermissionResponse,
   useCameraPermissions as ExpoUseCameraPermissionsType,
 } from 'expo-camera';
-import { Button, Card, Label, Row } from '../../components/ui';
+import { Button } from '../../components/ui';
+import { Icon } from '../../components/Icon';
+import { ScannerViewfinder } from './ScannerViewfinder';
 import {
   tBarcodeCamera,
   type BarcodeCameraKey,
 } from '../../i18n/barcodeCamera';
-import { radius } from '../../theme/radius';
-import { spacing } from '../../theme/spacing';
-import { typography } from '../../theme/typography';
+import { palettes } from '../../theme/colors';
+import type { IconName } from '../../theme/icons';
+import { fontFace } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
 import { normalizeBarcode } from './providers/types';
 
@@ -48,11 +60,13 @@ export interface CameraPreviewAdapterProps {
   enableTorch: boolean;
   barcodeTypes: readonly SupportedBarcodeType[];
   onBarcodeScanned?: (result: BarcodeScanPayload) => void;
+  onCameraReady?: () => void;
   onMountError?: (event: { message: string }) => void;
 }
 
 export interface BarcodeCameraPermissionHookResult {
   status: CameraPermissionState;
+  checking?: boolean;
   canAskAgain?: boolean;
   requestPermission: () => Promise<CameraPermissionState>;
 }
@@ -122,7 +136,37 @@ export function createExpoCameraAdapter(
   const expoUseCameraPermissions = expoCamera.useCameraPermissions;
 
   function useExpoPermission(): BarcodeCameraPermissionHookResult {
-    const [response, requestNativePermission] = expoUseCameraPermissions();
+    const [response, requestNativePermission, readPermission] =
+      expoUseCameraPermissions({ get: false });
+    const [checking, setChecking] = useState(true);
+    const [failed, setFailed] = useState(false);
+
+    // Re-check the OS permission on each presentation, including a return
+    // from Settings. The initial system prompt follows the user's scan tap.
+    useEffect(() => {
+      let active = true;
+      const check = async () => {
+        try {
+          const current = await readPermission();
+          if (
+            active &&
+            mapExpoPermission(current) === 'undetermined' &&
+            current.canAskAgain
+          ) {
+            await requestNativePermission();
+          }
+        } catch {
+          if (active) setFailed(true);
+        } finally {
+          if (active) setChecking(false);
+        }
+      };
+      void check();
+      return () => {
+        active = false;
+      };
+    }, [readPermission, requestNativePermission]);
+
     const requestPermission = async (): Promise<CameraPermissionState> => {
       try {
         const next = await requestNativePermission();
@@ -133,7 +177,8 @@ export function createExpoCameraAdapter(
     };
 
     return {
-      status: mapExpoPermission(response),
+      status: failed ? 'unavailable' : mapExpoPermission(response),
+      checking,
       canAskAgain: response?.canAskAgain ?? true,
       requestPermission,
     };
@@ -143,6 +188,7 @@ export function createExpoCameraAdapter(
     enableTorch,
     barcodeTypes,
     onBarcodeScanned,
+    onCameraReady,
     onMountError,
   }: CameraPreviewAdapterProps) {
     const handleScanned = useCallback(
@@ -159,6 +205,7 @@ export function createExpoCameraAdapter(
         enableTorch={enableTorch}
         barcodeScannerSettings={{ barcodeTypes: [...barcodeTypes] }}
         onBarcodeScanned={onBarcodeScanned ? handleScanned : undefined}
+        onCameraReady={onCameraReady}
         onMountError={onMountError}
       />
     );
@@ -171,59 +218,107 @@ export function createExpoCameraAdapter(
   };
 }
 
-let cachedDefaultAdapter: BarcodeCameraAdapter | null = null;
-
-async function resolveDefaultExpoCameraAdapter(): Promise<BarcodeCameraAdapter> {
-  if (cachedDefaultAdapter) return cachedDefaultAdapter;
+function resolveCamera(): BarcodeCameraAdapter {
   try {
-    const mod = await import('expo-camera');
-    if (
-      typeof mod.useCameraPermissions !== 'function' ||
-      typeof mod.CameraView !== 'function'
-    ) {
-      cachedDefaultAdapter = UNAVAILABLE_CAMERA_ADAPTER;
-      return cachedDefaultAdapter;
+    const mod = loadCameraRuntime();
+    if (mod.CameraView && typeof mod.useCameraPermissions === 'function') {
+      return createExpoCameraAdapter(mod);
     }
-
-    if (typeof mod.CameraView.isAvailableAsync === 'function') {
-      try {
-        const available = await mod.CameraView.isAvailableAsync();
-        if (!available) {
-          cachedDefaultAdapter = UNAVAILABLE_CAMERA_ADAPTER;
-          return cachedDefaultAdapter;
-        }
-      } catch {
-        // On iOS/Android, CameraView.isAvailableAsync throws UnavailabilityError;
-        // native platforms proceed via permission check + onMountError fallback.
-      }
-    }
-
-    cachedDefaultAdapter = createExpoCameraAdapter({
-      CameraView: mod.CameraView,
-      useCameraPermissions: mod.useCameraPermissions,
-    });
-    return cachedDefaultAdapter;
   } catch {
-    cachedDefaultAdapter = UNAVAILABLE_CAMERA_ADAPTER;
-    return cachedDefaultAdapter;
+    // Keep manual entry and a retry available for a transient native error.
   }
+  return UNAVAILABLE_CAMERA_ADAPTER;
 }
 
-interface BarcodeScannerContentProps {
-  adapter: BarcodeCameraAdapter;
-  visible: boolean;
+const CAMERA_START_TIMEOUT_MS = 8000;
+
+type ScannerSessionProps = Omit<
+  BarcodeScannerModalProps,
+  'visible' | 'locale'
+> & {
   locale: 'fr' | 'en';
-  onBarcodeScanned: (normalizedCode: string) => void | Promise<void>;
-  onClose: () => void;
-}
+};
 
-function BarcodeScannerContent({
-  adapter,
-  visible,
+function ScannerPresentation({
+  cameraAdapter,
   locale,
   onBarcodeScanned,
   onClose,
-}: BarcodeScannerContentProps) {
+}: ScannerSessionProps) {
+  const [manual, setManual] = useState(false);
+  const [shown, setShown] = useState(false);
+  const [background, setBackground] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [manualCode, setManualCode] = useState('');
+
+  useEffect(() => {
+    if (!shown) return;
+    const subscription = AppState.addEventListener('change', (state) => {
+      // System permission prompts briefly make iOS inactive. Only a real
+      // background transition should release the preview and reset access.
+      if (state === 'background') setBackground(true);
+      if (state === 'active') setBackground(false);
+    });
+    return () => subscription.remove();
+  }, [shown]);
+
+  // Keep the native modal mounted. Replacing it mid-presentation can leave
+  // iOS dismissing the first sheet as it tries to present the second.
+  return (
+    <Modal
+      visible
+      animationType="slide"
+      onShow={() => setShown(true)}
+      onRequestClose={manual ? () => setManual(false) : onClose}
+    >
+      {manual ? (
+        <ManualEntry
+          locale={locale}
+          onBarcodeScanned={onBarcodeScanned}
+          onClose={onClose}
+          onBack={() => setManual(false)}
+          manualCode={manualCode}
+          setManualCode={setManualCode}
+        />
+      ) : shown && !background ? (
+        <BarcodeScannerContent
+          key={attempt}
+          cameraAdapter={cameraAdapter}
+          locale={locale}
+          onBarcodeScanned={onBarcodeScanned}
+          onClose={onClose}
+          onRestart={() => setAttempt((previous) => previous + 1)}
+          onManual={() => setManual(true)}
+        />
+      ) : (
+        <View style={styles.live}>
+          <StatusBar barStyle="light-content" />
+          <ScannerViewfinder
+            label={tBarcodeCamera(locale, 'barcodeCamera.frameGuide')}
+            message={tBarcodeCamera(locale, 'barcodeCamera.starting')}
+            error={false}
+          />
+          <SafeAreaView>
+            <ScannerHeader locale={locale} onClose={onClose} live />
+          </SafeAreaView>
+        </View>
+      )}
+    </Modal>
+  );
+}
+
+function BarcodeScannerContent({
+  cameraAdapter,
+  locale,
+  onBarcodeScanned,
+  onClose,
+  onRestart,
+  onManual,
+}: ScannerSessionProps & {
+  onRestart: () => void;
+  onManual: () => void;
+}) {
+  const [adapter] = useState(() => cameraAdapter ?? resolveCamera());
   const c = useTheme();
   const t = useCallback(
     (key: BarcodeCameraKey, params?: Record<string, string | number>) =>
@@ -243,13 +338,11 @@ function BarcodeScannerContent({
     nextStatus: CameraPermissionState;
   } | null>(null);
   const [mountError, setMountError] = useState<string | null>(null);
-  const [manualCode, setManualCode] = useState('');
-  const [manualError, setManualError] = useState<string | null>(null);
-  const [manualHighlighted, setManualHighlighted] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [settingsError, setSettingsError] = useState(false);
 
   const scannedLockRef = useRef(false);
   const isMountedRef = useRef(true);
-  const manualInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -295,7 +388,7 @@ function BarcodeScannerContent({
 
   const handleLiveBarcodeScanned = useCallback(
     (payload: BarcodeScanPayload) => {
-      if (scannedLockRef.current) return;
+      if (!isMountedRef.current || scannedLockRef.current) return;
       const raw = typeof payload.data === 'string' ? payload.data : '';
       try {
         const normalized = normalizeBarcode(raw);
@@ -325,12 +418,271 @@ function BarcodeScannerContent({
     setTorchEnabled(false);
   }, []);
 
-  const handleFocusManualEntry = useCallback(() => {
-    setManualHighlighted(true);
-    manualInputRef.current?.focus();
-  }, []);
+  const shouldStart =
+    effectivePermissionStatus === 'granted' && !permission.checking;
+  useEffect(() => {
+    if (!shouldStart || cameraReady || scannedLock) return;
+    const timer = setTimeout(
+      () => handleMountError({ message: 'CAMERA_START_TIMEOUT' }),
+      CAMERA_START_TIMEOUT_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [cameraReady, handleMountError, scannedLock, shouldStart]);
+  const handleReady = useCallback(() => setCameraReady(true), []);
 
-  const handleManualSubmit = useCallback(() => {
+  const showManual = () => {
+    // Drop any already queued native detection while the preview is released.
+    scannedLockRef.current = true;
+    onManual();
+  };
+  const live = shouldStart || permission.checking;
+  const manualColor = live ? palettes.dark.accentText : c.accent;
+  const manualButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t('barcodeCamera.manualToggleCta')}
+      onPress={showManual}
+      style={({ pressed }) => [
+        styles.manualAction,
+        live ? styles.liveManual : { backgroundColor: c.soft },
+        pressed && styles.pressed,
+      ]}
+    >
+      <Icon name="keyboard" size={21} color={manualColor} />
+      <Text style={[styles.actionText, { color: manualColor }]}>
+        {t('barcodeCamera.manualTitle')}
+      </Text>
+    </Pressable>
+  );
+
+  if (live) {
+    const CameraPreview = adapter.CameraPreview;
+    const message = lastScannedCode
+      ? t('barcodeCamera.scanLocked', { code: lastScannedCode })
+      : (scanError ??
+        t(cameraReady ? 'barcodeCamera.subtitle' : 'barcodeCamera.starting'));
+    return (
+      <View style={styles.live}>
+        <StatusBar barStyle="light-content" />
+        {shouldStart && (
+          <View style={StyleSheet.absoluteFill}>
+            <CameraPreview
+              enableTorch={torchEnabled}
+              barcodeTypes={SUPPORTED_BARCODE_TYPES}
+              onBarcodeScanned={
+                scannedLock ? undefined : handleLiveBarcodeScanned
+              }
+              onCameraReady={handleReady}
+              onMountError={handleMountError}
+            />
+          </View>
+        )}
+        <ScannerViewfinder
+          label={t('barcodeCamera.frameGuide')}
+          message={message}
+          error={!!scanError}
+        />
+        <SafeAreaView style={styles.controls}>
+          <ScannerHeader locale={locale} onClose={onClose} live />
+          <View style={styles.dock}>
+            <RoundAction
+              icon="zap"
+              label={t(
+                torchEnabled
+                  ? 'barcodeCamera.torchOff'
+                  : 'barcodeCamera.torchOn',
+              )}
+              selected={torchEnabled}
+              onPress={() => setTorchEnabled((prev) => !prev)}
+              live
+              large
+            />
+            {manualButton}
+            <RoundAction
+              icon="refresh-cw"
+              label={t(
+                scannedLock
+                  ? 'barcodeCamera.scanAgain'
+                  : 'barcodeCamera.restart',
+              )}
+              onPress={scannedLock ? handleResetScanLock : onRestart}
+              live
+              large
+            />
+          </View>
+        </SafeAreaView>
+      </View>
+    );
+  }
+
+  const denied = effectivePermissionStatus === 'denied';
+  const unavailable = effectivePermissionStatus === 'unavailable';
+  const title = denied
+    ? 'barcodeCamera.permissionDeniedTitle'
+    : unavailable
+      ? 'barcodeCamera.unavailableTitle'
+      : 'barcodeCamera.permissionUndeterminedTitle';
+  const body = denied
+    ? 'barcodeCamera.permissionDeniedBody'
+    : unavailable
+      ? mountError
+        ? 'barcodeCamera.cameraError'
+        : 'barcodeCamera.unavailableBody'
+      : 'barcodeCamera.permissionUndeterminedBody';
+  return (
+    <SafeAreaView style={[styles.screen, { backgroundColor: c.background }]}>
+      <ScannerHeader locale={locale} onClose={onClose} />
+      <ScrollView contentContainerStyle={styles.centered}>
+        <View style={[styles.symbol, { backgroundColor: c.soft }]}>
+          <Icon name="scan-barcode" size={36} color={c.accent} />
+        </View>
+        <Text
+          accessibilityRole={denied || unavailable ? 'alert' : 'header'}
+          style={[styles.statusTitle, { color: c.text }]}
+        >
+          {t(title)}
+        </Text>
+        <Text style={[styles.body, { color: c.muted }]}>{t(body)}</Text>
+        <View style={styles.options}>
+          {denied && (
+            <Button
+              title={t('barcodeCamera.settings')}
+              onPress={() => {
+                void Linking.openSettings().catch(() => setSettingsError(true));
+              }}
+            />
+          )}
+          {settingsError && (
+            <Text
+              accessibilityRole="alert"
+              style={[styles.body, { color: c.danger }]}
+            >
+              {t('barcodeCamera.settingsError')}
+            </Text>
+          )}
+          {unavailable ? (
+            <Button title={t('barcodeCamera.restart')} onPress={onRestart} />
+          ) : (
+            (!denied || permission.canAskAgain === true) && (
+              <Button
+                title={t(
+                  requestingPermission
+                    ? 'barcodeCamera.permissionRequesting'
+                    : denied
+                      ? 'barcodeCamera.permissionRetryCta'
+                      : 'barcodeCamera.permissionRequestCta',
+                )}
+                secondary={denied}
+                disabled={requestingPermission}
+                onPress={handleRequestPermission}
+              />
+            )
+          )}
+        </View>
+        {manualButton}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function RoundAction({
+  icon,
+  label,
+  onPress,
+  live,
+  large,
+  selected,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  live?: boolean;
+  large?: boolean;
+  selected?: boolean;
+}) {
+  const c = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.round,
+        large && styles.large,
+        live ? styles.glass : { backgroundColor: c.soft },
+        selected && styles.lit,
+        pressed && styles.pressed,
+      ]}
+    >
+      <Icon
+        name={icon}
+        size={large ? 23 : 21}
+        color={selected ? palettes.dark.accentText : live ? '#FFFFFF' : c.text}
+      />
+    </Pressable>
+  );
+}
+
+function ScannerHeader({
+  locale,
+  onClose,
+  live,
+  onBack,
+}: Pick<ScannerSessionProps, 'locale' | 'onClose'> & {
+  live?: boolean;
+  onBack?: () => void;
+}) {
+  const c = useTheme();
+  return (
+    <View style={styles.header}>
+      {onBack && (
+        <RoundAction
+          icon="arrow-left"
+          label={tBarcodeCamera(locale, 'barcodeCamera.back')}
+          onPress={onBack}
+        />
+      )}
+      <Text
+        accessibilityRole="header"
+        style={[
+          styles.title,
+          { color: live ? '#FFFFFF' : c.text },
+          onBack && styles.manualTitle,
+        ]}
+      >
+        {tBarcodeCamera(
+          locale,
+          onBack ? 'barcodeCamera.manualTitle' : 'barcodeCamera.title',
+        )}
+      </Text>
+      <RoundAction
+        icon="x"
+        live={live}
+        label={tBarcodeCamera(locale, 'barcodeCamera.close')}
+        onPress={onClose}
+      />
+    </View>
+  );
+}
+
+function ManualEntry({
+  locale,
+  onClose,
+  onBack,
+  manualCode,
+  setManualCode,
+  onBarcodeScanned,
+}: Omit<ScannerSessionProps, 'cameraAdapter'> & {
+  onBack: () => void;
+  manualCode: string;
+  setManualCode: (text: string) => void;
+}) {
+  const c = useTheme();
+  const [manualError, setManualError] = useState<string | null>(null);
+  const t = (key: BarcodeCameraKey) => tBarcodeCamera(locale, key);
+
+  function handleManualSubmit() {
     const trimmed = manualCode.trim();
     if (!trimmed) return;
     try {
@@ -339,354 +691,68 @@ function BarcodeScannerContent({
       setManualCode(normalized);
       void onBarcodeScanned(normalized);
     } catch {
-      setManualError(t('barcodeCamera.invalidCode', { code: trimmed }));
+      setManualError(
+        tBarcodeCamera(locale, 'barcodeCamera.invalidCode', { code: trimmed }),
+      );
     }
-  }, [manualCode, onBarcodeScanned, t]);
-
-  const CameraPreview = adapter.CameraPreview;
-
-  return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView
-        edges={['top', 'left', 'right', 'bottom']}
-        style={[styles.safeArea, { backgroundColor: c.background }]}
-      >
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.scrollContent}
-        >
-          <Card>
-            <Row>
-              <View style={styles.flex}>
-                <Label large>{t('barcodeCamera.title')}</Label>
-              </View>
-              <Button
-                title={t('barcodeCamera.close')}
-                secondary
-                onPress={onClose}
-              />
-            </Row>
-
-            <Label muted>{t('barcodeCamera.subtitle')}</Label>
-            <Text style={[styles.formatsText, { color: c.muted }]}>
-              {t('barcodeCamera.supportedFormats')}
-            </Text>
-
-            {effectivePermissionStatus === 'undetermined' && (
-              <View
-                style={[
-                  styles.statusCard,
-                  { backgroundColor: c.raised, borderColor: c.border },
-                ]}
-              >
-                <Text style={[styles.statusTitle, { color: c.text }]}>
-                  {t('barcodeCamera.permissionUndeterminedTitle')}
-                </Text>
-                <Text style={[styles.statusBody, { color: c.muted }]}>
-                  {t('barcodeCamera.permissionUndeterminedBody')}
-                </Text>
-                <Button
-                  title={
-                    requestingPermission
-                      ? t('barcodeCamera.permissionRequesting')
-                      : t('barcodeCamera.permissionRequestCta')
-                  }
-                  disabled={requestingPermission}
-                  onPress={() => {
-                    void handleRequestPermission();
-                  }}
-                />
-              </View>
-            )}
-
-            {effectivePermissionStatus === 'denied' && (
-              <View
-                accessibilityRole="alert"
-                style={[
-                  styles.statusCard,
-                  { backgroundColor: c.raised, borderColor: c.border },
-                ]}
-              >
-                <Text style={[styles.statusTitle, { color: c.text }]}>
-                  {t('barcodeCamera.permissionDeniedTitle')}
-                </Text>
-                <Text style={[styles.statusBody, { color: c.muted }]}>
-                  {t('barcodeCamera.permissionDeniedBody')}
-                </Text>
-                <Row>
-                  <Button
-                    title={t('barcodeCamera.manualToggleCta')}
-                    onPress={handleFocusManualEntry}
-                  />
-                  {permission.canAskAgain === true && (
-                    <Button
-                      title={t('barcodeCamera.permissionRetryCta')}
-                      secondary
-                      disabled={requestingPermission}
-                      onPress={() => {
-                        void handleRequestPermission();
-                      }}
-                    />
-                  )}
-                </Row>
-              </View>
-            )}
-
-            {effectivePermissionStatus === 'unavailable' && (
-              <View
-                accessibilityRole="alert"
-                style={[
-                  styles.statusCard,
-                  { backgroundColor: c.raised, borderColor: c.border },
-                ]}
-              >
-                <Text style={[styles.statusTitle, { color: c.text }]}>
-                  {t('barcodeCamera.unavailableTitle')}
-                </Text>
-                <Text style={[styles.statusBody, { color: c.muted }]}>
-                  {mountError
-                    ? t('barcodeCamera.cameraError')
-                    : t('barcodeCamera.unavailableBody')}
-                </Text>
-              </View>
-            )}
-
-            {effectivePermissionStatus === 'granted' && (
-              <View style={styles.scannerSection}>
-                <View
-                  style={[
-                    styles.cameraContainer,
-                    { backgroundColor: c.raised, borderColor: c.border },
-                  ]}
-                >
-                  <CameraPreview
-                    enableTorch={torchEnabled}
-                    barcodeTypes={SUPPORTED_BARCODE_TYPES}
-                    onBarcodeScanned={
-                      scannedLock ? undefined : handleLiveBarcodeScanned
-                    }
-                    onMountError={handleMountError}
-                  />
-                  <View
-                    pointerEvents="none"
-                    accessibilityLabel={t('barcodeCamera.frameGuide')}
-                    style={styles.frameOverlay}
-                  >
-                    <View
-                      style={[
-                        styles.frameBox,
-                        {
-                          borderColor: scannedLock ? c.accent : c.text,
-                        },
-                      ]}
-                    />
-                  </View>
-                </View>
-
-                <Row>
-                  <Button
-                    title={
-                      torchEnabled
-                        ? t('barcodeCamera.torchOff')
-                        : t('barcodeCamera.torchOn')
-                    }
-                    selected={torchEnabled}
-                    secondary={!torchEnabled}
-                    onPress={() => setTorchEnabled((prev) => !prev)}
-                  />
-                  {scannedLock && (
-                    <Button
-                      title={t('barcodeCamera.scanAgain')}
-                      secondary
-                      onPress={handleResetScanLock}
-                    />
-                  )}
-                </Row>
-
-                {scannedLock && lastScannedCode && (
-                  <View
-                    style={[
-                      styles.statusCard,
-                      { backgroundColor: c.raised, borderColor: c.accent },
-                    ]}
-                  >
-                    <Text style={[styles.statusTitle, { color: c.text }]}>
-                      {t('barcodeCamera.scanLocked', {
-                        code: lastScannedCode,
-                      })}
-                    </Text>
-                  </View>
-                )}
-
-                {scanError && (
-                  <Text
-                    accessibilityRole="alert"
-                    style={[styles.errorText, { color: c.danger }]}
-                  >
-                    {scanError}
-                  </Text>
-                )}
-              </View>
-            )}
-          </Card>
-
-          <Card>
-            <View
-              style={[
-                styles.manualSection,
-                manualHighlighted && {
-                  borderColor: c.accent,
-                  borderWidth: 1,
-                  borderRadius: radius.sm,
-                  padding: spacing.sm,
-                },
-              ]}
-            >
-              <Label large>{t('barcodeCamera.manualTitle')}</Label>
-              <View style={styles.inputGroup}>
-                <Label muted>{t('barcodeCamera.manualLabel')}</Label>
-                <TextInput
-                  allowFontScaling
-                  ref={manualInputRef}
-                  accessibilityLabel={t('barcodeCamera.manualLabel')}
-                  placeholder={t('barcodeCamera.manualPlaceholder')}
-                  placeholderTextColor={c.muted}
-                  keyboardType="number-pad"
-                  value={manualCode}
-                  onChangeText={(next) => {
-                    setManualCode(next);
-                    setManualError(null);
-                  }}
-                  onSubmitEditing={handleManualSubmit}
-                  maxLength={32}
-                  style={[
-                    styles.input,
-                    { fontFamily: 'IBMPlexMono-Medium' },
-                    {
-                      color: c.text,
-                      backgroundColor: c.background,
-                      borderColor: c.border,
-                    },
-                  ]}
-                />
-              </View>
-              <Button
-                title={t('barcodeCamera.manualSubmit')}
-                disabled={!manualCode.trim()}
-                onPress={handleManualSubmit}
-              />
-              {manualError && (
-                <Text
-                  accessibilityRole="alert"
-                  style={[styles.errorText, { color: c.danger }]}
-                >
-                  {manualError}
-                </Text>
-              )}
-            </View>
-          </Card>
-        </ScrollView>
-      </SafeAreaView>
-    </Modal>
-  );
-}
-
-function DefaultExpoBarcodeScannerModal({
-  visible,
-  locale,
-  onBarcodeScanned,
-  onClose,
-}: Omit<BarcodeScannerModalProps, 'cameraAdapter' | 'visible' | 'locale'> & {
-  visible: boolean;
-  locale: 'fr' | 'en';
-}) {
-  const c = useTheme();
-  const [resolved, setResolved] = useState<{
-    key: string;
-    adapter: BarcodeCameraAdapter;
-  } | null>(() =>
-    cachedDefaultAdapter
-      ? {
-          key:
-            cachedDefaultAdapter === UNAVAILABLE_CAMERA_ADAPTER
-              ? 'unavailable'
-              : 'expo',
-          adapter: cachedDefaultAdapter,
-        }
-      : null,
-  );
-
-  const effectiveResolved =
-    resolved ??
-    (cachedDefaultAdapter
-      ? {
-          key:
-            cachedDefaultAdapter === UNAVAILABLE_CAMERA_ADAPTER
-              ? 'unavailable'
-              : 'expo',
-          adapter: cachedDefaultAdapter,
-        }
-      : null);
-  const hasAdapter = effectiveResolved !== null;
-
-  useEffect(() => {
-    if (!visible || hasAdapter) return;
-    let active = true;
-    void resolveDefaultExpoCameraAdapter().then((adapter) => {
-      if (!active) return;
-      setResolved({
-        key: adapter === UNAVAILABLE_CAMERA_ADAPTER ? 'unavailable' : 'expo',
-        adapter,
-      });
-    });
-    return () => {
-      active = false;
-    };
-  }, [visible, hasAdapter]);
-
-  if (!effectiveResolved) {
-    return (
-      <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-        <SafeAreaView
-          edges={['top', 'left', 'right', 'bottom']}
-          style={[styles.safeArea, { backgroundColor: c.background }]}
-        >
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.scrollContent}
-          >
-            <Card>
-              <Row>
-                <View style={styles.flex}>
-                  <Label large>
-                    {tBarcodeCamera(locale, 'barcodeCamera.title')}
-                  </Label>
-                </View>
-                <Button
-                  title={tBarcodeCamera(locale, 'barcodeCamera.close')}
-                  secondary
-                  onPress={onClose}
-                />
-              </Row>
-              <Label muted>
-                {tBarcodeCamera(locale, 'barcodeCamera.permissionRequesting')}
-              </Label>
-            </Card>
-          </ScrollView>
-        </SafeAreaView>
-      </Modal>
-    );
   }
 
   return (
-    <BarcodeScannerContent
-      key={effectiveResolved.key}
-      adapter={effectiveResolved.adapter}
-      visible={visible}
-      locale={locale}
-      onBarcodeScanned={onBarcodeScanned}
-      onClose={onClose}
-    />
+    <SafeAreaView style={[styles.screen, { backgroundColor: c.background }]}>
+      <ScannerHeader locale={locale} onClose={onClose} onBack={onBack} />
+      <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.form}
+      >
+        <Text style={[styles.hint, { color: c.muted }]}>
+          {t('barcodeCamera.manualHint')}
+        </Text>
+        <View
+          style={[
+            styles.field,
+            {
+              backgroundColor: c.surface,
+              borderColor: manualError ? c.danger : c.accent,
+            },
+          ]}
+        >
+          <Icon
+            name="scan-barcode"
+            size={25}
+            color={manualError ? c.danger : c.accent}
+          />
+          <TextInput
+            autoFocus
+            accessibilityLabel={t('barcodeCamera.manualLabel')}
+            placeholder={t('barcodeCamera.manualPlaceholder')}
+            placeholderTextColor={c.muted}
+            keyboardType="number-pad"
+            value={manualCode}
+            onChangeText={(next) => {
+              setManualCode(next);
+              setManualError(null);
+            }}
+            onSubmitEditing={handleManualSubmit}
+            maxLength={32}
+            style={[styles.input, { color: c.text }]}
+          />
+        </View>
+        {manualError && (
+          <Text
+            accessibilityRole="alert"
+            style={[styles.hint, { color: c.danger }]}
+          >
+            {manualError}
+          </Text>
+        )}
+        <Button
+          title={t('barcodeCamera.manualSubmit')}
+          disabled={!manualCode.trim()}
+          onPress={handleManualSubmit}
+        />
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
@@ -699,21 +765,9 @@ export function BarcodeScannerModal({
 }: BarcodeScannerModalProps) {
   if (!visible) return null;
 
-  if (cameraAdapter) {
-    return (
-      <BarcodeScannerContent
-        adapter={cameraAdapter}
-        visible={visible}
-        locale={locale}
-        onBarcodeScanned={onBarcodeScanned}
-        onClose={onClose}
-      />
-    );
-  }
-
   return (
-    <DefaultExpoBarcodeScannerModal
-      visible={visible}
+    <ScannerPresentation
+      cameraAdapter={cameraAdapter}
       locale={locale}
       onBarcodeScanned={onBarcodeScanned}
       onClose={onClose}
@@ -722,82 +776,114 @@ export function BarcodeScannerModal({
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
+  screen: { flex: 1 },
+  live: { flex: 1, backgroundColor: palettes.dark.background },
+  cameraView: { flex: 1 },
+  controls: { flex: 1, justifyContent: 'space-between' },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
   },
-  scrollContent: {
-    padding: spacing.lg,
-    gap: spacing.lg,
-    paddingBottom: spacing.xxl,
+  title: { flex: 1, fontSize: 26, fontWeight: '800', letterSpacing: -0.8 },
+  manualTitle: { fontSize: 20, textAlign: 'center', letterSpacing: -0.5 },
+  dock: {
     width: '100%',
-    maxWidth: 720,
+    maxWidth: 420,
     alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingBottom: 22,
   },
-  flex: {
-    flex: 1,
-  },
-  formatsText: {
-    fontSize: typography.caption,
-  },
-  statusCard: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  statusTitle: {
-    fontSize: typography.body,
-    fontWeight: '700',
-  },
-  statusBody: {
-    fontSize: typography.caption,
-  },
-  scannerSection: {
-    gap: spacing.md,
-  },
-  cameraContainer: {
-    width: '100%',
-    height: 280,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  cameraView: {
-    width: '100%',
-    height: '100%',
-  },
-  frameOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+  round: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.lg,
   },
-  frameBox: {
-    width: '82%',
-    height: 120,
-    borderWidth: 2,
-    borderRadius: radius.sm,
+  large: { width: 52, height: 52, borderRadius: 26 },
+  glass: {
+    backgroundColor: 'rgba(22, 38, 71, 0.78)',
+    borderColor: 'rgba(221, 234, 255, 0.22)',
+    borderWidth: 1,
   },
-  errorText: {
-    fontSize: typography.caption,
-    fontWeight: '600',
+  lit: { backgroundColor: palettes.dark.accent },
+  pressed: { opacity: 0.72 },
+  manualAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 52,
+    paddingHorizontal: 8,
+    paddingVertical: 12,
+    borderRadius: 28,
   },
-  manualSection: {
-    gap: spacing.md,
+  liveManual: { flex: 1, backgroundColor: palettes.light.soft },
+  actionText: {
+    flexShrink: 1,
+    fontSize: 15,
+    fontWeight: '800',
+    textAlign: 'center',
+    letterSpacing: -0.3,
   },
-  inputGroup: {
-    gap: spacing.xs,
+  centered: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'stretch',
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: 24,
+    paddingTop: 24,
+    paddingBottom: 60,
+    gap: 12,
+  },
+  symbol: {
+    alignSelf: 'center',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 76,
+    height: 76,
+    borderRadius: 26,
+    marginBottom: 8,
+  },
+  statusTitle: {
+    textAlign: 'center',
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.6,
+  },
+  body: { textAlign: 'center', fontSize: 15, lineHeight: 22 },
+  options: { gap: 12, marginTop: 16 },
+  form: {
+    width: '100%',
+    maxWidth: 500,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 30,
+    gap: 16,
+  },
+  hint: { fontSize: 15, fontWeight: '500' },
+  field: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    gap: 12,
   },
   input: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    padding: spacing.md,
-    minHeight: 48,
-    fontSize: typography.body,
+    flex: 1,
+    minHeight: 64,
+    fontFamily: fontFace('600'),
+    fontSize: 19,
+    letterSpacing: 0.6,
+    fontVariant: ['tabular-nums'],
   },
 });

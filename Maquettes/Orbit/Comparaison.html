@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="fr">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Orbit · Trois pistes</title>
+  <style>
+    @font-face {
+      font-family: Manrope;
+      src: url(../../assets/fonts/Manrope-ExtraBold.ttf);
+      font-weight: 800;
+    }
+    @font-face {
+      font-family: Manrope;
+      src: url(../../assets/fonts/Manrope-SemiBold.ttf);
+      font-weight: 600;
+    }
+    @font-face {
+      font-family: Manrope;
+      src: url(../../assets/fonts/Manrope-Medium.ttf);
+      font-weight: 500;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #0c1a42;
+      font: 600 19px Manrope;
+      background: #f1f5ff;
+      letter-spacing: -0.4px;
+    }
+    header {
+      height: 455px;
+      background: linear-gradient(100deg, #eff5ff 5%, #e5eeff 30%, #d3e1ff);
+      position: relative;
+      overflow: hidden;
+      padding: 0 62px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    header:before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: url(../../assets/images/orbite.jpg) right 40px center / auto
+        100% no-repeat;
+      mask-image: linear-gradient(
+        to right,
+        transparent 49%,
+        #000 60%,
+        #000 94%,
+        transparent 97%
+      );
+      mask-composite: intersect;
+      width: 100%;
+      right: 0;
+    }
+    header:after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(to right, transparent 91%, #d4e1ff 97%);
+    }
+    header h1,
+    header p,
+    header span {
+      position: relative;
+      z-index: 2;
+      margin: 0;
+    }
+    header span {
+      font-size: 15px;
+      letter-spacing: 2.4px;
+      font-weight: 800;
+      color: #204df4;
+    }
+    h1 {
+      font-size: 124px;
+      letter-spacing: -8px;
+      line-height: 1.28;
+      font-weight: 800;
+      margin-left: -6px !important;
+    }
+    header p {
+      font-size: 30px;
+      font-weight: 600;
+      line-height: 1.27;
+      letter-spacing: -1.1px;
+      color: #37517f;
+      margin-top: 12px;
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      margin: 0;
+      background: #fff;
+    }
+    article {
+      min-width: 0;
+      height: 534px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      align-items: center;
+      position: relative;
+      padding: 36px 24px;
+    }
+    article + article {
+      border-left: 1px solid #dfe7fb;
+    }
+    h2 {
+      font-size: 21px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      line-height: 1.12;
+      margin: 0;
+    }
+    h2 span {
+      color: #204df4;
+      margin-right: 12px;
+      font-weight: 800;
+      font-size: 20px;
+    }
+    .tile {
+      display: grid;
+      place-items: center;
+      width: 172px;
+      height: 172px;
+      border-radius: 39px;
+      margin: 39px auto 23px;
+      background: radial-gradient(
+        ellipse at 42% 33%,
+        #f6fcff,
+        #e2ecff 45%,
+        #bed3fb 100%
+      );
+      box-shadow:
+        0 9px 24px -8px #2c479b38,
+        0 1px 3px #3856d11f,
+        inset 0 2px 3px #ffffff90;
+      overflow: hidden;
+    }
+    .tile img {
+      width: 77%;
+      filter: drop-shadow(0 6px 6px #193fb72f);
+    }
+    .b .tile img {
+      width: 100%;
+      filter: none;
+    }
+    .c .tile img {
+      width: 97%;
+    }
+    .mark {
+      display: flex;
+      align-items: center;
+      font-size: 53px;
+      font-weight: 800;
+      letter-spacing: -3px;
+      line-height: 1.2;
+    }
+    .mark img {
+      height: 44px;
+      margin-right: 9px;
+    }
+    .b .mark img {
+      height: 53px;
+      margin-right: -2px;
+    }
+    .c .mark img {
+      height: 49px;
+      margin-right: 5px;
+    }
+    article p {
+      font-size: 19px;
+      color: #536280;
+      text-align: center;
+      line-height: 1.37;
+      font-weight: 500;
+      margin: 21px 0 0;
+    }
+    .dark {
+      color: white;
+      background: #09132d;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: auto;
+      position: absolute;
+      bottom: 0;
+      left: -1px;
+      right: 0;
+      height: 89px;
+      border-left: 1px solid #ffffff25;
+    }
+    .dark .mark {
+      font-size: 24px;
+      letter-spacing: -1.3px;
+    }
+    .dark .mark img {
+      height: 21px;
+      margin-right: 5px;
+    }
+    .b .dark .mark img {
+      height: 24px;
+      margin-right: -1px;
+    }
+    .c .dark .mark img {
+      height: 24px;
+      margin-right: 2px;
+    }
+    @media (max-width: 1050px) {
+      header {
+        height: 39vw;
+        padding: 0 6vw;
+      }
+      header h1 {
+        font-size: 10vw;
+        letter-spacing: -0.6vw;
+      }
+      header p {
+        font-size: 2.7vw;
+        letter-spacing: -0.08vw;
+      }
+      header span {
+        font-size: 1.55vw;
+        letter-spacing: 0.18vw;
+      }
+      header:before {
+        background-position: right 3vw center;
+      }
+    }
+    @media (max-width: 850px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      article {
+        height: 510px;
+      }
+      header {
+        height: 49vw;
+      }
+      header p {
+        font-size: 3.1vw;
+        margin-top: 1.5vw;
+      }
+      header h1 {
+        margin-left: 0 !important;
+      }
+      header:before {
+        background-size: 62% auto;
+        mask-image:
+          linear-gradient(
+            to right,
+            transparent 37%,
+            #000 54%,
+            #000 94%,
+            transparent
+          ),
+          linear-gradient(transparent 8%, #000 10%, #000 88%, transparent 92%);
+      }
+      header span {
+        font-size: 1.9vw;
+      }
+    }
+  </style>
+  <header>
+    <span>CARNET DE MUSCULATION</span>
+    <h1>Orbit</h1>
+    <p>Le même mouvement.<br />Une répétition de plus.</p>
+  </header>
+  <main>
+    <article class="a">
+      <h2><span>A</span>Les trois disques</h2>
+      <a
+        class="tile"
+        href="Symboles/A-Trio.png"
+        aria-label="Ouvrir les trois disques"
+        ><img
+          alt="Trois disques de musculation espacés"
+          src="Symboles/A-Trio.png"
+      /></a>
+      <div class="mark" role="img" aria-label="Orbit">
+        <img alt="" src="Symboles/A-Trio.png" />Orbit
+      </div>
+      <p>Les trois disques espacés<br />reprennent le visuel d’accueil.</p>
+    </article>
+    <article class="b">
+      <h2><span>B</span>Le O en verre</h2>
+      <a
+        class="tile"
+        href="Symboles/B-Monogramme.png"
+        aria-label="Ouvrir le O en verre"
+        ><img
+          alt="O formé par les disques empilés"
+          src="../../assets/images/orbit-icon.png"
+      /></a>
+      <div class="mark" role="img" aria-label="Orbit">
+        <img alt="" src="Symboles/B-Monogramme.png" />rbit
+      </div>
+      <p>Les disques réunis forment<br />l’initiale du nom.</p>
+    </article>
+    <article class="c">
+      <h2><span>C</span>De profil</h2>
+      <a
+        class="tile"
+        href="Symboles/C-Profil.png"
+        aria-label="Ouvrir les disques de profil"
+        ><img alt="Trois disques de profil" src="Symboles/C-Profil.png"
+      /></a>
+      <div class="mark" role="img" aria-label="Orbit">
+        <img alt="" src="Symboles/C-Profil.png" />Orbit
+      </div>
+      <p>Les trois tranches dessinent<br />un signe incliné vers l’avant.</p>
+    </article>
+  </main>
+  <script>
+    for (const a of document.querySelectorAll('article')) {
+      const footer = document.createElement('div');
+      footer.className = 'dark';
+      footer.appendChild(a.querySelector('.mark').cloneNode(true));
+      a.appendChild(footer);
+    }
+  </script>
+</html>

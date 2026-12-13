@@ -31,6 +31,35 @@ export type OnboardingStepId =
   | 'DIETARY_ALLERGENS'
   | 'REVIEW';
 
+export interface WizardDraftState {
+  displayName: string;
+  username: string;
+  locale: 'fr' | 'en';
+  weightUnit: (typeof weightUnitValues)[number];
+  distanceUnit: (typeof distanceUnitValues)[number];
+  measurementUnit: (typeof bodyMeasurementUnitValues)[number];
+  birthDate: string;
+  biologicalSex?: ProfileBiologicalSex;
+  heightCmText: string;
+  weightKgText: string;
+  targetWeightKgText: string;
+  fitnessGoal?: FitnessGoal;
+  activityLevel?: ActivityLevel;
+  liftingExperience?: LiftingExperience;
+  weeklySessionsText: string;
+  availableEquipment: string[];
+  dietaryPreferences: string[];
+  allergens: string[];
+}
+
+/** Keep intermediate decimal input (for example "78,") editable. */
+export function localizedMeasurement(
+  value: string,
+  locale: WizardDraftState['locale'],
+): string {
+  return locale === 'fr' ? value.replace('.', ',') : value.replace(',', '.');
+}
+
 export interface OnboardingProfilePatch {
   displayName?: string | null;
   username?: string | null;
@@ -192,6 +221,7 @@ export interface StepValidationResult {
 export interface ValidateStepOptions {
   nowDate?: string | Date;
   throwOnError?: boolean;
+  firstRun?: boolean;
 }
 
 export interface EnergyGoalPreview extends EnergyGoalResult {
@@ -340,10 +370,16 @@ function validateField(
   field: OnboardingProfileField,
   draft: OnboardingProfilePatch,
   errors: OnboardingFieldErrors,
-  nowDate?: string | Date,
+  options?: ValidateStepOptions,
 ): void {
   const value = draft[field];
-  if (value === undefined || value === null) return;
+  if (value === undefined || value === null) {
+    if (options?.firstRun) {
+      const error = REQUIRED_ON_FIRST_RUN[field];
+      if (error) errors[field] = error;
+    }
+    return;
+  }
 
   switch (field) {
     case 'displayName':
@@ -397,7 +433,7 @@ function validateField(
         errors.birthDate = 'INVALID_BIRTH_DATE';
         break;
       }
-      const age = computeAgeYears(value, nowDate);
+      const age = computeAgeYears(value, options?.nowDate);
       if (age === null || age < 10 || age > 120) {
         errors.birthDate = 'INVALID_BIRTH_DATE';
       }
@@ -491,8 +527,34 @@ function validateField(
 const ALL_PROFILE_FIELDS: readonly OnboardingProfileField[] =
   ONBOARDING_STEPS.flatMap((step) => step.fields);
 
+const REQUIRED_ON_FIRST_RUN: OnboardingFieldErrors = {
+  displayName: 'INVALID_DISPLAY_NAME',
+  fitnessGoal: 'INVALID_FITNESS_GOAL',
+  activityLevel: 'INVALID_ACTIVITY_LEVEL',
+  liftingExperience: 'INVALID_LIFTING_EXPERIENCE',
+  weeklySessions: 'INVALID_WEEKLY_SESSIONS',
+};
+
+/** The profile records the last submitted step. Check incomplete legacy drafts before resuming. */
+export function resumeFirstRunStep(
+  profile?: Partial<UserProfile> | null,
+  nowDate?: string,
+): OnboardingStepIndex {
+  if (profile?.onboardingStep === undefined) return 0;
+  const next = clampOnboardingStepIndex(profile.onboardingStep + 1);
+  for (const { index } of ONBOARDING_STEPS) {
+    if (index >= next) break;
+    if (
+      !validateOnboardingStep(index, profile, { nowDate, firstRun: true }).valid
+    ) {
+      return index;
+    }
+  }
+  return next;
+}
+
 /**
- * Pure validator for any profile patch (all fields optional; provided fields must be valid).
+ * Patches remain optional unless validating a full first-run form.
  */
 export function validateProfilePatch(
   draft: OnboardingProfilePatch,
@@ -500,7 +562,7 @@ export function validateProfilePatch(
 ): StepValidationResult {
   const errors: OnboardingFieldErrors = {};
   for (const field of ALL_PROFILE_FIELDS) {
-    validateField(field, draft, errors, options?.nowDate);
+    validateField(field, draft, errors, options);
   }
   const valid = Object.keys(errors).length === 0;
   if (!valid && options?.throwOnError) {
@@ -529,7 +591,7 @@ export function validateOnboardingStep(
   const definition = ONBOARDING_STEPS[step]!;
   const errors: OnboardingFieldErrors = {};
   for (const field of definition.fields) {
-    validateField(field, draft, errors, options?.nowDate);
+    validateField(field, draft, errors, options);
   }
   const valid = Object.keys(errors).length === 0;
   if (!valid && options?.throwOnError) {
@@ -639,14 +701,22 @@ export function buildEnergyGoalPreviewFromProfile(
       ? FITNESS_GOAL_TO_ENERGY_GOAL[fitnessGoal]
       : 'MAINTAIN';
 
-  const result = calculateEnergyGoal({
-    sex,
-    ageYears,
-    heightCm,
-    weightKg,
-    activityFactor,
-    goalType,
-  });
+  let result: EnergyGoalResult;
+  try {
+    result = calculateEnergyGoal({
+      sex,
+      ageYears,
+      heightCm,
+      weightKg,
+      activityFactor,
+      goalType,
+    });
+  } catch (error) {
+    // Individually valid measurements can still yield an unusable estimate.
+    if (error instanceof DomainError && error.code === 'INVALID_GOAL')
+      return null;
+    throw error;
+  }
 
   return {
     ...result,

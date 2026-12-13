@@ -7,6 +7,10 @@ import {
   type IntegrationsMessageKey,
 } from '../../i18n/integrations';
 import { type NativeHealthPlatformProviderId } from '../../providers/healthIntegration';
+import type { GarminSync } from '../../services/garminSync';
+import { GarminRow } from './GarminRow';
+import { PhoneStepsRow } from './PhoneStepsRow';
+import type { PhoneStepSync } from '../../services/phoneStepSync';
 import {
   partnerIntegrationProviders,
   type PartnerIntegrationProviderId,
@@ -40,6 +44,8 @@ export interface ProviderAvailabilityMap {
 
 export interface IntegrationsViewProps {
   connections: readonly HealthConnection[];
+  garmin?: GarminSync;
+  phoneSteps?: PhoneStepSync;
   locale?: 'fr' | 'en';
   availability?: ProviderAvailabilityMap;
   watchSnapshot?: WatchSyncSnapshot | null;
@@ -94,6 +100,8 @@ function resolveEffectiveBadge(
 
 export function IntegrationsView({
   connections,
+  garmin,
+  phoneSteps,
   locale = 'fr',
   availability = {},
   watchSnapshot = null,
@@ -333,13 +341,23 @@ export function IntegrationsView({
       {/* Native Health Platforms (§151–§152) */}
       <Card>
         <Label large>{t('integrations.section.nativeHealth')}</Label>
-        {NATIVE_HEALTH_PROVIDERS.map(renderProviderRow)}
+        {phoneSteps ? (
+          <PhoneStepsRow service={phoneSteps} locale={locale} />
+        ) : (
+          NATIVE_HEALTH_PROVIDERS.map(renderProviderRow)
+        )}
       </Card>
 
       {/* Partner Integrations (§153–§154) */}
       <Card>
         <Label large>{t('integrations.section.partners')}</Label>
-        {partnerIntegrationProviders.map(renderProviderRow)}
+        {partnerIntegrationProviders.map((provider) =>
+          provider === 'GARMIN' && garmin ? (
+            <GarminRow service={garmin} locale={locale} key={provider} />
+          ) : (
+            renderProviderRow(provider)
+          ),
+        )}
       </Card>
 
       {/* Wearables: Apple Watch & Wear OS (§155–§156) */}

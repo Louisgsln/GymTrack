@@ -1,5 +1,33 @@
 # Bibliothèque d’exercices — lot 20
 
+## Machines de musculation
+
+Le catalogue actuel comprend 924 mouvements avec une démonstration 3D par fiche. Les sections historiques qui suivent décrivent le lot initial. Les 919 positions existantes sont conservées. Les cinq nouvelles définitions bilingues de `src/data/machineMovements.ts` sont ajoutées à la fin du catalogue. Elles utilisent le suivi en charge et répétitions.
+
+Dans « Ajouter un exercice », le filtre « Marques » donne accès à 45 mouvements associés à 101 références ou noms de machines. La recherche reconnaît aussi les noms de marques et les références directement, par exemple « gym80 4353N », « Hammer Strength Low Row » et « Technogym MG80 ». Les correspondances de `src/data/machineModels.ts` sont lues localement à la recherche. Elles ne créent aucune copie de la fiche en base. Les favoris, la sélection et l’historique sont communs aux modèles d’un même mouvement. Les exercices personnels et importés conservent leur identité.
+
+Une différence de marque ou de nom commercial suffit pour ajouter une référence. Une nouvelle fiche exige une différence de geste, de trajectoire ou d’appui. Ainsi, les variantes debout et assise de l’abduction sont distinctes. Les démonstrations sont des [animations originales Orbit](scripts/orbit_animation/README.md). La géométrie des machines et les réglages peuvent varier.
+
+La recherche accepte les codes Hammer Strength avec ou sans tiret ou espace. Les noms allemands comme « Linear Rudermaschine » et « Seithebemaschine » renvoient à leur modèle gym80. Les modèles [4340](https://gym80.de/en/product/4340/), [4382](https://gym80.de/en/product/4382/) et [IL-HR](https://www.lifefitness.com/en-us/catalog/strength-training/plate-loaded/plate-loaded-iso-lateral-high-row) partagent une fiche de tirage haut. Le [Booty Booster 4352](https://gym80.de/en/product/4352/) et le Glute Drive PL-GLD partagent celle du hip thrust à la machine.
+
+| Nouvelle variante                  | Modèle de référence                                                                                                                   | Différence de mouvement                                         |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Rowing linéaire debout             | [gym80 4383](https://gym80.de/en/product/4383/)                                                                                       | Buste incliné en appui et chariot linéaire                      |
+| Écarté incliné à la machine        | [gym80 4341](https://gym80.de/en/product/4341/)                                                                                       | Dossier incliné et deux bras indépendants                       |
+| Développé à la machine prise large | [Hammer Strength IL-WC](https://www.lifefitness.com/en-us/catalog/strength-training/plate-loaded/plate-loaded-iso-lateral-wide-chest) | Prise large et poussée convergente légèrement descendante       |
+| Élévations latérales debout        | [gym80 4385](https://gym80.de/en/product/4385/)                                                                                       | Position debout sur plateforme et sangles                       |
+| Abduction de hanches 3D            | [gym80 4384](https://gym80.de/en/product/4384/)                                                                                       | Dossier incliné et trajectoire des coussins sur plusieurs plans |
+
+Les clubs [Fitness Park Amiens Centre](https://www.fitnesspark.fr/club/amiens/) et [Montgeron](https://www.fitnesspark.fr/club/montgeron/) indiquent les trois marques. La sélection couvre des modèles représentatifs de ces marques, sans inventaire garanti par club.
+
+| Fabricant       | Catalogues et modèles consultés                                                                                                                                                                                                                                                                                                                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| gym80           | [Catalogue](https://gym80.de/en/all-products/), [Glute Kraft](https://gym80.de/en/glute-kraft/), [Pendulum Squat 4353N](https://gym80.de/en/product/4353n/), [Low Row 4319](https://gym80.de/en/product/4319/)                                                                                                                                                                                                   |
+| Hammer Strength | [Gamme](https://www.lifefitness.com/en-us/brands/hammer-strength), [V-Squat](https://shop.lifefitness.com/products/hammer-strength-plate-loaded-v-squat), [Front Lat Pulldown](https://www.lifefitness.com/en-us/catalog/strength-training/plate-loaded/plate-loaded-iso-lateral-front-lat-pulldown), [Pullover](https://www.lifefitness.com/en-us/catalog/strength-training/plate-loaded/plate-loaded-pullover) |
+| Technogym       | [Pure Strength](https://www.technogym.com/en-US/category/pure-strength/), [Selection 900](https://www.technogym.com/en-US/category/selection-900/), [Rear Kick](https://www.technogym.com/en-INT/product/pure-strength-rear-kick_MG40.html), [Rotary Torso](https://www.technogym.com/en-INT/product/selection-900-rotary-torso_MNYP.html)                                                                       |
+
+## Périmètre du lot initial
+
 §15 est livré localement avec un catalogue initial original, des alias recherchables et une provenance explicite. Il s’appuie sur le référentiel de muscles et d’équipements §16–17 ([TRAINING_TAXONOMY.md](TRAINING_TAXONOMY.md)), la création personnalisée §18 ([CUSTOM_EXERCISES.md](CUSTOM_EXERCISES.md)) et le sélecteur §19 ([EXERCISE_PICKER.md](EXERCISE_PICKER.md)).
 
 ## Catalogue initial original

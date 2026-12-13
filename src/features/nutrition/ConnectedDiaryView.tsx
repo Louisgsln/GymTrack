@@ -1,11 +1,5 @@
 import { BackHandler, View } from 'react-native';
-import {
-  Heading,
-  CircleAction,
-  Group,
-  Sheet,
-  MenuRow,
-} from '../../components/mobile';
+import { Heading, CircleAction, Sheet } from '../../components/mobile';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
@@ -18,9 +12,10 @@ import {
   scaleNutrients,
   type ProjectedFoodHistoryItem,
 } from './diaryOperations';
-import { localDiaryDate } from './calculations';
+import { useDiaryDates } from './useDiaryDates';
 import { userFoodToCanonical } from './providers/custom';
 import type { ProviderStatus } from './providers/types';
+import { searchFrProducts } from './providers/frProducts';
 import type { ParsedIngredientProposal } from './recipes';
 import { getFoodKey } from '../../services/foodCatalog';
 import { mealSlotLabel } from '../../services/mealSlots';
@@ -53,7 +48,6 @@ import type {
   CanonicalNutrientKey,
   DiaryEntry,
   FoodFavoriteRef,
-  FoodReportReason,
   FoodServingOption,
   MealSlot,
 } from '../../types/nutrition';
@@ -106,7 +100,8 @@ export interface PickedMealPhoto {
 }
 
 export interface BoundDiaryViewProps {
-  onOpenPlan?: () => void;
+  onOpenFoodPage?: () => void;
+  isFocused?: boolean;
   nutritionCore: NutritionCoreServices;
   nutritionAdvanced?: NutritionAdvancedServices;
   aiSmartHealth?: AiSmartHealthServices;
@@ -147,7 +142,8 @@ function deriveBannerStatus(
   if (values.includes('RATE_LIMITED') || values.includes('UNAVAILABLE')) {
     return 'DEGRADED';
   }
-  if (values.includes('CONFIG_REQUIRED')) return 'CONFIG_REQUIRED';
+  if (values.includes('CONFIG_REQUIRED') && statuses.OPEN_FOOD_FACTS !== 'OK')
+    return 'CONFIG_REQUIRED';
   return 'ONLINE';
 }
 
@@ -358,7 +354,6 @@ export function ConnectedDiaryView(props: ConnectedDiaryViewProps) {
 }
 
 export function BoundDiaryView({
-  onOpenPlan,
   nutritionCore: core,
   nutritionAdvanced: explicitAdvanced,
   aiSmartHealth: explicitAiSmartHealth,
@@ -369,7 +364,9 @@ export function BoundDiaryView({
   initialAction,
   todayDate,
   initialSection = 'DIARY',
-  searchDebounceMs = 200,
+  searchDebounceMs = 125,
+  onOpenFoodPage,
+  isFocused = true,
   includeRemoteSearch = false,
   pickMealPhoto: explicitPickMealPhoto,
   captureVoiceAudio: explicitCaptureVoiceAudio,
@@ -394,9 +391,10 @@ export function BoundDiaryView({
   const locale = usePreferences((state) => state.locale);
   const queryClient = useQueryClient();
 
-  const resolvedToday = todayDate ?? localDiaryDate(new Date());
-  const [date, setDate] = useState(initialDate ?? resolvedToday);
-  const [toolsOpen, setToolsOpen] = useState(false);
+  const { date, setDate, resolvedToday } = useDiaryDates(
+    initialDate,
+    todayDate,
+  );
   const [section, setSection] = useState<NutritionSectionTab>(initialSection);
   const [smartLogMode, setSmartLogMode] = useState<SmartLogSubMode>('VOICE');
   const [smartLogPhotoSource, setSmartLogPhotoSource] =
@@ -441,19 +439,18 @@ export function BoundDiaryView({
     useState<AnalyticsSubTab>('DASHBOARD');
   useEffect(() => {
     const canGoBack =
-      toolsOpen ||
       editingEntry !== null ||
       (section === 'MEALS_RECIPES' && mealsSubView !== 'LIST') ||
       (section === 'ANALYTICS' && analyticsTab !== 'DASHBOARD') ||
       section !== 'DIARY';
-    if (!canGoBack || typeof BackHandler?.addEventListener !== 'function') {
+    if (
+      !isFocused ||
+      !canGoBack ||
+      typeof BackHandler?.addEventListener !== 'function'
+    ) {
       return;
     }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (toolsOpen) {
-        setToolsOpen(false);
-        return true;
-      }
       if (editingEntry !== null) {
         setEditingEntry(null);
         setEditError(null);
@@ -476,22 +473,24 @@ export function BoundDiaryView({
       return false;
     });
     return () => sub.remove();
-  }, [analyticsTab, editingEntry, mealsSubView, section, toolsOpen]);
+  }, [analyticsTab, editingEntry, isFocused, mealsSubView, section]);
   const [dashboardModeOverride, setDashboardModeOverride] =
     useState<NutritionDashboardMode | null>(null);
   const [customNutrientsOverride, setCustomNutrientsOverride] = useState<
     AnalyticsNutrientKey[] | null
   >(null);
   const [customSearch, setCustomSearch] = useState<{
+    nextRemoteOffset?: number;
     items: CanonicalFoodItem[];
     hasMore: boolean;
     providerStatus: FoodProviderBannerStatus;
   } | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [searchExpanding, setSearchExpanding] = useState(false);
   const [searchLoadingMore, setSearchLoadingMore] = useState(false);
   const activeQueryRef = useRef('');
-  const offsetRef = useRef(0);
-
+  const pendingSearch = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingSearch.current?.abort(), []);
   const weekDates = useMemo(() => getWeekDates(date), [date]);
 
   const dayQuery = useQuery({
@@ -581,7 +580,26 @@ export function BoundDiaryView({
         favoriteIds.add(fav.foodId);
         favoriteIds.add(`${fav.provider}:${fav.externalId ?? fav.foodId}`);
         const resolved = favoriteRefToCanonical(fav, catalogMap, recentMap);
-        if (resolved) favoriteCanonical.push(resolved);
+        if (resolved) {
+          favoriteCanonical.push(resolved);
+          continue;
+        }
+        // Favorites can refer to products beyond the first page of the catalog.
+        const id = fav.externalId ?? fav.foodId;
+        if (fav.provider === 'INTERNAL') {
+          const { data } = await core.internalProvider.getById(id);
+          if (data) favoriteCanonical.push(data);
+        } else if (fav.provider !== 'CUSTOM') {
+          const cached = await core.foodCache.getCachedFood(fav.provider, id, {
+            allowStale: true,
+          });
+          const food =
+            cached?.food ??
+            (fav.provider === 'OPEN_FOOD_FACTS'
+              ? searchFrProducts(id, 1)[0]
+              : undefined);
+          if (food && food.externalId === id) favoriteCanonical.push(food);
+        }
       }
 
       return {
@@ -624,44 +642,93 @@ export function BoundDiaryView({
     await queryClient.invalidateQueries({ queryKey: ['diary'] });
   }, [queryClient]);
 
+  // Tabs stay mounted. Refresh the affected days and period reports together
+  // without rereading the independent weight history on each food edit.
+  const refreshDiaryTotals = useCallback(
+    async (dates: readonly string[] | null = [date]) => {
+      await Promise.all([
+        invalidateNutrition(),
+        queryClient.invalidateQueries({
+          queryKey: ['today', core.ownerId],
+          predicate: ({ queryKey }) =>
+            queryKey.length === 3 &&
+            (dates === null || dates.includes(String(queryKey[2]))),
+        }),
+        queryClient.invalidateQueries({ queryKey: ['progress', core.ownerId] }),
+      ]);
+    },
+    [core.ownerId, date, invalidateNutrition, queryClient],
+  );
+
   const runSearch = useCallback(
-    async (query: string, append: boolean) => {
-      const nextOffset = append ? offsetRef.current : 0;
+    async (query: string, append: boolean, expand = false) => {
+      pendingSearch.current?.abort();
+      const request = new AbortController();
+      pendingSearch.current = request;
+      const previousQuery = activeQueryRef.current;
       activeQueryRef.current = query;
-      if (append) {
-        setSearchLoadingMore(true);
-      } else {
-        setSearchLoading(true);
+      const remoteOffset = append ? customSearch?.nextRemoteOffset : undefined;
+      const remote =
+        (expand || remoteOffset !== undefined) &&
+        includeRemoteSearch &&
+        query.length >= 2;
+      setSearchLoadingMore(append);
+      setSearchExpanding(remote && !append);
+      setSearchLoading(!append && !!query);
+      if (!append && !query) {
+        setCustomSearch(null);
+        return;
       }
-      try {
+      const params = {
+        query,
+        offset: 0,
+        limit: append
+          ? (customSearch?.items.length ?? PAGE_SIZE) + PAGE_SIZE
+          : PAGE_SIZE,
+        favoriteKeys: listsQuery.data?.favoriteKeys,
+        recentKeys: listsQuery.data?.recentKeys,
+        language: locale,
+        country: locale === 'fr' ? 'fr' : undefined,
+        signal: request.signal,
+      };
+      const fetchPage = async (includeRemote: boolean) => {
         const res = await core.searchFoods({
-          query,
-          limit: PAGE_SIZE,
-          offset: nextOffset,
-          includeRemote: includeRemoteSearch && query.trim().length > 0,
-          favoriteKeys: listsQuery.data?.favoriteKeys,
-          recentKeys: listsQuery.data?.recentKeys,
-          language: locale,
+          ...params,
+          includeRemote,
+          remoteOffset,
         });
-        if (activeQueryRef.current !== query) return;
-        const nextItems = res.items.map((item) => item.food);
-        const status = deriveBannerStatus(res.providerStatuses, res.offline);
-        setCustomSearch((prev) => ({
-          items: append && prev ? [...prev.items, ...nextItems] : nextItems,
+        if (request.signal.aborted) return;
+        setCustomSearch({
+          items: res.items.map((item) => item.food),
+          nextRemoteOffset: res.nextRemoteOffset,
           hasMore: res.hasMore,
-          providerStatus: status,
-        }));
-        offsetRef.current = nextOffset + nextItems.length;
+          providerStatus: deriveBannerStatus(res.providerStatuses, res.offline),
+        });
+      };
+      try {
+        // Submitting before the debounce expires should still give immediate local results.
+        if (!remote || previousQuery !== query) await fetchPage(false);
+        if (remote && !request.signal.aborted) await fetchPage(true);
+      } catch {
+        if (!request.signal.aborted)
+          setCustomSearch((prev) => ({
+            items: remote || append ? (prev?.items ?? []) : [],
+            hasMore: (remote || append) && !!prev?.hasMore,
+            nextRemoteOffset: prev?.nextRemoteOffset,
+            providerStatus: 'DEGRADED',
+          }));
       } finally {
-        if (append) {
+        if (!request.signal.aborted) {
           setSearchLoadingMore(false);
-        } else {
           setSearchLoading(false);
+          setSearchExpanding(false);
         }
       }
     },
     [
       core,
+      customSearch?.items.length,
+      customSearch?.nextRemoteOffset,
       includeRemoteSearch,
       listsQuery.data?.favoriteKeys,
       listsQuery.data?.recentKeys,
@@ -701,7 +768,10 @@ export function BoundDiaryView({
 
   const handleBarcodeLookup = useCallback(
     async (barcode: string): Promise<CanonicalFoodItem | null> => {
-      const res = await core.lookupBarcode(barcode, { language: locale });
+      const res = await core.lookupBarcode(barcode, {
+        language: locale,
+        country: locale === 'fr' ? 'fr' : undefined,
+      });
       const status = deriveBannerStatus(
         res.providerStatuses,
         Object.values(res.providerStatuses).includes('OFFLINE'),
@@ -733,9 +803,9 @@ export function BoundDiaryView({
         servingId: defaultServing?.id ?? null,
         servings: 1,
       });
-      await invalidateNutrition();
+      await refreshDiaryTotals();
     },
-    [core, date, invalidateNutrition],
+    [core, date, refreshDiaryTotals],
   );
 
   const handleLogFood = useCallback(
@@ -745,14 +815,19 @@ export function BoundDiaryView({
       let targetServingId = input.servingId;
       let targetServings = input.servings;
 
-      if (targetServingId === null && input.grams !== null && input.grams > 0) {
-        const isMl = input.food.baseUnit === 'ml';
+      const isMl = input.food.baseUnit === 'ml';
+      const customAmount = isMl ? input.ml : input.grams;
+      if (
+        targetServingId === null &&
+        customAmount != null &&
+        customAmount > 0
+      ) {
         const customServing: FoodServingOption = {
           id: '__custom_inline__',
           label: input.servingDescription,
           unit: isMl ? 'ml' : 'g',
-          amount: input.grams,
-          ...(isMl ? { mlVolume: input.grams } : { gramWeight: input.grams }),
+          amount: customAmount,
+          ...(isMl ? { mlVolume: customAmount } : { gramWeight: customAmount }),
         };
         targetFood = {
           ...input.food,
@@ -783,9 +858,9 @@ export function BoundDiaryView({
           note: input.note,
         });
       }
-      await invalidateNutrition();
+      await refreshDiaryTotals(dates);
     },
-    [core, date, invalidateNutrition],
+    [core, date, refreshDiaryTotals],
   );
 
   const handleQuickAdd = useCallback(
@@ -803,17 +878,17 @@ export function BoundDiaryView({
         sugarAlcoholsG: input.nutrients.sugar_alcohols?.value,
         note: input.note,
       });
-      await invalidateNutrition();
+      await refreshDiaryTotals([input.diaryDate]);
     },
-    [core, invalidateNutrition],
+    [core, refreshDiaryTotals],
   );
 
   const handleDeleteEntry = useCallback(
     async (entryId: string) => {
       await core.deleteDiaryEntry(entryId);
-      await invalidateNutrition();
+      await refreshDiaryTotals();
     },
-    [core, invalidateNutrition],
+    [core, refreshDiaryTotals],
   );
 
   const handleMoveEntry = useCallback(
@@ -828,35 +903,32 @@ export function BoundDiaryView({
     [core, date, invalidateNutrition],
   );
 
-  const handleOpenEditEntry = useCallback(
-    (entry: DiaryEntry) => {
-      setEditingEntry(entry);
-      setEditError(null);
-      if (
-        entry.grams !== null &&
-        entry.grams > 0 &&
-        (entry.servings === null ||
-          entry.servings === undefined ||
-          (entry.servings === 1 &&
-            Boolean(entry.servingDescription?.toLowerCase().endsWith('g'))))
-      ) {
-        setEditUnit('g');
-        setEditQuantityText(String(Number(entry.grams.toFixed(1))));
-      } else if (entry.servings && entry.servings > 0) {
-        setEditUnit('portion');
-        setEditQuantityText(String(Number(entry.servings.toFixed(2))));
-      } else if (entry.grams !== null && entry.grams > 0) {
-        setEditUnit('g');
-        setEditQuantityText(String(Number(entry.grams.toFixed(1))));
-      } else {
-        setEditUnit('portion');
-        setEditQuantityText('1');
-      }
-      setEditSlotId(entry.mealSlotId ?? dayQuery.data?.slots[0]?.id ?? null);
-      setEditNote(entry.note ?? '');
-    },
-    [dayQuery.data?.slots],
-  );
+  const handleOpenEditEntry = useCallback((entry: DiaryEntry) => {
+    setEditingEntry(entry);
+    setEditError(null);
+    if (
+      entry.grams !== null &&
+      entry.grams > 0 &&
+      (entry.servings === null ||
+        entry.servings === undefined ||
+        (entry.servings === 1 &&
+          Boolean(entry.servingDescription?.toLowerCase().endsWith('g'))))
+    ) {
+      setEditUnit('g');
+      setEditQuantityText(String(Number(entry.grams.toFixed(1))));
+    } else if (entry.servings && entry.servings > 0) {
+      setEditUnit('portion');
+      setEditQuantityText(String(Number(entry.servings.toFixed(2))));
+    } else if (entry.grams !== null && entry.grams > 0) {
+      setEditUnit('g');
+      setEditQuantityText(String(Number(entry.grams.toFixed(1))));
+    } else {
+      setEditUnit('portion');
+      setEditQuantityText('1');
+    }
+    setEditSlotId(entry.mealSlotId ?? null);
+    setEditNote(entry.note ?? '');
+  }, []);
 
   const editPreview = useMemo(() => {
     if (!editingEntry) return null;
@@ -921,8 +993,12 @@ export function BoundDiaryView({
         (dayQuery.data?.slots ?? []).find((s) => s.id === editSlotId) ?? null;
       const trimmedNote = editNote.trim();
       await core.updateDiaryEntry(editingEntry.id, {
-        mealSlotId: editSlotId,
-        ...(targetSlot ? { mealName: mealSlotLabel(targetSlot, locale) } : {}),
+        ...(targetSlot
+          ? {
+              mealSlotId: targetSlot.id,
+              mealName: mealSlotLabel(targetSlot, locale),
+            }
+          : {}),
         servings: editPreview.servings,
         grams: editPreview.grams,
         servingDescription: editPreview.servingDescription,
@@ -931,7 +1007,7 @@ export function BoundDiaryView({
       });
       setEditingEntry(null);
       setDiaryToast(tNutrition(locale, 'nutrition.diary.editSaved'));
-      await invalidateNutrition();
+      await refreshDiaryTotals([editingEntry.diaryDate]);
     } catch {
       setEditError(tNutrition(locale, 'nutrition.errorGeneric'));
     } finally {
@@ -945,7 +1021,7 @@ export function BoundDiaryView({
     editSaving,
     editSlotId,
     editingEntry,
-    invalidateNutrition,
+    refreshDiaryTotals,
     locale,
   ]);
 
@@ -974,6 +1050,25 @@ export function BoundDiaryView({
     [core, invalidateNutrition],
   );
 
+  const handleReorderMealSlots = useCallback(
+    async (ids: string[]) => {
+      await core.reorderMealSlots(ids);
+      // Slot positions apply to every date, independently of food search and totals.
+      await queryClient.invalidateQueries({
+        queryKey: ['nutrition', 'day', core.ownerId],
+      });
+    },
+    [core, queryClient],
+  );
+
+  const handleDeleteMealSlot = useCallback(
+    async (slotId: string, entryIds: string[]) => {
+      await core.deleteMealSlot(slotId, { diaryDate: date, entryIds });
+      await refreshDiaryTotals();
+    },
+    [core, date, refreshDiaryTotals],
+  );
+
   const handleCopyMeal = useCallback(
     async (mealSlotId: string, targetDate: string) => {
       await core.copyMeal({
@@ -982,9 +1077,9 @@ export function BoundDiaryView({
         targetDate,
         targetMealSlotId: mealSlotId,
       });
-      await invalidateNutrition();
+      await refreshDiaryTotals([targetDate]);
     },
-    [core, date, invalidateNutrition],
+    [core, date, refreshDiaryTotals],
   );
 
   const handleCopyFromYesterday = useCallback(
@@ -993,17 +1088,17 @@ export function BoundDiaryView({
         targetDate: date,
         mealSlotId,
       });
-      await invalidateNutrition();
+      await refreshDiaryTotals();
     },
-    [core, date, invalidateNutrition],
+    [core, date, refreshDiaryTotals],
   );
 
   const handleBulkDelete = useCallback(
     async (entryIds: string[]) => {
       await core.bulkDeleteEntries(entryIds);
-      await invalidateNutrition();
+      await refreshDiaryTotals();
     },
-    [core, invalidateNutrition],
+    [core, refreshDiaryTotals],
   );
 
   const handleBulkMove = useCallback(
@@ -1029,41 +1124,17 @@ export function BoundDiaryView({
         targetDate,
         targetMealSlotId,
       });
-      await invalidateNutrition();
+      await refreshDiaryTotals([targetDate]);
     },
-    [core, invalidateNutrition],
+    [core, refreshDiaryTotals],
   );
 
   const handleBulkDuplicate = useCallback(
     async (entryIds: string[]) => {
       await core.bulkDuplicateEntries({ entryIds });
-      await invalidateNutrition();
+      await refreshDiaryTotals();
     },
-    [core, invalidateNutrition],
-  );
-
-  const handleSaveNote = useCallback(
-    async (content: string, mealSlotId: string | null) => {
-      const existing = dayQuery.data?.notes.find(
-        (n) => (n.mealSlotId ?? null) === mealSlotId,
-      );
-      await core.saveFoodNote({
-        id: existing?.id,
-        diaryDate: date,
-        mealSlotId,
-        content,
-      });
-      await invalidateNutrition();
-    },
-    [core, date, dayQuery.data?.notes, invalidateNutrition],
-  );
-
-  const handleToggleHideTimestamps = useCallback(
-    async (hidden: boolean) => {
-      await core.setNutritionPrefs({ timestampsEnabled: !hidden });
-      await invalidateNutrition();
-    },
-    [core, invalidateNutrition],
+    [core, refreshDiaryTotals],
   );
 
   const handleToggleFavorite = useCallback(
@@ -1111,24 +1182,6 @@ export function BoundDiaryView({
     [core, invalidateNutrition, runSearch],
   );
 
-  const handleReportFoodError = useCallback(
-    async (
-      food: CanonicalFoodItem,
-      reason: FoodReportReason,
-      comment?: string,
-    ) => {
-      await core.submitFoodReport({
-        provider: food.provider,
-        externalId: food.externalId ?? food.id,
-        barcode: food.barcode,
-        foodName: food.name,
-        reason,
-        comment,
-      });
-    },
-    [core],
-  );
-
   // Wave 2 handlers: Saved Meals, Recipes, Goals
   const handleLogSavedMeal = useCallback(
     async (savedMealId: string, scale: number, mealSlotId?: string | null) => {
@@ -1161,13 +1214,13 @@ export function BoundDiaryView({
           }),
         );
       }
-      await invalidateNutrition();
+      await refreshDiaryTotals();
     },
     [
       advanced,
       date,
       dayQuery.data?.slots,
-      invalidateNutrition,
+      refreshDiaryTotals,
       locale,
       mealsRecipesQuery.data?.savedMeals,
       t,
@@ -1342,13 +1395,13 @@ export function BoundDiaryView({
           }),
         );
       }
-      await invalidateNutrition();
+      await refreshDiaryTotals();
     },
     [
       advanced,
       date,
       dayQuery.data?.slots,
-      invalidateNutrition,
+      refreshDiaryTotals,
       locale,
       mealsRecipesQuery.data?.recipes,
       recipeLogSlotId,
@@ -1406,9 +1459,9 @@ export function BoundDiaryView({
   const handleSaveGoal = useCallback(
     async (input: SaveNutritionGoalInput) => {
       await advanced.saveNutritionGoal(input);
-      await invalidateNutrition();
+      await refreshDiaryTotals(null);
     },
-    [advanced, invalidateNutrition],
+    [advanced, refreshDiaryTotals],
   );
 
   const handleCustomNutrientsChange = useCallback(
@@ -1602,9 +1655,7 @@ export function BoundDiaryView({
   const handleConfirmMealScan = useCallback(
     async (payload: MealScanConfirmPayload) => {
       await smartHealth.smartLogging.confirmMealScan(payload);
-      await invalidateNutrition();
-      await queryClient.invalidateQueries({ queryKey: ['today'] });
-      await queryClient.invalidateQueries({ queryKey: ['progress'] });
+      await refreshDiaryTotals([payload.diaryDate]);
       const fallbackSlot = dayQuery.data?.slots[0];
       setDiaryToast(
         tNutrition(locale, 'nutrition.diary.loggedToSlot', {
@@ -1618,14 +1669,7 @@ export function BoundDiaryView({
       );
       setSection('DIARY');
     },
-    [
-      dayQuery.data?.slots,
-      invalidateNutrition,
-      locale,
-      queryClient,
-      smartHealth,
-      t,
-    ],
+    [dayQuery.data?.slots, refreshDiaryTotals, locale, smartHealth, t],
   );
 
   const handleParseVoiceTranscript = useCallback(
@@ -1648,9 +1692,7 @@ export function BoundDiaryView({
   const handleConfirmVoiceLog = useCallback(
     async (payload: VoiceLogConfirmPayload) => {
       await smartHealth.smartLogging.confirmVoiceLog(payload);
-      await invalidateNutrition();
-      await queryClient.invalidateQueries({ queryKey: ['today'] });
-      await queryClient.invalidateQueries({ queryKey: ['progress'] });
+      await refreshDiaryTotals([payload.diaryDate]);
       setDiaryToast(
         tNutrition(locale, 'nutrition.diary.loggedToSlot', {
           name: t('smartLogVoiceAction'),
@@ -1659,7 +1701,7 @@ export function BoundDiaryView({
       );
       setSection('DIARY');
     },
-    [invalidateNutrition, locale, queryClient, smartHealth, t],
+    [refreshDiaryTotals, locale, smartHealth, t],
   );
 
   const diarySharingQuery = useQuery({
@@ -1768,15 +1810,6 @@ export function BoundDiaryView({
     ANALYTICS: t('nutritionTabAnalytics'),
     SHARING: t('diarySharingAction'),
   };
-  function open(next: NutritionSectionTab) {
-    setToolsOpen(false);
-    setSection(next);
-    if (next === 'MEALS_RECIPES') {
-      setMealsSubView('LIST');
-      setEditingRecipe(undefined);
-    }
-  }
-  const menuTitle = fr ? 'Outils du journal' : 'Journal tools';
   const activeSmartLogSlot =
     (smartLogSlotId
       ? mealSlots.find((slot) => slot.id === smartLogSlotId)
@@ -1808,89 +1841,27 @@ export function BoundDiaryView({
         <CircleAction
           icon="arrow-left"
           label={fr ? 'Retour au journal' : 'Back to journal'}
-          onPress={() => open('DIARY')}
+          onPress={() => setSection('DIARY')}
         />
       )}
-      <Heading
-        testID="diary-screen"
-        title={sections[section]}
-        action={
-          <CircleAction
-            icon="ellipsis"
-            label={menuTitle}
-            testID="diary-tools"
-            onPress={() => setToolsOpen(true)}
-          />
-        }
-      />
-      <Sheet
-        title={menuTitle}
-        visible={toolsOpen}
-        onClose={() => setToolsOpen(false)}
-      >
-        <Group>
-          <MenuRow
-            label={t('smartLogScanAction')}
-            icon="utensils"
-            onPress={() => {
-              setSmartLogMode('SCAN');
-              open('SMART_LOG');
-            }}
-          />
-          <MenuRow
-            label={t('smartLogVoiceAction')}
-            icon="notebook"
-            onPress={() => {
-              setSmartLogMode('VOICE');
-              open('SMART_LOG');
-            }}
-          />
-          <MenuRow
-            label={sections.MEALS_RECIPES}
-            icon="book-open"
-            onPress={() => open('MEALS_RECIPES')}
-          />
-          {onOpenPlan && (
-            <MenuRow
-              label={t('planTabMealPlan')}
-              icon="calendar-days"
-              onPress={() => {
-                setToolsOpen(false);
-                onOpenPlan();
-              }}
-            />
-          )}
-          <MenuRow
-            label={sections.GOALS}
-            icon="activity"
-            onPress={() => open('GOALS')}
-          />
-          <MenuRow
-            label={sections.ANALYTICS}
-            icon="chart-no-axes-column-increasing"
-            onPress={() => open('ANALYTICS')}
-          />
-          <MenuRow
-            label={sections.SHARING}
-            icon="share-2"
-            onPress={() => open('SHARING')}
-          />
-        </Group>
-      </Sheet>
-
+      {section !== 'DIARY' && (
+        <Heading testID="diary-screen" title={sections[section]} />
+      )}
       {section === 'DIARY' && (
         <>
           <DiaryView
+            title={sections.DIARY}
             initialAction={initialAction}
             calorieGoal={computedGoal?.effectiveCalories}
+            proteinGoalG={computedGoal?.proteinG}
+            carbsGoalG={computedGoal?.carbsG}
+            fatGoalG={computedGoal?.fatG}
             date={date}
             todayDate={resolvedToday}
             mealSlots={mealSlots}
             entries={dayEntries}
-            notes={dayData?.notes ?? []}
             loggedDates={loggedDates}
             dailyTotals={dayData?.dayTotals.nutrients}
-            hideTimestamps={!(dayData?.prefs.timestampsEnabled ?? true)}
             userAllergens={resolvedUserAllergens}
             locale={locale}
             searchResults={searchResults}
@@ -1900,13 +1871,23 @@ export function BoundDiaryView({
             myFoods={listsQuery.data?.myFoods ?? []}
             favoriteIds={listsQuery.data?.favoriteIds}
             providerStatus={providerStatus}
-            searchLoading={searchLoading}
+            searchLoading={
+              searchLoading || (!customSearch && defaultSearchQuery.isPending)
+            }
             searchHasMore={searchHasMore}
             searchLoadingMore={searchLoadingMore}
             searchDebounceMs={searchDebounceMs}
+            onOpenFoodPage={onOpenFoodPage}
+            searchExpanding={searchExpanding}
+            onExpandSearch={
+              includeRemoteSearch
+                ? (query) => runSearch(query, false, true)
+                : undefined
+            }
             onChangeDate={setDate}
-            onToggleHideTimestamps={handleToggleHideTimestamps}
             onCreateMealSlot={handleCreateMealSlot}
+            onReorderMealSlots={handleReorderMealSlots}
+            onDeleteMealSlot={handleDeleteMealSlot}
             onCopyMeal={handleCopyMeal}
             onCopyFromYesterday={handleCopyFromYesterday}
             onSaveSlotAsSavedMeal={handleSaveSlotAsSavedMeal}
@@ -1920,13 +1901,11 @@ export function BoundDiaryView({
             onBulkMove={handleBulkMove}
             onBulkCopy={handleBulkCopy}
             onBulkDuplicate={handleBulkDuplicate}
-            onSaveNote={handleSaveNote}
             onSearchFoods={handleSearchFoods}
             onSearchLoadMore={handleSearchLoadMore}
             onBarcodeLookup={handleBarcodeLookup}
             onToggleFavorite={handleToggleFavorite}
             onCreateCustomFood={handleCreateCustomFood}
-            onReportFoodError={handleReportFoodError}
           />
           <Sheet
             title={tNutrition(locale, 'nutrition.diary.editTitle')}

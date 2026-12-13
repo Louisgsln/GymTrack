@@ -3,6 +3,7 @@ import type { Database, SqlConnection } from '../database/connection';
 import {
   assertValidStepCount,
   estimateCardioCalories,
+  isPhoneStepTotal,
   summarizeDayActivity,
   type DayActivitySummary,
   type DayActivitySummaryOptions,
@@ -26,6 +27,7 @@ import {
   type ExerciseCalorieEntry,
 } from '../types/nutritionAdvanced';
 import { DomainError } from '../utils/errors';
+import { refreshDailyAggregateTx } from './dailyAggregates';
 
 const requestIdSchema = z.string().trim().min(1).max(160);
 const externalEventIdSchema = z.string().trim().min(1).max(160);
@@ -480,14 +482,30 @@ export async function deleteStepEntry(
     if (existing.deletedAt) {
       throw new DomainError('NOT_FOUND');
     }
-    return repo.save(
+    const deletedAt = repo.runtime.now();
+    const deleted = await repo.save(
       'step_entries',
       {
         ...existing,
-        deletedAt: repo.runtime.now(),
+        deletedAt,
       },
       tx,
     );
+    if (existing.source === 'GARMIN' || isPhoneStepTotal(existing)) {
+      // Another device may have synced a copy with a different SQLite ID.
+      // Removing the daily total must not reveal that duplicate.
+      const entries = await queryStepsForDate(repo, existing.diaryDate, tx);
+      for (const entry of entries) {
+        if (
+          entry.source === existing.source &&
+          (entry.source === 'GARMIN' || isPhoneStepTotal(entry))
+        ) {
+          await repo.save('step_entries', { ...entry, deletedAt }, tx);
+        }
+      }
+      await refreshDailyAggregateTx(tx, repo, existing.diaryDate);
+    }
+    return deleted;
   });
 }
 

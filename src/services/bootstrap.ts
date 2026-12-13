@@ -1,11 +1,15 @@
 import { AuthService, LOCAL_DATABASE_NAME } from './auth';
+import { accountEntry } from './accountEntry';
+import {
+  createDeviceAuthTransport,
+  isDeviceSession,
+} from '../providers/deviceAuth';
 import { createAccountSyncTransport } from '../providers/accountSync';
 import {
   createExpoSecureSessionStore,
   createSupabaseAuthTransport,
 } from '../providers/supabaseAuth';
-import { reportError } from '../utils/errors';
-import { installExerciseCatalog } from './exerciseCatalog';
+import { DomainError, reportError } from '../utils/errors';
 import { RestTimerService } from './restTimer';
 import {
   RestNotifications,
@@ -24,6 +28,9 @@ import { NutritionService } from './nutrition';
 import { createNutritionCoreServices } from './nutritionCore';
 import { createNutritionAdvancedServices } from './nutritionAdvanced';
 import { createHealthProgressServices } from './healthProgress';
+import { GarminSync, supportsPersonalGarmin } from './garminSync';
+import { PhoneStepSync } from './phoneStepSync';
+import { phoneHealthPlatform } from '../providers/phoneHealthModule';
 import { createAuthSyncServices } from './authSync';
 import { createPlanningPhotosServices } from './planningPhotos';
 import { createAiSmartHealthServices } from './aiSmartHealth';
@@ -53,7 +60,6 @@ import {
   expoProgressPhotoFileStore,
   expoProgressPhotoPicker,
 } from '../features/progress/photoNative';
-import { PlateCalculatorService } from './plateCalculator';
 import { WarmupCalculatorService } from './warmupCalculator';
 import { WorkoutSummaryService } from './workoutSummary';
 
@@ -230,6 +236,7 @@ export function scheduleDeferredBootstrapTasks(
 }
 
 export interface BootstrapOptions {
+  initialLocale?: 'fr' | 'en';
   /** Set `false` in deterministic tests that need maintenance finished synchronously. */
   deferMaintenance?: boolean;
 }
@@ -241,14 +248,32 @@ export async function bootstrap(options?: BootstrapOptions) {
   try {
     // 1. Read SecureStore BEFORE opening SQLite so already-authenticated users
     //    open & migrate only their isolated account database (zero double-open).
-    const transport = createSupabaseAuthTransport();
-    const sessionStore = createExpoSecureSessionStore();
+    const cloud = createSupabaseAuthTransport();
+    // Never claim a successful registration backed only by volatile memory.
+    const noKeychain = async (): Promise<never> => {
+      throw new DomainError('AUTH_UNAVAILABLE');
+    };
+    const sessionStore = createExpoSecureSessionStore({
+      getItem: noKeychain,
+      setItem: noKeychain,
+      deleteItem: noKeychain,
+    });
+    const device = createDeviceAuthTransport(sessionStore);
+    const transport = cloud.isConfigured() ? cloud : device;
     const preAuth = new AuthService({
       localOwnerId: randomUUID(),
       transport,
+      sessionTransport: (session) =>
+        isDeviceSession(session) ? device : cloud,
       sessionStore,
     });
-    const preIdentity = await preAuth.initialize();
+    const preIdentity = await preAuth.initialize().catch((error: unknown) => {
+      // We cannot choose an owner's database until the keychain is readable.
+      // Let Retry re-open the session without deleting it or entering guest mode.
+      if (error instanceof DomainError) throw error;
+      reportError('session.read', error);
+      throw new DomainError('AUTH_UNAVAILABLE');
+    });
 
     let auth: AuthService;
     let identity: Awaited<ReturnType<AuthService['initialize']>>;
@@ -262,7 +287,7 @@ export async function bootstrap(options?: BootstrapOptions) {
         useNewConnection: true,
       });
       db = expoDatabase(sqlite, writer);
-      await migrate(db);
+      await migrate(db, { account: true });
       auth = preAuth;
       identity = preIdentity;
     } else {
@@ -284,14 +309,12 @@ export async function bootstrap(options?: BootstrapOptions) {
           "INSERT INTO local_settings(key,value) VALUES ('local_owner_id',?)",
           [id],
         );
-        await tx.run(
-          "INSERT OR IGNORE INTO local_settings(key,value) VALUES ('entry_choice','new')",
-        );
         return id;
       });
       auth = new AuthService({
         localOwnerId,
         transport,
+        deviceSignIn: device,
         sessionStore,
       });
       identity = auth.getState();
@@ -307,23 +330,50 @@ export async function bootstrap(options?: BootstrapOptions) {
     const settings = new SettingsService(db);
     const preferences: Preferences = (await settings.load()) ?? {
       ...usePreferences.getInitialState(),
-      locale: getLocales()[0]?.languageCode === 'fr' ? 'fr' : 'en',
+      locale:
+        options?.initialLocale ??
+        (getLocales()[0]?.languageCode === 'fr' ? 'fr' : 'en'),
     };
-    await installExerciseCatalog(repo);
     const nutritionCore = createNutritionCoreServices(repo);
     const nutritionAdvanced = createNutritionAdvancedServices(
       repo,
       nutritionCore.catalog,
     );
     const healthProgress = createHealthProgressServices(repo);
+    const deviceAccount = isDeviceSession(identity.session);
+    const phone = identity.session && phoneHealthPlatform();
+    const phoneSteps = phone
+      ? new PhoneStepSync(
+          repo,
+          phone,
+          () => auth.getState().session?.accountId === ownerId,
+        )
+      : undefined;
+    const garmin =
+      identity.session && supportsPersonalGarmin()
+        ? new GarminSync(
+            repo,
+            sessionStore,
+            () => auth.getState().session?.accountId === ownerId,
+          )
+        : undefined;
     const authSync = createAuthSyncServices(repo, {
       auth,
-      syncTransport: identity.session ? createAccountSyncTransport(auth) : null,
+      authTransport: cloud,
+      syncTransport:
+        identity.session && !deviceAccount && cloud.isConfigured()
+          ? createAccountSyncTransport(auth)
+          : null,
     });
-    const needsWelcome =
-      !identity.session && (await settings.shouldShowWelcome());
-    await nutritionCore.ensureDefaultMealSlots(preferences.locale);
-    await healthProgress.ensureDefaultMeasurementTypes(preferences.locale);
+    const entryStage = await accountEntry(authSync, settings);
+    // Welcome and sign-in only need settings. Keep any legacy guest data
+    // available for migration without seeding a second catalogue and outbox.
+    if (identity.session) {
+      const { installExerciseCatalog } = await import('./exerciseCatalog');
+      await installExerciseCatalog(repo);
+      await nutritionCore.ensureDefaultMealSlots(preferences.locale);
+      await healthProgress.ensureDefaultMeasurementTypes(preferences.locale);
+    }
     const mediaQueue = new WriteQueue();
     const workoutMedia = new WorkoutMediaService(
       repo,
@@ -402,11 +452,13 @@ export async function bootstrap(options?: BootstrapOptions) {
     const activeWriter = writer;
     const activeDeferred = deferred;
     return {
-      needsWelcome,
+      entryStage,
       maintenanceReady: activeDeferred.ready,
       async close() {
         activeDeferred.cancel();
         unsubscribe();
+        await garmin?.dispose();
+        await phoneSteps?.dispose();
         await activeWriter?.closeAsync();
         await activeSqlite?.closeAsync();
       },
@@ -419,13 +471,14 @@ export async function bootstrap(options?: BootstrapOptions) {
       workoutSharing: new WorkoutSharingService(repo),
       workoutMedia,
       exerciseMedia,
-      plateCalculator: new PlateCalculatorService(repo),
       warmupCalculator: new WarmupCalculatorService(repo),
       workoutSummary: new WorkoutSummaryService(repo),
       nutrition: new NutritionService(repo),
       nutritionCore,
       nutritionAdvanced,
       healthProgress,
+      garmin,
+      phoneSteps,
       authSync,
       planningPhotos,
       aiSmartHealth,

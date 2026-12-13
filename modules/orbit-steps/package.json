@@ -1,0 +1,6 @@
+{
+  "name": "orbit-steps",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Read daily step totals from HealthKit and Health Connect"
+}

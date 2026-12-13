@@ -9,8 +9,8 @@ type FailedAction = {
   queryKeys?: ActionQueryKeys;
 };
 
-/** Await durable writes before refreshing. Failures remain visible and never report success. */
-export function useAction(queryKeys?: ActionQueryKeys) {
+/** Await durable writes before refreshing. Pass null when the action updates the cache itself. */
+export function useAction(queryKeys?: ActionQueryKeys | null) {
   const client = useQueryClient();
   const [pending, setPending] = useState(0);
   const [error, setError] = useState(false);
@@ -33,7 +33,7 @@ export function useAction(queryKeys?: ActionQueryKeys) {
               client.invalidateQueries({ queryKey }),
             ),
           );
-        } else {
+        } else if (effectiveKeys !== null) {
           await client.invalidateQueries();
         }
         failed.current.delete(operationKey);

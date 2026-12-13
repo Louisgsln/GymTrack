@@ -297,6 +297,8 @@ describe('HomePersonalizationSheet UI (§235)', () => {
       createdAt: '2026-09-05T12:00:00.000Z',
       updatedAt: '2026-09-05T12:00:00.000Z',
       ...createDefaultHomePreferencesValues(),
+      cardOrder: ['TRAINING', 'STREAKS', 'NUTRITION'],
+      hiddenCards: ['STREAKS'],
       deletedAt: null,
     };
 
@@ -313,6 +315,8 @@ describe('HomePersonalizationSheet UI (§235)', () => {
     // Clean short visible button labels without concatenated card names
     expect(allText()).not.toContain('Move Nutrition up');
     expect(allText()).not.toContain('Hide Fasting');
+    expect(allText()).not.toContain('Streaks');
+    expect(findPressable('Show Streaks')).toBeUndefined();
 
     // Move Nutrition up above Training
     await tap('Move Nutrition up');
@@ -334,6 +338,12 @@ describe('HomePersonalizationSheet UI (§235)', () => {
     const savedOrder = onSave.mock.calls[0]?.[0]?.cardOrder as string[];
     expect(savedOrder[0]).toBe('NUTRITION');
     expect(savedOrder[1]).toBe('TRAINING');
+    expect(savedOrder).not.toContain('STREAKS');
+
+    await tap('Reset Defaults');
+    expect(allText()).not.toContain('Streaks');
+    expect(findPressable('Hide Streaks')).toBeUndefined();
+    expect(findPressable('Hide Progress')).toBeDefined();
 
     // Async save failure shows visible error alert
     onSave.mockRejectedValueOnce(new Error('SAVE_FAILED'));

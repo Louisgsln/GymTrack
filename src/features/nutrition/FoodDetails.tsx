@@ -2,7 +2,12 @@ import { useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
-import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { CircleAction } from '../../components/mobile';
+import { tToday } from '../../i18n/today';
+import { FoodPortionEditor } from './FoodPortionEditor';
+import { mealIcon } from './mealIcon';
+import { resolveServingScale, scaleNutrients } from './diaryOperations';
+import { DomainError } from '../../utils/errors';
 import {
   nutrientLabelKey,
   tNutrientAnalytics,
@@ -16,10 +21,7 @@ import { typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
 import {
   defaultMealSlotKeys,
-  foodReportReasons,
   type CanonicalFoodItem,
-  type FoodReportReason,
-  type FoodServingOption,
   type MealSlot,
   type Nutrients,
 } from '../../types/nutrition';
@@ -31,6 +33,7 @@ export interface FoodDetailsLogInput {
   servingId: string | null;
   servings: number;
   grams: number | null;
+  ml?: number;
   servingDescription: string;
   nutrients: Nutrients;
   logDates: string[];
@@ -48,15 +51,15 @@ export interface FoodDetailsProps {
   locale?: 'fr' | 'en';
   onToggleFavorite?: (food: CanonicalFoodItem) => Promise<void> | void;
   onLog: (input: FoodDetailsLogInput) => Promise<void> | void;
-  onReportError?: (
-    reason: FoodReportReason,
-    comment?: string,
-  ) => Promise<void> | void;
   onClose?: () => void;
 }
 
 const CUSTOM_SERVING_ID = '__custom__';
-const QUICK_FRACTIONS = ['0.5', '1', '1.5', '2'] as const;
+const macroRows = [
+  ['protein', 'protein'],
+  ['carbohydrates', 'carbs'],
+  ['fat', 'fat'],
+] as const;
 
 const MICRO_DISPLAY_KEYS: readonly {
   key: string;
@@ -76,6 +79,7 @@ const MICRO_DISPLAY_KEYS: readonly {
 ] as const;
 
 interface SlotOption {
+  kind: string;
   id: string | null;
   key: string;
   label: string;
@@ -91,77 +95,6 @@ function parsePositiveDecimal(raw: string): number | null {
 
 function formatNumber(value: number): string {
   return String(Number(value.toFixed(1)));
-}
-
-function shiftIsoDate(isoDate: string, deltaDays: number): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
-  if (!match) return isoDate;
-  const date = new Date(
-    Number(match[1]),
-    Number(match[2]) - 1,
-    Number(match[3]) + deltaDays,
-  );
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function computeScale(
-  food: CanonicalFoodItem,
-  selectedServing: FoodServingOption | null,
-  customMode: boolean,
-  customAmount: number | null,
-  quantity: number | null,
-): { ratio: number; grams: number | null } | null {
-  if (quantity === null) return null;
-  if (customMode) {
-    if (customAmount === null) return null;
-    const totalBase = customAmount * quantity;
-    return {
-      ratio: totalBase / food.baseQuantity,
-      grams: food.baseUnit === 'ml' ? null : totalBase,
-    };
-  }
-  if (!selectedServing) return null;
-
-  if (food.baseUnit === 'g') {
-    const basePerServing =
-      selectedServing.gramWeight ??
-      (selectedServing.unit === 'g'
-        ? selectedServing.amount
-        : food.baseQuantity);
-    const totalGrams = basePerServing * quantity;
-    return {
-      ratio: totalGrams / food.baseQuantity,
-      grams: totalGrams,
-    };
-  }
-
-  if (food.baseUnit === 'ml') {
-    const basePerServing =
-      selectedServing.mlVolume ??
-      (selectedServing.unit === 'ml'
-        ? selectedServing.amount
-        : (selectedServing.gramWeight ?? food.baseQuantity));
-    return {
-      ratio: (basePerServing * quantity) / food.baseQuantity,
-      grams:
-        selectedServing.gramWeight !== undefined
-          ? selectedServing.gramWeight * quantity
-          : null,
-    };
-  }
-
-  const basePerServing =
-    selectedServing.unit === 'serving' ? selectedServing.amount : 1;
-  return {
-    ratio: (basePerServing * quantity) / food.baseQuantity,
-    grams:
-      selectedServing.gramWeight !== undefined
-        ? selectedServing.gramWeight * quantity
-        : null,
-  };
 }
 
 function formatAllergenTag(tag: string, locale: 'fr' | 'en'): string {
@@ -193,7 +126,6 @@ export function FoodDetails({
   locale = 'fr',
   onToggleFavorite,
   onLog,
-  onReportError,
   onClose,
 }: FoodDetailsProps) {
   const c = useTheme();
@@ -206,12 +138,19 @@ export function FoodDetails({
   );
 
   const customUnit = food.baseUnit === 'ml' ? 'ml' : 'g';
+  // Foods measured only in servings need a known reference weight to convert grams.
+  const allowCustom =
+    food.baseUnit !== 'serving' || defaultServing?.gramWeight !== undefined;
 
   const [selectedServingId, setSelectedServingId] = useState<string>(
     defaultServing?.id ?? CUSTOM_SERVING_ID,
   );
   const [customAmountInput, setCustomAmountInput] = useState(
-    String(food.baseQuantity),
+    String(
+      food.baseUnit === 'serving'
+        ? (defaultServing?.gramWeight ?? 1)
+        : food.baseQuantity,
+    ),
   );
   const [quantityInput, setQuantityInput] = useState('1');
 
@@ -223,12 +162,14 @@ export function FoodDetails({
       return active.map((slot) => ({
         id: slot.id,
         key: slot.id,
+        kind: slot.key,
         label: slot.label,
       }));
     }
     return defaultMealSlotKeys.map((slotKey) => ({
       id: null,
       key: slotKey,
+      kind: slotKey,
       label: tNutrition(locale, `nutrition.slot.${slotKey}`),
     }));
   }, [mealSlots, locale]);
@@ -243,28 +184,14 @@ export function FoodDetails({
     return slotOptions[0]?.key ?? 'LUNCH';
   });
 
-  const [multiDayEnabled, setMultiDayEnabled] = useState(false);
-  const multiDayOptions = useMemo(
-    () =>
-      [0, 1, 2, 3, 4, 5, 6].map((offset) => shiftIsoDate(diaryDate, offset)),
-    [diaryDate],
-  );
-  const [selectedDates, setSelectedDates] = useState<string[]>([diaryDate]);
-  const [note, setNote] = useState('');
+  const [mealExpanded, setMealExpanded] = useState(false);
 
   const [logging, setLogging] = useState(false);
   const loggingRef = useRef(false);
   const [logError, setLogError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  const [reportOpen, setReportOpen] = useState(false);
   const [microsExpanded, setMicrosExpanded] = useState(false);
-  const [reportReason, setReportReason] =
-    useState<FoodReportReason>('INCORRECT_CALORIES');
-  const [reportComment, setReportComment] = useState('');
-  const [reportSubmitting, setReportSubmitting] = useState(false);
-  const [reportSent, setReportSent] = useState(false);
-  const [reportError, setReportError] = useState<string | null>(null);
 
   const customMode = selectedServingId === CUSTOM_SERVING_ID;
   const selectedServing = customMode
@@ -274,54 +201,66 @@ export function FoodDetails({
   const parsedQuantity = parsePositiveDecimal(quantityInput);
   const parsedCustomAmount = parsePositiveDecimal(customAmountInput);
 
-  const scale = useMemo(
-    () =>
-      computeScale(
-        food,
-        selectedServing,
-        customMode,
-        parsedCustomAmount,
-        parsedQuantity,
-      ),
-    [food, selectedServing, customMode, parsedCustomAmount, parsedQuantity],
-  );
-
-  const scaledNutrients = useMemo<Nutrients>(() => {
-    if (!scale) return {};
-    const result: Nutrients = {};
-    for (const [key, nutrient] of Object.entries(food.nutrients)) {
-      result[key] = {
-        unit: nutrient.unit,
-        value: nutrient.value * scale.ratio,
+  const preview = useMemo(() => {
+    if (parsedQuantity === null) return null;
+    let serving: Parameters<typeof resolveServingScale>[1];
+    if (selectedServing) {
+      serving = selectedServing;
+    } else {
+      if (!allowCustom || parsedCustomAmount === null) return null;
+      serving = {
+        unit: customUnit,
+        amount: parsedCustomAmount,
+        ...(customUnit === 'ml'
+          ? { mlVolume: parsedCustomAmount }
+          : { gramWeight: parsedCustomAmount }),
       };
     }
-    return result;
-  }, [food.nutrients, scale]);
+    try {
+      const { scale, grams } = resolveServingScale(
+        food,
+        serving,
+        parsedQuantity,
+      );
+      const ml =
+        food.baseUnit === 'ml'
+          ? (serving.mlVolume ??
+            (serving.unit === 'ml' ? serving.amount : null))
+          : null;
+      return {
+        grams,
+        ml: ml === null ? null : ml * parsedQuantity,
+        nutrients: scaleNutrients(food.nutrients, scale),
+      };
+    } catch (error) {
+      if (error instanceof DomainError) return null;
+      throw error;
+    }
+  }, [
+    food,
+    selectedServing,
+    parsedQuantity,
+    parsedCustomAmount,
+    allowCustom,
+    customUnit,
+  ]);
+  const scaledNutrients: Nutrients = preview?.nutrients ?? {};
 
   const selectedSlot =
     slotOptions.find((slot) => slot.key === selectedSlotKey) ?? slotOptions[0];
-
-  const activeDates = multiDayEnabled ? selectedDates : [diaryDate];
-
-  const toggleDate = (targetDate: string) => {
-    setSelectedDates((prev) =>
-      prev.includes(targetDate)
-        ? prev.filter((d) => d !== targetDate)
-        : [...prev, targetDate].sort(),
-    );
-    setValidationError(null);
-  };
 
   const handleLog = async () => {
     if (loggingRef.current) return;
     setLogError(null);
 
-    if (!scale || parsedQuantity === null) {
-      setValidationError(t('nutrition.details.validationQuantity'));
-      return;
-    }
-    if (activeDates.length === 0) {
-      setValidationError(t('nutrition.details.validationDates'));
+    if (!preview || parsedQuantity === null) {
+      setValidationError(
+        t(
+          parsedQuantity === null || (customMode && parsedCustomAmount === null)
+            ? 'nutrition.details.validationQuantity'
+            : 'nutrition.details.invalidServing',
+        ),
+      );
       return;
     }
 
@@ -330,18 +269,17 @@ export function FoodDetails({
       ? `${formatNumber((parsedCustomAmount ?? food.baseQuantity) * parsedQuantity)} ${customUnit}`
       : `${formatNumber(parsedQuantity)} × ${selectedServing?.label ?? `${food.baseQuantity} ${food.baseUnit}`}`;
 
-    const trimmedNote = note.trim();
     const payload: FoodDetailsLogInput = {
       food,
       mealSlotId: selectedSlot?.id ?? null,
       meal: selectedSlot?.label ?? t('nutrition.slot.LUNCH'),
       servingId: customMode ? null : (selectedServing?.id ?? null),
       servings: parsedQuantity,
-      grams: scale.grams,
+      grams: preview.grams,
+      ...(customMode && preview.ml !== null ? { ml: preview.ml } : {}),
       servingDescription,
       nutrients: scaledNutrients,
-      logDates: activeDates,
-      ...(trimmedNote ? { note: trimmedNote } : {}),
+      logDates: [diaryDate],
     };
 
     loggingRef.current = true;
@@ -356,109 +294,97 @@ export function FoodDetails({
     }
   };
 
-  const handleReportSubmit = async () => {
-    if (!onReportError || reportSubmitting) return;
-    setReportError(null);
-    setReportSubmitting(true);
-    try {
-      const trimmed = reportComment.trim();
-      await onReportError(reportReason, trimmed || undefined);
-      setReportSent(true);
-      setReportComment('');
-    } catch {
-      setReportError(t('nutrition.errorGeneric'));
-    } finally {
-      setReportSubmitting(false);
-    }
-  };
-
-  const macroRows: readonly {
-    key: 'energy_kcal' | 'protein' | 'carbohydrates' | 'fat';
-    labelKey: NutritionCoreKey;
-    unit: string;
-  }[] = [
-    { key: 'energy_kcal', labelKey: 'nutrition.calories', unit: 'kcal' },
-    { key: 'protein', labelKey: 'nutrition.protein', unit: 'g' },
-    { key: 'carbohydrates', labelKey: 'nutrition.carbs', unit: 'g' },
-    { key: 'fat', labelKey: 'nutrition.fat', unit: 'g' },
-  ];
-
-  const extraMicroKeys = useMemo(() => {
+  const micronutrients = useMemo(() => {
     const known = new Set<string>([
       'energy_kcal',
       'energy_kj',
-      'protein',
-      'carbohydrates',
-      'fat',
-      ...MICRO_DISPLAY_KEYS.map((m) => m.key),
+      ...macroRows.map(([key]) => key),
+      ...MICRO_DISPLAY_KEYS.map(({ key }) => key),
     ]);
-    return Object.keys(food.nutrients).filter((key) => !known.has(key));
-  }, [food.nutrients]);
-
-  const totalMicroCount = MICRO_DISPLAY_KEYS.length + extraMicroKeys.length;
-  const knownMicroCount = useMemo(() => {
-    let count = 0;
-    for (const micro of MICRO_DISPLAY_KEYS) {
-      if (scaledNutrients[micro.key] !== undefined) count += 1;
-    }
-    for (const key of extraMicroKeys) {
-      if (scaledNutrients[key] !== undefined) count += 1;
-    }
-    return count;
-  }, [extraMicroKeys, scaledNutrients]);
+    return [
+      ...MICRO_DISPLAY_KEYS.map(({ key, labelKey }) => ({
+        key,
+        label: tNutrition(locale, labelKey),
+      })),
+      ...Object.keys(food.nutrients)
+        .filter((key) => !known.has(key))
+        .map((key) => ({ key, label: formatMicroLabel(key, locale) })),
+    ];
+  }, [food.nutrients, locale]);
+  const totalMicroCount = micronutrients.length;
+  const knownMicroCount = micronutrients.filter(
+    ({ key }) => food.nutrients[key] !== undefined,
+  ).length;
 
   const allergenEvaluation = useMemo(
     () => evaluateAllergenWarnings(food.allergens, userAllergens, locale),
     [food.allergens, userAllergens, locale],
   );
 
-  return (
-    <Card>
-      <Row>
-        <View style={styles.headerText}>
-          <Label large>{food.name}</Label>
-          {food.brand && (
-            <Label
-              muted
-            >{`${t('nutrition.details.brand')}: ${food.brand}`}</Label>
-          )}
-          {food.barcode && (
-            <Label
-              muted
-            >{`${t('nutrition.details.barcode')}: ${food.barcode}`}</Label>
-          )}
-        </View>
-        {onClose && (
-          <Button title={t('nutrition.close')} secondary onPress={onClose} />
-        )}
-      </Row>
+  const localNumber = (value: number) => {
+    const formatted = formatNumber(value);
+    return locale === 'fr' ? formatted.replace('.', ',') : formatted;
+  };
+  const calories = scaledNutrients.energy_kcal?.value;
+  const totalMl = preview?.ml ?? null;
+  const weight = totalMl ?? preview?.grams;
+  const showError = validationError || logError;
+  const action = t(logging ? 'nutrition.saving' : 'nutrition.details.log');
+  const microsLabel = microsExpanded
+    ? t('nutrition.details.microsToggleHide')
+    : t('nutrition.details.microsToggleShow', { count: totalMicroCount });
 
-      <Row>
-        <View
-          style={[
-            styles.badge,
-            { backgroundColor: c.raised, borderColor: c.border },
-          ]}
+  return (
+    <View testID="food-details" style={styles.page}>
+      <View style={styles.header}>
+        {onClose ? (
+          <CircleAction
+            icon="arrow-left"
+            label={t('nutrition.back')}
+            onPress={onClose}
+            disabled={logging}
+          />
+        ) : (
+          <View style={styles.spacer} />
+        )}
+        <Text
+          testID="diary-screen"
+          accessibilityRole="header"
+          style={[styles.title, { color: c.text }]}
         >
-          <Text style={[styles.badgeText, { color: c.text }]}>
-            {t(`nutrition.quality.${food.qualityLabel}`)}
-          </Text>
-        </View>
-        {onToggleFavorite && (
-          <Button
-            title={
+          {t('nutrition.search.title')}
+        </Text>
+        {onToggleFavorite ? (
+          <CircleAction
+            icon="star"
+            label={t(
               isFavorite
-                ? t('nutrition.details.favoriteRemove')
-                : t('nutrition.details.favoriteAdd')
-            }
-            secondary={!isFavorite}
+                ? 'nutrition.details.favoriteRemove'
+                : 'nutrition.details.favoriteAdd',
+            )}
             selected={isFavorite}
+            primary={isFavorite}
             onPress={() => {
               void onToggleFavorite(food);
             }}
           />
+        ) : (
+          <View style={styles.spacer} />
         )}
-      </Row>
+      </View>
+
+      <View style={styles.identity}>
+        <Text style={[styles.name, { color: c.text }]}>{food.name}</Text>
+        <Text style={[styles.subtitle, { color: c.muted }]}>
+          {food.brand && (
+            <Text style={{ color: c.accent, fontWeight: '700' }}>
+              {food.brand}
+            </Text>
+          )}
+          {food.brand ? '  ·  ' : null}
+          {t(`nutrition.quality.${food.qualityLabel}`)}
+        </Text>
+      </View>
 
       {allergenEvaluation.hasWarning && (
         <View
@@ -519,396 +445,337 @@ export function FoodDetails({
         </View>
       )}
 
-      <View style={styles.section}>
-        <Label muted>{t('nutrition.details.serving')}</Label>
-        <Row>
-          {food.servings.map((serving) => {
-            const active = !customMode && selectedServing?.id === serving.id;
-            return (
-              <Button
-                key={serving.id}
-                title={serving.label}
-                selected={active}
-                secondary={!active}
-                disabled={logging}
-                onPress={() => {
-                  setSelectedServingId(serving.id);
-                  setValidationError(null);
-                }}
-              />
-            );
-          })}
-          <Button
-            title={t('nutrition.details.customOption', { unit: customUnit })}
-            selected={customMode}
-            secondary={!customMode}
-            disabled={logging}
-            onPress={() => {
-              setSelectedServingId(CUSTOM_SERVING_ID);
-              setValidationError(null);
-            }}
-          />
-        </Row>
-      </View>
-
-      {customMode && (
-        <Field
-          label={t('nutrition.details.customAmount', { unit: customUnit })}
-          value={customAmountInput}
-          editable={!logging}
-          keyboardType="decimal-pad"
-          onChangeText={(next) => {
-            setCustomAmountInput(next);
-            setValidationError(null);
-          }}
-        />
-      )}
-
-      <Field
-        label={t('nutrition.details.quantity')}
-        value={quantityInput}
-        editable={!logging}
-        keyboardType="decimal-pad"
-        onChangeText={(next) => {
-          setQuantityInput(next);
-          setValidationError(null);
-        }}
-      />
-
-      <Row>
-        {QUICK_FRACTIONS.map((fraction) => {
-          const active = quantityInput.replace(',', '.') === fraction;
-          return (
-            <Button
-              key={fraction}
-              title={`${fraction}×`}
-              selected={active}
-              secondary={!active}
-              disabled={logging}
-              onPress={() => {
-                setQuantityInput(fraction);
-                setValidationError(null);
-              }}
-            />
-          );
-        })}
-      </Row>
-
       <View
-        style={[
-          styles.panel,
-          { backgroundColor: c.raised, borderColor: c.border },
-        ]}
+        testID="food-nutrition-summary"
+        accessibilityLiveRegion="polite"
+        style={[styles.summary, { backgroundColor: c.surface }]}
       >
-        <Label>{t('nutrition.details.macros')}</Label>
-        {macroRows.map((row) => {
-          const scaled = scaledNutrients[row.key];
-          const display =
-            scaled !== undefined
-              ? `${formatNumber(scaled.value)} ${scaled.unit}`
-              : `${t('nutrition.dash')} (${t('nutrition.unknownValue')})`;
-          return (
-            <View key={row.key} style={styles.nutrientRow}>
-              <Text style={[styles.nutrientLabel, { color: c.muted }]}>
-                {t(row.labelKey)}
-              </Text>
-              <Text style={[styles.nutrientValue, { color: c.text }]}>
-                {display}
-              </Text>
-            </View>
-          );
-        })}
-      </View>
-
-      <View style={styles.section}>
-        <Label muted>{t('nutrition.mealSlot')}</Label>
-        <Row>
-          {slotOptions.map((slot) => {
-            const active = selectedSlot?.key === slot.key;
-            return (
-              <Button
-                key={slot.key}
-                title={slot.label}
-                selected={active}
-                secondary={!active}
-                disabled={logging}
-                onPress={() => setSelectedSlotKey(slot.key)}
-              />
-            );
-          })}
-        </Row>
-      </View>
-
-      {validationError && (
-        <View
-          accessibilityRole="alert"
-          style={[
-            styles.warningBox,
-            { borderColor: c.danger, backgroundColor: c.raised },
-          ]}
-        >
-          <Text style={[styles.warningTitle, { color: c.danger }]}>
-            {validationError}
+        <View style={styles.energyLine}>
+          <Text style={[styles.energy, { color: c.text }]}>
+            {calories === undefined
+              ? t('nutrition.dash')
+              : localNumber(calories)}
+            <Text style={[styles.kcal, { color: c.muted }]}> kcal</Text>
           </Text>
-        </View>
-      )}
-
-      {logError && (
-        <View
-          accessibilityRole="alert"
-          style={[
-            styles.warningBox,
-            { borderColor: c.danger, backgroundColor: c.raised },
-          ]}
-        >
-          <Text style={[styles.warningTitle, { color: c.danger }]}>
-            {logError}
-          </Text>
-        </View>
-      )}
-
-      <Button
-        title={
-          logging
-            ? t('nutrition.saving')
-            : activeDates.length > 1
-              ? t('nutrition.details.logMultiple', {
-                  count: activeDates.length,
-                })
-              : t('nutrition.details.log')
-        }
-        disabled={logging}
-        onPress={() => {
-          void handleLog();
-        }}
-      />
-
-      <View
-        style={[
-          styles.panel,
-          { backgroundColor: c.raised, borderColor: c.border },
-        ]}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            microsExpanded
-              ? t('nutrition.details.microsToggleHide')
-              : t('nutrition.details.microsToggleShow', {
-                  count: totalMicroCount,
-                })
-          }
-          accessibilityState={{ expanded: microsExpanded }}
-          onPress={() => setMicrosExpanded((prev) => !prev)}
-          style={styles.accordionHeader}
-        >
-          <View style={styles.headerText}>
-            <Label>{t('nutrition.details.micros')}</Label>
-            <Label muted>
-              {`${knownMicroCount}/${totalMicroCount} · ${
-                microsExpanded
-                  ? t('nutrition.details.microsToggleHide')
-                  : t('nutrition.details.microsToggleShow', {
-                      count: totalMicroCount,
-                    })
-              }`}
-            </Label>
-          </View>
-          <Icon
-            name={microsExpanded ? 'x' : 'chevron-right'}
-            size={18}
-            color={c.muted}
-          />
-        </Pressable>
-
-        {microsExpanded && (
-          <>
-            {MICRO_DISPLAY_KEYS.map((micro) => {
-              const scaled = scaledNutrients[micro.key];
-              const display =
-                scaled !== undefined
-                  ? `${formatNumber(scaled.value)} ${scaled.unit}`
-                  : `${t('nutrition.dash')} (${t('nutrition.unknownValue')})`;
-              return (
-                <View key={micro.key} style={styles.nutrientRow}>
-                  <Text style={[styles.nutrientLabel, { color: c.muted }]}>
-                    {t(micro.labelKey)}
-                  </Text>
-                  <Text style={[styles.nutrientValue, { color: c.text }]}>
-                    {display}
-                  </Text>
-                </View>
-              );
-            })}
-            {extraMicroKeys.map((key) => {
-              const scaled = scaledNutrients[key];
-              const display =
-                scaled !== undefined
-                  ? `${formatNumber(scaled.value)} ${scaled.unit}`
-                  : `${t('nutrition.dash')} (${t('nutrition.unknownValue')})`;
-              return (
-                <View key={key} style={styles.nutrientRow}>
-                  <Text style={[styles.nutrientLabel, { color: c.muted }]}>
-                    {formatMicroLabel(key, locale)}
-                  </Text>
-                  <Text style={[styles.nutrientValue, { color: c.text }]}>
-                    {display}
-                  </Text>
-                </View>
-              );
-            })}
-          </>
-        )}
-      </View>
-
-      <View style={styles.section}>
-        <Button
-          title={t('nutrition.details.multiDayToggle')}
-          selected={multiDayEnabled}
-          secondary={!multiDayEnabled}
-          disabled={logging}
-          onPress={() => setMultiDayEnabled((prev) => !prev)}
-        />
-        {multiDayEnabled && (
-          <>
-            <Label muted>{t('nutrition.details.multiDayHelp')}</Label>
-            <Row>
-              {multiDayOptions.map((targetDate) => {
-                const selected = selectedDates.includes(targetDate);
-                return (
-                  <Button
-                    key={targetDate}
-                    title={targetDate}
-                    selected={selected}
-                    secondary={!selected}
-                    disabled={logging}
-                    onPress={() => toggleDate(targetDate)}
-                  />
-                );
-              })}
-            </Row>
-          </>
-        )}
-      </View>
-
-      <Field
-        label={t('nutrition.details.note')}
-        value={note}
-        editable={!logging}
-        onChangeText={setNote}
-        multiline
-        maxLength={2000}
-      />
-
-      {onReportError && (
-        <View style={styles.section}>
-          <Button
-            title={t('nutrition.details.reportToggle')}
-            secondary
-            selected={reportOpen}
-            disabled={reportSubmitting}
-            onPress={() => {
-              setReportOpen((prev) => !prev);
-              setReportSent(false);
-              setReportError(null);
-            }}
-          />
-          {reportOpen && (
-            <View
-              style={[
-                styles.panel,
-                { backgroundColor: c.raised, borderColor: c.border },
-              ]}
-            >
-              <Label muted>{t('nutrition.details.reportReason')}</Label>
-              <Row>
-                {foodReportReasons.map((reason) => (
-                  <Button
-                    key={reason}
-                    title={t(`nutrition.reportReason.${reason}`)}
-                    selected={reportReason === reason}
-                    secondary={reportReason !== reason}
-                    disabled={reportSubmitting}
-                    onPress={() => setReportReason(reason)}
-                  />
-                ))}
-              </Row>
-              <Field
-                label={t('nutrition.details.reportComment')}
-                value={reportComment}
-                editable={!reportSubmitting}
-                onChangeText={setReportComment}
-                multiline
-                maxLength={2000}
+          {weight != null && (
+            <View style={[styles.weight, { backgroundColor: c.soft }]}>
+              <Icon
+                name={totalMl !== null ? 'droplets' : 'scale'}
+                size={16}
+                color={c.accent}
               />
-              {reportError && (
-                <Text style={[styles.warningTitle, { color: c.danger }]}>
-                  {reportError}
-                </Text>
-              )}
-              {reportSent && <Label>{t('nutrition.details.reportSent')}</Label>}
-              <Button
-                title={
-                  reportSubmitting
-                    ? t('nutrition.saving')
-                    : t('nutrition.details.reportSubmit')
-                }
-                disabled={reportSubmitting}
-                onPress={() => {
-                  void handleReportSubmit();
-                }}
-              />
+              <Text style={[styles.weightText, { color: c.accent }]}>
+                {localNumber(weight)} {totalMl !== null ? 'ml' : 'g'}
+              </Text>
             </View>
           )}
         </View>
+
+        <View style={styles.macros}>
+          {macroRows.map(([key, color]) => {
+            const nutrient = scaledNutrients[key];
+            return (
+              <View key={key} style={styles.macro}>
+                <View style={styles.macroLabel}>
+                  <View style={[styles.dot, { backgroundColor: c[color] }]} />
+                  <Text style={[styles.caption, { color: c.muted }]}>
+                    {tToday(locale, `today.nutrition.${color}`)}
+                  </Text>
+                </View>
+                <Text style={[styles.value, { color: c.text }]}>
+                  {nutrient
+                    ? `${localNumber(nutrient.value)} ${nutrient.unit}`
+                    : t('nutrition.dash')}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      </View>
+
+      <View style={[styles.card, { backgroundColor: c.surface }]}>
+        <FoodPortionEditor
+          locale={locale}
+          servings={food.servings}
+          selected={selectedServing}
+          onSelect={(id) => {
+            setSelectedServingId(id ?? CUSTOM_SERVING_ID);
+            setValidationError(null);
+          }}
+          unit={customUnit}
+          allowCustom={allowCustom}
+          amount={customAmountInput}
+          onAmountChange={(value) => {
+            setCustomAmountInput(value);
+            setValidationError(null);
+          }}
+          quantity={quantityInput}
+          parsedQuantity={parsedQuantity}
+          onQuantityChange={(value) => {
+            setQuantityInput(value);
+            setValidationError(null);
+          }}
+          disabled={logging}
+        />
+        <View style={[styles.rule, { backgroundColor: c.border }]} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('nutrition.details.chooseMeal')}
+          accessibilityValue={{ text: selectedSlot?.label }}
+          accessibilityState={{ expanded: mealExpanded, disabled: logging }}
+          disabled={logging}
+          onPress={() => setMealExpanded((prev) => !prev)}
+          style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]}
+        >
+          <Text style={[styles.menuText, { color: c.text }]}>
+            {t('nutrition.mealSlot')}
+          </Text>
+          <Icon
+            name={mealIcon(selectedSlot?.kind ?? '')}
+            size={19}
+            color={c.accent}
+          />
+          <Text style={[styles.selection, { color: c.accent }]}>
+            {selectedSlot?.label}
+          </Text>
+          <View style={mealExpanded && styles.rotated}>
+            <Icon name="chevron-down" color={c.muted} size={18} />
+          </View>
+        </Pressable>
+        {mealExpanded && (
+          <View style={styles.meals}>
+            {slotOptions.map((slot) => {
+              const active = selectedSlot?.key === slot.key;
+              return (
+                <Pressable
+                  key={slot.key}
+                  accessibilityRole="button"
+                  accessibilityLabel={slot.label}
+                  accessibilityState={{ selected: active, disabled: logging }}
+                  disabled={logging}
+                  onPress={() => {
+                    setSelectedSlotKey(slot.key);
+                    setMealExpanded(false);
+                  }}
+                  style={({ pressed }) => [
+                    styles.mealChoice,
+                    (active || pressed) && { backgroundColor: c.soft },
+                  ]}
+                >
+                  <Icon
+                    name={mealIcon(slot.kind)}
+                    size={18}
+                    color={active ? c.accent : c.muted}
+                  />
+                  <Text
+                    style={[
+                      styles.menuText,
+                      { color: active ? c.accent : c.text },
+                    ]}
+                  >
+                    {slot.label}
+                  </Text>
+                  {active && <Icon name="check" size={18} color={c.accent} />}
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+      </View>
+
+      {showError && (
+        <Text
+          accessibilityRole="alert"
+          style={[styles.warningTitle, { color: c.danger }]}
+        >
+          {showError}
+        </Text>
       )}
-    </Card>
+      <Pressable
+        testID="food-details-log"
+        accessibilityRole="button"
+        accessibilityLabel={action}
+        accessibilityState={{ disabled: logging, busy: logging }}
+        disabled={logging}
+        onPress={handleLog}
+        style={({ pressed }) => [
+          styles.log,
+          { backgroundColor: c.primary },
+          (logging || pressed) && styles.pressed,
+        ]}
+      >
+        {!logging && <Icon name="plus" color={c.onPrimary} size={21} />}
+        <Text style={[styles.logLabel, { color: c.onPrimary }]}>{action}</Text>
+      </Pressable>
+
+      <View style={[styles.card, { backgroundColor: c.surface }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={microsLabel}
+          accessibilityState={{ expanded: microsExpanded }}
+          onPress={() => setMicrosExpanded((prev) => !prev)}
+          style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]}
+        >
+          <Icon name="layers" size={19} color={c.accent} />
+          <Text style={[styles.menuText, { color: c.text }]}>
+            {t('nutrition.details.micros')}
+          </Text>
+          <Text style={[styles.caption, { color: c.muted }]}>
+            {knownMicroCount}/{totalMicroCount}
+          </Text>
+          <Icon
+            name={microsExpanded ? 'chevron-down' : 'chevron-right'}
+            color={c.muted}
+            size={18}
+          />
+        </Pressable>
+        {microsExpanded && (
+          <View style={styles.more}>
+            {micronutrients.map(({ key, label }) => {
+              const nutrient = scaledNutrients[key];
+              return (
+                <View key={key} style={styles.nutrientRow}>
+                  <Text style={[styles.caption, { color: c.muted }]}>
+                    {label}
+                  </Text>
+                  <Text style={[styles.microValue, { color: c.text }]}>
+                    {nutrient
+                      ? `${localNumber(nutrient.value)} ${nutrient.unit}`
+                      : `${t('nutrition.dash')} (${t('nutrition.unknownValue')})`}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  headerText: {
+  page: { gap: 14 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  spacer: { width: 44 },
+  title: {
     flex: 1,
-    gap: spacing.xs,
+    fontSize: 18,
+    fontWeight: '800',
+    textAlign: 'center',
+    letterSpacing: -0.5,
   },
-  section: {
-    gap: spacing.xs,
+  identity: { gap: 5, paddingHorizontal: 2 },
+  name: {
+    fontWeight: '800',
+    fontSize: 24,
+    letterSpacing: -0.75,
+    lineHeight: 30,
   },
-  badge: {
-    borderWidth: 1,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
+  subtitle: { fontWeight: '500', fontSize: 14 },
+  card: { borderRadius: radius.lg },
+  summary: {
+    borderRadius: radius.lg,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    gap: 12,
   },
-  badgeText: {
-    fontSize: typography.caption,
-    fontWeight: '600',
-  },
-  panel: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    padding: spacing.md,
-    gap: spacing.xs,
-  },
-  accordionHeader: {
+  energyLine: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: spacing.sm,
-    minHeight: 40,
+    gap: 10,
   },
+  energy: {
+    fontSize: 35,
+    letterSpacing: -1.25,
+    fontWeight: '800',
+    flexShrink: 1,
+  },
+  kcal: { fontSize: 16, fontWeight: '600', letterSpacing: -0.3 },
+  weight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    borderRadius: 18,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    flexShrink: 1,
+  },
+  weightText: { fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  macros: { flexDirection: 'row', gap: 6 },
+  macro: { flex: 1, gap: 3 },
+  macroLabel: { flexDirection: 'row', gap: 6, alignItems: 'center' },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  caption: {
+    fontSize: 13,
+    fontWeight: '500',
+    letterSpacing: -0.15,
+    flexShrink: 1,
+  },
+  value: { fontSize: 18, fontWeight: '800', letterSpacing: -0.4 },
+  rule: { height: StyleSheet.hairlineWidth, marginHorizontal: 16 },
+  menuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingHorizontal: 16,
+    minHeight: 52,
+    paddingVertical: 10,
+  },
+  menuText: { fontSize: 15, fontWeight: '700', letterSpacing: -0.25, flex: 1 },
+  selection: {
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.35,
+    maxWidth: '60%',
+    textAlign: 'right',
+  },
+  rotated: { transform: [{ rotate: '180deg' }] },
+  meals: { paddingHorizontal: 10, paddingBottom: 10, gap: 2 },
+  mealChoice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 16,
+    minHeight: 44,
+  },
+  log: {
+    minHeight: 52,
+    borderRadius: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    padding: 12,
+  },
+  logLabel: {
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: -0.15,
+    textAlign: 'center',
+    flexShrink: 1,
+  },
+  pressed: { opacity: 0.68 },
+  more: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 12 },
   nutrientRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  microValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  panel: {
+    borderRadius: radius.md,
+    padding: spacing.md,
     gap: spacing.sm,
-  },
-  nutrientLabel: {
-    fontSize: typography.caption,
-  },
-  nutrientValue: {
-    fontSize: typography.caption,
-    fontWeight: '600',
+    borderWidth: 1,
   },
   warningBox: {
     borderWidth: 1,

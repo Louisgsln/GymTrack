@@ -16,7 +16,7 @@ class GymTrackCompanionsModule : Module() {
         AsyncFunction("publish") { payload: String, promise: Promise ->
             val context = appContext.reactContext?.applicationContext
             if (context == null) {
-                promise.reject("NO_CONTEXT", "GymTrack is not active", null)
+                promise.reject("NO_CONTEXT", "Orbit is not active", null)
                 return@AsyncFunction
             }
 

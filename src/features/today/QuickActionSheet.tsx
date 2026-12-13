@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Sheet } from '../../components/mobile';
 import { Label } from '../../components/ui';
@@ -21,7 +22,7 @@ export interface QuickActionSheetProps {
 
 /**
  * Contextual `+` quick action sheet (§9).
- * Renders prioritized actions (including 1-tap barcode scanning) inside the shared Minéral `<Sheet>`.
+ * Renders prioritized actions (including 1-tap barcode scanning) inside the shared `<Sheet>`.
  */
 export function QuickActionSheet({
   visible,
@@ -33,8 +34,8 @@ export function QuickActionSheet({
 }: QuickActionSheetProps) {
   const c = useTheme();
 
-  const handleScanBarcode = () => {
-    onClose();
+  const [closingForScan, setClosingForScan] = useState(false);
+  const openScanner = () => {
     if (onScanBarcode) {
       onScanBarcode();
       return;
@@ -44,6 +45,13 @@ export function QuickActionSheet({
         router.push('/diary?action=barcode');
       })
       .catch(() => {});
+  };
+
+  const handleScanBarcode = () => {
+    if (closingForScan) return;
+    if (Platform.OS === 'ios') setClosingForScan(true);
+    onClose();
+    if (Platform.OS !== 'ios') openScanner();
   };
 
   const barcodeLabel = tMineral(
@@ -88,6 +96,14 @@ export function QuickActionSheet({
       title={tToday(locale, 'today.quickSheet.title')}
       visible={visible}
       onClose={onClose}
+      onDismiss={
+        closingForScan
+          ? () => {
+              setClosingForScan(false);
+              openScanner();
+            }
+          : undefined
+      }
     >
       <Label muted>{tToday(locale, 'today.quickSheet.subtitle')}</Label>
       <View style={styles.list}>

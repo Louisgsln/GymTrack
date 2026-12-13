@@ -6,6 +6,7 @@ import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
 import { progressEn, progressFr, tProgress } from '../src/i18n/progress';
 import { BodyMetricsView } from '../src/features/progress/BodyMetricsView';
 import { CompleteDayModal } from '../src/features/progress/CompleteDayModal';
+import { ProgressHighlights } from '../src/features/progress/ProgressHighlights';
 import { ProgressOverview } from '../src/features/progress/ProgressOverview';
 import {
   WeightChart,
@@ -205,6 +206,34 @@ describe('progress i18n parity & collision safety', () => {
 });
 
 describe('BodyMetricsView UI (§103–§104)', () => {
+  it('lets older backdated entries be reached in chronological batches', async () => {
+    const entries = Array.from({ length: 31 }, (_, index) => {
+      const diaryDate = '2026-08-' + String(index + 1).padStart(2, '0');
+      return { ...SAMPLE_WEIGHTS[0]!, id: String(index), diaryDate };
+    });
+    await mount(
+      <BodyMetricsView
+        locale="en"
+        weightUnit="kg"
+        referenceDate="2026-09-05"
+        weightEntries={entries}
+        measurementTypes={[]}
+        measurementEntries={[]}
+        onLogWeight={vi.fn()}
+        onDeleteWeight={vi.fn()}
+        onCreateMeasurementType={vi.fn()}
+        onLogMeasurement={vi.fn()}
+      />,
+    );
+    expect(findButton('Delete weight entry from 2026-08-31')).toBeDefined();
+    expect(findButton('Delete weight entry from 2026-08-01')).toBeUndefined();
+    await tap(progressEn['progress.body.olderWeights']);
+    expect(findButton('Delete weight entry from 2026-08-01')).toBeDefined();
+    expect(
+      findButton(progressEn['progress.body.olderWeights']),
+    ).toBeUndefined();
+  });
+
   it('displays weight trend in kg/lb, logs weight converting lb->kg, deletes entries, and creates/logs measurements', async () => {
     const onLogWeight = vi.fn();
     const onDeleteWeight = vi.fn();
@@ -296,7 +325,7 @@ describe('BodyMetricsView UI (§103–§104)', () => {
 });
 
 describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
-  it('switches periods, displays streaks, weekly digest, neutral food groups, and validates/saves reminder prefs', async () => {
+  it('keeps daily tracking visible and opens streaks, optional tracking, the weekly digest and reminders on demand', async () => {
     const onPeriodChange = vi.fn();
     const onSaveReminders = vi.fn();
 
@@ -319,7 +348,7 @@ describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
         },
         training: {
           currentDays: 2,
-          longestDays: 5,
+          longestDays: 2,
           lastActiveDate: '2026-09-05',
         },
         water: { currentDays: 4, longestDays: 9, lastActiveDate: '2026-09-05' },
@@ -345,6 +374,8 @@ describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
       calorieAdherencePercent: 95.5,
       proteinAdherencePercent: 101.3,
       averageWaterMlPeriod: 2200,
+      averageSteps7d: 1500,
+      averageStepsPeriod: 8432,
       waterGoalMl: 2000,
       loggedNutritionDaysPeriod: 24,
     };
@@ -397,10 +428,10 @@ describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
       quietHoursEnd: '07:00',
     };
 
+    const onOpenBody = vi.fn();
+    const onOpenWater = vi.fn();
     const onOpenActivity = vi.fn();
-    const onOpenFasting = vi.fn();
     const onOpenPhotos = vi.fn();
-    const onOpenMedication = vi.fn();
 
     await mount(
       <ProgressOverview
@@ -408,10 +439,10 @@ describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
         weightUnit="kg"
         period="30D"
         onPeriodChange={onPeriodChange}
+        onOpenBody={onOpenBody}
+        onOpenWater={onOpenWater}
         onOpenActivity={onOpenActivity}
-        onOpenFasting={onOpenFasting}
         onOpenPhotos={onOpenPhotos}
-        onOpenMedication={onOpenMedication}
         overview={overview}
         weeklyDigest={digest}
         foodGroupInsights={insights}
@@ -421,25 +452,80 @@ describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
       />,
     );
 
-    const text = allText();
-    expect(text).toContain('Current: 6d');
-    expect(text).toContain('Best: 14d');
-    expect(text).toContain('Weekly digest');
-    expect(text).toContain(progressEn['progress.overview.menu.activity']);
-    expect(text).toContain(progressEn['progress.overview.menu.fasting']);
-    expect(text).toContain(progressEn['progress.overview.menu.photos']);
-    expect(text).toContain(progressEn['progress.overview.menu.medication']);
-    expect(text).not.toContain('Days logged: 6/7');
+    const more = 'More tracking options';
+    const removed = [
+      progressEn['progress.overview.menu.fasting'],
+      progressEn['progress.overview.menu.medication'],
+    ];
+    expect(
+      renderedText(root!.root.findByProps({ testID: 'progress-steps-value' })),
+    ).toMatch(/8,432\s*steps\/day/);
+    expect(findButton(more)?.props.testID).toBe('progress-more');
+    for (const label of [
+      ...removed,
+      progressEn['progress.overview.menu.photos'],
+      progressEn['progress.digest.title'],
+      progressEn['progress.reminders.title'],
+    ]) {
+      expect(findButton(label)).toBeUndefined();
+      expect(allText()).not.toContain(label);
+    }
+    expect(allText()).not.toContain('Days logged: 6/7');
 
+    const expectStreaksCollapsed = () => {
+      expect(findButton('Streaks')?.props.accessibilityState.expanded).toBe(
+        false,
+      );
+      expect(
+        root!.root.findAllByProps({
+          testID: 'progress-streak-logging-current',
+        }),
+      ).toHaveLength(0);
+    };
+    expectStreaksCollapsed();
+    await tap('Streaks');
+    expect(findButton('Streaks')?.props.accessibilityState.expanded).toBe(true);
+    expect(
+      renderedText(
+        root!.root.findByProps({ testID: 'progress-streak-logging-current' }),
+      ),
+    ).toBe('6d');
+    expect(
+      renderedText(
+        root!.root.findByProps({ testID: 'progress-streak-logging-best' }),
+      ),
+    ).toBe('14d');
+    expect(
+      renderedText(
+        root!.root.findByProps({ testID: 'progress-streak-training-current' }),
+      ),
+    ).toBe('2d');
+    expect(
+      root!.root.findAllByProps({ testID: 'progress-streak-training-best' }),
+    ).toHaveLength(0);
+    await tap('Streaks');
+    expectStreaksCollapsed();
+
+    await tap('Body measurements');
+    expect(onOpenBody).toHaveBeenCalledTimes(1);
+    await tap('Hydration');
+    expect(onOpenWater).toHaveBeenCalledTimes(1);
     await tap(progressEn['progress.overview.menu.activity']);
     expect(onOpenActivity).toHaveBeenCalledTimes(1);
-    await tap(progressEn['progress.overview.menu.fasting']);
-    expect(onOpenFasting).toHaveBeenCalledTimes(1);
+    const openSheets = () => nodes('Modal').filter((m) => m.props.visible);
+    await tap(more);
+    expect(openSheets()).toHaveLength(1);
+    for (const label of removed) {
+      expect(findButton(label)).toBeUndefined();
+      expect(allText()).not.toContain(label);
+    }
     await tap(progressEn['progress.overview.menu.photos']);
     expect(onOpenPhotos).toHaveBeenCalledTimes(1);
-    await tap(progressEn['progress.overview.menu.medication']);
-    expect(onOpenMedication).toHaveBeenCalledTimes(1);
-    await tap('Weekly digest');
+    expect(openSheets()).toHaveLength(0);
+    await tap(more);
+    await tap(progressEn['progress.digest.title']);
+    expect(openSheets()).toHaveLength(1);
+    expect(findButton(progressEn['progress.reminders.title'])).toBeUndefined();
     expect(allText()).toContain('Days logged: 6/7');
     expect(allText()).toContain('Protein-rich');
     expect(allText()).toContain('40%');
@@ -455,7 +541,10 @@ describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
     await tap('7D');
     expect(onPeriodChange).toHaveBeenCalledWith('7D');
 
+    await tap(more);
     await tap(progressEn['progress.reminders.title']);
+    expect(openSheets()).toHaveLength(1);
+    expect(findButton(progressEn['progress.digest.title'])).toBeUndefined();
     expect(allText()).toContain(
       progressEn['progress.reminders.status.unavailable'],
     );
@@ -478,6 +567,23 @@ describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
     // Sheet closes and confirmation notice is displayed
     expect(findButton(progressEn['progress.reminders.save'])).toBeUndefined();
     expect(allText()).toContain(progressEn['progress.reminders.saved']);
+
+    const updateSummary = async (report: ProgressOverviewReport) => {
+      await act(async () =>
+        root!.update(
+          <ProgressHighlights overview={report} locale="fr" unit="kg" />,
+        ),
+      );
+      return renderedText(
+        root!.root.findByProps({ testID: 'progress-steps-value' }),
+      );
+    };
+    const withoutSteps = { ...overview };
+    delete withoutSteps.averageStepsPeriod;
+    expect(await updateSummary(withoutSteps)).toBe('—');
+    expect(await updateSummary({ ...overview, averageStepsPeriod: 0 })).toMatch(
+      /^0\s*pas\/j$/,
+    );
   });
 });
 
@@ -569,6 +675,63 @@ describe('CompleteDayModal UI (§110)', () => {
 });
 
 describe('WeightChart 7-day moving average & ProgressOverview reminder presets', () => {
+  it('plots the last reading per day, keeps earlier values in the statistics and selects dates by touch', async () => {
+    const data = [
+      ['11', '08', 85],
+      ['12', '09', 86.9],
+      ['12', '18', 86],
+    ] as const;
+    const entries = data.map(([day, hour, weightKg], i) => ({
+      ...SAMPLE_WEIGHTS[0]!,
+      id: String(i),
+      diaryDate: '2026-09-' + day,
+      weightKg,
+      loggedAt: `2026-09-${day}T${hour}:00:00.000Z`,
+    }));
+    const trend = computeWeightTrend(entries);
+    expect(trend.maxKg).toBe(86.9);
+    const series = computeMovingAverage7dSeries([...trend.points].reverse());
+    expect(series.map((p) => p.weightKg)).toEqual([85, 86]);
+    expect(series[1]!.movingAverage7dKg).toBeCloseTo(85.725, 3);
+    const onSelect = vi.fn();
+    await mount(
+      <WeightChart
+        points={trend.points}
+        unit="kg"
+        locale="fr"
+        onSelect={onSelect}
+      />,
+    );
+    const plot = root!.root.findByProps({ testID: 'progress-weight-chart' });
+    await act(async () => {
+      plot.props.onPress({ nativeEvent: { locationX: 10 } });
+      plot.props.onPress({ nativeEvent: { locationX: 310 } });
+    });
+    expect(onSelect.mock.calls).toEqual([['2026-09-11'], [null]]);
+    await mount(
+      <WeightChart
+        points={trend.points.slice(1)}
+        unit="kg"
+        locale="fr"
+        onSelect={onSelect}
+      />,
+    );
+    expect(
+      root!.root.findAllByProps({ testID: 'progress-weight-chart' }),
+    ).toHaveLength(0);
+  });
+
+  it('keeps the rolling average at the left edge of the chart when shortening the period', () => {
+    const trend = computeWeightTrend(SAMPLE_WEIGHTS, {
+      period: '7D',
+      referenceDate: '2026-09-10',
+    });
+    expect(trend.points).toHaveLength(1);
+    expect(
+      computeMovingAverage7dSeries(trend.points)[0]?.movingAverage7dKg,
+    ).toBe(80);
+  });
+
   it('overlays a dashed 7-day moving average curve from sorted weigh-ins with discreet legend', async () => {
     const unsortedTrend = [
       ...computeWeightTrend(SAMPLE_WEIGHTS, { period: '30D' }).points,
@@ -646,6 +809,20 @@ describe('WeightChart 7-day moving average & ProgressOverview reminder presets',
       />,
     );
 
+    expect(findButton('Régularité')).toBeUndefined();
+    expect(allText()).not.toContain('Régularité');
+    expect(findButton(progressFr['progress.reminders.title'])).toBeUndefined();
+    await tap('Plus de suivis');
+    expect(
+      findButton(progressFr['progress.overview.menu.fasting']),
+    ).toBeUndefined();
+    expect(
+      findButton(progressFr['progress.overview.menu.photos']),
+    ).toBeUndefined();
+    expect(
+      findButton(progressFr['progress.overview.menu.medication']),
+    ).toBeUndefined();
+    expect(findButton(progressFr['progress.digest.title'])).toBeDefined();
     await tap(progressFr['progress.reminders.title']);
 
     const breakfastPreset = nodes('Pressable').find(

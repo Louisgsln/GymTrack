@@ -10,6 +10,8 @@ import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { setup, exerciseInput } from './helpers/database';
 import Plan from '../app/plan';
+import ProgramsPage from '../app/plan/programs';
+import { tMineral } from '../src/i18n/mineralCopy';
 import Train from '../app/(tabs)/train';
 import History from '../app/history';
 import { usePreferences } from '../src/store/preferences';
@@ -34,8 +36,12 @@ it('composes and reorders a program offline, starts its routine, then duplicates
   onlineManager.setOnline(false);
   await mount();
   await tap(fr.programs);
-  await type(fr.programName, 'Strength');
+  expect(native.navigate).toHaveBeenCalledWith('/plan/programs');
+  await act(async () => root.unmount());
+  await mount(<ProgramsPage />);
   await tap(fr.createProgram);
+  await type(fr.programName, 'Strength');
+  await tap(tMineral('fr', 'mineral.train.create'));
   await type(fr.programNotes, 'Three sessions');
   await tap(`${fr.addProgramRoutine} · Push`);
   await tap(`${fr.addProgramRoutine} · Pull`);
@@ -46,24 +52,28 @@ it('composes and reorders a program offline, starts its routine, then duplicates
       (e) => e.routine.id,
     ),
   ).toEqual([push.id, pull.id, push.id]);
-  await tap(fr.moveDown, 0);
-  await tap(`${fr.removeProgramRoutine} · 3`);
+  await tap(`${fr.routineActions} · Push`);
+  await tap(fr.moveDown);
+  await tap(`${fr.routineActions} · Push`, 1);
+  await tap(fr.removeProgramRoutine);
   expect(
     (await services.programs.detail(program.id)).entries.map(
       (e) => e.routine.id,
     ),
   ).toEqual([pull.id, push.id]);
-  await tap(`${fr.startRoutine} · 2`);
+  await tap(`${fr.startRoutine} · Push`);
   expect(native.navigate).toHaveBeenCalledWith('/train');
   expect((await services.training.state()).sets[0]).toMatchObject({
     weightKg: 50,
     reps: 8,
     completedAt: null,
   });
-  expect(button(`${fr.startRoutine} · 1`).props.disabled).toBe(true);
+  expect(button(`${fr.startRoutine} · Pull`).props.disabled).toBe(true);
   await tap(fr.close);
+  await tap(fr.programActions + ' · Strength');
   await tap(fr.duplicate);
   expect(await services.programs.list()).toHaveLength(2);
+  await tap(fr.programActions + ' · Strength');
   await tap(`${fr.deleteProgram} · Strength`);
   expect(await services.programs.list()).toHaveLength(2);
   const confirmation = native.alert.mock.calls.at(-1)![2] as {
@@ -83,16 +93,18 @@ it('blocks invalid program names and reports an empty routine without creating a
   const routine = await services.routines.create('Empty');
   const program = await services.programs.create('Draft');
   await services.programs.addRoutine(program.id, routine.id);
-  await mount();
-  await tap(fr.programs);
+  await mount(<ProgramsPage />);
   await tap(`${fr.openProgram} · Draft`);
   await type(fr.programName, '');
   expect(button(fr.close).props.disabled).toBe(true);
+  expect(button(tMineral('fr', 'mineral.common.back')).props.disabled).toBe(
+    true,
+  );
   await type(fr.programName, 'Fixed');
   expect((await services.programs.detail(program.id)).program.name).toBe(
     'Fixed',
   );
-  await tap(`${fr.startRoutine} · 1`);
+  await tap(`${fr.startRoutine} · Empty`);
   expect(native.alert).toHaveBeenCalledWith(fr.routineEmpty);
   expect((await services.training.state()).active).toBeNull();
   await tap(fr.close);
@@ -198,9 +210,11 @@ it('creates and renames a folder, retains it after routine editing, and requires
   await tap(`${fr.renameFolder} · PPL`);
   await type(fr.folderName, 'Training');
   await tap(fr.renameFolder);
+  await tap(fr.close);
   await tap('Training');
-  await type(fr.routineName, 'Push');
   await tap(fr.createRoutine);
+  await type(fr.routineName, 'Push');
+  await tap(tMineral('fr', 'mineral.train.create'));
   const routine = (await services.routines.list())[0]!;
   expect(routine.folderId).toBe((await services.routineFolders.list())[0]?.id);
   await tap(fr.close);
@@ -267,6 +281,9 @@ it('creates a tri-set offline in the UI, guides round navigation, then confirms 
   expect(text()).toContain('A3 · Row');
   expect(text()).toContain(fr.triSet);
   await tap('Fermer');
+  expect(text()).not.toContain(fr.nextExercise);
+  expect(text()).not.toContain(fr.followCircuit);
+  await tap('Options de la séance');
   await tap(fr.followCircuit);
   expect(
     root.root.findAll(
@@ -276,16 +293,19 @@ it('creates a tri-set offline in the UI, guides round navigation, then confirms 
     ),
   ).toHaveLength(1);
   await tap(fr.complete);
-  expect(text()).toContain(`${fr.nextExercise} · A2 Fly`);
+  expect(text()).not.toContain(fr.nextExercise);
+  expect(text()).toContain('A2 · Fly');
   expect((await services.training.state()).active?.restEndsAt).toBeNull();
   await tap(fr.complete);
-  expect(text()).toContain(`${fr.nextExercise} · A3 Row`);
+  expect(text()).toContain('A3 · Row');
   await tap(fr.complete);
-  expect(text()).toContain(`${fr.nextExercise} · A1 Press`);
+  expect(text()).toContain('A1 · Press');
   expect((await services.training.state()).active?.restEndsAt).toBe(
     '2026-09-05T12:02:00.000Z',
   );
+  await tap('Options de la séance');
   await tap(fr.showAllSets);
+  expect(text()).toContain('A2 · Fly');
   await tap('Options de la séance');
   await tap(fr.organizeExercises);
   await tap(fr.dissolveGroup);
@@ -302,6 +322,197 @@ it('creates a tri-set offline in the UI, guides round navigation, then confirms 
   expect((await services.training.state()).sets).toHaveLength(6);
 });
 
+it('keeps Add exercise below all cards and scrolls there once after each single or multiple addition', async () => {
+  const routine = await services.routines.create('Legs');
+  for (const name of ['Curl', 'Squat', 'Deadlift']) {
+    await services.training.createExercise({ ...exerciseInput, name });
+  }
+  const scroll = vi.fn();
+  await mount(
+    <RoutineEditor id={routine.id} onClose={() => {}} onAppended={scroll} />,
+  );
+  const layout = () =>
+    root.root
+      .findByProps({ testID: 'routine-exercise-actions' })
+      .props.onLayout();
+  const actions = () =>
+    root.root
+      .findAll((node) => String(node.type) === 'Pressable')
+      .map((node) => node.props.accessibilityLabel)
+      .filter((label) => label === fr.addSet || label === fr.addExercise);
+  expect(actions()).toEqual([fr.addExercise]);
+  await tap(fr.addExercise);
+  await tap(fr.addExercise + ' · Curl');
+  expect(actions()).toEqual([fr.addSet, fr.addExercise]);
+  layout();
+  layout();
+  expect(scroll).toHaveBeenCalledTimes(1);
+  await tap(fr.addExercise);
+  await tap(fr.selectMultipleExercises);
+  await tap(fr.selectExercise + ' · Squat');
+  await tap(fr.selectExercise + ' · Deadlift');
+  await tap(fr.addSelectedExercises + ' · 2');
+  expect(actions()).toEqual([fr.addSet, fr.addSet, fr.addSet, fr.addExercise]);
+  layout();
+  expect(scroll).toHaveBeenCalledTimes(2);
+  const saved = await services.routines.detail(routine.id);
+  expect(saved.exercises.map(({ exercise }) => exercise.name)).toEqual([
+    'Curl',
+    'Squat',
+    'Deadlift',
+  ]);
+  expect(button(fr.organizeExercises)).toBeDefined();
+});
+
+function exerciseHandles() {
+  return root.root.findAll(
+    (node) =>
+      String(node.type) === 'View' &&
+      String(node.props.testID).startsWith('exercise-drag-'),
+  );
+}
+
+function draftOrder() {
+  return exerciseHandles().map((h) =>
+    h.props.testID.slice('exercise-drag-'.length),
+  );
+}
+
+async function dragExercise(index: number, distance: number, cancel = false) {
+  const handle = exerciseHandles()[index]!;
+  const start = 130 + index * 76;
+  const event = (pageY: number) => ({ nativeEvent: { pageY, pageX: 275 } });
+  await act(async () => handle.props.onResponderGrant(event(start)));
+  await act(async () => handle.props.onResponderMove(event(start + distance)));
+  await act(async () => {
+    if (cancel) handle.props.onResponderTerminate();
+    else handle.props.onResponderRelease(event(start + distance));
+  });
+}
+
+it('previews drag order offline, cancels cleanly and saves each occurrence with its own notes and sets', async () => {
+  const routine = await services.routines.create('Legs');
+  const curl = await services.training.createExercise(exerciseInput);
+  const squat = await services.training.createExercise({
+    ...exerciseInput,
+    name: 'Squat',
+  });
+  for (const exercise of [curl, squat, curl])
+    await services.routines.addExercise(routine.id, exercise.id);
+  const entries = async () =>
+    (await services.routines.detail(routine.id)).exercises;
+  const first = (await entries())[0]!;
+  await services.routines.updateExercise(first.item.id, {
+    notes: 'Slow',
+    restSeconds: 75,
+  });
+  await services.routines.updateSet(first.sets[0]!.id, {
+    reps: 12,
+    weightKg: 45,
+  });
+  const before = await entries();
+  const ids = before.map(({ item }) => item.id);
+  const expected = [...ids.slice(1), ids[0]];
+  onlineManager.setOnline(false);
+  await mount();
+  await tap(fr.editRoutine);
+  await tap(fr.organizeExercises);
+  expect(draftOrder()).toEqual(ids);
+  await dragExercise(0, 160, true);
+  expect(draftOrder()).toEqual(ids);
+  await dragExercise(0, 160);
+  expect(draftOrder()).toEqual(expected);
+  expect(await entries()).toEqual(before);
+  await act(async () =>
+    root.root.findByProps({ testID: 'sheet-close' }).props.onPress(),
+  );
+  await settle();
+  await tap(fr.organizeExercises);
+  expect(draftOrder()).toEqual(ids);
+  await dragExercise(0, 160);
+  await tap('Enregistrer l’ordre');
+  expect(exerciseHandles()).toHaveLength(0);
+  const saved = await entries();
+  expect(saved.map(({ item }) => item.id)).toEqual(expected);
+  expect(saved[2]!.item).toMatchObject({ notes: 'Slow', restSeconds: 75 });
+  expect(saved[2]!.sets).toEqual(before[0]!.sets);
+  expect(saved[1]!.sets).toEqual(before[2]!.sets);
+  await tap(fr.organizeExercises);
+  expect(draftOrder()).toEqual(expected);
+});
+
+it('retains the accessible reorder draft for retry after a failed save', async () => {
+  const routine = await services.routines.create('Pull');
+  for (const name of ['Row', 'Curl']) {
+    const exercise = await services.training.createExercise({
+      ...exerciseInput,
+      name,
+    });
+    await services.routines.addExercise(routine.id, exercise.id);
+  }
+  const savedOrder = async () =>
+    (await services.routines.detail(routine.id)).exercises.map(
+      ({ item }) => item.id,
+    );
+  const before = await savedOrder();
+  const expected = [...before].reverse();
+  await mount();
+  await tap(fr.editRoutine);
+  await tap(fr.organizeExercises);
+  expect(button('Enregistrer l’ordre').props.disabled).toBe(true);
+  await act(async () =>
+    exerciseHandles()[1]!.props.onAccessibilityAction({
+      nativeEvent: { actionName: 'decrement' },
+    }),
+  );
+  expect(draftOrder()).toEqual(expected);
+  vi.spyOn(services.routines, 'reorderExercises').mockRejectedValueOnce(
+    new Error('WRITE_FAIL'),
+  );
+  await tap('Enregistrer l’ordre');
+  expect(await savedOrder()).toEqual(before);
+  expect(draftOrder()).toEqual(expected);
+  await tap(fr.retry);
+  expect(await savedOrder()).toEqual(expected);
+  expect(exerciseHandles()).toHaveLength(0);
+});
+
+it('reorders superset members, then moves the whole superset past another exercise', async () => {
+  const routine = await services.routines.create('Push');
+  for (const name of ['Bench', 'Fly', 'Dips']) {
+    const exercise = await services.training.createExercise({
+      ...exerciseInput,
+      name,
+    });
+    await services.routines.addExercise(routine.id, exercise.id);
+  }
+  const ids = (await services.routines.detail(routine.id)).exercises.map(
+    ({ item }) => item.id,
+  );
+  const group = await services.supersets.create(
+    { routineId: routine.id },
+    ids.slice(0, 2),
+    120,
+  );
+  await mount();
+  await tap(fr.editRoutine);
+  await tap(fr.organizeExercises);
+  await dragExercise(0, 76);
+  expect(draftOrder()).toEqual([ids[1], ids[0], ids[2]]);
+  await dragExercise(1, 76);
+  expect(draftOrder()).toEqual([ids[2], ids[1], ids[0]]);
+  await tap('Enregistrer l’ordre');
+  const saved = await services.routines.detail(routine.id);
+  expect(saved.groups).toEqual([group]);
+  expect(
+    saved.exercises.map(({ item }) => [item.id, item.supersetGroupId]),
+  ).toEqual([
+    [ids[2], null],
+    [ids[1], group.id],
+    [ids[0], group.id],
+  ]);
+});
+
 it('groups a routine through its editor and starts an independent circuit', async () => {
   const routine = await services.routines.create('Grouped routine');
   for (const name of ['Bench', 'Fly']) {
@@ -314,9 +525,15 @@ it('groups a routine through its editor and starts an independent circuit', asyn
   await mount();
   await tap(fr.editRoutine);
   await tap(fr.organizeExercises);
+  await tap('Supersets');
   for (const name of ['Bench', 'Fly']) await tap(`${fr.selectGroup} · ${name}`);
   await tap(`${fr.createGroup} (2)`);
   const group = (await services.routines.detail(routine.id)).groups[0]!;
+  const sheet = root.root.findByProps({ testID: 'sheet-surface' });
+  await act(async () =>
+    sheet.findByProps({ testID: 'sheet-close' }).props.onPress(),
+  );
+  expect(root.root.findAllByProps({ testID: 'sheet-surface' })).toHaveLength(0);
   await tap(fr.close);
   await tap(fr.startRoutine);
   const state = await services.training.state();
@@ -335,7 +552,9 @@ const native = vi.hoisted(() => ({
 vi.mock('../src/providers/AppProvider', () => ({
   useServices: () => services,
 }));
-vi.mock('expo-router', () => ({ router: { navigate: native.navigate } }));
+vi.mock('expo-router', () => ({
+  router: { navigate: native.navigate, canGoBack: () => false },
+}));
 // Only the OS host boundary is replaced. UI, hooks, services, repositories and SQLite are real.
 vi.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: () => {} }) },
@@ -346,9 +565,12 @@ vi.mock('react-native', () => ({
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
   Modal: 'Modal',
+  Platform: { OS: 'ios' },
+  KeyboardAvoidingView: 'KeyboardAvoidingView',
   Pressable: 'Pressable',
   StyleSheet: { create: (value: unknown) => value },
   useColorScheme: () => 'dark',
+  useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }),
   Share: { share: native.share },
   Alert: { alert: native.alert },
 }));
@@ -441,18 +663,128 @@ async function type(label: string, value: string, index = 0) {
   });
   await settle();
 }
+it('keeps the empty library uncluttered and lets the user cancel creation without saving', async () => {
+  await mount();
+  expect(button(fr.unfiledRoutines)).toBeUndefined();
+  expect(button(fr.importRoutine)).toBeDefined();
+  const inputs = () =>
+    root.root.findAll(
+      (node) =>
+        String(node.type) === 'TextInput' &&
+        node.props.accessibilityLabel === fr.routineName,
+    );
+  expect(inputs()).toHaveLength(0);
+  await tap(fr.createRoutine);
+  await type(fr.routineName, '  ');
+  expect(button(tMineral('fr', 'mineral.train.create')).props.disabled).toBe(
+    true,
+  );
+  await type(fr.routineName, 'Draft');
+  await tap(fr.close);
+  expect(inputs()).toHaveLength(0);
+  expect(await services.routines.list()).toHaveLength(0);
+  await tap(fr.createRoutine);
+  expect(inputs()[0]?.props.value).toBe('');
+  await tap(fr.close);
+  await tap(tMineral('fr', 'mineral.common.back'));
+  expect(native.navigate).toHaveBeenCalledWith('/train');
+});
+it('shows scheduled days and live exercise and set counts on the correct library card offline', async () => {
+  const empty = await services.routines.create('Legs');
+  const push = await services.routines.create('Push');
+  const press = await services.training.createExercise(exerciseInput);
+  await services.routines.addExercise(push.id, press.id);
+  const program = await services.programs.create('Strength');
+  const entry = await services.programs.addRoutine(program.id, push.id);
+  await services.programs.assignDay(5, entry.id);
+  await services.programs.assignDay(1, entry.id);
+  onlineManager.setOnline(false);
+  await mount();
+
+  const card = (id: string) =>
+    root.root.findByProps({ testID: `routine-card-${id}` });
+  // The summaries query only starts once the first render has the routine IDs.
+  await vi.waitFor(async () => {
+    await settle();
+    expect(renderedText(card(push.id))).toContain('1 exercice · 1 série');
+  });
+  expect(button(fr.programs).props.accessibilityValue).toEqual({
+    text: 'Lun, Ven',
+  });
+  expect(renderedText(card(push.id))).toContain('Lun · Ven');
+  expect(renderedText(card(push.id))).toContain('≈ 40 s');
+  expect(renderedText(card(empty.id))).not.toContain('≈');
+  expect(renderedText(card(empty.id))).toContain('Ajouter des exercices');
+  expect(
+    card(empty.id).findAllByProps({ accessibilityLabel: fr.startRoutine }),
+  ).toHaveLength(0);
+  await tap(fr.addExercise);
+  expect(root.root.findByType(RoutineEditor).props.id).toBe(empty.id);
+  await tap(fr.close);
+
+  const edit = card(push.id).findByProps({
+    accessibilityLabel: fr.editRoutine,
+  });
+  await act(async () => edit.props.onPress());
+  await settle();
+  await tap(fr.addSet);
+  await tap(fr.addExercise);
+  await tap(`${fr.addExercise} · ${press.name}`);
+  await tap(fr.close);
+  await vi.waitFor(async () => {
+    await settle();
+    expect(renderedText(card(push.id))).toContain('2 exercices · 3 séries');
+  });
+  expect(renderedText(card(push.id))).toContain('≈ 5 min');
+  expect(renderedText(card(empty.id))).toContain('Ajouter des exercices');
+  await tap(fr.programs);
+  expect(native.navigate).toHaveBeenLastCalledWith('/plan/programs');
+});
+
+it('resumes the active workout from the library without starting a second one', async () => {
+  const push = await services.routines.create('Push');
+  const press = await services.training.createExercise(exerciseInput);
+  await services.routines.addExercise(push.id, press.id);
+  const current = await services.training.start('Pull');
+  const now = vi
+    .spyOn(Date, 'now')
+    .mockReturnValue(Date.parse(current.startedAt) + 754000);
+  try {
+    await mount();
+    expect(renderedText(button(fr.resume))).toContain('12:34');
+    expect(button(fr.startRoutine).props.disabled).toBe(true);
+  } finally {
+    now.mockRestore();
+  }
+  await tap(fr.resume);
+  expect(native.navigate).toHaveBeenLastCalledWith('/train');
+  expect((await services.training.state()).active?.id).toBe(current.id);
+});
+
 it('creates and edits a routine through the UI, then starts its real durable workout', async () => {
   await services.training.createExercise(exerciseInput);
   await mount();
-  await type(fr.routineName, 'UI push');
   await tap(fr.createRoutine);
+  await type(fr.routineName, 'UI push');
+  await tap(tMineral('fr', 'mineral.train.create'));
+  expect(button(fr.organizeExercises)).toBeUndefined();
+  expect(root.root.findAllByProps({ testID: 'sheet-surface' })).toHaveLength(0);
   await tap(fr.addExercise);
+  expect(root.root.findByProps({ testID: 'sheet-surface' })).toBeDefined();
   await tap(`${fr.addExercise} · ${exerciseInput.name}`);
+  expect(root.root.findAllByProps({ testID: 'sheet-surface' })).toHaveLength(0);
+  expect(
+    renderedText(root.root.findByProps({ testID: 'routine-summary' })),
+  ).toContain('1 exercice');
+  expect(
+    renderedText(root.root.findByProps({ testID: 'routine-summary' })),
+  ).toContain('1 série');
+  expect(button(fr.organizeExercises)).toBeUndefined();
   await type(`${fr.weight} (kg)`, '100');
   await type(fr.reps, '8');
   await type(fr.exerciseNotes, 'UI note');
   await type(fr.restSeconds, '120');
-  await tap(fr.close);
+  await tap(tMineral('fr', 'mineral.common.back'));
   await tap(fr.startRoutine);
   const state = await services.training.state();
   expect(state.active?.title).toBe('UI push');
@@ -562,11 +894,16 @@ it('shows previous performance offline in kg/lb and updates records through comp
   await type(`${fr.weight} (kg)`, '110');
   await type(fr.reps, '9');
   await tap(fr.complete);
+  expect(text()).not.toContain(fr.provisionalRecords);
+  await tap('Options de la séance');
   expect(text()).toContain(fr.provisionalRecords);
   expect(text()).toContain(fr.MAX_ESTIMATED_1RM);
   expect(text()).toContain(`${fr.previousRecord} 100 kg`);
+  await tap('Fermer');
   await tap(`✓ ${fr.uncomplete}`);
+  await tap('Options de la séance');
   expect(text()).not.toContain(fr.provisionalRecords);
+  await tap('Fermer');
   await tap(fr.complete);
   await tap(fr.finish);
   await tap(fr.summarySave);
@@ -580,7 +917,7 @@ it('shows previous performance offline in kg/lb and updates records through comp
   expect(text()).not.toContain(fr.provisionalRecords);
 });
 
-it('shows an explicit empty previous state for a first workout and labels its first benchmarks', async () => {
+it('keeps missing history quiet on narrow and wide grids and labels the first benchmarks', async () => {
   const exercise = await services.training.createExercise(exerciseInput);
   const workout = await services.training.start('First');
   await services.training.addExercise(workout.id, exercise.id);
@@ -590,10 +927,27 @@ it('shows an explicit empty previous state for a first workout and labels its fi
       .findAll((node) => String(node.type) === 'Text')
       .map((node) => renderedText(node))
       .join('\n');
-  expect(text()).toContain(fr.noPreviousSet);
+  expect(text()).not.toContain(fr.noPreviousSet);
+  const grid = root.root.find(
+    (n) =>
+      String(n.type) === 'View' &&
+      String(n.props.testID).startsWith('set-grid-'),
+  );
+  await act(async () =>
+    grid.props.onLayout({ nativeEvent: { layout: { width: 322 } } }),
+  );
+  expect(text()).not.toContain(fr.noPreviousSet);
+  const emptyHistory = root.root.find(
+    (n) =>
+      String(n.type) === 'Text' &&
+      n.props.accessibilityLabel === fr.noPreviousSet,
+  );
+  expect(renderedText(emptyHistory)).toBe('—');
+  expect(button(`${fr.copyPreviousSet} · 1`)).toBeUndefined();
   await type(`${fr.weight} (kg)`, '20');
   await type(fr.reps, '1');
   await tap(fr.complete);
+  await tap('Options de la séance');
   expect(text()).toContain(fr.firstRecord);
   expect(text()).toContain(`${fr.MAX_ESTIMATED_1RM} · 20 kg`);
 });
@@ -617,6 +971,7 @@ it('flattens nested Cards in RoutineEditor, keeps FolderDragBoard responder on h
       node.props.nativeID === `drag-folder-${folder.id}`,
   );
   expect(dragHandle.props.onStartShouldSetResponder()).toBe(true);
+  await tap(fr.close);
   await tap(fr.editRoutine);
   const cards = root.root.findAllByType(Card);
   expect(cards.length).toBeGreaterThan(0);
@@ -636,4 +991,161 @@ it('flattens nested Cards in RoutineEditor, keeps FolderDragBoard responder on h
   );
   await mount(<ProgramEditor id={program.id} onClose={() => {}} />);
   expect(button(fr.retry)).toBeUndefined();
+});
+
+it('points to My workouts when the schedule has no saved workout yet', async () => {
+  await mount(<ProgramsPage />);
+  expect(renderedText(root.root)).toContain(
+    tMineral('fr', 'mineral.week.firstHint'),
+  );
+  await tap(fr.routines);
+  expect(native.navigate).toHaveBeenLastCalledWith('/plan');
+  expect(await services.programs.list()).toHaveLength(0);
+});
+
+it('schedules saved workouts directly offline and shows assigned weekdays on their cards', async () => {
+  onlineManager.setOnline(false);
+  await services.routines.create('Dos');
+  await services.routines.create('Jambes');
+  await mount(<ProgramsPage />);
+  const pickDay = async (id: number) => {
+    const day = root.root.findByProps({ testID: 'program-day-' + id });
+    await tap(day.props.accessibilityLabel);
+  };
+  await pickDay(5);
+  expect(renderedText(root.root)).toContain(
+    tMineral('fr', 'mineral.week.newGroup'),
+  );
+  expect(await services.programs.list()).toHaveLength(0);
+  await tap('Dos');
+  expect((await services.programs.list()).map((p) => p.name)).toEqual([
+    'Ma semaine',
+  ]);
+  await pickDay(1);
+  await tap('Ma semaine · Dos');
+  await pickDay(3);
+  await tap('Jambes');
+  const week = await services.programs.week();
+  expect(week.map((e) => [e.routine.name, e.weekdays])).toEqual([
+    ['Dos', [1, 5]],
+    ['Jambes', [3]],
+  ]);
+  await act(async () => root.unmount());
+  await mount();
+  expect(renderedText(root.root)).toContain('Lun · Ven');
+  expect(renderedText(root.root)).toContain('Mer');
+  expect(await services.programs.list()).toHaveLength(1);
+});
+
+it('lets the user choose a program before linking an unassigned workout to a weekday', async () => {
+  const other = await services.programs.create('Force');
+  const selected = await services.programs.create('Mobilité');
+  await services.routines.create('Étirements');
+  await mount(<ProgramsPage />);
+  await tap(
+    root.root.findByProps({ testID: 'program-day-2' }).props.accessibilityLabel,
+  );
+  await tap('Étirements');
+  expect(await services.programs.week()).toHaveLength(0);
+  await tap(tMineral('fr', 'mineral.week.change'));
+  await tap('Étirements');
+  await tap('Mobilité');
+  expect((await services.programs.detail(other.id)).entries).toHaveLength(0);
+  expect(await services.programs.week()).toMatchObject([
+    {
+      program: { id: selected.id },
+      routine: { name: 'Étirements' },
+      weekdays: [2],
+    },
+  ]);
+});
+
+it('assigns, replaces and clears a weekday from the program list and the editor offline', async () => {
+  onlineManager.setOnline(false);
+  const a = await services.programs.create('Force');
+  const b = await services.programs.create('Mobilité');
+  const push = await services.programs.addRoutine(
+    a.id,
+    (await services.routines.create('Push')).id,
+  );
+  const legs = await services.programs.addRoutine(
+    b.id,
+    (await services.routines.create('Jambes')).id,
+  );
+  await mount(<ProgramsPage />);
+  const control = (id: string) => root.root.findByProps({ testID: id });
+  async function press(id: string) {
+    const button = control(id);
+    expect(button.props.disabled).toBeFalsy();
+    await act(async () => {
+      await button.props.onPress();
+    });
+    await settle();
+  }
+  expect(renderedText(control('program-day-7'))).toContain('Repos');
+  await press('program-day-7');
+  await press('program-choice-' + push.id);
+  expect(renderedText(control('program-day-7'))).toContain('Push');
+  await press('program-day-7');
+  expect(
+    control('program-choice-' + push.id).props.accessibilityState.checked,
+  ).toBe(true);
+  await press('program-choice-' + legs.id);
+  expect(renderedText(control('program-day-7'))).toContain('Jambes');
+  await tap(fr.openProgram + ' · Force');
+  await press('program-week-toggle');
+  await press('program-day-7');
+  await press('program-choice-' + push.id);
+  await press('program-day-1');
+  await press('program-choice-' + push.id);
+  await press('program-day-7');
+  await press('program-choice-rest');
+  await tap(fr.close);
+  expect(renderedText(control('program-day-1'))).toContain('Push');
+  expect(renderedText(control('program-day-7'))).toContain('Repos');
+  expect((await services.programs.week()).map((e) => e.weekdays)).toEqual([
+    [1],
+    [],
+  ]);
+  expect((await services.training.state()).active).toBeNull();
+});
+
+it('keeps set actions and note edits local to the routine and revalidates after removal', async () => {
+  const routine = await services.routines.create('Dos');
+  const exercise = await services.training.createExercise(exerciseInput);
+  await services.routines.addExercise(routine.id, exercise.id);
+  await mount(<RoutineEditor id={routine.id} onClose={() => {}} />);
+  const fetchTraining = vi.spyOn(services.training, 'state');
+  const summary = () =>
+    renderedText(root.root.findByProps({ testID: 'routine-summary' }));
+  await type(fr.exerciseNotes, 'Pause');
+  await type(fr.reps, '12');
+  await tap(fr.setOptions + ' · 1');
+  await tap(fr.duplicate);
+  expect(summary()).toContain('2 séries');
+  expect(
+    (await services.routines.detail(routine.id)).exercises[0]!.sets[1],
+  ).toMatchObject({ reps: 12 });
+  await type(fr.reps, 'bad');
+  expect(button(fr.close).props.disabled).toBe(true);
+  await tap(fr.remove);
+  expect(button(fr.close).props.disabled).toBe(false);
+  expect(summary()).toContain('1 série');
+  expect(fetchTraining).not.toHaveBeenCalled();
+  await tap(fr.removeExercise);
+  const options = native.alert.mock.calls.at(-1)![2] as {
+    style: string;
+    onPress?(): void;
+  }[];
+  await act(async () =>
+    options.find((o) => o.style === 'destructive')?.onPress?.(),
+  );
+  await settle();
+  expect((await services.routines.detail(routine.id)).exercises).toHaveLength(
+    0,
+  );
+  expect(button(fr.addExercise)).toBeDefined();
+  expect(root.root.findAllByProps({ testID: 'routine-summary' })).toHaveLength(
+    0,
+  );
 });

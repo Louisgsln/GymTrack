@@ -27,6 +27,7 @@ vi.mock('../src/features/media/MediaViewer', () => ({
 }));
 vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
 vi.mock('react-native', () => ({
+  Platform: { OS: 'android' },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
   Text: 'Text',
   Image: 'Image',
@@ -78,10 +79,11 @@ const button = (label: string) =>
   nodes('Pressable').find((n) => n.props.accessibilityLabel === label)!;
 const field = (label: string) =>
   nodes('TextInput').find((n) => n.props.accessibilityLabel === label)!;
-const text = () =>
-  nodes('Text')
-    .map((n) => renderedText(n))
-    .join('\n');
+const detailLines = () =>
+  root!.root
+    .findByType(ExerciseDetails)
+    .findAll((n) => String(n.type) === 'Text')
+    .map(renderedText);
 async function tap(label: string) {
   expect(button(label)?.props.disabled).toBe(false);
   await act(async () => button(label).props.onPress());
@@ -112,8 +114,12 @@ it.each(exerciseTypes)(
     await tap(fr[trackingType]);
     await tap(fr.createExercise);
     expect(nodes('Modal')).toHaveLength(1);
-    expect(text()).toContain('Move slowly');
-    expect(text()).toContain(`${fr.exerciseTracking} · ${fr[trackingType]}`);
+    expect(detailLines()).toEqual([
+      'Custom move',
+      'Pectoraux · Autre',
+      'Exécution',
+      'Move slowly',
+    ]);
     const exercise = (await services.training.state()).exercises[0]!;
     expect(exercise).toMatchObject({
       trackingType,
@@ -170,41 +176,27 @@ it('validates rest and retries a lost creation acknowledgement with the same ide
   expect(nodes('Modal')).toHaveLength(1);
   expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
 });
-it('adds durable exercise media, retries selection failure and blocks closing while the picker is pending', async () => {
-  const exercise = await services.training.createExercise(exerciseInput);
+it('shows only the header and instructions for an imported exercise', async () => {
+  const exercise = await services.training.createExercise({
+    ...exerciseInput,
+    source: 'IMPORTED',
+    aliases: ['Press alias'],
+    instructions: 'Move slowly',
+  });
   const close = vi.fn();
   await mount(<ExerciseDetails exercise={exercise} onClose={close} />);
-  services.exerciseFiles.objects.set(photoSource.uri, {
-    size: 100,
-    header: pngHeader,
-  });
-  services.media.selection.denied = true;
-  await tap(fr.addWorkoutMedia);
-  expect(text()).toContain(fr.mediaActionFailed);
-  services.media.selection.denied = false;
-  services.media.selection.value = photoSource;
-  await tap(fr.retryMediaAction);
-  expect((await services.exerciseMedia.list(exercise.id)).items).toHaveLength(
-    1,
-  );
-  let release: () => void = () => {};
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  vi.spyOn(services.media.picker, 'pick').mockImplementation(async () => {
-    await gate;
-    return null;
-  });
-  await act(async () => button(fr.addWorkoutMedia).props.onPress());
-  expect(button(fr.closeExerciseDetails).props.disabled).toBe(true);
-  await act(async () => nodes('Modal')[0]!.props.onRequestClose());
-  expect(close).not.toHaveBeenCalled();
-  await act(async () => release());
-  await settle();
+  expect(detailLines()).toEqual([
+    exercise.name,
+    'Pectoraux · Barre',
+    'Exécution',
+    'Move slowly',
+  ]);
+  expect(nodes('Image')).toHaveLength(0);
+  expect(nodes('Pressable')).toHaveLength(1);
   await tap(fr.closeExerciseDetails);
   expect(close).toHaveBeenCalledTimes(1);
 });
-it('opens the same exercise instructions/media from a routine and translates the detail in English', async () => {
+it('opens instructions in English from a routine without loading existing private media', async () => {
   const exercise = await services.training.createExercise({
     ...exerciseInput,
     trackingType: 'DURATION',
@@ -216,6 +208,7 @@ it('opens the same exercise instructions/media from a routine and translates the
     header: pngHeader,
   });
   await services.exerciseMedia.add(exercise.id, photoSource);
+  const listMedia = vi.spyOn(services.exerciseMedia, 'list');
   const routine = await services.routines.create('Routine');
   await services.routines.addExercise(routine.id, exercise.id);
   const entry = (await services.routines.detail(routine.id)).exercises[0]!;
@@ -233,8 +226,13 @@ it('opens the same exercise instructions/media from a routine and translates the
     />,
   );
   await tap(`${en.exerciseDetails} · ${exercise.name}`);
-  expect(text()).toContain('Hold position');
-  expect(text()).toContain(en.exerciseMedia);
-  expect(text()).toContain(en.DURATION);
-  expect(text()).toContain(en.mediaPhoto);
+  expect(detailLines()).toEqual([
+    exercise.name,
+    'Chest · Barbell',
+    'How to perform',
+    'Hold position',
+  ]);
+  expect(listMedia).not.toHaveBeenCalled();
+  await tap(en.closeExerciseDetails);
+  expect(nodes('Modal')).toHaveLength(0);
 });

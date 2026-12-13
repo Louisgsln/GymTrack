@@ -20,6 +20,7 @@ import {
   deriveSyncDisplayStatus,
   getSharedSyncEngine,
   getSyncStatusSummary,
+  pushProfileChanges,
   syncBidirectional,
 } from '../src/sync/coordinator';
 import {
@@ -190,6 +191,92 @@ class ReferenceSyncServer implements BidirectionalSyncTransport {
 }
 
 describe('Bidirectional Sync Engine (§163–§165)', () => {
+  it('retries a profile independently of unrelated conflicts and leaves other in-flight rows alone', async () => {
+    const ownerId = randomUUID();
+    const device = await setup(':memory:', ownerId);
+    try {
+      await device.db.transaction(async (tx) => {
+        await device.repo.save('water_logs', waterLogInput(device.repo), tx);
+        await tx.run(
+          "UPDATE sync_queue SET status='ERROR', error_code='CONFLICT' WHERE entity_type='water_logs'",
+        );
+        await device.repo.save('water_logs', waterLogInput(device.repo), tx);
+        await tx.run(
+          "UPDATE sync_queue SET status='SYNCING' WHERE entity_type='water_logs' AND status='PENDING'",
+        );
+        await device.repo.save(
+          'user_profiles',
+          userProfileInput(device.repo),
+          tx,
+        );
+      });
+      const server = new ReferenceSyncServer();
+      const push = vi
+        .spyOn(server, 'applyOperation')
+        .mockRejectedValueOnce(new DomainError('SYNC_TRANSPORT'));
+      const backup = () =>
+        pushProfileChanges(
+          device.db,
+          ownerId,
+          server,
+          () => device.clock.value,
+        );
+      await backup();
+      await backup();
+      expect(push).toHaveBeenCalledOnce();
+      device.clock.value = '2026-09-05T12:10:00.000Z';
+      await backup();
+      expect(push).toHaveBeenCalledTimes(2);
+      expect(push.mock.calls[1]![0]).toMatchObject({
+        operation_id: push.mock.calls[0]![0].operation_id,
+        entity_type: 'user_profiles',
+        retry_count: 1,
+      });
+      expect(await getSyncStatusSummary(device.db, ownerId)).toMatchObject({
+        conflict: 1,
+        syncing: 1,
+        synced: 1,
+        openConflicts: 0,
+        lastSyncedAt: null,
+      });
+    } finally {
+      device.close();
+    }
+  });
+
+  it('serializes a manual sync behind profile backup without dropping other operations', async () => {
+    const ownerId = randomUUID();
+    const device = await setup(':memory:', ownerId);
+    try {
+      await device.db.transaction(async (tx) => {
+        await device.repo.save('water_logs', waterLogInput(device.repo), tx);
+        await device.repo.save(
+          'user_profiles',
+          userProfileInput(device.repo),
+          tx,
+        );
+      });
+      const server = new ReferenceSyncServer();
+      const push = vi.spyOn(server, 'applyOperation');
+      const now = () => device.clock.value;
+      const [, full] = await Promise.all([
+        pushProfileChanges(device.db, ownerId, server, now),
+        syncBidirectional(device.db, ownerId, server, {
+          now,
+          entityTypes: ['water_logs'],
+        }),
+      ]);
+      expect(push.mock.calls.map(([op]) => op.entity_type)).toEqual([
+        'user_profiles',
+        'water_logs',
+      ]);
+      expect(full.pushedApplied).toBe(1);
+      expect(full.pendingCount).toBe(0);
+    } finally {
+      device.close();
+    }
+  });
+
   it('pushes multi-entity graph from Device A and pulls in FK-safe order into Device B with 0 new outbox ops', async () => {
     const ownerId = randomUUID();
     const server = new ReferenceSyncServer();

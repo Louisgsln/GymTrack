@@ -19,6 +19,12 @@ import { upsertSyncConflict } from '../src/sync/conflicts';
 import { setup } from './helpers/database';
 
 vi.mock('react-native', () => ({
+  useWindowDimensions: () => ({
+    width: 320,
+    height: 640,
+    fontScale: 1,
+    scale: 2,
+  }),
   BackHandler: {
     addEventListener: () => ({ remove: () => undefined }),
   },

@@ -1,6 +1,6 @@
 # Privacy & GDPR Architecture
 
-GymTrack enforces privacy-by-default across local SQLite, optional Supabase synchronization, social features, data exports, media storage, and telemetry.
+Orbit enforces privacy-by-default across local SQLite, optional Supabase synchronization, social features, data exports, media storage, and telemetry.
 
 ## 1. Private-by-Default Data Domains
 
@@ -11,6 +11,12 @@ GymTrack enforces privacy-by-default across local SQLite, optional Supabase sync
 | Progress Photos (`progress_photos`)                    | Locked `PRIVATE`   | Schema & PostgreSQL RLS restrict reads strictly to `owner_id = auth.uid()`, never exposed in social feeds     |
 | Optional Medication & Side Effects (`optional_*_logs`) | Locked `PRIVATE`   | `visibility: 'PRIVATE'` literal enforced in Zod, SQLite, & PG; excluded from social, AI, and default exports  |
 | Health Integrations (`health_connections`)             | Private            | `shareNutritionDefault` locked `false`; zero OAuth tokens stored in syncable entity payloads                  |
+
+### Phone step imports
+
+Orbit asks for read access to step counts only when the user chooses the import in Profile. Apple Health (HealthKit) and Android 14+ Health Connect provide daily totals which may already include multiple devices. The app reads the last seven local calendar days. It stores the date, step count, source and normal record identifiers in `step_entries`. These records use the same account synchronization as manual step entries. Orbit does not write to either health service.
+
+The import setting belongs to the current account on this installation. Stopping imports keeps past entries. The user can delete individual readings in Activity and revoke permission in the phone's health settings. A day without a reading never overwrites an existing count with zero. When there are overlapping totals, the phone health service takes precedence over direct Garmin imports, then manual entries.
 
 ## 2. Granular Diary Sharing & Revocable SHA-256 Links
 

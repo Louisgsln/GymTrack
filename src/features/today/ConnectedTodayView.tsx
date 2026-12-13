@@ -9,16 +9,30 @@ import { usePreferences } from '../../store/preferences';
 import type { EcosystemPlatformServices } from '../../services/ecosystemPlatform';
 import { computeDailyAggregateFromSources } from '../../services/dailyAggregates';
 import type { HealthProgressServices } from '../../services/healthProgress';
+import { getUserProfile } from '../../services/onboarding';
+import { reportError } from '../../utils/errors';
+import { buildWeightProgress } from './weightProgress';
 import type { NutritionAdvancedServices } from '../../services/nutritionAdvanced';
 import type { NutritionCoreServices } from '../../services/nutritionCore';
 import type { TrainingService } from '../../services/training';
 import { localDiaryDate } from '../nutrition/calculations';
+import type { ProgramService } from '../../services/programs';
+import { weekdayForDate } from '../programs/week';
+import { useDiaryDates } from '../nutrition/useDiaryDates';
 import { computeFastingProgress } from '../health/fasting';
 import { CompleteDayModal } from '../progress/CompleteDayModal';
-import { buildTodayDashboardSummary, type TodayQuickActionId } from './model';
+import {
+  buildTodayDashboardSummary,
+  type TodayDashboardInput,
+  type TodayQuickActionId,
+} from './model';
 import { TodayDashboard } from './TodayDashboard';
 
+export type ScheduledStart = { day: number; entryId: string };
 export interface BoundTodayViewProps {
+  programs?: ProgramService;
+  onOpenPrograms?: () => void;
+  onOpenHistory?: () => void;
   todayDate?: string;
   isOffline?: boolean;
   healthProgress: HealthProgressServices;
@@ -30,13 +44,12 @@ export interface BoundTodayViewProps {
   unreadCount?: number;
   onOpenNotifications?: () => void;
   startingWorkout?: boolean;
-  onStartWorkout?: () => void;
+  onStartWorkout?: (scheduled?: ScheduledStart) => void;
   onResumeWorkout?: () => void;
   onOpenRoutines?: () => void;
   onOpenDiary?: () => void;
   onLogFood?: () => void;
   onScanBarcode?: () => void;
-  onOpenGoalsAnalytics?: () => void;
   onOpenProgress?: (section?: 'body' | 'activity' | 'water') => void;
   onQuickAddFood?: () => void;
 }
@@ -47,6 +60,7 @@ export type ConnectedTodayViewProps = Omit<
   | 'nutritionCore'
   | 'nutritionAdvanced'
   | 'training'
+  | 'programs'
   | 'ecosystemPlatform'
 > & {
   ecosystemPlatform?: EcosystemPlatformServices;
@@ -61,6 +75,7 @@ export function ConnectedTodayView({
     nutritionCore,
     nutritionAdvanced,
     training,
+    programs,
     ecosystemPlatform,
   } = useServices();
   return (
@@ -70,6 +85,7 @@ export function ConnectedTodayView({
       nutritionCore={nutritionCore}
       nutritionAdvanced={nutritionAdvanced}
       training={training}
+      programs={programs}
       ecosystemPlatform={explicitEcosystemPlatform ?? ecosystemPlatform}
     />
   );
@@ -77,6 +93,9 @@ export function ConnectedTodayView({
 
 export function BoundTodayView({
   todayDate,
+  programs,
+  onOpenPrograms,
+  onOpenHistory,
   isOffline,
   healthProgress,
   nutritionAdvanced,
@@ -92,21 +111,36 @@ export function BoundTodayView({
   onOpenDiary,
   onLogFood,
   onScanBarcode,
-  onOpenGoalsAnalytics,
   onOpenProgress,
   onQuickAddFood,
 }: BoundTodayViewProps) {
   const t = useTranslation();
   const locale = usePreferences((state) => state.locale);
+  const weightUnit = usePreferences((state) => state.weightUnit);
   const queryClient = useQueryClient();
-  const diaryDate = todayDate ?? localDiaryDate(new Date());
+  const { resolvedToday: diaryDate } = useDiaryDates(undefined, todayDate);
   const [completeModalOpen, setCompleteModalOpen] = useState(false);
+
+  const weightQuery = useQuery({
+    queryKey: ['today', healthProgress.ownerId, diaryDate, 'weight'],
+    queryFn: async () => {
+      const [entries, profile] = await Promise.all([
+        healthProgress.listWeightHistory({ endDate: diaryDate }),
+        getUserProfile(healthProgress.repo, healthProgress.ownerId).catch(
+          (error) => {
+            reportError('today.weightProfile', error);
+            return null;
+          },
+        ),
+      ]);
+      return buildWeightProgress(entries, diaryDate, profile);
+    },
+  });
 
   const todayQuery = useQuery({
     queryKey: ['today', healthProgress.ownerId, diaryDate],
     queryFn: async () => {
       const [
-        trainingState,
         aggregate,
         goal,
         waterPrefs,
@@ -114,10 +148,9 @@ export function BoundTodayView({
         activeFast,
         fastingPlan,
         completion,
-        streaks,
         homePreferences,
+        week,
       ] = await Promise.all([
-        training.state(),
         computeDailyAggregateFromSources(
           healthProgress.repo,
           healthProgress.ownerId,
@@ -129,47 +162,39 @@ export function BoundTodayView({
         healthProgress.getActiveFast(),
         healthProgress.getFastingPlan(),
         healthProgress.getDayCompletion(diaryDate),
-        healthProgress.computeUserStreaks(diaryDate),
         ecosystemPlatform
           ? ecosystemPlatform.personalization.getHomePreferences()
           : Promise.resolve(null),
+        programs?.week(),
       ]);
-
-      const activeExerciseIds = new Set(
-        trainingState.workoutExercises
-          .filter((item) => item.workoutId === trainingState.active?.id)
-          .map((item) => item.id),
-      );
-      const activeWorkout = trainingState.active
+      const day = weekdayForDate(diaryDate);
+      const entry = week?.find((row) => row.weekdays.includes(day));
+      const scheduledWorkout = entry
         ? {
-            id: trainingState.active.id,
-            title: trainingState.active.title,
-            exerciseCount: activeExerciseIds.size,
-            completedSets: trainingState.sets.filter(
-              (s) =>
-                activeExerciseIds.has(s.workoutExerciseId) &&
-                Boolean(s.completedAt) &&
-                !s.deletedAt,
-            ).length,
-            startedAt: trainingState.active.startedAt,
+            day,
+            entryId: entry.item.id,
+            programName: entry.program.name,
+            routineId: entry.routine.id,
+            routineName: entry.routine.name,
           }
-        : null;
+        : undefined;
 
       const fastingProgress = activeFast
         ? computeFastingProgress(activeFast, healthProgress.repo.runtime.now())
         : null;
 
-      const summary = buildTodayDashboardSummary({
+      const summaryInput = {
         diaryDate,
         dailyAggregate: aggregate,
         computedGoal: goal,
-        activeWorkout,
         water: {
           totalMl: aggregate.waterMl,
           goalMl: waterPrefs.dailyGoalMl,
         },
         activity: {
-          steps: aggregate.steps,
+          steps: activitySummary.totalSteps,
+          usesGarmin: !!activitySummary.garminStepsId,
+          phoneSource: activitySummary.phoneSource,
           deduplicatedExerciseCalories: aggregate.deduplicatedExerciseCalories,
           activityCount: activitySummary.activities.length,
         },
@@ -186,13 +211,56 @@ export function BoundTodayView({
                 targetEndAt: activeFast.targetEndAt,
               }
             : null,
-        streaks,
         dayCompleted: completion?.status === 'COMPLETED',
-        isOffline,
-      });
+      } satisfies TodayDashboardInput;
 
-      return { summary, completion, aggregate, goal, homePreferences };
+      return { summaryInput, completion, homePreferences, scheduledWorkout };
     },
+  });
+
+  // Share the live session with Train. Only title, counters and schedule
+  // changes should update this card, not each rep or rest adjustment.
+  const planned = todayQuery.data?.scheduledWorkout;
+  const routineId = planned?.routineId;
+  const trainingQuery = useQuery({
+    queryKey: ['training'],
+    queryFn: () => training.state(),
+    select: useCallback(
+      ({
+        active,
+        history,
+        workoutExercises,
+        sets,
+      }: Awaited<ReturnType<TrainingService['state']>>) => {
+        const done =
+          !!routineId &&
+          history.some(
+            (w) =>
+              w.routineId === routineId &&
+              localDiaryDate(new Date(w.startedAt)) === diaryDate,
+          );
+        if (!active) return { done, activeWorkout: null };
+        const ids = new Set(
+          workoutExercises
+            .filter((item) => item.workoutId === active.id)
+            .map((item) => item.id),
+        );
+        const completedSets = sets.filter(
+          (s) => ids.has(s.workoutExerciseId) && s.completedAt && !s.deletedAt,
+        ).length;
+        return {
+          done,
+          activeWorkout: {
+            id: active.id,
+            title: active.title,
+            exerciseCount: ids.size,
+            completedSets,
+            startedAt: active.startedAt,
+          },
+        };
+      },
+      [diaryDate, routineId],
+    ),
   });
 
   const invalidateAll = useCallback(async () => {
@@ -201,14 +269,23 @@ export function BoundTodayView({
     await queryClient.invalidateQueries({ queryKey: ['nutrition'] });
   }, [queryClient]);
 
-  const handleDismissDiscoveryTip = useCallback(
-    async (tipId: string) => {
-      if (!ecosystemPlatform) return;
-      await ecosystemPlatform.personalization.dismissDiscoveryTip(tipId);
-      await queryClient.invalidateQueries({ queryKey: ['today'] });
-      await queryClient.invalidateQueries({ queryKey: ['home-preferences'] });
+  const handleSaveWeight = useCallback(
+    async (weightKg: number, weighInDate: string) => {
+      await healthProgress.logWeight({ diaryDate: weighInDate, weightKg });
+      // The weight is persisted. A failed aggregate refresh must not cause a second log.
+      await healthProgress
+        .recomputeDailyAggregate(weighInDate)
+        .catch((error) => reportError('today.weightAggregate', error));
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ['today', healthProgress.ownerId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ['progress', healthProgress.ownerId],
+        }),
+      ]);
     },
-    [ecosystemPlatform, queryClient],
+    [healthProgress, queryClient],
   );
 
   const handleQuickAddWater = useCallback(
@@ -245,6 +322,13 @@ export function BoundTodayView({
     [healthProgress, invalidateAll],
   );
 
+  const done = trainingQuery.data?.done ?? false;
+  const startToday = useCallback(() => {
+    if (planned && !done)
+      onStartWorkout?.({ day: planned.day, entryId: planned.entryId });
+    else onStartWorkout?.();
+  }, [planned, done, onStartWorkout]);
+
   const handleQuickAction = useCallback(
     (actionId: TodayQuickActionId) => {
       switch (actionId) {
@@ -252,7 +336,7 @@ export function BoundTodayView({
           onResumeWorkout?.();
           break;
         case 'START_WORKOUT':
-          onStartWorkout?.();
+          startToday();
           break;
         case 'QUICK_ADD':
           (onQuickAddFood ?? onOpenDiary)?.();
@@ -282,26 +366,23 @@ export function BoundTodayView({
       onQuickAddFood,
       onOpenProgress,
       onResumeWorkout,
-      onStartWorkout,
+      startToday,
     ],
   );
 
-  if (todayQuery.isPending && !todayQuery.data) {
+  if (todayQuery.isPending || trainingQuery.isPending) {
     return <TodayDashboard loading locale={locale} />;
   }
 
   const data = todayQuery.data;
-  if (!data) {
+  if (!data || !trainingQuery.data) {
     return <Label>{t('error')}</Label>;
   }
-
-  const discoveryTips =
-    ecosystemPlatform && data.homePreferences
-      ? ecosystemPlatform.personalization.getPendingFeatureDiscoveryTips(
-          data.homePreferences,
-          locale,
-        )
-      : undefined;
+  const summary = buildTodayDashboardSummary({
+    ...data.summaryInput,
+    activeWorkout: trainingQuery.data.activeWorkout,
+    isOffline,
+  });
 
   return (
     <View style={{ gap: 12 }}>
@@ -310,7 +391,7 @@ export function BoundTodayView({
         unreadCount={unreadCount}
         onOpenNotifications={onOpenNotifications}
         startingWorkout={startingWorkout}
-        summary={data.summary}
+        summary={summary}
         locale={locale}
         isOffline={isOffline}
         homePreferences={
@@ -322,22 +403,16 @@ export function BoundTodayView({
               }
             : undefined
         }
-        discoveryTips={discoveryTips}
-        onDismissDiscoveryTip={
-          ecosystemPlatform
-            ? (tipId) => {
-                void handleDismissDiscoveryTip(tipId);
-              }
-            : undefined
-        }
         onQuickAction={handleQuickAction}
         onScanBarcode={onScanBarcode}
         onResumeWorkout={onResumeWorkout}
-        onStartWorkout={onStartWorkout}
+        scheduledWorkout={planned ? { ...planned, done } : undefined}
+        onOpenPrograms={onOpenPrograms}
+        onOpenHistory={onOpenHistory}
+        onStartWorkout={startToday}
         onOpenRoutines={onOpenRoutines}
         onOpenDiary={onOpenDiary}
         onLogFood={onLogFood ?? onOpenDiary}
-        onOpenGoalsAnalytics={onOpenGoalsAnalytics}
         onQuickAddWater={(ml) => {
           void handleQuickAddWater(ml);
         }}
@@ -345,14 +420,17 @@ export function BoundTodayView({
         onLogActivity={() => onOpenProgress?.('activity')}
         onCompleteDay={() => setCompleteModalOpen(true)}
         onReopenDay={() => setCompleteModalOpen(true)}
+        weightUnit={weightUnit}
+        weightProgress={weightQuery.data}
+        onSaveWeight={handleSaveWeight}
         onViewProgress={onOpenProgress}
       />
       <CompleteDayModal
         visible={completeModalOpen}
         locale={locale}
         diaryDate={diaryDate}
-        totalCalories={data.summary.nutrition.caloriesConsumed}
-        goalCalories={data.summary.nutrition.caloriesGoal}
+        totalCalories={summary.nutrition.caloriesConsumed}
+        goalCalories={summary.nutrition.caloriesGoal}
         existingCompletion={data.completion}
         onComplete={handleCompleteDay}
         onReopen={handleReopenDay}

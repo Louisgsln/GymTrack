@@ -18,12 +18,12 @@ import { setup, exerciseInput } from './helpers/database';
 
 it('covers every contractual muscle and equipment with stable, bilingual identifiers', () => {
   expect(muscles.map((entry) => entry.id)).toEqual(
-    'chest upper_chest back lats traps rear_delts front_delts side_delts biceps triceps forearms abs obliques glutes quadriceps hamstrings calves adductors lower_back'.split(
+    'chest upper_chest back lats traps rear_delts front_delts side_delts biceps triceps forearms abs obliques glutes quadriceps hamstrings calves adductors abductors neck lower_back'.split(
       ' ',
     ),
   );
   expect(equipment.map((entry) => entry.id)).toEqual(
-    'barbell dumbbell cable machine smith_machine bodyweight assisted kettlebell resistance_band ez_bar trap_bar plate other'.split(
+    'barbell dumbbell cable machine smith_machine bodyweight assisted kettlebell resistance_band ez_bar trap_bar plate foam_roller medicine_ball exercise_ball sled suspension other'.split(
       ' ',
     ),
   );

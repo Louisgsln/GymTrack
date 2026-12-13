@@ -1,4 +1,5 @@
 import { router, Tabs, usePathname } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '../../src/components/AppText';
@@ -94,10 +95,12 @@ export default function TabNavigation() {
   const { width, fontScale } = useWindowDimensions();
   const compact = isCompactTabBar(width, fontScale);
   const activeWorkout = trainingData?.active ?? null;
-  const showResumeBanner = Boolean(activeWorkout && !isOnTrainTab(pathname));
+  const sessionOpen = Boolean(activeWorkout && isOnTrainTab(pathname));
+  const showResumeBanner = Boolean(activeWorkout && !sessionOpen);
 
   return (
     <View style={styles.root}>
+      {sessionOpen && <StatusBar style="light" />}
       <Tabs
         key={authSync.ownerId}
         backBehavior="history"
@@ -106,10 +109,19 @@ export default function TabNavigation() {
           tabBarHideOnKeyboard: true,
           tabBarActiveTintColor: c.accent,
           tabBarInactiveTintColor: c.muted,
-          tabBarLabelStyle: { fontFamily: fontFace(600), fontSize: 11 },
+          tabBarLabelStyle: {
+            fontFamily: fontFace(600),
+            fontSize: 11,
+            paddingTop: 2,
+          },
           tabBarStyle: {
+            display: sessionOpen ? 'none' : 'flex',
+            height: 62 + insets.bottom,
+            paddingTop: 6,
+            borderTopLeftRadius: 26,
+            borderTopRightRadius: 26,
             backgroundColor: c.navigation,
-            borderTopColor: c.border,
+            borderTopWidth: 0,
             elevation: 0,
             shadowOpacity: 0,
           },
@@ -129,9 +141,9 @@ export default function TabNavigation() {
               tabBarIcon: ({ focused }) => (
                 <View
                   style={{
-                    width: 42,
-                    height: 27,
-                    borderRadius: 14,
+                    width: 45,
+                    height: 31,
+                    borderRadius: 16,
                     justifyContent: 'center',
                     alignItems: 'center',
                     backgroundColor: focused ? c.soft : 'transparent',
@@ -140,7 +152,7 @@ export default function TabNavigation() {
                   <Icon
                     name={icon}
                     color={focused ? c.accent : c.muted}
-                    size={21}
+                    size={22}
                   />
                 </View>
               ),
@@ -152,7 +164,7 @@ export default function TabNavigation() {
         <ActiveWorkoutFloatingBanner
           workoutTitle={activeWorkout.title}
           locale={locale}
-          bottomOffset={60 + insets.bottom}
+          bottomOffset={70 + insets.bottom}
           onPress={() => router.push('/train')}
         />
       ) : null}
@@ -174,7 +186,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 620,
     minHeight: 48,
-    borderRadius: 16,
+    borderRadius: 24,
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 10,

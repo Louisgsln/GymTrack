@@ -1,4 +1,9 @@
-import type { Database } from '../database/connection';
+import type { Database, SqlConnection } from '../database/connection';
+import {
+  buildFoodQuery,
+  foodMatchScore,
+  indexFoodText,
+} from '../features/nutrition/providers/matching';
 import {
   canonicalFoodItemSchema,
   foodCacheEntrySchema,
@@ -62,7 +67,7 @@ export function makeFoodCacheKey(
 }
 
 function rowToCachedLookup(row: FoodCacheRow, now: string): CachedFoodLookup {
-  const payload = canonicalFoodItemSchema.parse(JSON.parse(row.payload));
+  const payload = JSON.parse(row.payload);
   const entry = foodCacheEntrySchema.parse({
     cacheKey: row.cache_key,
     provider: row.provider,
@@ -101,6 +106,26 @@ export async function upsertFoodCache(
   food: CanonicalFoodItem,
   options: UpsertFoodCacheOptions = {},
 ): Promise<FoodCacheEntry> {
+  return db.transaction((tx) => writeFoodCache(tx, food, options));
+}
+
+/** A search result page needs only one commit on the device. */
+export async function upsertFoodCachePage(
+  db: Database,
+  foods: CanonicalFoodItem[],
+  options: UpsertFoodCacheOptions = {},
+): Promise<void> {
+  if (!foods.length) return;
+  await db.transaction(async (tx) => {
+    for (const food of foods) await writeFoodCache(tx, food, options);
+  });
+}
+
+async function writeFoodCache(
+  tx: SqlConnection,
+  food: CanonicalFoodItem,
+  options: UpsertFoodCacheOptions,
+): Promise<FoodCacheEntry> {
   const validated = canonicalFoodItemSchema.parse(food);
   const externalId = validated.externalId ?? validated.id;
   const cacheKey = makeFoodCacheKey(validated.provider, externalId);
@@ -129,9 +154,8 @@ export async function upsertFoodCache(
     expiresAt,
   });
 
-  await db.transaction((tx) =>
-    tx.run(
-      `INSERT INTO food_cache (
+  await tx.run(
+    `INSERT INTO food_cache (
         cache_key, provider, external_id, barcode, name, normalized_name,
         brand, country, language, quality_score, quality_label,
         payload, last_synced_at, provider_revision, expires_at
@@ -149,24 +173,23 @@ export async function upsertFoodCache(
         last_synced_at = excluded.last_synced_at,
         provider_revision = excluded.provider_revision,
         expires_at = excluded.expires_at`,
-      [
-        entry.cacheKey,
-        entry.provider,
-        entry.externalId,
-        entry.barcode,
-        entry.name,
-        entry.normalizedName,
-        entry.brand,
-        entry.country,
-        entry.language,
-        entry.qualityScore,
-        entry.qualityLabel,
-        JSON.stringify(entry.payload),
-        entry.lastSyncedAt,
-        entry.providerRevision,
-        entry.expiresAt,
-      ],
-    ),
+    [
+      entry.cacheKey,
+      entry.provider,
+      entry.externalId,
+      entry.barcode,
+      entry.name,
+      entry.normalizedName,
+      entry.brand,
+      entry.country,
+      entry.language,
+      entry.qualityScore,
+      entry.qualityLabel,
+      JSON.stringify(entry.payload),
+      entry.lastSyncedAt,
+      entry.providerRevision,
+      entry.expiresAt,
+    ],
   );
 
   return entry;
@@ -219,41 +242,57 @@ export async function searchFoodCache(
   options: ReadFoodCacheOptions = {},
 ): Promise<CachedFoodLookup[]> {
   const now = options.now ?? new Date().toISOString();
-  const safeLimit = Math.max(1, limit);
-  const normalized = normalizeFoodSearchText(query);
+  const safeLimit = Math.max(1, Math.floor(limit));
+  const search = buildFoodQuery(query);
+  const order = options.allowStale
+    ? 'ORDER BY (expires_at > ?) DESC, quality_score DESC, last_synced_at DESC, cache_key'
+    : 'WHERE expires_at > ? ORDER BY quality_score DESC, last_synced_at DESC, cache_key';
 
-  const rows = await db.all<FoodCacheRow>(
-    options.allowStale
-      ? 'SELECT * FROM food_cache ORDER BY (expires_at > ?) DESC, quality_score DESC, last_synced_at DESC'
-      : 'SELECT * FROM food_cache WHERE expires_at > ? ORDER BY quality_score DESC, last_synced_at DESC',
-    [now],
-  );
-
-  const tokens = normalized ? normalized.split(' ').filter(Boolean) : [];
-  const results: CachedFoodLookup[] = [];
-
-  for (const row of rows) {
-    const lookup = rowToCachedLookup(row, now);
-    if (lookup.isStale && !options.allowStale) continue;
-
-    if (tokens.length > 0) {
-      const haystacks = [
-        row.normalized_name,
-        row.brand ? normalizeFoodSearchText(row.brand) : '',
-        ...(lookup.food.aliases ?? []).map(normalizeFoodSearchText),
-        row.barcode ?? '',
-      ].filter(Boolean);
-      const matches = tokens.every((token) =>
-        haystacks.some((h) => h.includes(token)),
-      );
-      if (!matches) continue;
-    }
-
-    results.push(lookup);
-    if (results.length >= safeLimit) break;
+  if (!search.text) {
+    const rows = await db.all<FoodCacheRow>(
+      `SELECT * FROM food_cache ${order} LIMIT ?`,
+      [now, safeLimit],
+    );
+    return rows.map((row) => rowToCachedLookup(row, now));
   }
 
-  return results;
+  // Never send all nutrient payloads over the native bridge on every keystroke.
+  // Rank lightweight metadata first, then hydrate only the requested window.
+  const entries = await db.all<{
+    cache_key: string;
+    name: string;
+    brand: string | null;
+    barcode: string | null;
+    aliases: string | null;
+    category: string | null;
+  }>(
+    `SELECT cache_key, normalized_name AS name, brand, barcode,
+            json_extract(payload, '$.aliases') AS aliases,
+            json_extract(payload, '$.category') AS category
+       FROM food_cache ${order}`,
+    [now],
+  );
+  const matches: { key: string; score: number }[] = [];
+  for (const entry of entries) {
+    const index = indexFoodText({
+      ...entry,
+      aliases: entry.aliases ? JSON.parse(entry.aliases) : undefined,
+    });
+    const score = foodMatchScore(index, search);
+    if (score > 0) matches.push({ key: entry.cache_key, score });
+  }
+  if (!matches.length) return [];
+  const keys = matches
+    .sort((a, b) => b.score - a.score)
+    .slice(0, safeLimit)
+    .map(({ key }) => key);
+  const rows = await db.all<FoodCacheRow>(
+    `SELECT f.* FROM json_each(?) hit
+       JOIN food_cache f ON f.cache_key = hit.value
+       ORDER BY hit.key`,
+    [JSON.stringify(keys)],
+  );
+  return rows.map((row) => rowToCachedLookup(row, now));
 }
 
 export async function purgeExpiredCache(

@@ -27,6 +27,7 @@ import {
 } from './body';
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const WEIGHT_HISTORY_PAGE_SIZE = 30;
 
 export interface BodyMetricsViewProps {
   locale: 'fr' | 'en';
@@ -92,6 +93,9 @@ export function BodyMetricsView({
     [referenceDate],
   );
   const [period, setPeriod] = useState<WeightTrendPeriod>('30D');
+  const [visibleWeights, setVisibleWeights] = useState(
+    WEIGHT_HISTORY_PAGE_SIZE,
+  );
   const [weightDate, setWeightDate] = useState(referenceDate);
   const [weightInput, setWeightInput] = useState('');
   const [bodyFatInput, setBodyFatInput] = useState('');
@@ -455,7 +459,7 @@ export function BodyMetricsView({
         {sortedWeights.length === 0 ? (
           <Label muted>{tProgress(locale, 'progress.body.weightEmpty')}</Label>
         ) : (
-          sortedWeights.map((entry) => {
+          sortedWeights.slice(0, visibleWeights).map((entry) => {
             const isConfirming = pendingDeleteWeightId === entry.id;
             return (
               <View
@@ -539,6 +543,15 @@ export function BodyMetricsView({
               </View>
             );
           })
+        )}
+        {sortedWeights.length > visibleWeights && (
+          <Button
+            secondary
+            title={tProgress(locale, 'progress.body.olderWeights')}
+            onPress={() =>
+              setVisibleWeights((count) => count + WEIGHT_HISTORY_PAGE_SIZE)
+            }
+          />
         )}
       </Card>
 

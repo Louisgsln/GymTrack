@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
-import { BackHandler } from 'react-native';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
+import { BackHandler, type ScrollView, View } from 'react-native';
+import { AppText } from '../../components/AppText';
+import { useTheme } from '../../theme/useTheme';
 import {
   CircleAction,
   Group,
@@ -24,15 +26,21 @@ import {
 type HistoryView = 'HISTORY' | 'WORKOUT' | 'MUSCLE' | 'PROGRESS';
 export function HistoryScreen({
   initialView,
+  isFocused = true,
+  onBack,
   progressTab,
   referenceDate,
 }: {
   initialView: HistoryView;
+  isFocused?: boolean;
+  onBack?(): void;
   progressTab?: ProgressSubTab;
   referenceDate?: string;
 }) {
   const t = useTranslation();
+  const c = useTheme();
   const [view, setView] = useState<HistoryView>(initialView);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const { data, isError, refetch } = useTraining();
   const locale = usePreferences((s) => s.locale),
     [options, setOptions] = useState(false),
@@ -42,20 +50,19 @@ export function HistoryScreen({
     BODY: t('progressSubBody'),
     WATER: t('progressSubWater'),
     ACTIVITY: t('progressSubActivity'),
-    FASTING: t('progressSubFasting'),
     PHOTOS: t('progressSubPhotos'),
-    MEDICATION: t('progressSubMedication'),
   };
   const sectionIcons: Record<ProgressSubTab, IconName> = {
     OVERVIEW: 'activity',
     BODY: 'scale',
     WATER: 'droplets',
     ACTIVITY: 'footprints',
-    FASTING: 'timer',
     PHOTOS: 'eye',
-    MEDICATION: 'lock',
   };
   const toolTitle = tMineral(locale, 'mineral.history.exploreProgress');
+  useEffect(() => {
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [tab, view]);
   function selectView(next: HistoryView) {
     setView(next);
     setOptions(false);
@@ -68,6 +75,7 @@ export function HistoryScreen({
     view !== initialView || (view === 'PROGRESS' && tab !== 'OVERVIEW');
   useEffect(() => {
     if (
+      !isFocused ||
       (!options && !hasSubView) ||
       typeof BackHandler?.addEventListener !== 'function'
     ) {
@@ -86,7 +94,7 @@ export function HistoryScreen({
       return false;
     });
     return () => sub.remove();
-  }, [hasSubView, initialView, options]);
+  }, [hasSubView, initialView, isFocused, options]);
   const heading =
     view === 'PROGRESS'
       ? tab === 'OVERVIEW'
@@ -95,30 +103,61 @@ export function HistoryScreen({
       : view === 'HISTORY'
         ? t('history')
         : t(view === 'WORKOUT' ? 'workoutStatistics' : 'muscleStatistics');
-  return (
-    <Page>
-      {hasSubView && (
-        <CircleAction
-          icon="arrow-left"
-          label={tMineral(locale, 'mineral.common.back')}
-          onPress={() => {
-            setTab('OVERVIEW');
-            selectView(initialView);
-          }}
-        />
-      )}
-      <Heading
-        title={heading}
-        testID="progress-screen"
-        action={
-          <CircleAction
-            icon="ellipsis"
-            label={toolTitle}
-            testID="progress-tools"
-            onPress={() => setOptions(true)}
-          />
+  const healthDetail =
+    view === 'PROGRESS' && (tab === 'WATER' || tab === 'ACTIVITY');
+  const backAction = (hasSubView || onBack) && (
+    <CircleAction
+      icon="arrow-left"
+      label={tMineral(locale, 'mineral.common.back')}
+      onPress={() => {
+        if (!hasSubView) {
+          onBack?.();
+          return;
         }
-      />
+        setTab('OVERVIEW');
+        selectView(initialView);
+      }}
+    />
+  );
+  const toolsAction = (
+    <CircleAction
+      icon="ellipsis"
+      label={toolTitle}
+      testID="progress-tools"
+      onPress={() => setOptions(true)}
+    />
+  );
+  return (
+    <Page scrollRef={scroll}>
+      {healthDetail || view === 'HISTORY' ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          {backAction}
+          <AppText
+            testID="progress-screen"
+            accessibilityRole="header"
+            style={{
+              flex: 1,
+              textAlign: view === 'HISTORY' ? 'left' : 'center',
+              fontSize: view === 'HISTORY' ? 28 : 24,
+              fontWeight: '800',
+              letterSpacing: -0.8,
+              color: c.text,
+            }}
+          >
+            {heading}
+          </AppText>
+          {toolsAction}
+        </View>
+      ) : (
+        <>
+          {backAction}
+          <Heading
+            title={heading}
+            testID="progress-screen"
+            action={toolsAction}
+          />
+        </>
+      )}
       <Sheet
         title={toolTitle}
         visible={options}
@@ -159,7 +198,6 @@ export function HistoryScreen({
       </Sheet>
       {view === 'PROGRESS' ? (
         <ConnectedProgressView
-          key={tab}
           initialTab={tab}
           onSelectTab={selectTab}
           referenceDate={referenceDate}
@@ -195,7 +233,12 @@ export function HistoryScreen({
                 }}
               />
             ) : (
-              <HistoryBrowser data={data} />
+              <HistoryBrowser
+                data={data}
+                onPageChange={() =>
+                  scroll.current?.scrollTo({ y: 0, animated: false })
+                }
+              />
             )
           ) : (
             !isError && <Label>{t('loading')}</Label>

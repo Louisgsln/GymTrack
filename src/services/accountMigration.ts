@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Database, SqlConnection } from '../database/connection';
+import { validateProfilePatch } from '../features/onboarding/model';
 import {
   isPullOnlyEntityType,
   localMigrationSummarySchema,
@@ -229,13 +230,50 @@ interface RawEntityRow {
   updated_at: string;
 }
 
+// installExerciseCatalog stores the append-only catalogue in the same order
+// for each owner. Matching the receipt avoids conflating a custom lift by name.
+async function installedExercises(db: SqlConnection, ownerId: string) {
+  const rows = await db.all<{ position: number; id: string }>(
+    `SELECT item.key AS position, e.id
+     FROM json_each((SELECT value FROM local_settings WHERE key = ?)) item
+     JOIN exercises e ON e.id = item.value
+     WHERE e.owner_id = ? AND json_extract(e.payload, '$.source') = 'GYMTRACK'`,
+    [`exercise_catalog:${ownerId}:v1`, ownerId],
+  );
+  return new Map(rows.map(({ position, id }) => [position, id]));
+}
+
+async function activeDefaults(
+  tx: SqlConnection,
+  table: 'meal_slots' | 'measurement_types',
+  ownerId: string,
+) {
+  const rows = await tx.all<{ id: string; key: string; unit: string | null }>(
+    `SELECT id, json_extract(payload, '$.key') AS key, json_extract(payload, '$.unit') AS unit
+     FROM ${table} WHERE owner_id = ? AND deleted_at IS NULL
+     AND json_extract(payload, '$.isDefault') = 1`,
+    [ownerId],
+  );
+  return new Map(rows.map((row) => [row.key, row]));
+}
+
+function remapReference(
+  payload: Record<string, unknown>,
+  field: string,
+  mapping: Map<string, string>,
+) {
+  const id = payload[field];
+  if (typeof id === 'string') payload[field] = mapping.get(id) ?? id;
+}
+
 /**
  * Atomically copies all entities owned by `sourceOwnerId` from `localDb` into
  * `targetDb` under `targetAccountId` in parent-before-child FK-safe order.
  *
  * - Strictly requires `confirmed === true` (never auto-claims local data).
  * - Leaves `localDb` completely untouched.
- * - Rewrites `owner_id` & `payload.ownerId` to `targetAccountId`, keeps original UUIDs,
+ * - Reuses matching bootstrap defaults and preserves the account's own profile.
+ * - Rewrites `owner_id` & `payload.ownerId` to `targetAccountId`, keeps copied UUIDs,
  *   resets `revision = 1`, enqueues fresh `PENDING` `UPSERT` outbox operations with
  *   `base_revision = 0`, and writes an atomic receipt to `targetDb.local_settings`.
  * - Rolls back completely on any error.
@@ -283,6 +321,7 @@ export async function migrateLocalOwnerToAccount(
 
   const migratedAt = (options.now ?? (() => new Date().toISOString()))();
   const nextId = options.id ?? generateUuid;
+  const sourceExercises = await installedExercises(localDb, sourceOwnerId);
 
   return targetDb.transaction(async (tx) => {
     const existingInsideTx = await readMigrationReceipt(
@@ -297,6 +336,31 @@ export async function migrateLocalOwnerToAccount(
       throw new DomainError('MIGRATION_ALREADY_COMPLETED');
     }
 
+    const targetExercises = await installedExercises(tx, targetAccountId);
+    const exercises = new Map<string, string>();
+    for (const [position, sourceId] of sourceExercises) {
+      const targetId = targetExercises.get(position);
+      if (targetId) exercises.set(sourceId, targetId);
+    }
+    const slots = await activeDefaults(tx, 'meal_slots', targetAccountId);
+    const types = await activeDefaults(
+      tx,
+      'measurement_types',
+      targetAccountId,
+    );
+    const slotIds = new Map<string, string>();
+    const typeIds = new Map<string, string>();
+    const profileExists = await tx.first(
+      'SELECT 1 FROM user_profiles WHERE owner_id = ? AND deleted_at IS NULL',
+      [targetAccountId],
+    );
+    const firstRun = await tx.first(
+      "SELECT 1 FROM local_settings WHERE key='entry_choice' AND value='new'",
+    );
+    const goalExists = await tx.first(
+      'SELECT 1 FROM nutrition_goals WHERE owner_id = ? AND deleted_at IS NULL AND active = 1',
+      [targetAccountId],
+    );
     const tablesCopied: Record<string, number> = {};
     let totalEntitiesMigrated = 0;
     let outboxOpsEnqueued = 0;
@@ -307,10 +371,60 @@ export async function migrateLocalOwnerToAccount(
 
       let copiedInTable = 0;
       for (const row of rows) {
+        if (entityType === 'exercises' && exercises.has(row.id)) continue;
         const parsedPayload = JSON.parse(row.payload) as Record<
           string,
           unknown
         >;
+        if (entityType === 'user_profiles' && !parsedPayload.deletedAt) {
+          if (profileExists) continue;
+          // A guest could skip the old questionnaire entirely. Retain all
+          // answers, but resume at the first missing item on a new account.
+          if (firstRun && parsedPayload.onboardingCompleted) {
+            const profile = schemas.user_profiles.parse(parsedPayload);
+            if (
+              !validateProfilePatch(profile, {
+                firstRun: true,
+                nowDate: migratedAt,
+              }).valid
+            ) {
+              parsedPayload.onboardingCompleted = false;
+              parsedPayload.onboardingStep = 5;
+              parsedPayload.completedAt = null;
+            }
+          }
+        }
+        if (
+          (entityType === 'meal_slots' || entityType === 'measurement_types') &&
+          parsedPayload.isDefault &&
+          !parsedPayload.deletedAt
+        ) {
+          const isSlot = entityType === 'meal_slots';
+          const target = (isSlot ? slots : types).get(
+            String(parsedPayload.key),
+          );
+          if (target && (isSlot || target.unit === parsedPayload.unit)) {
+            (isSlot ? slotIds : typeIds).set(row.id, target.id);
+            continue;
+          }
+        }
+        // Parents always precede their children in SYNCABLE_ENTITY_ORDER.
+        // Rewrite before schema validation so the outbox matches SQLite.
+        remapReference(parsedPayload, 'exerciseId', exercises);
+        remapReference(parsedPayload, 'mealSlotId', slotIds);
+        remapReference(parsedPayload, 'defaultMealSlotId', slotIds);
+        remapReference(parsedPayload, 'measurementTypeId', typeIds);
+        if (entityType === 'nutrition_goals') {
+          if (goalExists) parsedPayload.active = false;
+          if (parsedPayload.mealGoals) {
+            parsedPayload.mealGoals = Object.fromEntries(
+              Object.entries(parsedPayload.mealGoals).map(([key, goal]) => [
+                slotIds.get(key) ?? key,
+                goal,
+              ]),
+            );
+          }
+        }
         const rewrittenPayload = {
           ...parsedPayload,
           id: row.id,

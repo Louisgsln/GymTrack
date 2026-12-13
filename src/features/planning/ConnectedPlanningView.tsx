@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Share, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Label, Row } from '../../components/ui';
+import { APP_NAME } from '../../constants/brand';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
 import type {
@@ -261,7 +262,7 @@ export function BoundPlanningView({
         ) {
           const tempFile = new fs.File(
             fs.Paths.cache,
-            `gymtrack-grocery-${todayDate}.txt`,
+            `${APP_NAME}-grocery-${todayDate}.txt`,
           );
           tempFile.write(text);
           await Sharing.shareAsync(tempFile.uri, {

@@ -1,9 +1,13 @@
 import { router } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { SvgXml } from 'react-native-svg';
+import { ProfileAvatar } from '../../src/features/profile/ProfileAvatar';
 import { AppText } from '../../src/components/AppText';
 import { Icon } from '../../src/components/Icon';
 import {
+  CircleAction,
   Group,
   Heading,
   MenuRow,
@@ -13,19 +17,39 @@ import {
 import { Page, Button, Field, Label } from '../../src/components/ui';
 import { tAuth } from '../../src/i18n/auth';
 import { tMineral } from '../../src/i18n/mineralCopy';
+import { tOnboarding } from '../../src/i18n/onboarding';
 import { useAppSession, useServices } from '../../src/providers/AppProvider';
 import { ACCOUNT_DELETION_CONFIRMATION_PHRASE } from '../../src/services/gdpr';
 import { usePreferences } from '../../src/store/preferences';
+import { radius } from '../../src/theme/radius';
 import { useTheme } from '../../src/theme/useTheme';
 import { useTranslation } from '../../src/i18n/useTranslation';
+import { GarminRow } from '../../src/features/integrations/GarminRow';
+import { PhoneStepsRow } from '../../src/features/integrations/PhoneStepsRow';
 
 export default function Profile() {
-  const { authSync, ecosystemPlatform } = useServices(),
+  const { authSync, ecosystemPlatform, garmin, phoneSteps } = useServices(),
     { reloadAccount } = useAppSession();
   const t = useTranslation(),
     locale = usePreferences((s) => s.locale),
     c = useTheme();
   const session = authSync.auth.getState().session;
+  const { data: profile } = useQuery({
+    queryKey: ['authSync', authSync.ownerId, 'training-profile'],
+    queryFn: () => authSync.getUserProfile(),
+  });
+  const goal =
+    profile?.fitnessGoal &&
+    tOnboarding(locale, `onboarding.goal.${profile.fitnessGoal}`);
+  const frequency =
+    profile?.weeklySessions != null &&
+    tOnboarding(
+      locale,
+      profile.weeklySessions === 1
+        ? 'onboarding.review.oneSession'
+        : 'onboarding.review.sessionsPerWeek',
+      { count: profile.weeklySessions },
+    );
   const [action, setAction] = useState<'account' | 'delete' | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(false),
@@ -69,6 +93,16 @@ export default function Profile() {
           confirmationPhrase: ACCOUNT_DELETION_CONFIRMATION_PHRASE,
           cloudDeleter: {
             async deleteAccountData(ownerId) {
+              if (phoneSteps?.platform.bridge) {
+                await phoneSteps.disconnect();
+                if (phoneSteps.getSnapshot().error)
+                  throw new Error('PHONE_STEPS_DISCONNECT_FAILED');
+              }
+              if (garmin) {
+                await garmin.disconnect();
+                if (garmin.getSnapshot().error)
+                  throw new Error('GARMIN_DISCONNECT_FAILED');
+              }
               await authSync.auth.deleteRemoteAccount(ownerId);
               return {};
             },
@@ -78,7 +112,6 @@ export default function Profile() {
       await reloadAccount();
       resetDeleteConfirmation();
       setAction(null);
-      router.replace('/');
     } catch {
       setError(true);
     } finally {
@@ -87,108 +120,128 @@ export default function Profile() {
   }
   const accountLabel = tMineral(locale, 'mineral.profile.myAccount'),
     removeLabel = tMineral(locale, 'mineral.profile.deleteMyAccount');
+  const trainingLabel = tMineral(locale, 'mineral.profile.trainingProfile');
+  const detail = session
+    ? session.email || tAuth(locale, 'auth.status.AUTHENTICATED')
+    : tMineral(locale, 'mineral.profile.guestHint');
+  const summary = [goal, frequency].filter(Boolean).join(' · ');
+  const name = profile?.displayName?.trim();
+  const preferencesLabel = tMineral(locale, 'mineral.profile.preferences');
   return (
     <Page>
-      <Heading title={t('profileModeSettings')} testID="profile-screen" />
-      <View
-        style={{
-          backgroundColor: c.soft,
-          borderRadius: 22,
-          padding: 20,
-          gap: 16,
-        }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 13 }}>
-          <View
-            style={{
-              width: 50,
-              height: 50,
-              borderRadius: 25,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: c.accent,
-            }}
+      <Heading
+        title={t('profileModeSettings')}
+        testID="profile-screen"
+        action={
+          <CircleAction
+            icon="settings"
+            label={preferencesLabel}
+            testID="profile-preferences"
+            onPress={() => prefs('settings')}
+          />
+        }
+      />
+      <View style={styles.identity}>
+        <ProfileAvatar
+          db={authSync.db}
+          ownerId={authSync.ownerId}
+          name={name ?? ''}
+          locale={locale}
+        />
+        <View style={styles.copy}>
+          <AppText
+            style={[styles.name, { color: c.text }]}
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
           >
-            {session?.email ? (
-              <AppText
-                style={{ fontWeight: '700', fontSize: 21, color: c.accentText }}
-              >
-                {session.email.slice(0, 1).toLocaleUpperCase()}
-              </AppText>
-            ) : (
-              <Icon name="circle-user-round" size={26} color={c.accentText} />
-            )}
-          </View>
-          <View style={{ flex: 1, gap: 3 }}>
-            <AppText
-              style={{
-                color: c.text,
-                fontSize: 23,
-                fontWeight: '700',
-                letterSpacing: -0.65,
-              }}
-            >
-              {accountLabel}
-            </AppText>
-            <AppText style={{ color: c.muted, fontSize: 14 }}>
-              {session?.email ?? tMineral(locale, 'mineral.profile.guestHint')}
-            </AppText>
-          </View>
+            {name || accountLabel}
+          </AppText>
+          <AppText
+            selectable
+            numberOfLines={2}
+            style={[styles.email, { color: c.muted }]}
+          >
+            {detail}
+          </AppText>
         </View>
-        {session ? (
+      </View>
+      {!session && (
+        <View style={{ gap: 8 }}>
           <Button
-            title={tMineral(locale, 'mineral.profile.manageAccount')}
+            testID="profile-login"
+            title={tMineral(locale, 'mineral.profile.signIn')}
+            onPress={() => router.push('/account/login')}
+          />
+          <Button
+            secondary
+            title={tMineral(locale, 'mineral.profile.createAccount')}
+            onPress={() => router.push('/account/register')}
+          />
+        </View>
+      )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={trainingLabel}
+        accessibilityValue={summary ? { text: summary } : undefined}
+        testID="profile-training"
+        onPress={() => prefs('training')}
+        style={({ pressed }) => [
+          styles.training,
+          { opacity: pressed ? 0.8 : 1, backgroundColor: c.primary },
+        ]}
+      >
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <SvgXml
+            xml={trainingLight}
+            width="100%"
+            height="100%"
+            accessible={false}
+          />
+        </View>
+        <View style={styles.trophy}>
+          <Icon name="trophy" size={23} color={c.onPrimary} />
+        </View>
+        <View style={styles.sportText}>
+          <AppText style={[styles.trainingTitle, { color: c.onPrimary }]}>
+            {trainingLabel}
+          </AppText>
+          {!!summary && <AppText style={styles.summary}>{summary}</AppText>}
+        </View>
+        <Icon name="arrow-right" color={c.onPrimary} size={20} />
+      </Pressable>
+      <SectionTitle>{locale === 'fr' ? 'Compte' : 'Account'}</SectionTitle>
+      <Group>
+        {session && (
+          <MenuRow
+            icon="circle-user-round"
+            label={tMineral(locale, 'mineral.profile.manageAccount')}
             onPress={() => {
               setError(false);
               resetDeleteConfirmation();
               setAction('account');
             }}
           />
-        ) : (
-          <View style={{ gap: 6 }}>
-            <Button
-              testID="profile-login"
-              title={tMineral(locale, 'mineral.profile.signIn')}
-              onPress={() => router.push('/account/login')}
-            />
-            <Button
-              secondary
-              title={tMineral(locale, 'mineral.profile.createAccount')}
-              onPress={() => router.push('/account/register')}
-            />
-          </View>
         )}
-      </View>
-      <SectionTitle>
-        {tMineral(locale, 'mineral.profile.sectionPersonal')}
-      </SectionTitle>
-      <Group>
-        <MenuRow
-          icon="circle-user-round"
-          label={tMineral(locale, 'mineral.profile.trainingProfile')}
-          onPress={() => prefs('training')}
-        />
-        <MenuRow
-          icon="sliders-horizontal"
-          label={tMineral(locale, 'mineral.profile.preferences')}
-          testID="profile-preferences"
-          onPress={() => prefs('settings')}
-        />
         <MenuRow
           icon="lock"
           label={tMineral(locale, 'mineral.profile.privacyAndData')}
           onPress={() => prefs('privacy')}
         />
-      </Group>
-      <SectionTitle>
-        {tMineral(locale, 'mineral.profile.sectionMore')}
-      </SectionTitle>
-      <Group>
         <MenuRow
           icon="users"
           label={tMineral(locale, 'mineral.profile.community')}
           onPress={() => prefs('social')}
         />
+      </Group>
+      <SectionTitle>
+        {locale === 'fr' ? 'Connexions' : 'Connections'}
+      </SectionTitle>
+      <Group>
+        {session && phoneSteps && (
+          <PhoneStepsRow service={phoneSteps} locale={locale} />
+        )}
+        {session && garmin && <GarminRow service={garmin} locale={locale} />}
         <MenuRow
           icon="layers"
           label={tMineral(locale, 'mineral.profile.integrationsAndTools')}
@@ -292,9 +345,22 @@ export default function Profile() {
           </>
         ) : (
           <Group>
+            {session?.email && (
+              <View
+                style={[styles.accountEmail, { backgroundColor: c.raised }]}
+              >
+                <Icon name="mail" color={c.accent} size={19} />
+                <AppText
+                  selectable
+                  style={[styles.emailText, { color: c.text }]}
+                >
+                  {session.email}
+                </AppText>
+              </View>
+            )}
             {session && (
               <MenuRow
-                icon="circle-user-round"
+                icon="notebook"
                 label={tAuth(locale, 'auth.action.reviewLocalData')}
                 onPress={() => {
                   setAction(null);
@@ -338,3 +404,64 @@ export default function Profile() {
     </Page>
   );
 }
+
+const trainingLight = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 80" preserveAspectRatio="none">
+<defs>
+<linearGradient id="blue" x1="0%" y1="100%" x2="95%" y2="0%">
+<stop stop-color="#153598"/><stop offset="0.62" stop-color="#214DF1"/><stop offset="1" stop-color="#4273FB"/>
+</linearGradient>
+<radialGradient id="ice"><stop stop-color="#8AE8FF" stop-opacity=".4"/><stop offset="1" stop-color="#76D6FF" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="360" height="80" fill="url(#blue)"/>
+<ellipse cx="355" cy="0" rx="102" ry="63" fill="url(#ice)"/>
+</svg>`;
+
+const styles = StyleSheet.create({
+  identity: { alignItems: 'center', gap: 13, paddingBottom: 6 },
+  copy: { alignItems: 'center', gap: 4, width: '100%' },
+  name: {
+    fontWeight: '800',
+    fontSize: 26,
+    letterSpacing: -0.9,
+    lineHeight: 32,
+    textAlign: 'center',
+  },
+  email: { fontSize: 14, fontWeight: '500', textAlign: 'center' },
+  training: {
+    borderRadius: 24,
+    minHeight: 78,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    overflow: 'hidden',
+  },
+  trophy: {
+    width: 42,
+    height: 42,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  sportText: { flex: 1, gap: 3 },
+  trainingTitle: { fontSize: 17, fontWeight: '700', letterSpacing: -0.35 },
+  summary: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+    letterSpacing: -0.15,
+    color: '#E4EDFF',
+  },
+  accountEmail: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: radius.md,
+    marginBottom: 8,
+  },
+  emailText: { flex: 1, fontWeight: '600', fontSize: 15 },
+});

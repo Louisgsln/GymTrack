@@ -91,7 +91,10 @@ export const migrations = [
   performanceIndexesMigration,
 ] as const;
 
-export async function migrate(db: Database): Promise<void> {
+export async function migrate(
+  db: Database,
+  options?: { account?: boolean },
+): Promise<void> {
   await db.exec(
     'PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;',
   );
@@ -112,6 +115,13 @@ export async function migrate(db: Database): Promise<void> {
       await tx.run('INSERT INTO schema_migrations(version) VALUES (?)', [
         migration.version,
       ]);
+    }
+    // Older signed-in installations may never have created a profile. Only
+    // require setup for an account database created from scratch, atomically.
+    if (options?.account && applied.length === 0) {
+      await tx.run(
+        "INSERT INTO local_settings(key,value) VALUES ('entry_choice','new')",
+      );
     }
   });
 }

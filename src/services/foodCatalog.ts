@@ -14,6 +14,14 @@ import {
 import { DomainError } from '../utils/errors';
 import { CustomFoodService } from '../features/nutrition/providers/custom';
 import { InternalFoodProvider } from '../features/nutrition/providers/internal';
+import { searchFrProducts } from '../features/nutrition/providers/frProducts';
+import {
+  buildFoodQuery,
+  foodMatchScore,
+  indexFoodText,
+  STARTER_BONUS,
+  type FoodQuery,
+} from '../features/nutrition/providers/matching';
 import {
   detectBarcodeFormat,
   expandUpcEToUpcA,
@@ -29,6 +37,7 @@ import {
   findCachedByBarcode,
   searchFoodCache,
   upsertFoodCache,
+  upsertFoodCachePage,
 } from './foodCache';
 
 export {
@@ -47,6 +56,8 @@ export function getFoodKey(
 }
 
 export interface SearchFoodsParams {
+  /** Independent of local pagination. Only advanced on explicit online searches. */
+  remoteOffset?: number;
   query: string;
   limit?: number;
   offset?: number;
@@ -74,6 +85,7 @@ export interface FoodSearchItem {
 }
 
 export interface FoodSearchResponse {
+  nextRemoteOffset?: number;
   items: FoodSearchItem[];
   total: number;
   limit: number;
@@ -110,89 +122,43 @@ function matchesKeySet(set: Set<string>, food: CanonicalFoodItem): boolean {
   return false;
 }
 
+// A small, varied home shelf for new users. Personal favorites and recents outrank it.
+const QUICK_PICKS = [
+  'banana',
+  'whole-egg',
+  'chicken-breast-cooked',
+  'skyr-plain',
+  'rolled-oats',
+  'white-rice-cooked',
+  'avocado',
+  'almonds',
+  'whey-isolate',
+  'salmon-cooked',
+];
+
 function computeMatchScore(
   food: CanonicalFoodItem,
-  normalizedQuery: string,
-  queryTokens: string[],
+  query: FoodQuery,
   favorites: Set<string>,
   recents: Set<string>,
 ): number {
-  let matchTier = 0;
-
-  if (!normalizedQuery) {
-    matchTier = 100;
-  } else {
-    const normalizedName = normalizeFoodSearchText(food.name);
-    const nameWords = normalizedName.split(' ').filter(Boolean);
-    const normalizedAliases = (food.aliases ?? []).map(normalizeFoodSearchText);
-    const normalizedBrand = food.brand
-      ? normalizeFoodSearchText(food.brand)
-      : '';
-    const cleanedBarcode = food.barcode?.replace(/[\s-]+/g, '') ?? '';
-
-    if (normalizedName === normalizedQuery) {
-      matchTier = 1000;
-    } else if (
-      cleanedBarcode &&
-      cleanedBarcode === normalizedQuery.replace(/\s+/g, '')
-    ) {
-      matchTier = 950;
-    } else if (normalizedName.startsWith(normalizedQuery)) {
-      matchTier = 800;
-    } else if (
-      queryTokens.length > 0 &&
-      queryTokens.every((token) =>
-        nameWords.some((word) => word === token || word.startsWith(token)),
-      )
-    ) {
-      matchTier = 650;
-    } else if (normalizedName.includes(normalizedQuery)) {
-      matchTier = 500;
-    } else if (normalizedAliases.some((a) => a === normalizedQuery)) {
-      matchTier = 480;
-    } else if (normalizedAliases.some((a) => a.startsWith(normalizedQuery))) {
-      matchTier = 420;
-    } else if (
-      queryTokens.length > 0 &&
-      queryTokens.every((token) =>
-        normalizedAliases.some((alias) =>
-          alias
-            .split(' ')
-            .some((word) => word === token || word.startsWith(token)),
-        ),
-      )
-    ) {
-      matchTier = 380;
-    } else if (
-      normalizedBrand &&
-      (normalizedBrand === normalizedQuery ||
-        normalizedBrand.startsWith(normalizedQuery))
-    ) {
-      matchTier = 320;
-    } else {
-      const combined = [
-        normalizedName,
-        ...normalizedAliases,
-        normalizedBrand,
-        cleanedBarcode,
-      ]
-        .filter(Boolean)
-        .join(' ');
-      if (queryTokens.every((token) => combined.includes(token))) {
-        matchTier = 240;
-      } else {
-        matchTier = 120;
-      }
-    }
-  }
-
   let boost = 0;
   if (matchesKeySet(favorites, food)) boost += 250;
   if (matchesKeySet(recents, food)) boost += 150;
   if (food.provider === 'CUSTOM') boost += 40;
-  boost += food.qualityScore * 0.5;
-
-  return matchTier + boost;
+  if (!query.text) {
+    const pick =
+      food.provider === 'INTERNAL'
+        ? QUICK_PICKS.indexOf(food.externalId ?? '')
+        : -1;
+    return boost + 100 + (pick < 0 ? 0 : 100 - pick);
+  }
+  if (food.provider === 'INTERNAL' && !food.externalId?.startsWith('ciqual-')) {
+    boost += STARTER_BONUS;
+  }
+  // Keep the text score consistent with every source's pre-pagination ranking.
+  // Quality is used for duplicate records, not to reshuffle earlier pages.
+  return foodMatchScore(indexFoodText(food), query) + boost;
 }
 
 function deduplicateCandidates(candidates: CandidateEntry[]): CandidateEntry[] {
@@ -217,20 +183,17 @@ function deduplicateCandidates(candidates: CandidateEntry[]): CandidateEntry[] {
   // Secondary dedup across external providers sharing the exact same barcode
   // (keep user's CUSTOM foods untouched alongside external records).
   const byExternalBarcode = new Map<string, CandidateEntry>();
-  const result: CandidateEntry[] = [];
-
   for (const candidate of byFoodKey.values()) {
     const barcode = candidate.food.barcode;
-    if (!barcode || candidate.food.provider === 'CUSTOM') {
-      result.push(candidate);
-      continue;
-    }
+    if (!barcode || candidate.food.provider === 'CUSTOM') continue;
     const existing = byExternalBarcode.get(barcode);
     if (!existing) {
       byExternalBarcode.set(barcode, candidate);
       continue;
     }
     const preferNew =
+      (existing.food.provider === 'INTERNAL' &&
+        candidate.food.provider === 'OPEN_FOOD_FACTS') ||
       (existing.isStale && !candidate.isStale) ||
       candidate.food.qualityScore > existing.food.qualityScore;
     if (preferNew) {
@@ -238,8 +201,13 @@ function deduplicateCandidates(candidates: CandidateEntry[]): CandidateEntry[] {
     }
   }
 
-  result.push(...byExternalBarcode.values());
-  return result;
+  // Keep source order so barcode products do not move to the end of every page.
+  return [...byFoodKey.values()].filter(
+    ({ food }) =>
+      !food.barcode ||
+      food.provider === 'CUSTOM' ||
+      byExternalBarcode.get(food.barcode)?.food === food,
+  );
 }
 
 /**
@@ -257,7 +225,9 @@ export async function searchFoods(
   const internal = params.internalProvider ?? new InternalFoodProvider();
   const providerStatuses: Partial<Record<FoodProviderId, ProviderStatus>> = {};
   const candidates: CandidateEntry[] = [];
-  const fetchWindow = Math.max(50, limit + offset);
+  // Ask for one extra result so a full page does not hide the rest of the catalog.
+  const fetchWindow = Math.max(50, limit + offset + 1);
+  const query = buildFoodQuery(params.query);
 
   // 1. Custom user foods (always local)
   if (params.customFoods) {
@@ -309,10 +279,12 @@ export async function searchFoods(
 
   // 4. Optional online remote providers
   const remoteProviders = params.remoteProviders ?? [];
+  let nextRemoteOffset: number | undefined;
+  const remotePageSize = 20;
   const shouldQueryRemote =
     params.includeRemote !== false &&
     remoteProviders.length > 0 &&
-    params.query.trim().length > 0;
+    query.text.length > 0;
 
   if (shouldQueryRemote) {
     if (!online) {
@@ -323,7 +295,8 @@ export async function searchFoods(
       const results = await Promise.all(
         remoteProviders.map((provider) =>
           provider.search(params.query, {
-            limit: Math.min(30, limit + offset),
+            limit: remotePageSize,
+            offset: params.remoteOffset ?? 0,
             country: params.country,
             language: params.language,
             signal: params.signal,
@@ -333,6 +306,8 @@ export async function searchFoods(
       for (const res of results) {
         providerStatuses[res.provider] = res.status;
         if (res.status === 'OK') {
+          if (res.hasMore)
+            nextRemoteOffset = (params.remoteOffset ?? 0) + remotePageSize;
           for (const food of res.data) {
             candidates.push({
               food,
@@ -340,22 +315,40 @@ export async function searchFoods(
               fromCache: false,
               isStale: false,
             });
-            if (params.cacheDb) {
-              await upsertFoodCache(params.cacheDb, food, {
-                now,
-                ttlMs: params.cacheTtlMs ?? DEFAULT_FOOD_CACHE_TTL_MS,
-              });
-            }
+          }
+          if (params.cacheDb && !params.signal?.aborted) {
+            await upsertFoodCachePage(params.cacheDb, res.data, {
+              now,
+              ttlMs: params.cacheTtlMs ?? DEFAULT_FOOD_CACHE_TTL_MS,
+            });
           }
         }
       }
     }
   }
 
-  const normalizedQuery = normalizeFoodSearchText(params.query);
-  const queryTokens = normalizedQuery
-    ? normalizedQuery.split(' ').filter(Boolean)
-    : [];
+  // The bundled French selection is a fallback. Prefer barcode lookups, network
+  // responses, and cached products which may carry more recent nutrition data.
+  // The first letter already has fast suggestions from the staple foods and cache.
+  if (params.country?.toLowerCase() === 'fr' && query.text.length >= 2) {
+    const knownKeys = new Set(candidates.map((entry) => entry.foodKey));
+    const knownBarcodes = new Set(
+      candidates.flatMap(({ food }) =>
+        food.barcode && food.provider === 'OPEN_FOOD_FACTS'
+          ? [food.barcode]
+          : [],
+      ),
+    );
+    for (const food of searchFrProducts(params.query, fetchWindow)) {
+      const foodKey = getFoodKey(food);
+      if (
+        knownKeys.has(foodKey) ||
+        (food.barcode && knownBarcodes.has(food.barcode))
+      )
+        continue;
+      candidates.push({ food, foodKey, fromCache: false, isStale: false });
+    }
+  }
   const favorites = toKeySet(params.favoriteKeys);
   const recents = toKeySet(params.recentKeys);
 
@@ -363,30 +356,19 @@ export async function searchFoods(
   const ranked: FoodSearchItem[] = deduped
     .map((entry) => ({
       ...entry,
-      score: computeMatchScore(
-        entry.food,
-        normalizedQuery,
-        queryTokens,
-        favorites,
-        recents,
-      ),
+      score: computeMatchScore(entry.food, query, favorites, recents),
     }))
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        normalizeFoodSearchText(a.food.name).localeCompare(
-          normalizeFoodSearchText(b.food.name),
-        ) ||
-        a.foodKey.localeCompare(b.foodKey),
-    );
+    .sort((a, b) => b.score - a.score);
 
   const page = ranked.slice(offset, offset + limit);
   return {
     items: page,
+    nextRemoteOffset,
     total: ranked.length,
     limit,
     offset,
-    hasMore: offset + page.length < ranked.length,
+    hasMore:
+      nextRemoteOffset !== undefined || offset + page.length < ranked.length,
     providerStatuses,
     offline: !online,
   };
@@ -415,22 +397,29 @@ export interface BarcodeLookupResult {
 
 /**
  * Unified barcode lookup flow: validates checksum, then checks Custom → SQLite cache →
- * Remote providers (caching remote hits in `food_cache`), with stale-cache fallback offline.
+ * Bundled products → Remote providers, with stale-cache fallback offline.
  */
 export async function lookupBarcode(
   barcode: string,
   options: BarcodeLookupOptions = {},
 ): Promise<BarcodeLookupResult> {
   const normalized = normalizeBarcode(barcode);
+  // The same retail code can be scanned as UPC-A or zero-prefixed EAN-13.
+  // Prefer the exact scan within each source and preserve stored identifiers.
+  const codes = [normalized];
+  if (normalized.length === 12) codes.push('0' + normalized);
+  else if (normalized.length === 13 && normalized.startsWith('0'))
+    codes.push(normalized.slice(1));
   const online = options.isOnline ? options.isOnline() : true;
   const now = options.now ? options.now() : new Date().toISOString();
   const providerStatuses: Partial<Record<FoodProviderId, ProviderStatus>> = {};
 
   // 1. User custom foods first (private & offline-first)
   if (options.customFoods) {
-    const customRes = await options.customFoods.lookupBarcode(normalized);
-    providerStatuses.CUSTOM = customRes.status;
-    if (customRes.data) {
+    for (const code of codes) {
+      const customRes = await options.customFoods.lookupBarcode(code);
+      providerStatuses.CUSTOM = customRes.status;
+      if (!customRes.data) continue;
       return {
         barcode: normalized,
         food: customRes.data,
@@ -445,11 +434,16 @@ export async function lookupBarcode(
   // 2. Local SQLite food_cache
   let staleCached: CanonicalFoodItem | null = null;
   if (options.cacheDb) {
-    const cached = await findCachedByBarcode(options.cacheDb, normalized, {
-      now,
-      allowStale: true,
-    });
-    if (cached && !cached.isStale) {
+    for (const code of codes) {
+      const cached = await findCachedByBarcode(options.cacheDb, code, {
+        now,
+        allowStale: true,
+      });
+      if (!cached) continue;
+      if (cached.isStale) {
+        staleCached ??= cached.food;
+        continue;
+      }
       return {
         barcode: normalized,
         food: cached.food,
@@ -459,12 +453,25 @@ export async function lookupBarcode(
         notFound: false,
       };
     }
-    if (cached && cached.isStale) {
-      staleCached = cached.food;
+  }
+
+  // 3. The text search accepts partial barcodes, a scan must match every digit.
+  if (options.country?.toLowerCase() === 'fr') {
+    for (const code of codes) {
+      const product = searchFrProducts(code, 1)[0];
+      if (product?.barcode !== code) continue;
+      return {
+        barcode: normalized,
+        food: product,
+        source: product.provider,
+        stale: false,
+        providerStatuses,
+        notFound: false,
+      };
     }
   }
 
-  // 3. Online remote providers (barcode-capable only)
+  // 4. Online remote providers (barcode-capable only)
   const barcodeProviders = (options.remoteProviders ?? []).filter(
     (p) => p.supportsBarcode,
   );
@@ -475,13 +482,15 @@ export async function lookupBarcode(
       }
     } else {
       for (const provider of barcodeProviders) {
-        const res = await provider.lookupBarcode(normalized, {
-          country: options.country,
-          language: options.language,
-          signal: options.signal,
-        });
-        providerStatuses[provider.id] = res.status;
-        if (res.status === 'OK' && res.data) {
+        for (const code of codes) {
+          const res = await provider.lookupBarcode(code, {
+            country: options.country,
+            language: options.language,
+            signal: options.signal,
+          });
+          providerStatuses[provider.id] = res.status;
+          if (res.status !== 'OK' || options.signal?.aborted) break;
+          if (!res.data) continue;
           if (options.cacheDb) {
             await upsertFoodCache(options.cacheDb, res.data, {
               now,
@@ -501,7 +510,7 @@ export async function lookupBarcode(
     }
   }
 
-  // 4. Stale cache fallback when offline or remote unavailable/missing
+  // 5. Stale cache fallback when offline or remote unavailable/missing
   if (staleCached) {
     return {
       barcode: normalized,

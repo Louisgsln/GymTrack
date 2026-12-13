@@ -51,6 +51,29 @@ export function mealSlotLabel(
   return defaultLabelForKey(key, locale);
 }
 
+/** Older entries have no slot ID. A change of display order must not move
+ * their foods to a different meal with the same name. */
+export function matchLegacyMealSlot(
+  slots: readonly MealSlot[],
+  meal: string,
+): MealSlot | undefined {
+  const name = meal.toLowerCase();
+  const exact = slots.find((slot) => slot.key.toLowerCase() === name);
+  if (exact) return exact;
+  return slots
+    .filter(
+      (slot) =>
+        mealSlotLabel(slot, 'fr').toLowerCase() === name ||
+        mealSlotLabel(slot, 'en').toLowerCase() === name,
+    )
+    .sort(
+      (a, b) =>
+        Number(b.isDefault) - Number(a.isDefault) ||
+        a.createdAt.localeCompare(b.createdAt) ||
+        a.id.localeCompare(b.id),
+    )[0];
+}
+
 function sortMealSlots(slots: readonly MealSlot[]): MealSlot[] {
   return [...slots].sort(
     (a, b) =>
@@ -338,13 +361,20 @@ export async function archiveMealSlot(
   });
 }
 
-/** Soft-delete a meal slot without deleting any historical diary entries referencing it. */
+export interface MealContents {
+  diaryDate: string;
+  entryIds: readonly string[];
+}
+
+/** Remove the slot and, when provided, the confirmed entries for one day atomically. */
 export async function deleteMealSlot(
   repo: EntityRepository,
   ownerId: string,
   slotId: string,
+  contents?: MealContents,
 ): Promise<MealSlot> {
   assertOwner(repo, ownerId);
+  if (contents) z.iso.date().parse(contents.diaryDate);
 
   return repo.db.transaction(async (tx) => {
     let slot: MealSlot;
@@ -357,11 +387,29 @@ export async function deleteMealSlot(
       throw error;
     }
     if (slot.deletedAt) return slot;
+    const deletedAt = repo.runtime.now();
+    if (contents) {
+      let activeSlots: MealSlot[] | undefined;
+      for (const id of new Set(contents.entryIds)) {
+        const entry = await repo.get('food_diary_entries', id, tx);
+        if (entry.deletedAt) continue;
+        // An edit or sync may have moved a food while the confirmation was open.
+        if (entry.diaryDate !== contents.diaryDate)
+          throw new DomainError('CONFLICT');
+        let currentSlotId = entry.mealSlotId;
+        if (!currentSlotId) {
+          activeSlots ??= await listLiveMealSlots(repo, tx, false);
+          currentSlotId = matchLegacyMealSlot(activeSlots, entry.meal)?.id;
+        }
+        if (currentSlotId !== slotId) throw new DomainError('CONFLICT');
+        await repo.save('food_diary_entries', { ...entry, deletedAt }, tx);
+      }
+    }
     return repo.save(
       'meal_slots',
       {
         ...slot,
-        deletedAt: repo.runtime.now(),
+        deletedAt,
       },
       tx,
     );

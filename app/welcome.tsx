@@ -1,5 +1,4 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -13,29 +12,33 @@ import {
 } from 'react-native-safe-area-context';
 import { AppText } from '../src/components/AppText';
 import { Icon } from '../src/components/Icon';
-import { useAppSession, useServices } from '../src/providers/AppProvider';
+import { useServices } from '../src/providers/AppProvider';
 import { usePreferences } from '../src/store/preferences';
 import { tMineral } from '../src/i18n/mineralCopy';
 import { useTheme } from '../src/theme/useTheme';
-import { TrainingPhoto } from '../src/components/WorkoutHero';
+import { BrandWordmark } from '../src/components/WorkoutHero';
+import { PlateStack, StudioLight } from '../src/components/PlateArt';
 
 export default function Welcome() {
   const c = useTheme(),
     locale = usePreferences((s) => s.locale),
-    { authSync, settings } = useServices(),
-    { enter } = useAppSession();
+    { settings } = useServices();
   const { height, width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const usableHeight = height - insets.top - insets.bottom;
   const compact = width < 360 || usableHeight < 680 || fontScale > 1.25;
-  const photoHeight = Math.min(
-    405,
-    Math.max(96, usableHeight * (compact ? 0.235 : 0.35)),
+  const plateWidth = Math.min(
+    364,
+    Math.min(
+      width * 0.84,
+      Math.max(104, usableHeight * (compact ? 0.32 : 0.37)),
+    ),
   );
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState(false);
+  const [title, highlight] = tMineral(locale, 'mineral.welcome.title').split(
+    '\n',
+  );
   const selectLocale = (nextLocale: 'fr' | 'en') => {
-    if (busy || nextLocale === locale) return;
+    if (nextLocale === locale) return;
     const current = usePreferences.getState();
     const nextPrefs = {
       locale: nextLocale,
@@ -47,33 +50,9 @@ export default function Welcome() {
     usePreferences.setState({ locale: nextLocale });
     void settings.save(nextPrefs).catch(() => {});
   };
-  const guest = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await enter();
-      let onboardingCompleted = false;
-      try {
-        const profile = await authSync.getUserProfile();
-        onboardingCompleted = Boolean(profile?.onboardingCompleted);
-      } catch {
-        onboardingCompleted = false;
-      }
-      if (!onboardingCompleted) {
-        router.replace({
-          pathname: '/preferences',
-          params: { section: 'training', firstRun: '1' },
-        });
-      } else {
-        router.replace('/');
-      }
-    } catch {
-      setError(true);
-      setBusy(false);
-    }
-  };
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
+      <StudioLight height={plateWidth * 1.48 + 136} />
       <ScrollView
         contentContainerStyle={[
           s.page,
@@ -82,21 +61,7 @@ export default function Welcome() {
         bounces={false}
       >
         <View style={s.topRow}>
-          <View style={s.brand}>
-            <View style={[s.mark, { backgroundColor: c.accent }]}>
-              <Icon name="activity" color={c.accentText} size={22} />
-            </View>
-            <AppText
-              style={{
-                fontWeight: '700',
-                fontSize: 24,
-                letterSpacing: -1.2,
-                color: c.text,
-              }}
-            >
-              GymTrack
-            </AppText>
-          </View>
+          <BrandWordmark />
           <View
             testID="welcome-locale-switcher"
             style={[
@@ -112,14 +77,13 @@ export default function Welcome() {
                   testID={`welcome-locale-${loc}`}
                   accessibilityRole="button"
                   accessibilityLabel={loc === 'fr' ? 'Français' : 'English'}
-                  accessibilityState={{ selected, disabled: busy }}
-                  disabled={busy}
+                  accessibilityState={{ selected, disabled: false }}
                   onPress={() => selectLocale(loc)}
                   style={({ pressed }) => [
                     s.localeButton,
                     {
                       backgroundColor: selected ? c.accent : 'transparent',
-                      opacity: busy ? 0.45 : pressed ? 0.72 : 1,
+                      opacity: pressed ? 0.72 : 1,
                     },
                   ]}
                 >
@@ -137,22 +101,24 @@ export default function Welcome() {
             })}
           </View>
         </View>
-        <View style={{ borderRadius: 24, overflow: 'hidden' }}>
-          <TrainingPhoto height={photoHeight} />
-        </View>
+        <PlateStack width={plateWidth} />
         <View style={{ gap: compact ? 6 : 10 }}>
           <AppText
             accessibilityRole="header"
             testID="welcome-screen"
             style={{
-              fontSize: compact ? 33 : 43,
-              lineHeight: compact ? 36 : 47,
+              fontSize: compact ? 36 : 46,
+              lineHeight: compact ? 40 : 50,
               letterSpacing: compact ? -1.2 : -1.8,
-              fontWeight: '700',
+              fontWeight: '800',
               color: c.text,
             }}
           >
-            {tMineral(locale, 'mineral.welcome.title')}
+            {title}
+            {'\n'}
+            <AppText style={{ color: c.accent, fontWeight: '800' }}>
+              {highlight}
+            </AppText>
           </AppText>
           <AppText
             style={{
@@ -164,7 +130,7 @@ export default function Welcome() {
             {tMineral(locale, 'mineral.welcome.subtitle')}
           </AppText>
         </View>
-        <View style={{ gap: 8, marginTop: 'auto' }}>
+        <View style={{ gap: 10, marginTop: 'auto' }}>
           {(['register', 'login'] as const).map((mode) => {
             const primary = mode === 'register';
             return (
@@ -172,8 +138,7 @@ export default function Welcome() {
                 key={mode}
                 testID={'welcome-' + mode}
                 accessibilityRole="button"
-                accessibilityState={{ disabled: busy }}
-                disabled={busy}
+                accessibilityState={{ disabled: false }}
                 onPress={() =>
                   router.push({ pathname: '/account/[mode]', params: { mode } })
                 }
@@ -181,17 +146,17 @@ export default function Welcome() {
                   s.action,
                   compact && { minHeight: 48 },
                   {
-                    backgroundColor: primary ? c.accent : c.surface,
-                    borderColor: primary ? c.accent : c.border,
-                    opacity: busy ? 0.45 : pressed ? 0.75 : 1,
+                    backgroundColor: primary ? c.primary : c.surface,
+                    borderColor: primary ? c.primary : c.border,
+                    opacity: pressed ? 0.75 : 1,
                   },
                 ]}
               >
                 <AppText
                   style={{
                     fontSize: 16,
-                    fontWeight: '600',
-                    color: primary ? c.accentText : c.text,
+                    fontWeight: '700',
+                    color: primary ? c.onPrimary : c.text,
                   }}
                 >
                   {tMineral(
@@ -202,35 +167,11 @@ export default function Welcome() {
                   )}
                 </AppText>
                 {primary && (
-                  <Icon name="arrow-right" color={c.accentText} size={18} />
+                  <Icon name="arrow-right" color={c.onPrimary} size={20} />
                 )}
               </Pressable>
             );
           })}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: busy }}
-            testID="welcome-guest"
-            disabled={busy}
-            onPress={() => void guest()}
-            style={({ pressed }) => [
-              s.link,
-              { opacity: busy ? 0.45 : pressed ? 0.65 : 1 },
-            ]}
-          >
-            <AppText
-              style={{ fontSize: 15, color: c.accent, fontWeight: '600' }}
-            >
-              {busy
-                ? tMineral(locale, 'mineral.account.waiting')
-                : tMineral(locale, 'mineral.welcome.continueGuest')}
-            </AppText>
-          </Pressable>
-          {error && (
-            <AppText accessibilityRole="alert" style={{ color: c.danger }}>
-              {tMineral(locale, 'mineral.welcome.retryError')}
-            </AppText>
-          )}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -244,7 +185,7 @@ const s = StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: 22,
     paddingTop: 12,
-    paddingBottom: 8,
+    paddingBottom: 18,
     gap: 20,
   },
   topRow: {
@@ -253,7 +194,6 @@ const s = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
-  brand: { flexDirection: 'row', gap: 9, alignItems: 'center' },
   localeSwitcher: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -270,22 +210,14 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 10,
   },
-  mark: {
-    width: 31,
-    height: 31,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   action: {
-    borderRadius: 15,
+    borderRadius: 28,
     borderWidth: 1,
-    minHeight: 52,
+    minHeight: 54,
     flexDirection: 'row',
     gap: 10,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
   },
-  link: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
 });

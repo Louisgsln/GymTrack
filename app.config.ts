@@ -1,6 +1,12 @@
 import type { ExpoConfig } from 'expo/config';
 import BRAND_CONFIG from './brand.json';
 
+const cameraEn =
+  'Scan food barcodes or take photos of your meals and fitness progress.';
+const cameraFr =
+  'Scanner les codes-barres des aliments ou photographier vos repas et votre progression physique.';
+const cameraPermission = `${cameraEn} / ${cameraFr}`;
+
 export function createAppConfig(
   env: Record<string, string | undefined> = process.env,
 ): ExpoConfig {
@@ -19,25 +25,27 @@ export function createAppConfig(
   return {
     ...BRAND_CONFIG,
     version: '1.0.0',
-    icon: './assets/images/app-icon.png',
+    icon: './assets/images/orbit-icon.png',
     orientation: 'portrait',
     userInterfaceStyle: 'automatic',
     platforms: ['ios', 'android'],
     locales: {
       en: {
         ios: {
+          NSHealthShareUsageDescription:
+            'Allow Orbit to read your daily steps for your activity log, including steps shared by Garmin Connect.',
           NSPhotoLibraryUsageDescription:
-            'Select photos and videos for your workouts and progress tracking.',
-          NSCameraUsageDescription:
-            'Scan food barcodes to add items to your nutrition diary.',
+            'Choose a profile photo or add photos and videos to your workouts and progress log.',
+          NSCameraUsageDescription: cameraEn,
         },
       },
       fr: {
         ios: {
+          NSHealthShareUsageDescription:
+            'Autorise Orbit à lire tes pas quotidiens pour ton suivi d’activité, y compris les pas partagés par Garmin Connect.',
           NSPhotoLibraryUsageDescription:
-            'Choisir des photos et vidéos pour vos séances et votre suivi de progression.',
-          NSCameraUsageDescription:
-            'Scanner les codes-barres des aliments pour les ajouter à votre journal nutritionnel.',
+            'Choisir une photo de profil ou ajouter des photos et vidéos à vos séances et à votre suivi de progression.',
+          NSCameraUsageDescription: cameraFr,
         },
       },
     },
@@ -47,12 +55,12 @@ export function createAppConfig(
       [
         'expo-splash-screen',
         {
-          backgroundColor: '#F5F4F0',
-          image: './assets/images/brand-mark.png',
+          backgroundColor: '#F0F5FF',
+          image: './assets/images/orbit-mark.png',
           imageWidth: 184,
           dark: {
-            backgroundColor: '#222B2B',
-            image: './assets/images/brand-mark-dark.png',
+            backgroundColor: '#09132D',
+            image: './assets/images/orbit-mark.png',
           },
         },
       ],
@@ -67,8 +75,10 @@ export function createAppConfig(
         'expo-image-picker',
         {
           photosPermission:
-            'Select photos and videos for your workouts. / Choisir des photos et vidéos pour vos séances.',
-          cameraPermission: false,
+            'Choose media for your profile, workouts and progress log. / Choisir des photos et vidéos pour votre profil, vos séances et votre suivi.',
+          // The picker and the scanner share one OS permission. Setting false
+          // here also blocks expo-camera in standalone builds.
+          cameraPermission,
           microphonePermission: false,
         },
       ],
@@ -79,14 +89,18 @@ export function createAppConfig(
       [
         'expo-camera',
         {
-          cameraPermission:
-            'Scan food barcodes to add items to your diary. / Scanner les codes-barres des aliments pour les ajouter à votre journal.',
+          cameraPermission,
+          microphonePermission: false,
+          recordAudioAndroid: false,
         },
       ],
+      './plugins/with-android-release',
     ],
     ios: {
       ...(appleTeamId ? { appleTeamId } : {}),
       infoPlist: {
+        NSHealthShareUsageDescription:
+          'Allow Orbit to read daily steps for your activity log. / Autorise Orbit à lire tes pas pour ton suivi d’activité.',
         UIViewControllerBasedStatusBarAppearance: true,
         ITSAppUsesNonExemptEncryption: false,
       },
@@ -101,6 +115,7 @@ export function createAppConfig(
       },
       associatedDomains: ['applinks:gymtrack.app'],
       entitlements: {
+        'com.apple.developer.healthkit': true,
         'com.apple.security.application-groups': ['group.app.gymtrack.mobile'],
       },
       bundleIdentifier: 'app.gymtrack.mobile',
@@ -108,9 +123,9 @@ export function createAppConfig(
     },
     android: {
       adaptiveIcon: {
-        foregroundImage: './assets/images/brand-mark.png',
-        monochromeImage: './assets/images/brand-mark.png',
-        backgroundColor: '#F5F4F0',
+        foregroundImage: './assets/images/orbit-mark.png',
+        monochromeImage: './assets/images/orbit-mark.png',
+        backgroundColor: '#F0F5FF',
       },
       package: 'app.gymtrack.mobile',
       intentFilters: [

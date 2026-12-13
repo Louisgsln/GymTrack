@@ -9,8 +9,9 @@ import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
 import {
+  activeHomeCardOrder,
   createDefaultHomePreferencesValues,
-  HOME_CARD_IDS,
+  type ActiveHomeCardId,
   type HomeCardId,
   type HomePreferences,
 } from '../../types/ecosystemPlatform';
@@ -23,33 +24,14 @@ export interface HomePersonalizationSheetProps {
   onClose(): void;
 }
 
-const CARD_LABEL_KEYS: Record<HomeCardId, PlatformMessageKey> = {
+const CARD_LABEL_KEYS: Record<ActiveHomeCardId, PlatformMessageKey> = {
   TRAINING: 'platform.homePrefs.card.TRAINING',
   NUTRITION: 'platform.homePrefs.card.NUTRITION',
   HYDRATION: 'platform.homePrefs.card.HYDRATION',
   ACTIVITY: 'platform.homePrefs.card.ACTIVITY',
   FASTING: 'platform.homePrefs.card.FASTING',
-  STREAKS: 'platform.homePrefs.card.STREAKS',
   PROGRESS: 'platform.homePrefs.card.PROGRESS',
 };
-
-function ensureFullOrder(order: readonly HomeCardId[]): HomeCardId[] {
-  const seen = new Set<HomeCardId>();
-  const result: HomeCardId[] = [];
-  for (const id of order) {
-    if (!seen.has(id)) {
-      seen.add(id);
-      result.push(id);
-    }
-  }
-  for (const id of HOME_CARD_IDS) {
-    if (!seen.has(id)) {
-      seen.add(id);
-      result.push(id);
-    }
-  }
-  return result;
-}
 
 export function HomePersonalizationSheet({
   locale,
@@ -64,12 +46,12 @@ export function HomePersonalizationSheet({
     params?: Record<string, string | number>,
   ) => tPlatform(locale, key, params);
 
-  const [cardOrder, setCardOrder] = useState<HomeCardId[]>(() =>
-    ensureFullOrder(preferences.cardOrder),
+  const [cardOrder, setCardOrder] = useState<ActiveHomeCardId[]>(() =>
+    activeHomeCardOrder(preferences.cardOrder),
   );
-  const [hiddenCards, setHiddenCards] = useState<HomeCardId[]>(() => [
-    ...preferences.hiddenCards,
-  ]);
+  const [hiddenCards, setHiddenCards] = useState<HomeCardId[]>(() =>
+    preferences.hiddenCards.filter((id) => id !== 'STREAKS'),
+  );
   const [compactMode, setCompactMode] = useState<boolean>(
     preferences.compactMode,
   );
@@ -100,7 +82,7 @@ export function HomePersonalizationSheet({
 
   const handleReset = () => {
     const defaults = createDefaultHomePreferencesValues();
-    setCardOrder([...defaults.cardOrder]);
+    setCardOrder(activeHomeCardOrder(defaults.cardOrder));
     setHiddenCards([...defaults.hiddenCards]);
     setCompactMode(defaults.compactMode);
   };

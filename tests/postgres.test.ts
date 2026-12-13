@@ -771,6 +771,7 @@ beforeAll(async () => {
     $$;
     grant usage on schema auth, public to authenticated, anon;
     grant execute on function auth.uid() to authenticated, anon;
+    alter default privileges in schema public grant truncate, references, trigger on tables to anon, authenticated;
   `);
   for (const file of readdirSync('supabase/migrations')
     .filter((name) => name.endsWith('.sql'))
@@ -783,6 +784,41 @@ beforeAll(async () => {
 }, 30000);
 afterAll(async () => {
   await pg.close();
+});
+it('keeps internal helpers off the API while retaining authenticated policy checks', async () => {
+  const { rows } = await pg.query(`
+    select
+      has_table_privilege('anon', 'public.profiles', 'truncate') as anon_truncate,
+      has_table_privilege('authenticated', 'public.profiles', 'truncate') as user_truncate,
+      has_function_privilege('authenticated', 'public.active_admin_role(uuid)', 'execute') as lookup_role,
+      has_schema_privilege('authenticated', 'gymtrack_private', 'usage') as internal_access,
+      to_regprocedure('public.is_blocked_between(uuid,uuid)') as social_rpc,
+      to_regprocedure('public.is_following_active(uuid,uuid)') as follow_rpc,
+      to_regprocedure('public.is_active_admin(uuid)') as admin_rpc,
+      has_function_privilege('anon', 'public.pull_owner_changes(text,timestamptz,uuid,int)', 'execute') as anonymous_pull
+  `);
+  expect(rows[0]).toEqual({
+    anon_truncate: false,
+    user_truncate: false,
+    lookup_role: false,
+    internal_access: false,
+    social_rpc: null,
+    follow_rpc: null,
+    admin_rpc: null,
+    anonymous_pull: false,
+  });
+  try {
+    await pg.exec('set role authenticated');
+    await pg.query("select set_config('request.jwt.claim.sub', $1, false)", [
+      randomUUID(),
+    ]);
+    expect((await pg.query('select 1 from public.admin_roles')).rows).toEqual(
+      [],
+    );
+    await pg.query('select 1 from public.posts limit 1');
+  } finally {
+    await pg.exec('reset role');
+  }
 });
 async function push(op: SyncOperation, userId: string = ownerA) {
   await pg.query("select set_config('request.jwt.claim.sub', $1, false)", [

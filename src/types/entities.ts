@@ -678,6 +678,12 @@ export const schemas = {
     ...base,
     programId: z.uuid(),
     routineId: z.uuid(),
+    // Older, unscheduled occurrences omit this field from their synced payload.
+    weekdays: z
+      .array(z.number().int().min(1).max(7))
+      .max(7)
+      .refine((days) => new Set(days).size === days.length)
+      .optional(),
     position: z.number().int().nonnegative(),
     deletedAt: z.iso.datetime().nullable(),
   }),

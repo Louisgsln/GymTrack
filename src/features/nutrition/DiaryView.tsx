@@ -1,17 +1,19 @@
 import {
   CircleAction,
   Group,
+  Heading,
   MenuRow,
-  SectionTitle,
   Sheet,
 } from '../../components/mobile';
-import { Icon } from '../../components/Icon';
-import { mealSlotLabel } from '../../services/mealSlots';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
-import { SvgXml } from 'react-native-svg';
-import foodPhoto from '../../../assets/images/food.jpg';
-import { MetricRing } from '../../components/MetricRing';
-import { useMemo, useState } from 'react';
+import { Icon, IconButton } from '../../components/Icon';
+import { DiaryEntryRow } from './DiaryEntryRow';
+import { SwipeableDiaryRow } from './SwipeableDiaryRow';
+import { localDiaryDate } from './calculations';
+import { getWeekDates, shiftDiaryDate } from './diaryOperations';
+import { NutritionSummary } from '../../components/NutritionSummary';
+import { matchLegacyMealSlot } from '../../services/mealSlots';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tNutrition, type NutritionCoreKey } from '../../i18n/nutritionCore';
@@ -22,13 +24,13 @@ import { useTheme } from '../../theme/useTheme';
 import type {
   CanonicalFoodItem,
   DiaryEntry,
-  FoodNote,
-  FoodReportReason,
   MealSlot,
   Nutrients,
 } from '../../types/nutrition';
 import { FoodCreator, type FoodCreatorSubmitInput } from './FoodCreator';
 import { FoodDetails, type FoodDetailsLogInput } from './FoodDetails';
+import { MealOrderSheet } from './MealOrderSheet';
+import { mealIcon } from './mealIcon';
 import {
   FoodSearch,
   type FoodProviderBannerStatus,
@@ -37,16 +39,19 @@ import {
 import { QuickAdd, type QuickAddSubmitInput } from './QuickAdd';
 
 export interface DiaryViewProps {
+  onOpenFoodPage?: () => void;
+  title?: string;
   initialAction?: 'quick-add' | 'barcode' | 'search';
   calorieGoal?: number;
+  proteinGoalG?: number;
+  carbsGoalG?: number;
+  fatGoalG?: number;
   date: string;
   todayDate?: string;
   mealSlots: MealSlot[];
   entries: DiaryEntry[];
-  notes?: FoodNote[];
   loggedDates?: ReadonlySet<string> | string[];
   dailyTotals?: Nutrients;
-  hideTimestamps?: boolean;
   userAllergens?: string[];
   locale?: 'fr' | 'en';
 
@@ -58,18 +63,23 @@ export interface DiaryViewProps {
   myFoods?: CanonicalFoodItem[];
   favoriteIds?: ReadonlySet<string> | string[];
   providerStatus?: FoodProviderBannerStatus;
-  providerStatusDetail?: string;
   searchLoading?: boolean;
   searchHasMore?: boolean;
   searchLoadingMore?: boolean;
   searchDebounceMs?: number;
+  searchExpanding?: boolean;
+  onExpandSearch?: (query: string) => Promise<void> | void;
 
-  // Date & preferences callbacks
+  // Date navigation
   onChangeDate: (nextDate: string) => void;
-  onToggleHideTimestamps?: (hidden: boolean) => Promise<void> | void;
 
   // Meal slot callbacks
   onCreateMealSlot?: (label: string) => Promise<void> | void;
+  onReorderMealSlots?: (ids: string[]) => Promise<void> | void;
+  onDeleteMealSlot?: (
+    slotId: string,
+    entryIds: string[],
+  ) => Promise<void> | void;
   onCopyMeal?: (mealSlotId: string, targetDate: string) => Promise<void> | void;
   onCopyFromYesterday?: (mealSlotId: string) => Promise<void> | void;
   onSaveSlotAsSavedMeal?: (
@@ -105,12 +115,6 @@ export interface DiaryViewProps {
   ) => Promise<void> | void;
   onBulkDuplicate?: (entryIds: string[]) => Promise<void> | void;
 
-  // Notes callback (mealSlotId === null for daily note)
-  onSaveNote?: (
-    content: string,
-    mealSlotId: string | null,
-  ) => Promise<void> | void;
-
   // Food search / details / creator callbacks
   onSearchFoods?: (query: string) => Promise<void> | void;
   onSearchTabChange?: (tab: FoodSearchTab) => void;
@@ -122,11 +126,6 @@ export interface DiaryViewProps {
   onCreateCustomFood?: (
     input: FoodCreatorSubmitInput,
   ) => Promise<CanonicalFoodItem | void> | CanonicalFoodItem | void;
-  onReportFoodError?: (
-    food: CanonicalFoodItem,
-    reason: FoodReportReason,
-    comment?: string,
-  ) => Promise<void> | void;
 }
 
 type SubView = 'DIARY' | 'SEARCH' | 'DETAILS' | 'CREATOR' | 'QUICK_ADD';
@@ -135,48 +134,6 @@ function parseIsoDate(iso: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!match) return null;
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-}
-
-function formatIsoDate(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function shiftIsoDate(iso: string, deltaDays: number): string {
-  const parsed = parseIsoDate(iso);
-  if (!parsed) return iso;
-  parsed.setDate(parsed.getDate() + deltaDays);
-  return formatIsoDate(parsed);
-}
-
-function getWeekDates(iso: string): string[] {
-  const parsed = parseIsoDate(iso);
-  if (!parsed) return [iso];
-  const day = parsed.getDay(); // 0=Sun..6=Sat
-  const offsetToMonday = day === 0 ? -6 : 1 - day;
-  const monday = new Date(
-    parsed.getFullYear(),
-    parsed.getMonth(),
-    parsed.getDate() + offsetToMonday,
-  );
-  return [0, 1, 2, 3, 4, 5, 6].map((i) => {
-    const d = new Date(
-      monday.getFullYear(),
-      monday.getMonth(),
-      monday.getDate() + i,
-    );
-    return formatIsoDate(d);
-  });
-}
-
-function formatTimestamp(isoTimestamp: string): string {
-  const match = /T(\d{2}:\d{2})/.exec(isoTimestamp);
-  if (match && match[1]) return match[1];
-  const parsed = new Date(isoTimestamp);
-  if (Number.isNaN(parsed.getTime())) return '';
-  return `${String(parsed.getHours()).padStart(2, '0')}:${String(parsed.getMinutes()).padStart(2, '0')}`;
 }
 
 function sumEntryNutrients(entries: DiaryEntry[]): Nutrients {
@@ -195,45 +152,19 @@ function sumEntryNutrients(entries: DiaryEntry[]): Nutrients {
   return totals;
 }
 
-function formatValue(value: number | undefined, dash: string): string {
-  return value !== undefined ? String(Number(value.toFixed(1))) : dash;
-}
-
-function formatMacroLine(
-  nutrients: Nutrients,
-  locale: 'fr' | 'en',
-  includeFiber = false,
-): string {
-  const dash = tNutrition(locale, 'nutrition.dash');
-  const kcal = formatValue(nutrients.energy_kcal?.value, dash);
-  const p = formatValue(nutrients.protein?.value, dash);
-  const carbs = formatValue(nutrients.carbohydrates?.value, dash);
-  const f = formatValue(nutrients.fat?.value, dash);
-  const parts = [
-    `${kcal} ${tNutrition(locale, 'nutrition.kcal')}`,
-    `${tNutrition(locale, 'nutrition.shortProtein')} ${p}g`,
-    `${tNutrition(locale, 'nutrition.shortCarbs')} ${carbs}g`,
-    `${tNutrition(locale, 'nutrition.shortFat')} ${f}g`,
-  ];
-  if (includeFiber && nutrients.fiber !== undefined) {
-    parts.push(
-      `${tNutrition(locale, 'nutrition.shortFiber')} ${formatValue(nutrients.fiber.value, dash)}g`,
-    );
-  }
-  return parts.join(' · ');
-}
-
 export function DiaryView({
+  title,
   initialAction,
   calorieGoal,
+  proteinGoalG,
+  carbsGoalG,
+  fatGoalG,
   date,
   todayDate,
   mealSlots,
   entries,
-  notes = [],
   loggedDates,
   dailyTotals,
-  hideTimestamps,
   userAllergens,
   locale = 'fr',
   searchResults = [],
@@ -243,14 +174,17 @@ export function DiaryView({
   myFoods = [],
   favoriteIds,
   providerStatus = 'ONLINE',
-  providerStatusDetail,
   searchLoading = false,
   searchHasMore = false,
   searchLoadingMore = false,
-  searchDebounceMs = 200,
-  onChangeDate,
-  onToggleHideTimestamps,
+  searchDebounceMs = 125,
+  onOpenFoodPage,
+  searchExpanding,
+  onExpandSearch,
+  onChangeDate: changeDate,
   onCreateMealSlot,
+  onReorderMealSlots,
+  onDeleteMealSlot,
   onCopyMeal,
   onCopyFromYesterday,
   onSaveSlotAsSavedMeal,
@@ -264,25 +198,18 @@ export function DiaryView({
   onBulkMove,
   onBulkCopy,
   onBulkDuplicate,
-  onSaveNote,
   onSearchFoods,
   onSearchTabChange,
   onSearchLoadMore,
   onBarcodeLookup,
   onToggleFavorite,
   onCreateCustomFood,
-  onReportFoodError,
 }: DiaryViewProps) {
   const c = useTheme();
   const t = (key: NutritionCoreKey, params?: Record<string, string | number>) =>
     tNutrition(locale, key, params);
 
-  const resolvedToday = todayDate ?? formatIsoDate(new Date());
-
-  const [internalHideTimestamps, setInternalHideTimestamps] = useState(
-    hideTimestamps ?? false,
-  );
-  const effectiveHideTimestamps = hideTimestamps ?? internalHideTimestamps;
+  const resolvedToday = todayDate ?? localDiaryDate(new Date());
 
   const [bulkMode, setBulkMode] = useState(false);
   const [selectedState, setSelectedState] = useState<{
@@ -303,17 +230,14 @@ export function DiaryView({
   const [bulkTargetDate, setBulkTargetDate] = useState(date);
   const [bulkTargetSlotId, setBulkTargetSlotId] = useState<string>('');
 
-  const [creatingSlot, setCreatingSlot] = useState(false);
-  const [newSlotLabel, setNewSlotLabel] = useState('');
+  const [orderingMeals, setOrderingMeals] = useState(false);
+  const [newSlotLabel, setNewSlotLabel] = useState<string | null>(null);
 
   const [copyingSlotId, setCopyingSlotId] = useState<string | null>(null);
   const [copySlotTargetDate, setCopySlotTargetDate] = useState(date);
 
   const [savingMealSlotId, setSavingMealSlotId] = useState<string | null>(null);
   const [saveMealNameDraft, setSaveMealNameDraft] = useState('');
-
-  const [openSlotNoteId, setOpenSlotNoteId] = useState<string | null>(null);
-  const [slotNoteDraft, setSlotNoteDraft] = useState('');
 
   const [movingEntryId, setMovingEntryId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
@@ -325,7 +249,18 @@ export function DiaryView({
         ? 'SEARCH'
         : 'DIARY',
   );
+  useLayoutEffect(() => {
+    if (subView !== 'DIARY') onOpenFoodPage?.();
+  }, [subView, onOpenFoodPage]);
   const [openScanner, setOpenScanner] = useState(initialAction === 'barcode');
+  const [searchText, setSearchText] = useState('');
+  const [searchTab, setSearchTab] = useState<FoodSearchTab>('SEARCH');
+  const exitSearch = () => {
+    setSearchText('');
+    setSearchTab('SEARCH');
+    void onSearchFoods?.('');
+    setSubView('DIARY');
+  };
   const [activeSlotId, setActiveSlotId] = useState<string | null>(null);
   const [selectedFood, setSelectedFood] = useState<CanonicalFoodItem | null>(
     null,
@@ -337,8 +272,10 @@ export function DiaryView({
   const [actionError, setActionError] = useState<string | null>(null);
   const [entryMenu, setEntryMenu] = useState<string | null>(null);
   const [mealMenu, setMealMenu] = useState<string | null>(null);
-  const [dayMenu, setDayMenu] = useState(false);
-  const [noteDate, setNoteDate] = useState<string | null>(null);
+  const [revealedKey, setRevealedKey] = useState<string | null>(null);
+  const [collapsedMeals, setCollapsedMeals] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [busy, setBusy] = useState(false);
 
   const activeSlots = useMemo(
@@ -349,51 +286,13 @@ export function DiaryView({
     [mealSlots],
   );
 
+  const canOrderMeals =
+    !!onReorderMealSlots && activeSlots.length > 1 && !bulkMode;
+
   const activeEntries = useMemo(
     () => entries.filter((entry) => !entry.deletedAt),
     [entries],
   );
-
-  const dailyNoteRecord = useMemo(
-    () =>
-      notes.find(
-        (n) => n.diaryDate === date && !n.mealSlotId && !n.deletedAt,
-      ) ?? null,
-    [notes, date],
-  );
-
-  const dailyNoteBase = dailyNoteRecord?.content ?? '';
-  const [dailyNoteState, setDailyNoteState] = useState<{
-    date: string;
-    base: string;
-    draft: string;
-    saved: boolean;
-  } | null>(null);
-  const isCurrentNoteState =
-    dailyNoteState !== null &&
-    dailyNoteState.date === date &&
-    dailyNoteState.base === dailyNoteBase;
-  const dailyNoteDraft = isCurrentNoteState
-    ? dailyNoteState.draft
-    : dailyNoteBase;
-  const dailyNoteSaved = isCurrentNoteState ? dailyNoteState.saved : false;
-  const setDailyNoteDraft = (next: string) =>
-    setDailyNoteState({
-      date,
-      base: dailyNoteBase,
-      draft: next,
-      saved: false,
-    });
-  const setDailyNoteSaved = (saved: boolean) =>
-    setDailyNoteState((prev) => ({
-      date,
-      base: dailyNoteBase,
-      draft:
-        prev && prev.date === date && prev.base === dailyNoteBase
-          ? prev.draft
-          : dailyNoteBase,
-      saved,
-    }));
 
   const computedTotals = useMemo(
     () => dailyTotals ?? sumEntryNutrients(activeEntries),
@@ -422,32 +321,31 @@ export function DiaryView({
     return favoriteIds instanceof Set ? favoriteIds : new Set(favoriteIds);
   }, [favoriteIds]);
 
-  const entriesBySlot = useMemo(() => {
-    const map = new Map<string, DiaryEntry[]>();
-    for (const slot of activeSlots) {
-      map.set(slot.id, []);
-    }
+  const slotSummaries = useMemo(() => {
+    const groups = new Map<MealSlot | null, DiaryEntry[]>();
+    const byId = new Map(activeSlots.map((slot) => [slot.id, slot]));
+    for (const slot of activeSlots) groups.set(slot, []);
+    const unassigned: DiaryEntry[] = [];
     for (const entry of activeEntries) {
-      if (entry.mealSlotId && map.has(entry.mealSlotId)) {
-        map.get(entry.mealSlotId)!.push(entry);
-        continue;
-      }
-      const matchedByName = activeSlots.find(
-        (slot) =>
-          mealSlotLabel(slot, 'fr').toLowerCase() ===
-            entry.meal.toLowerCase() ||
-          mealSlotLabel(slot, 'en').toLowerCase() ===
-            entry.meal.toLowerCase() ||
-          slot.key.toLowerCase() === entry.meal.toLowerCase(),
-      );
-      if (matchedByName) {
-        map.get(matchedByName.id)!.push(entry);
-      } else if (activeSlots[0]) {
-        map.get(activeSlots[0].id)!.push(entry);
-      }
+      // Only legacy entries without a slot ID may be matched by name.
+      const slot = entry.mealSlotId
+        ? byId.get(entry.mealSlotId)
+        : matchLegacyMealSlot(activeSlots, entry.meal);
+      if (slot) groups.get(slot)!.push(entry);
+      else unassigned.push(entry);
     }
-    return map;
+    if (unassigned.length) groups.set(null, unassigned);
+    return Array.from(groups, ([slot, slotEntries]) => ({
+      slot,
+      slotEntries,
+      slotTotals: sumEntryNutrients(slotEntries),
+    }));
   }, [activeSlots, activeEntries]);
+
+  const onChangeDate = (nextDate: string) => {
+    setRevealedKey(null);
+    changeDate(nextDate);
+  };
 
   const runAction = async (fn: () => Promise<void> | void) => {
     if (busy) return;
@@ -462,6 +360,15 @@ export function DiaryView({
     }
   };
 
+  const createMealSlot = () => {
+    const label = newSlotLabel?.trim();
+    if (!label || !onCreateMealSlot) return;
+    void runAction(async () => {
+      await onCreateMealSlot(label);
+      setNewSlotLabel(null);
+    });
+  };
+
   const toggleSelectEntry = (entryId: string) => {
     setSelectedIds((prev) =>
       prev.includes(entryId)
@@ -470,12 +377,27 @@ export function DiaryView({
     );
   };
 
-  const handleToggleTimestamps = () => {
-    const next = !effectiveHideTimestamps;
-    setInternalHideTimestamps(next);
-    if (onToggleHideTimestamps) {
-      void runAction(() => onToggleHideTimestamps(next));
-    }
+  const toggleMeal = (key: string) => {
+    setCollapsedMeals((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const startSelection = (entryId: string) => {
+    setRevealedKey(null);
+    setMovingEntryId(null);
+    setSelectedIds([entryId]);
+    setBulkPanel('NONE');
+    setBulkMode(true);
+  };
+
+  const endSelection = () => {
+    setSelectedIds([]);
+    setBulkPanel('NONE');
+    setBulkMode(false);
   };
 
   const defaultCurrentSlot = useMemo(() => {
@@ -502,9 +424,13 @@ export function DiaryView({
     activeSlots[0] ??
     null;
 
+  const diaryTitle = title ?? (locale === 'fr' ? 'Journal' : 'Diary');
+  const subHeader = <Heading testID="diary-screen" title={diaryTitle} />;
+
   if (subView === 'QUICK_ADD') {
     return (
       <View style={styles.container}>
+        {subHeader}
         <QuickAdd
           date={date}
           mealSlots={activeSlots}
@@ -523,6 +449,7 @@ export function DiaryView({
   if (subView === 'CREATOR') {
     return (
       <View style={styles.container}>
+        {subHeader}
         <FoodCreator
           initialBarcode={creatorBarcode}
           locale={locale}
@@ -547,33 +474,25 @@ export function DiaryView({
 
   if (subView === 'DETAILS' && selectedFood) {
     return (
-      <View style={styles.container}>
-        <FoodDetails
-          food={selectedFood}
-          diaryDate={date}
-          mealSlots={activeSlots}
-          initialMealSlotId={activeSlot?.id}
-          isFavorite={favoriteSet.has(selectedFood.id)}
-          userAllergens={userAllergens}
-          locale={locale}
-          onToggleFavorite={onToggleFavorite}
-          onLog={async (input) => {
-            await onLogFood?.(input);
-            setSelectedFood(null);
-            setSubView('DIARY');
-          }}
-          onReportError={
-            onReportFoodError
-              ? (reason, comment) =>
-                  onReportFoodError(selectedFood, reason, comment)
-              : undefined
-          }
-          onClose={() => {
-            setSelectedFood(null);
-            setSubView('SEARCH');
-          }}
-        />
-      </View>
+      <FoodDetails
+        food={selectedFood}
+        diaryDate={date}
+        mealSlots={activeSlots}
+        initialMealSlotId={activeSlot?.id}
+        isFavorite={favoriteSet.has(selectedFood.id)}
+        userAllergens={userAllergens}
+        locale={locale}
+        onToggleFavorite={onToggleFavorite}
+        onLog={async (input) => {
+          await onLogFood?.(input);
+          setSelectedFood(null);
+          exitSearch();
+        }}
+        onClose={() => {
+          setSelectedFood(null);
+          setSubView('SEARCH');
+        }}
+      />
     );
   }
 
@@ -581,6 +500,12 @@ export function DiaryView({
     return (
       <View style={styles.container}>
         <FoodSearch
+          mealName={activeSlot?.label}
+          initialQuery={searchText}
+          initialTab={searchTab}
+          onQueryChange={setSearchText}
+          expanding={searchExpanding}
+          onExpandSearch={onExpandSearch}
           initialScannerOpen={openScanner}
           onScannerOpened={() => setOpenScanner(false)}
           results={searchResults}
@@ -590,14 +515,16 @@ export function DiaryView({
           myFoods={myFoods}
           favoriteIds={favoriteSet}
           providerStatus={providerStatus}
-          providerStatusDetail={providerStatusDetail}
           loading={searchLoading}
           loadingMore={searchLoadingMore}
           hasMore={searchHasMore}
           debounceMs={searchDebounceMs}
           locale={locale}
           onSearch={onSearchFoods}
-          onTabChange={onSearchTabChange}
+          onTabChange={(tab) => {
+            setSearchTab(tab);
+            onSearchTabChange?.(tab);
+          }}
           onLoadMore={onSearchLoadMore}
           onBarcodeLookup={onBarcodeLookup}
           onToggleFavorite={onToggleFavorite}
@@ -609,7 +536,7 @@ export function DiaryView({
             onQuickLogFood
               ? async (food) => {
                   await onQuickLogFood(food, activeSlot);
-                  setSubView('DIARY');
+                  exitSearch();
                 }
               : undefined
           }
@@ -617,440 +544,215 @@ export function DiaryView({
             setCreatorBarcode(prefillBarcode);
             setSubView('CREATOR');
           }}
-          onClose={() => setSubView('DIARY')}
+          onClose={exitSearch}
         />
       </View>
     );
   }
 
+  const selectedDate = parseIsoDate(date);
+  const yesterday = shiftDiaryDate(resolvedToday, -1);
+  const tomorrow = shiftDiaryDate(resolvedToday, 1);
+  const dayLabel =
+    date === resolvedToday
+      ? t('nutrition.diary.today')
+      : date === yesterday
+        ? t('nutrition.diary.quickDateYesterday')
+        : date === tomorrow
+          ? t('nutrition.diary.quickDateTomorrow')
+          : (selectedDate?.toLocaleDateString(locale, { weekday: 'long' }) ??
+            date);
+  const dateLabel =
+    selectedDate?.toLocaleDateString(locale, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }) ?? date;
+
+  const deleteFood = (entryId: string) => {
+    if (!onDeleteEntry || busy || bulkMode) return;
+    setEntryMenu(null);
+    setRevealedKey(null);
+    void runAction(async () => {
+      await onDeleteEntry(entryId);
+      if (movingEntryId === entryId) setMovingEntryId(null);
+    });
+  };
+  const deleteMeal = (slot: MealSlot, entries: DiaryEntry[]) => {
+    if (!onDeleteMealSlot || busy || bulkMode) return;
+    setMealMenu(null);
+    setRevealedKey(null);
+    void runAction(async () => {
+      await onDeleteMealSlot(
+        slot.id,
+        entries.map((entry) => entry.id),
+      );
+      if (activeSlotId === slot.id) setActiveSlotId(null);
+      if (copyingSlotId === slot.id) setCopyingSlotId(null);
+      if (bulkTargetSlotId === slot.id) setBulkTargetSlotId('');
+    });
+  };
+  const canSelectEntries =
+    onBulkDelete || onBulkMove || onBulkCopy || onBulkDuplicate;
+  const menuEntry = entryMenu
+    ? activeEntries.find((entry) => entry.id === entryMenu)
+    : null;
+  const menuSlot = menuEntry
+    ? slotSummaries.find(({ slotEntries }) => slotEntries.includes(menuEntry))
+        ?.slot
+    : null;
+
   return (
     <View style={styles.container}>
-      {/* Date Navigation & 7-day Strip */}
-      <View style={{ gap: 8 }}>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 6,
-          }}
+      <View style={styles.dateHeader}>
+        <Text
+          testID="diary-screen"
+          accessibilityRole="header"
+          style={[styles.title, { color: c.text }]}
         >
-          <CircleAction
-            icon="arrow-left"
-            label={t('nutrition.diary.prevDay')}
-            disabled={busy}
-            onPress={() => onChangeDate(shiftIsoDate(date, -1))}
-          />
+          {diaryTitle}
+        </Text>
+        <View style={styles.dateControls}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={t('nutrition.diary.today')}
+            accessibilityLabel={t('nutrition.diary.prevDay')}
+            disabled={busy}
+            onPress={() => onChangeDate(shiftDiaryDate(date, -1))}
+            style={styles.iconTarget}
+          >
+            <View style={{ transform: [{ rotate: '180deg' }] }}>
+              <Icon name="chevron-right" size={17} color={c.muted} />
+            </View>
+          </Pressable>
+          <Pressable
+            testID="diary-selected-date"
+            accessibilityRole="button"
+            accessibilityLabel={dayLabel}
+            accessibilityValue={{ text: dateLabel }}
+            accessibilityHint={
+              date !== resolvedToday
+                ? t('nutrition.diary.returnToday')
+                : undefined
+            }
             disabled={busy}
             onPress={() => onChangeDate(resolvedToday)}
-            style={{
-              flex: 1,
-              minHeight: 44,
-              justifyContent: 'center',
-              alignItems: 'center',
-            }}
+            style={styles.dateButton}
           >
             <Text
               style={{
-                color: c.text,
-                fontWeight: '600',
-                fontSize: 18,
+                color: c.accent,
+                fontSize: 15,
+                fontWeight: '800',
                 textAlign: 'center',
               }}
             >
-              {parseIsoDate(date)?.toLocaleDateString(locale, {
-                day: 'numeric',
-                month: 'long',
-              }) ?? date}
+              {dayLabel.charAt(0).toLocaleUpperCase(locale) + dayLabel.slice(1)}
+            </Text>
+            <Text
+              style={{
+                color: c.muted,
+                fontSize: 12,
+                fontWeight: '600',
+                textAlign: 'center',
+              }}
+            >
+              {dateLabel}
             </Text>
           </Pressable>
-          <CircleAction
-            icon="arrow-right"
-            label={t('nutrition.diary.nextDay')}
-            disabled={busy}
-            onPress={() => onChangeDate(shiftIsoDate(date, 1))}
-          />
           <Pressable
-            testID="diary-scan-barcode"
             accessibilityRole="button"
-            accessibilityLabel={t('nutrition.diary.scanBarcode')}
-            accessibilityState={{ disabled: busy }}
+            accessibilityLabel={t('nutrition.diary.nextDay')}
             disabled={busy}
-            onPress={() => {
-              setActiveSlotId(
-                defaultCurrentSlot?.id ?? activeSlots[0]?.id ?? null,
-              );
-              setOpenScanner(true);
-              setSubView('SEARCH');
-            }}
-            style={({ pressed }) => [
-              styles.scanBarcodeAction,
-              {
-                backgroundColor: c.soft,
-                opacity: busy ? 0.45 : pressed ? 0.7 : 1,
-              },
-            ]}
+            onPress={() => onChangeDate(shiftDiaryDate(date, 1))}
+            style={styles.iconTarget}
           >
-            <SvgXml
-              accessible={false}
-              width={20}
-              height={20}
-              xml={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${c.accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 7v10"/><path d="M12 7v10"/><path d="M17 7v10"/></svg>`}
-            />
+            <Icon name="chevron-right" size={17} color={c.muted} />
           </Pressable>
-        </View>
-
-        <View style={{ flexDirection: 'row', gap: 3 }}>
-          {weekDates.map((day) => {
-            const isSelected = day === date;
-            const hasEntries = loggedDateSet.has(day);
-            const shortDay = day.slice(8, 10);
-            return (
-              <Pressable
-                key={day}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  hasEntries
-                    ? `${day} · ${t('nutrition.diary.dayHasEntries')}`
-                    : day
-                }
-                accessibilityState={{ selected: isSelected }}
-                onPress={() => onChangeDate(day)}
-                style={[
-                  styles.dayPill,
-                  { flex: 1, minWidth: 0, paddingHorizontal: 1, minHeight: 48 },
-                  {
-                    backgroundColor: isSelected ? c.accent : c.surface,
-                    borderColor: c.border,
-                  },
-                ]}
-              >
-                <Text
-                  style={{
-                    fontWeight: '600',
-                    fontSize: 11,
-                    color: isSelected ? c.accentText : c.muted,
-                  }}
-                >
-                  {parseIsoDate(day)?.toLocaleDateString(locale, {
-                    weekday: 'narrow',
-                  })}
-                </Text>
-                <Text
-                  style={[
-                    styles.dayPillText,
-                    { color: isSelected ? c.accentText : c.text },
-                  ]}
-                >
-                  {shortDay}
-                </Text>
-                {hasEntries && (
-                  <Text
-                    style={[
-                      styles.dayDot,
-                      { color: isSelected ? c.accentText : c.accent },
-                    ]}
-                  >
-                    •
-                  </Text>
-                )}
-              </Pressable>
-            );
-          })}
         </View>
       </View>
-
-      {/* Daily Summary & Controls */}
-      {activeEntries.length > 0 || calorieGoal !== undefined ? (
-        <Card>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <View style={{ flex: 1, gap: 3 }}>
-              <Label muted>
-                {t('nutrition.diary.summaryTitle')}
-                {activeEntries.length > 0
-                  ? ' · ' +
-                    t('nutrition.diary.entriesCount', {
-                      count: activeEntries.length,
-                    })
-                  : ''}
-              </Label>
-              <Label metric>
-                {Math.round(computedTotals.energy_kcal?.value ?? 0)}{' '}
-                <Text style={{ fontSize: 16, color: c.muted }}>kcal</Text>
-              </Label>
-              {calorieGoal !== undefined && (
-                <Label muted>
-                  {locale === 'fr' ? 'Objectif' : 'Goal'} ·{' '}
-                  {Math.round(calorieGoal)} kcal
-                </Label>
-              )}
-              {activeEntries.length > 0 && (
-                <Label muted>
-                  {formatMacroLine(computedTotals, locale, true)}
-                </Label>
-              )}
-            </View>
-            {calorieGoal !== undefined && calorieGoal > 0 && (
-              <MetricRing
-                percent={Math.round(
-                  (100 * (computedTotals.energy_kcal?.value ?? 0)) /
-                    calorieGoal,
-                )}
-              />
-            )}
-            {activeEntries.length > 0 && (
-              <CircleAction
-                icon="ellipsis"
-                label={locale === 'fr' ? 'Options du jour' : 'Day options'}
-                onPress={() => setDayMenu(true)}
-              />
-            )}
-          </View>
-          {hasPartialTotals && (
-            <Label muted>{t('nutrition.diary.partialTotals')}</Label>
-          )}
-          <Sheet
-            visible={dayMenu}
-            title={locale === 'fr' ? 'Options du jour' : 'Day options'}
-            onClose={() => setDayMenu(false)}
-          >
-            <Group>
-              <MenuRow
-                label={t(
-                  effectiveHideTimestamps
-                    ? 'nutrition.diary.showTimestamps'
-                    : 'nutrition.diary.hideTimestamps',
-                )}
-                onPress={() => {
-                  setDayMenu(false);
-                  handleToggleTimestamps();
-                }}
-              />
-              <MenuRow
-                label={t(
-                  bulkMode
-                    ? 'nutrition.diary.bulkCancel'
-                    : 'nutrition.diary.bulkSelect',
-                )}
-                onPress={() => {
-                  setDayMenu(false);
-                  setBulkMode(!bulkMode);
-                  setSelectedIds([]);
-                  setBulkPanel('NONE');
-                }}
-              />
-            </Group>
-          </Sheet>
-          {bulkMode && (
-            <View
+      <View style={{ flexDirection: 'row', gap: 4 }}>
+        {weekDates.map((day) => {
+          const isSelected = day === date;
+          const hasEntries = loggedDateSet.has(day);
+          const shortDay = Number(day.slice(8, 10));
+          return (
+            <Pressable
+              key={day}
+              accessibilityRole="button"
+              accessibilityLabel={
+                hasEntries
+                  ? `${day} · ${t('nutrition.diary.dayHasEntries')}`
+                  : day
+              }
+              accessibilityState={{ selected: isSelected }}
+              onPress={() => onChangeDate(day)}
               style={[
-                styles.bulkBar,
-                { backgroundColor: c.raised, borderColor: c.border },
+                styles.dayPill,
+                isSelected && { backgroundColor: c.accent },
+                !isSelected &&
+                  day === resolvedToday && {
+                    borderWidth: 1,
+                    borderColor: c.accent,
+                  },
               ]}
             >
-              <Label>
-                {t('nutrition.diary.bulkSelectedCount', {
-                  count: selectedIds.length,
+              <Text
+                style={{
+                  fontWeight: '600',
+                  fontSize: 12,
+                  color: isSelected ? c.accentText : c.muted,
+                }}
+              >
+                {parseIsoDate(day)?.toLocaleDateString(locale, {
+                  weekday: 'narrow',
                 })}
-              </Label>
-              <Row>
-                <Button
-                  title={t('nutrition.diary.bulkDelete')}
-                  secondary
-                  disabled={busy || selectedIds.length === 0}
-                  onPress={() => {
-                    if (!onBulkDelete || selectedIds.length === 0) return;
-                    void runAction(async () => {
-                      await onBulkDelete(selectedIds);
-                      setSelectedIds([]);
-                      setBulkMode(false);
-                    });
-                  }}
-                />
-                <Button
-                  title={t('nutrition.diary.bulkMove')}
-                  secondary
-                  disabled={busy || selectedIds.length === 0}
-                  onPress={() => {
-                    setBulkTargetSlotId(activeSlots[0]?.id ?? '');
-                    setBulkPanel((prev) => (prev === 'MOVE' ? 'NONE' : 'MOVE'));
-                  }}
-                />
-                <Button
-                  title={t('nutrition.diary.bulkCopy')}
-                  secondary
-                  disabled={busy || selectedIds.length === 0}
-                  onPress={() => {
-                    setBulkTargetDate(date);
-                    setBulkTargetSlotId(activeSlots[0]?.id ?? '');
-                    setBulkPanel((prev) => (prev === 'COPY' ? 'NONE' : 'COPY'));
-                  }}
-                />
-                <Button
-                  title={t('nutrition.diary.bulkDuplicate')}
-                  secondary
-                  disabled={busy || selectedIds.length === 0}
-                  onPress={() => {
-                    if (!onBulkDuplicate || selectedIds.length === 0) return;
-                    void runAction(async () => {
-                      await onBulkDuplicate(selectedIds);
-                      setSelectedIds([]);
-                      setBulkMode(false);
-                    });
-                  }}
-                />
-              </Row>
-
-              {bulkPanel === 'MOVE' && (
-                <View style={styles.section}>
-                  <Label muted>{t('nutrition.diary.bulkTargetSlot')}</Label>
-                  <Row>
-                    {activeSlots.map((slot) => (
-                      <Button
-                        key={slot.id}
-                        title={`${t('nutrition.diary.bulkTargetSlot')} · ${slot.label}`}
-                        selected={bulkTargetSlotId === slot.id}
-                        secondary={bulkTargetSlotId !== slot.id}
-                        disabled={busy}
-                        onPress={() => setBulkTargetSlotId(slot.id)}
-                      />
-                    ))}
-                  </Row>
-                  <Button
-                    title={t('nutrition.diary.confirmMove')}
-                    disabled={
-                      busy || !bulkTargetSlotId || selectedIds.length === 0
-                    }
-                    onPress={() => {
-                      if (!onBulkMove || !bulkTargetSlotId) return;
-                      void runAction(async () => {
-                        await onBulkMove(selectedIds, bulkTargetSlotId);
-                        setSelectedIds([]);
-                        setBulkPanel('NONE');
-                        setBulkMode(false);
-                      });
-                    }}
-                  />
-                </View>
-              )}
-
-              {bulkPanel === 'COPY' && (
-                <View style={styles.section}>
-                  <Row>
-                    {(
-                      [
-                        {
-                          label: t('nutrition.diary.quickDateYesterday'),
-                          target: shiftIsoDate(resolvedToday, -1),
-                        },
-                        {
-                          label: t('nutrition.diary.today'),
-                          target: resolvedToday,
-                        },
-                        {
-                          label: t('nutrition.diary.quickDateTomorrow'),
-                          target: shiftIsoDate(resolvedToday, 1),
-                        },
-                      ] as const
-                    ).map((preset) => (
-                      <Button
-                        key={preset.label}
-                        title={`${preset.label} (${preset.target})`}
-                        selected={bulkTargetDate === preset.target}
-                        secondary={bulkTargetDate !== preset.target}
-                        disabled={busy}
-                        onPress={() => setBulkTargetDate(preset.target)}
-                      />
-                    ))}
-                  </Row>
-                  <Field
-                    label={t('nutrition.diary.bulkTargetDate')}
-                    value={bulkTargetDate}
-                    editable={!busy}
-                    onChangeText={setBulkTargetDate}
-                    maxLength={10}
-                  />
-                  <Label muted>{t('nutrition.diary.bulkTargetSlot')}</Label>
-                  <Row>
-                    {activeSlots.map((slot) => (
-                      <Button
-                        key={slot.id}
-                        title={`${t('nutrition.diary.bulkTargetSlot')} · ${slot.label}`}
-                        selected={bulkTargetSlotId === slot.id}
-                        secondary={bulkTargetSlotId !== slot.id}
-                        disabled={busy}
-                        onPress={() => setBulkTargetSlotId(slot.id)}
-                      />
-                    ))}
-                  </Row>
-                  <Button
-                    title={t('nutrition.diary.confirmCopy')}
-                    disabled={
-                      busy ||
-                      !/^\d{4}-\d{2}-\d{2}$/.test(bulkTargetDate) ||
-                      selectedIds.length === 0
-                    }
-                    onPress={() => {
-                      if (!onBulkCopy) return;
-                      void runAction(async () => {
-                        await onBulkCopy(
-                          selectedIds,
-                          bulkTargetDate,
-                          bulkTargetSlotId || null,
-                        );
-                        setSelectedIds([]);
-                        setBulkPanel('NONE');
-                        setBulkMode(false);
-                        setActionFeedback(t('nutrition.diary.actionCompleted'));
-                      });
-                    }}
-                  />
-                </View>
-              )}
-            </View>
-          )}
-        </Card>
-      ) : (
-        activeSlots[0] && (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              setActiveSlotId(activeSlots[0]!.id);
-              setSubView('SEARCH');
-            }}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 14,
-              borderRadius: 18,
-              overflow: 'hidden',
-              backgroundColor: c.soft,
-            }}
-          >
-            <Image
-              source={foodPhoto}
-              accessible={false}
-              style={{ width: 80, height: 83 }}
-            />
-            <View style={{ flex: 1, paddingVertical: 10 }}>
-              <Text style={{ fontSize: 13, color: c.muted }}>
-                {t('nutrition.diary.summaryTitle')}
               </Text>
               <Text
-                style={{ fontSize: 17, fontWeight: '600', color: c.accent }}
+                style={[
+                  styles.dayPillText,
+                  { color: isSelected ? c.accentText : c.text },
+                ]}
               >
-                {locale === 'fr' ? 'Ajouter un aliment' : 'Log a food'}
+                {shortDay}
               </Text>
-            </View>
-            <View style={{ marginRight: 16 }}>
-              <Icon name="arrow-right" size={18} color={c.accent} />
-            </View>
-          </Pressable>
-        )
-      )}
+              {hasEntries && (
+                <View
+                  accessible={false}
+                  style={[
+                    styles.dayDot,
+                    { backgroundColor: isSelected ? c.accentText : c.accent },
+                  ]}
+                />
+              )}
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <Card>
+        <NutritionSummary
+          locale={locale}
+          heading={
+            <Text
+              accessibilityRole="header"
+              style={{ color: c.accent, fontWeight: '800', fontSize: 13 }}
+            >
+              {locale === 'fr' ? 'Énergie du jour' : 'Daily energy'}
+            </Text>
+          }
+          caloriesConsumed={computedTotals.energy_kcal?.value}
+          caloriesGoal={calorieGoal}
+          proteinG={computedTotals.protein?.value}
+          carbsG={computedTotals.carbohydrates?.value}
+          fatG={computedTotals.fat?.value}
+          proteinGoalG={proteinGoalG}
+          carbsGoalG={carbsGoalG}
+          fatGoalG={fatGoalG}
+        />
+        {hasPartialTotals && (
+          <Label muted>{t('nutrition.diary.partialTotals')}</Label>
+        )}
+      </Card>
 
       {actionFeedback && (
         <View
@@ -1080,131 +782,501 @@ export function DiaryView({
         </View>
       )}
 
-      {/* Meal Slot Sections */}
-      <SectionTitle>{locale === 'fr' ? 'Repas' : 'Meals'}</SectionTitle>
-      <Group>
-        {activeSlots.map((slot) => {
-          const slotEntries = entriesBySlot.get(slot.id) ?? [];
-          const slotTotals = sumEntryNutrients(slotEntries);
-          const existingSlotNote = notes.find(
-            (n) =>
-              n.diaryDate === date && n.mealSlotId === slot.id && !n.deletedAt,
-          );
+      <View
+        testID="diary-meals"
+        style={[styles.meals, { backgroundColor: c.surface }]}
+      >
+        <View style={styles.mealsHeader}>
+          <Text
+            accessibilityRole="header"
+            style={[styles.mealsTitle, { color: c.text }]}
+          >
+            {locale === 'fr' ? 'Mes repas' : 'My meals'}
+          </Text>
+        </View>
+        {bulkMode && (
+          <View
+            style={[
+              styles.bulkBar,
+              { backgroundColor: c.raised, borderColor: c.border },
+            ]}
+          >
+            <View style={styles.mealsHeader}>
+              <Label>
+                {t('nutrition.diary.bulkSelectedCount', {
+                  count: selectedIds.length,
+                })}
+              </Label>
+              <IconButton
+                name="x"
+                label={t('nutrition.diary.bulkCancel')}
+                disabled={busy}
+                onPress={endSelection}
+              />
+            </View>
+            <Row>
+              <Button
+                title={t('nutrition.diary.bulkDelete')}
+                secondary
+                disabled={busy || selectedIds.length === 0}
+                onPress={() => {
+                  if (!onBulkDelete || selectedIds.length === 0) return;
+                  void runAction(async () => {
+                    await onBulkDelete(selectedIds);
+                    endSelection();
+                  });
+                }}
+              />
+              <Button
+                title={t('nutrition.diary.bulkMove')}
+                secondary
+                disabled={busy || selectedIds.length === 0}
+                onPress={() => {
+                  setBulkTargetSlotId(activeSlots[0]?.id ?? '');
+                  setBulkPanel((prev) => (prev === 'MOVE' ? 'NONE' : 'MOVE'));
+                }}
+              />
+              <Button
+                title={t('nutrition.diary.bulkCopy')}
+                secondary
+                disabled={busy || selectedIds.length === 0}
+                onPress={() => {
+                  setBulkTargetDate(date);
+                  setBulkTargetSlotId(activeSlots[0]?.id ?? '');
+                  setBulkPanel((prev) => (prev === 'COPY' ? 'NONE' : 'COPY'));
+                }}
+              />
+              <Button
+                title={t('nutrition.diary.bulkDuplicate')}
+                secondary
+                disabled={busy || selectedIds.length === 0}
+                onPress={() => {
+                  if (!onBulkDuplicate || selectedIds.length === 0) return;
+                  void runAction(async () => {
+                    await onBulkDuplicate(selectedIds);
+                    endSelection();
+                  });
+                }}
+              />
+            </Row>
 
-          return (
-            <View
-              key={slot.id}
-              style={{
-                paddingHorizontal: 14,
-                paddingVertical: 8,
-                gap: 5,
-                borderBottomWidth: StyleSheet.hairlineWidth,
-                borderColor: c.border,
-              }}
-            >
-              <View
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+            {bulkPanel === 'MOVE' && (
+              <View style={styles.section}>
+                <Label muted>{t('nutrition.diary.bulkTargetSlot')}</Label>
+                <Row>
+                  {activeSlots.map((slot) => (
+                    <Button
+                      key={slot.id}
+                      title={`${t('nutrition.diary.bulkTargetSlot')} · ${slot.label}`}
+                      selected={bulkTargetSlotId === slot.id}
+                      secondary={bulkTargetSlotId !== slot.id}
+                      disabled={busy}
+                      onPress={() => setBulkTargetSlotId(slot.id)}
+                    />
+                  ))}
+                </Row>
+                <Button
+                  title={t('nutrition.diary.confirmMove')}
+                  disabled={
+                    busy || !bulkTargetSlotId || selectedIds.length === 0
+                  }
+                  onPress={() => {
+                    if (!onBulkMove || !bulkTargetSlotId) return;
+                    void runAction(async () => {
+                      await onBulkMove(selectedIds, bulkTargetSlotId);
+                      endSelection();
+                    });
+                  }}
+                />
+              </View>
+            )}
+
+            {bulkPanel === 'COPY' && (
+              <View style={styles.section}>
+                <Row>
+                  {(
+                    [
+                      {
+                        label: t('nutrition.diary.quickDateYesterday'),
+                        target: yesterday,
+                      },
+                      {
+                        label: t('nutrition.diary.today'),
+                        target: resolvedToday,
+                      },
+                      {
+                        label: t('nutrition.diary.quickDateTomorrow'),
+                        target: tomorrow,
+                      },
+                    ] as const
+                  ).map((preset) => (
+                    <Button
+                      key={preset.label}
+                      title={`${preset.label} (${preset.target})`}
+                      selected={bulkTargetDate === preset.target}
+                      secondary={bulkTargetDate !== preset.target}
+                      disabled={busy}
+                      onPress={() => setBulkTargetDate(preset.target)}
+                    />
+                  ))}
+                </Row>
+                <Field
+                  label={t('nutrition.diary.bulkTargetDate')}
+                  value={bulkTargetDate}
+                  editable={!busy}
+                  onChangeText={setBulkTargetDate}
+                  maxLength={10}
+                />
+                <Label muted>{t('nutrition.diary.bulkTargetSlot')}</Label>
+                <Row>
+                  {activeSlots.map((slot) => (
+                    <Button
+                      key={slot.id}
+                      title={`${t('nutrition.diary.bulkTargetSlot')} · ${slot.label}`}
+                      selected={bulkTargetSlotId === slot.id}
+                      secondary={bulkTargetSlotId !== slot.id}
+                      disabled={busy}
+                      onPress={() => setBulkTargetSlotId(slot.id)}
+                    />
+                  ))}
+                </Row>
+                <Button
+                  title={t('nutrition.diary.confirmCopy')}
+                  disabled={
+                    busy ||
+                    !/^\d{4}-\d{2}-\d{2}$/.test(bulkTargetDate) ||
+                    selectedIds.length === 0
+                  }
+                  onPress={() => {
+                    if (!onBulkCopy) return;
+                    void runAction(async () => {
+                      await onBulkCopy(
+                        selectedIds,
+                        bulkTargetDate,
+                        bulkTargetSlotId || null,
+                      );
+                      endSelection();
+                      setActionFeedback(t('nutrition.diary.actionCompleted'));
+                    });
+                  }}
+                />
+              </View>
+            )}
+          </View>
+        )}
+        {slotSummaries.map(({ slot, slotEntries, slotTotals }, index) => {
+          const kcal = slotTotals.energy_kcal?.value;
+          const id = slot?.id ?? 'unassigned';
+          const name = slot?.label ?? t('nutrition.diary.unassigned');
+          const mealKey = date + ':' + id;
+          const hasEntries = slotEntries.length > 0;
+          const expanded = hasEntries && !collapsedMeals.has(mealKey);
+          const optionsLabel = 'Options · ' + name;
+          const canDelete = slot && onDeleteMealSlot && !busy && !bulkMode;
+          const canOpenEntry =
+            onEditEntry ||
+            onDeleteEntry ||
+            (onMoveEntry && activeSlots.some((target) => target !== slot));
+          const header = (
+            <View style={styles.mealRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={hasEntries ? name : optionsLabel}
+                accessibilityActions={
+                  canDelete
+                    ? [
+                        {
+                          name: 'delete',
+                          label: t('nutrition.diary.deleteSlot'),
+                        },
+                      ]
+                    : undefined
+                }
+                onAccessibilityAction={(event) => {
+                  if (canDelete && event.nativeEvent.actionName === 'delete')
+                    deleteMeal(slot, slotEntries);
+                }}
+                accessibilityState={{
+                  expanded: hasEntries ? expanded : undefined,
+                  disabled: busy,
+                }}
+                accessibilityValue={{
+                  text:
+                    kcal === undefined
+                      ? t('nutrition.dash')
+                      : `${Math.round(kcal)} kcal`,
+                }}
+                testID={
+                  hasEntries || !slot
+                    ? 'meal-toggle-' + id
+                    : 'meal-options-' + slot.key
+                }
+                disabled={busy}
+                onPress={() => {
+                  setRevealedKey(null);
+                  if (hasEntries) toggleMeal(mealKey);
+                  else if (slot) setMealMenu(slot.id);
+                }}
+                style={({ pressed }) => [
+                  styles.mealSummary,
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
               >
-                <View style={{ flex: 1, gap: 3 }}>
-                  <Text
-                    style={{ fontSize: 17, fontWeight: '600', color: c.text }}
-                  >
-                    {slot.label}
+                <Icon
+                  name={mealIcon(slot?.key ?? '')}
+                  size={21}
+                  color={c.accent}
+                />
+                <View style={styles.mealInfo}>
+                  <View style={styles.mealTitle}>
+                    <Text style={[styles.mealLabel, { color: c.text }]}>
+                      {name}
+                    </Text>
+                    {hasEntries && (
+                      <Icon
+                        name={expanded ? 'chevron-down' : 'chevron-right'}
+                        size={16}
+                        color={c.accent}
+                      />
+                    )}
+                  </View>
+                  <Text style={[styles.mealEnergy, { color: c.text }]}>
+                    {kcal === undefined
+                      ? t('nutrition.dash')
+                      : Math.round(kcal)}
+                    {kcal !== undefined && (
+                      <Text
+                        style={{
+                          fontWeight: '500',
+                          color: c.muted,
+                          fontSize: 13,
+                        }}
+                      >
+                        {' '}
+                        kcal
+                      </Text>
+                    )}
                   </Text>
-                  {slotEntries.length > 0 && (
-                    <Label muted>{formatMacroLine(slotTotals, locale)}</Label>
-                  )}
                 </View>
-                <CircleAction
-                  icon="plus"
-                  label={`${t('nutrition.diary.slotAddFood')} · ${slot.label}`}
+              </Pressable>
+              {slot && hasEntries && (
+                <IconButton
+                  name="ellipsis"
+                  label={optionsLabel}
+                  testID={'meal-options-' + slot.key}
+                  color={c.muted}
                   disabled={busy}
                   onPress={() => {
+                    setRevealedKey(null);
+                    setMealMenu(slot.id);
+                  }}
+                />
+              )}
+              {slot && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t('nutrition.diary.slotAddFood')} · ${slot.label}`}
+                  disabled={busy}
+                  onPress={() => {
+                    setRevealedKey(null);
                     setActiveSlotId(slot.id);
                     setSubView('SEARCH');
                   }}
-                />
-                <CircleAction
-                  icon="ellipsis"
-                  label={`Options · ${slot.label}`}
-                  testID={'meal-options-' + slot.key}
-                  disabled={busy}
-                  onPress={() => setMealMenu(slot.id)}
-                />
-              </View>
-              <Sheet
-                title={slot.label}
-                visible={mealMenu === slot.id}
-                onClose={() => setMealMenu(null)}
-              >
-                <Group>
-                  <MenuRow
-                    icon="plus"
-                    label={t('nutrition.diary.slotQuickAdd')}
-                    accessibilityLabel={`${t('nutrition.diary.slotQuickAdd')} · ${slot.label}`}
-                    onPress={() => {
-                      setMealMenu(null);
-                      setActiveSlotId(slot.id);
-                      setSubView('QUICK_ADD');
-                    }}
-                  />
-                  {onCopyFromYesterday && (
+                  style={({ pressed }) => [
+                    styles.iconTarget,
+                    { opacity: busy ? 0.45 : pressed ? 0.65 : 1 },
+                  ]}
+                >
+                  <View style={[styles.mealAdd, { backgroundColor: c.soft }]}>
+                    <Icon name="plus" color={c.accent} size={19} />
+                  </View>
+                </Pressable>
+              )}
+            </View>
+          );
+          return (
+            <View
+              key={id}
+              testID={'diary-meal-' + id}
+              style={
+                index > 0
+                  ? {
+                      borderTopWidth: StyleSheet.hairlineWidth,
+                      borderTopColor: c.border,
+                    }
+                  : undefined
+              }
+            >
+              {canDelete ? (
+                <SwipeableDiaryRow
+                  kind="meal"
+                  id={id}
+                  revealedKey={revealedKey}
+                  onReveal={setRevealedKey}
+                  onDelete={() => deleteMeal(slot, slotEntries)}
+                  locale={locale}
+                  title={name}
+                  icon={mealIcon(slot.key)}
+                >
+                  {header}
+                </SwipeableDiaryRow>
+              ) : (
+                header
+              )}
+              {expanded && (
+                <View style={[styles.foodList, { backgroundColor: c.raised }]}>
+                  {slotEntries.map((entry, foodIndex) => {
+                    const remove =
+                      onDeleteEntry && !busy && !bulkMode
+                        ? () => deleteFood(entry.id)
+                        : undefined;
+                    const entryRow = (
+                      <DiaryEntryRow
+                        entry={entry}
+                        locale={locale}
+                        disabled={busy}
+                        onDelete={remove}
+                        onLongPress={
+                          !bulkMode && canSelectEntries
+                            ? () => startSelection(entry.id)
+                            : undefined
+                        }
+                        selected={
+                          bulkMode ? selectedIds.includes(entry.id) : undefined
+                        }
+                        onPress={
+                          bulkMode
+                            ? () => toggleSelectEntry(entry.id)
+                            : canOpenEntry
+                              ? () => {
+                                  setRevealedKey(null);
+                                  setEntryMenu(entry.id);
+                                }
+                              : undefined
+                        }
+                      />
+                    );
+                    return (
+                      <View key={entry.id} testID={'diary-entry-' + entry.id}>
+                        {foodIndex > 0 && (
+                          <View
+                            style={[
+                              styles.foodDivider,
+                              { backgroundColor: c.border },
+                            ]}
+                          />
+                        )}
+                        {remove ? (
+                          <SwipeableDiaryRow
+                            kind="food"
+                            id={entry.id}
+                            revealedKey={revealedKey}
+                            onReveal={setRevealedKey}
+                            onDelete={remove}
+                            locale={locale}
+                            title={entry.name}
+                          >
+                            {entryRow}
+                          </SwipeableDiaryRow>
+                        ) : (
+                          entryRow
+                        )}
+                        {movingEntryId === entry.id && onMoveEntry && (
+                          <View style={styles.moveTargets}>
+                            {activeSlots
+                              .filter((target) => target !== slot)
+                              .map((target) => (
+                                <Button
+                                  key={target.id}
+                                  title={`${t('nutrition.diary.entryMove')} → ${target.label}`}
+                                  secondary
+                                  disabled={busy}
+                                  onPress={() => {
+                                    void runAction(async () => {
+                                      await onMoveEntry(entry.id, target.id);
+                                      setMovingEntryId(null);
+                                    });
+                                  }}
+                                />
+                              ))}
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+              {slot && (
+                <Sheet
+                  title={slot.label}
+                  visible={mealMenu === slot.id}
+                  onClose={() => setMealMenu(null)}
+                >
+                  <Group>
                     <MenuRow
-                      icon="arrow-left"
-                      label={t('nutrition.diary.slotSameAsYesterday')}
-                      accessibilityLabel={`${t('nutrition.diary.slotSameAsYesterday')} · ${slot.label}`}
+                      icon="plus"
+                      label={t('nutrition.diary.slotQuickAdd')}
+                      accessibilityLabel={`${t('nutrition.diary.slotQuickAdd')} · ${slot.label}`}
                       onPress={() => {
                         setMealMenu(null);
-                        void runAction(() => onCopyFromYesterday(slot.id));
+                        setActiveSlotId(slot.id);
+                        setSubView('QUICK_ADD');
                       }}
                     />
-                  )}
-                  {onCopyMeal && slotEntries.length > 0 && (
-                    <MenuRow
-                      icon="layers"
-                      label={t('nutrition.diary.slotCopy')}
-                      accessibilityLabel={`${t('nutrition.diary.slotCopy')} · ${slot.label}`}
-                      onPress={() => {
-                        setMealMenu(null);
-                        setCopySlotTargetDate(date);
-                        setCopyingSlotId(slot.id);
-                      }}
-                    />
-                  )}
-                  {onSaveSlotAsSavedMeal && slotEntries.length > 0 && (
-                    <MenuRow
-                      icon="star"
-                      label={t('nutrition.diary.saveAsMeal')}
-                      accessibilityLabel={`${t('nutrition.diary.saveAsMeal')} · ${slot.label}`}
-                      onPress={() => {
-                        setMealMenu(null);
-                        setSaveMealNameDraft(slot.label);
-                        setSavingMealSlotId(slot.id);
-                      }}
-                    />
-                  )}
-                  {onSaveNote && (
-                    <MenuRow
-                      icon="notebook"
-                      label={t('nutrition.diary.slotNote')}
-                      accessibilityLabel={`${t('nutrition.diary.slotNote')} · ${slot.label}`}
-                      onPress={() => {
-                        setMealMenu(null);
-                        setSlotNoteDraft(existingSlotNote?.content ?? '');
-                        setOpenSlotNoteId(slot.id);
-                      }}
-                    />
-                  )}
-                </Group>
-              </Sheet>
-              {copyingSlotId === slot.id && onCopyMeal && (
+                    {onCopyFromYesterday && (
+                      <MenuRow
+                        icon="arrow-left"
+                        label={t('nutrition.diary.slotSameAsYesterday')}
+                        accessibilityLabel={`${t('nutrition.diary.slotSameAsYesterday')} · ${slot.label}`}
+                        onPress={() => {
+                          setMealMenu(null);
+                          void runAction(() => onCopyFromYesterday(slot.id));
+                        }}
+                      />
+                    )}
+                    {onCopyMeal && slotEntries.length > 0 && (
+                      <MenuRow
+                        icon="layers"
+                        label={t('nutrition.diary.slotCopy')}
+                        accessibilityLabel={`${t('nutrition.diary.slotCopy')} · ${slot.label}`}
+                        onPress={() => {
+                          setMealMenu(null);
+                          setCopySlotTargetDate(date);
+                          setCopyingSlotId(slot.id);
+                        }}
+                      />
+                    )}
+                    {onSaveSlotAsSavedMeal && slotEntries.length > 0 && (
+                      <MenuRow
+                        icon="star"
+                        label={t('nutrition.diary.saveAsMeal')}
+                        accessibilityLabel={`${t('nutrition.diary.saveAsMeal')} · ${slot.label}`}
+                        onPress={() => {
+                          setMealMenu(null);
+                          setSaveMealNameDraft(slot.label);
+                          setSavingMealSlotId(slot.id);
+                        }}
+                      />
+                    )}
+                    {canDelete && (
+                      <MenuRow
+                        icon="trash"
+                        destructive
+                        label={t('nutrition.diary.deleteSlot')}
+                        onPress={() => deleteMeal(slot, slotEntries)}
+                      />
+                    )}
+                  </Group>
+                </Sheet>
+              )}
+              {slot && copyingSlotId === slot.id && onCopyMeal && (
                 <View style={styles.section}>
                   <Row>
                     {(
                       [
                         {
                           label: t('nutrition.diary.quickDateYesterday'),
-                          target: shiftIsoDate(resolvedToday, -1),
+                          target: yesterday,
                         },
                         {
                           label: t('nutrition.diary.today'),
@@ -1212,7 +1284,7 @@ export function DiaryView({
                         },
                         {
                           label: t('nutrition.diary.quickDateTomorrow'),
-                          target: shiftIsoDate(resolvedToday, 1),
+                          target: tomorrow,
                         },
                       ] as const
                     ).map((preset) => (
@@ -1249,10 +1321,15 @@ export function DiaryView({
                 </View>
               )}
 
-              {savingMealSlotId === slot.id &&
+              {slot &&
+                savingMealSlotId === slot.id &&
                 onSaveSlotAsSavedMeal &&
                 slotEntries.length > 0 && (
-                  <View style={styles.section}>
+                  <Sheet
+                    title={t('nutrition.diary.saveAsMeal')}
+                    visible
+                    onClose={() => setSavingMealSlotId(null)}
+                  >
                     <Field
                       label={t('nutrition.diary.saveAsMealName')}
                       value={saveMealNameDraft}
@@ -1290,295 +1367,131 @@ export function DiaryView({
                         onPress={() => setSavingMealSlotId(null)}
                       />
                     </Row>
-                  </View>
+                  </Sheet>
                 )}
-
-              {onSaveSlotAsSavedMeal &&
-                slotEntries.length > 0 &&
-                savingMealSlotId !== slot.id && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${t('nutrition.diary.saveAsMeal')} · ${slot.label}`}
-                    disabled={busy}
-                    onPress={() => {
-                      setSaveMealNameDraft(slot.label);
-                      setSavingMealSlotId(slot.id);
-                    }}
-                    style={[
-                      styles.saveMealChip,
-                      { backgroundColor: c.soft, borderColor: c.border },
-                    ]}
-                  >
-                    <Icon name="star" size={14} color={c.accent} />
-                    <Text
-                      style={[styles.saveMealChipText, { color: c.accent }]}
-                    >
-                      {t('nutrition.diary.saveAsMeal')}
-                    </Text>
-                  </Pressable>
-                )}
-
-              {openSlotNoteId === slot.id && onSaveNote && (
-                <View style={styles.section}>
-                  <Field
-                    label={`${t('nutrition.diary.slotNote')} · ${slot.label}`}
-                    value={slotNoteDraft}
-                    editable={!busy}
-                    onChangeText={setSlotNoteDraft}
-                    multiline
-                    maxLength={2000}
-                  />
-                  <Button
-                    title={t('nutrition.diary.slotNoteSave')}
-                    disabled={busy}
-                    onPress={() => {
-                      void runAction(async () => {
-                        await onSaveNote(slotNoteDraft, slot.id);
-                        setOpenSlotNoteId(null);
-                      });
-                    }}
-                  />
-                </View>
-              )}
-
-              {slotEntries.length > 0 &&
-                slotEntries.map((entry) => {
-                  const isSelected = selectedIds.includes(entry.id);
-                  const showTime =
-                    !effectiveHideTimestamps && !entry.timestampHidden;
-                  const timeStr = showTime
-                    ? formatTimestamp(entry.loggedAt)
-                    : '';
-                  const servingInfo =
-                    entry.servingDescription ??
-                    (entry.grams !== null ? `${entry.grams} g` : null);
-
-                  return (
-                    <View
-                      key={entry.id}
-                      style={[
-                        styles.entryRow,
-                        { backgroundColor: c.raised, borderColor: c.border },
-                      ]}
-                    >
-                      <View
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 6,
-                        }}
-                      >
-                        <View style={[styles.section, { flex: 1 }]}>
-                          <Text style={[styles.entryName, { color: c.text }]}>
-                            {entry.name}
-                          </Text>
-                          {servingInfo && (
-                            <Text
-                              style={[styles.entryMeta, { color: c.muted }]}
-                            >
-                              {servingInfo}
-                            </Text>
-                          )}
-                          <Text style={[styles.entryMeta, { color: c.text }]}>
-                            {formatMacroLine(entry.nutrients, locale)}
-                          </Text>
-                          {showTime && timeStr.length > 0 && (
-                            <Text
-                              style={[styles.entryMeta, { color: c.muted }]}
-                            >
-                              {timeStr}
-                            </Text>
-                          )}
-                        </View>
-
-                        {bulkMode ? (
-                          <Pressable
-                            accessibilityRole="checkbox"
-                            accessibilityLabel={
-                              isSelected
-                                ? `${t('nutrition.diary.entryDeselect')} · ${entry.name}`
-                                : `${t('nutrition.diary.entrySelect')} · ${entry.name}`
-                            }
-                            accessibilityState={{
-                              checked: isSelected,
-                              selected: isSelected,
-                              disabled: busy,
-                            }}
-                            disabled={busy}
-                            onPress={() => toggleSelectEntry(entry.id)}
-                            style={[
-                              styles.bulkCheckbox,
-                              {
-                                borderColor: isSelected ? c.accent : c.border,
-                                backgroundColor: isSelected
-                                  ? c.accent
-                                  : c.surface,
-                              },
-                            ]}
-                          >
-                            {isSelected ? (
-                              <Icon
-                                name="check"
-                                size={18}
-                                color={c.accentText}
-                              />
-                            ) : null}
-                          </Pressable>
-                        ) : (
-                          (onMoveEntry || onEditEntry || onDeleteEntry) && (
-                            <CircleAction
-                              icon="ellipsis"
-                              label={`Options · ${entry.name}`}
-                              disabled={busy}
-                              onPress={() => setEntryMenu(entry.id)}
-                            />
-                          )
-                        )}
-                      </View>
-                      <Sheet
-                        title={entry.name}
-                        visible={entryMenu === entry.id}
-                        onClose={() => setEntryMenu(null)}
-                      >
-                        <Group>
-                          {onMoveEntry && activeSlots.length > 1 && (
-                            <MenuRow
-                              icon="arrow-right"
-                              label={t('nutrition.diary.entryMove')}
-                              onPress={() => {
-                                setEntryMenu(null);
-                                setMovingEntryId(entry.id);
-                              }}
-                            />
-                          )}
-                          {onEditEntry && (
-                            <MenuRow
-                              icon="notebook"
-                              label={t('nutrition.diary.entryEdit')}
-                              onPress={() => {
-                                setEntryMenu(null);
-                                onEditEntry(entry);
-                              }}
-                            />
-                          )}
-                          {onDeleteEntry && (
-                            <MenuRow
-                              icon="x"
-                              destructive
-                              label={t('nutrition.diary.entryDelete')}
-                              onPress={() => {
-                                setEntryMenu(null);
-                                void runAction(() => onDeleteEntry(entry.id));
-                              }}
-                            />
-                          )}
-                        </Group>
-                      </Sheet>
-
-                      {movingEntryId === entry.id && onMoveEntry && (
-                        <Row>
-                          {activeSlots
-                            .filter((target) => target.id !== slot.id)
-                            .map((target) => (
-                              <Button
-                                key={target.id}
-                                title={`${t('nutrition.diary.entryMove')} → ${target.label}`}
-                                secondary
-                                disabled={busy}
-                                onPress={() => {
-                                  void runAction(async () => {
-                                    await onMoveEntry(entry.id, target.id);
-                                    setMovingEntryId(null);
-                                  });
-                                }}
-                              />
-                            ))}
-                        </Row>
-                      )}
-                    </View>
-                  );
-                })}
             </View>
           );
         })}
-      </Group>
+        {(onCreateMealSlot || canOrderMeals) && (
+          <View style={[styles.mealFooter, { borderTopColor: c.border }]}>
+            {newSlotLabel === null ? (
+              <View style={styles.mealActions}>
+                {onCreateMealSlot && (
+                  <Pressable
+                    testID="diary-add-meal"
+                    accessibilityRole="button"
+                    accessibilityLabel={t('nutrition.diary.addSlot')}
+                    disabled={busy}
+                    onPress={() => setNewSlotLabel('')}
+                    style={({ pressed }) => [
+                      styles.addMeal,
+                      pressed && { backgroundColor: c.soft },
+                      busy && { opacity: 0.45 },
+                    ]}
+                  >
+                    <Icon name="plus" color={c.accent} size={19} />
+                    <Text style={[styles.addMealLabel, { color: c.accent }]}>
+                      {t('nutrition.diary.addSlot')}
+                    </Text>
+                  </Pressable>
+                )}
+                {canOrderMeals && (
+                  <CircleAction
+                    icon="sliders-horizontal"
+                    testID="meal-order-open"
+                    label={t('nutrition.diary.organizeMeals')}
+                    disabled={busy}
+                    onPress={() => {
+                      setRevealedKey(null);
+                      setOrderingMeals(true);
+                    }}
+                  />
+                )}
+              </View>
+            ) : (
+              <View style={styles.mealForm}>
+                <Field
+                  autoFocus
+                  label={t('nutrition.diary.newSlotLabel')}
+                  value={newSlotLabel}
+                  editable={!busy}
+                  onChangeText={setNewSlotLabel}
+                  maxLength={100}
+                  returnKeyType="done"
+                  onSubmitEditing={createMealSlot}
+                />
+                <View style={styles.mealFormActions}>
+                  <Button
+                    title={t('nutrition.cancel')}
+                    secondary
+                    disabled={busy}
+                    onPress={() => setNewSlotLabel(null)}
+                  />
+                  <Button
+                    title={t('nutrition.diary.createSlot')}
+                    disabled={busy || !newSlotLabel.trim()}
+                    onPress={createMealSlot}
+                  />
+                </View>
+              </View>
+            )}
+          </View>
+        )}
+      </View>
 
-      {/* Add Custom Meal Slot */}
-      {onCreateMealSlot && (
-        <Group>
-          <MenuRow
-            icon="plus"
-            label={t('nutrition.diary.addSlot')}
-            disabled={busy}
-            onPress={() => setCreatingSlot(!creatingSlot)}
-          />
-          {creatingSlot && (
-            <View style={{ padding: 14, gap: 8 }}>
-              <Field
-                label={t('nutrition.diary.newSlotLabel')}
-                value={newSlotLabel}
-                editable={!busy}
-                onChangeText={setNewSlotLabel}
-                maxLength={100}
-              />
-              <Button
-                title={t('nutrition.diary.createSlot')}
-                disabled={busy || !newSlotLabel.trim()}
-                onPress={() => {
-                  const trimmed = newSlotLabel.trim();
-                  if (!trimmed) return;
-                  void runAction(async () => {
-                    await onCreateMealSlot(trimmed);
-                    setNewSlotLabel('');
-                    setCreatingSlot(false);
-                  });
-                }}
-              />
-            </View>
+      {orderingMeals && onReorderMealSlots && (
+        <MealOrderSheet
+          key={activeSlots
+            .map((slot) => slot.id)
+            .sort()
+            .join(':')}
+          slots={slotSummaries.flatMap(({ slot, slotEntries }) =>
+            slot ? [{ ...slot, count: slotEntries.length }] : [],
           )}
-        </Group>
+          locale={locale}
+          onSave={onReorderMealSlots}
+          onClose={() => setOrderingMeals(false)}
+        />
       )}
 
-      {/* Daily Private Note (§68) */}
-      {onSaveNote && (
-        <Group>
-          <MenuRow
-            icon="lock"
-            label={t('nutrition.diary.privateNoteTitle')}
-            detail={dailyNoteBase ? dailyNoteBase.slice(0, 75) : undefined}
-            onPress={() => setNoteDate(noteDate === date ? null : date)}
-          />
-          {noteDate === date && (
-            <View style={{ padding: 14, gap: 9 }}>
-              <Label muted>{t('nutrition.diary.privateNoteBadge')}</Label>
-              <Field
-                label={t('nutrition.diary.privateNoteTitle')}
-                placeholder={t('nutrition.diary.privateNotePlaceholder')}
-                value={dailyNoteDraft}
-                editable={!busy}
-                onChangeText={(next) => {
-                  setDailyNoteDraft(next);
-                  setDailyNoteSaved(false);
-                }}
-                multiline
-                maxLength={2000}
-              />
-              {dailyNoteSaved && (
-                <Label muted>{t('nutrition.diary.privateNoteSaved')}</Label>
+      {menuEntry && (
+        <Sheet
+          title={menuEntry.name}
+          visible
+          onClose={() => setEntryMenu(null)}
+        >
+          <Group>
+            {onMoveEntry &&
+              activeSlots.some((target) => target !== menuSlot) && (
+                <MenuRow
+                  icon="arrow-right"
+                  label={t('nutrition.diary.entryMove')}
+                  onPress={() => {
+                    setEntryMenu(null);
+                    setMovingEntryId(menuEntry.id);
+                  }}
+                />
               )}
-              <Button
-                title={t('nutrition.diary.privateNoteSave')}
-                disabled={busy}
+            {onEditEntry && (
+              <MenuRow
+                icon="notebook"
+                label={t('nutrition.diary.entryEdit')}
                 onPress={() => {
-                  void runAction(async () => {
-                    await onSaveNote(dailyNoteDraft, null);
-                    setDailyNoteSaved(true);
-                  });
+                  setEntryMenu(null);
+                  onEditEntry(menuEntry);
                 }}
               />
-            </View>
-          )}
-        </Group>
+            )}
+            {onDeleteEntry && (
+              <MenuRow
+                icon="trash"
+                destructive
+                label={t('nutrition.diary.entryDelete')}
+                onPress={() => deleteFood(menuEntry.id)}
+              />
+            )}
+          </Group>
+        </Sheet>
       )}
     </View>
   );
@@ -1586,35 +1499,176 @@ export function DiaryView({
 
 const styles = StyleSheet.create({
   container: {
-    gap: spacing.lg,
+    gap: 14,
   },
   section: {
     gap: spacing.xs,
   },
-  dayPill: {
-    minWidth: 42,
-    minHeight: 44,
-    borderWidth: 1,
-    borderRadius: radius.sm,
+  dateHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.xs,
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    columnGap: 6,
   },
-  scanBarcodeAction: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  title: {
+    fontWeight: '800',
+    fontSize: 34,
+    letterSpacing: -1.6,
+  },
+  dateControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    maxWidth: '100%',
+    marginLeft: 'auto',
+  },
+  dateButton: {
+    minHeight: 44,
+    minWidth: 104,
+    gap: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    flexShrink: 1,
+  },
+  dayPill: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 58,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: 18,
+    gap: 4,
+    paddingVertical: 6,
   },
   dayPillText: {
-    fontSize: typography.caption,
-    fontWeight: '700',
+    fontSize: 17,
+    fontWeight: '800',
   },
   dayDot: {
-    fontSize: typography.caption,
-    lineHeight: 12,
+    position: 'absolute',
+    bottom: 3,
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+  },
+  meals: {
+    borderRadius: radius.lg,
+    paddingHorizontal: 18,
+    paddingTop: 9,
+    paddingBottom: 8,
+  },
+  mealsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    minHeight: 44,
+  },
+  mealsTitle: {
+    fontWeight: '800',
+    fontSize: 20,
+    letterSpacing: -0.8,
+    flexShrink: 1,
+  },
+  mealFooter: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: spacing.xs,
+  },
+  mealActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
+  },
+  addMeal: {
+    flex: 1,
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    borderRadius: radius.md,
+  },
+  addMealLabel: {
+    flexShrink: 1,
+    fontSize: 15,
     fontWeight: '700',
+  },
+  mealForm: {
+    paddingVertical: spacing.sm,
+    gap: spacing.md,
+  },
+  mealFormActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  mealRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 52,
+  },
+  mealSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    minHeight: 48,
+    gap: 8,
+    marginRight: 3,
+  },
+  mealInfo: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: 6,
+    rowGap: 2,
+    paddingVertical: 6,
+  },
+  mealTitle: {
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  mealLabel: {
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    flexShrink: 1,
+  },
+  mealEnergy: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  iconTarget: {
+    minWidth: 44,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mealAdd: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  foodList: {
+    borderRadius: radius.md,
+    marginBottom: 13,
+    marginTop: 1,
+    overflow: 'hidden',
+  },
+  foodDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 13 },
+  moveTargets: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: 13,
+    paddingBottom: 12,
   },
   bulkBar: {
     borderWidth: 1,
@@ -1622,58 +1676,12 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: spacing.sm,
   },
-  entryRow: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  entryName: {
-    fontSize: typography.body,
-    fontWeight: '700',
-  },
-  entryMeta: {
-    fontSize: typography.caption,
-  },
-  badge: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-  },
-  badgeText: {
-    fontSize: typography.caption,
-    fontWeight: '600',
-  },
   banner: {
     borderWidth: 1,
     borderRadius: radius.sm,
     padding: spacing.md,
   },
   bannerText: {
-    fontSize: typography.caption,
-    fontWeight: '600',
-  },
-  bulkCheckbox: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.sm,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveMealChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    minHeight: 44,
-  },
-  saveMealChipText: {
     fontSize: typography.caption,
     fontWeight: '600',
   },

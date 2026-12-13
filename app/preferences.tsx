@@ -1,5 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { type ComponentRef, useRef, useState } from 'react';
+import { Keyboard, type ScrollView, View } from 'react-native';
 import {
   CircleAction,
   Group,
@@ -8,32 +9,25 @@ import {
   SectionTitle,
   Sheet,
 } from '../src/components/mobile';
-import { Page, Label, Button } from '../src/components/ui';
+import { Page, Label, Button, Card } from '../src/components/ui';
 import { useTranslation } from '../src/i18n/useTranslation';
 import { tMineral } from '../src/i18n/mineralCopy';
 import { usePreferences, type Preferences } from '../src/store/preferences';
 import { useServices } from '../src/providers/AppProvider';
 import { useAction } from '../src/hooks/useAction';
 import { ConnectedAccountView } from '../src/features/auth/ConnectedAccountView';
+import { RestNotificationPreference } from '../src/features/training/RestNotificationPreference';
 import { ConnectedSocialView } from '../src/features/social/ConnectedSocialView';
 import {
   ConnectedEcosystemView,
   type EcosystemSubTab,
 } from '../src/features/platform/ConnectedEcosystemView';
-import { PlateCalculator } from '../src/features/calculators/PlateCalculator';
 
 export default function PreferencesScreen() {
-  const {
-    section = 'settings',
-    firstRun,
-    promptMigration,
-    nextOnboarding,
-  } = useLocalSearchParams<{
+  const { section: requestedSection } = useLocalSearchParams<{
     section?: string;
-    firstRun?: string;
-    promptMigration?: string;
-    nextOnboarding?: string;
   }>();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const theme = usePreferences((s) => s.theme);
   const locale = usePreferences((s) => s.locale);
   const weightUnit = usePreferences((s) => s.weightUnit);
@@ -41,7 +35,7 @@ export default function PreferencesScreen() {
   const hapticsEnabled = usePreferences((s) => s.hapticsEnabled);
   const setHapticsEnabled = usePreferences((s) => s.setHapticsEnabled);
   const t = useTranslation(),
-    { authSync, settings } = useServices();
+    { settings } = useServices();
   const { run, retry, error, pending } = useAction();
   type Choice = 'theme' | 'locale' | 'weightUnit' | 'effort';
   const prefValues: Record<Choice, string> = {
@@ -119,8 +113,8 @@ export default function PreferencesScreen() {
     sync: tMineral(locale, 'mineral.profile.sync'),
     social: tMineral(locale, 'mineral.profile.community'),
     privacy: tMineral(locale, 'mineral.profile.privacyAndData'),
+    foodSources: tMineral(locale, 'mineral.preferences.foodSources'),
     tools: tMineral(locale, 'mineral.profile.integrationsAndTools'),
-    plates: t('plateCalculator'),
     integrations: t('moreSubIntegrations'),
     subscription: t('moreSubSubscription'),
     export: t('moreSubExportImport'),
@@ -128,36 +122,8 @@ export default function PreferencesScreen() {
   };
   const go = (next: string) =>
     router.push({ pathname: '/preferences', params: { section: next } });
-  const isFirstRun = firstRun === '1';
   const back = () =>
-    isFirstRun
-      ? router.replace('/')
-      : router.canGoBack()
-        ? router.back()
-        : router.replace('/profile');
-  const handleMigrationFinished = () => {
-    if (nextOnboarding === '1') {
-      void authSync
-        .getUserProfile()
-        .then((profile) => {
-          if (!profile?.onboardingCompleted) {
-            router.replace({
-              pathname: '/preferences',
-              params: { section: 'training', firstRun: '1' },
-            });
-          } else {
-            router.replace('/');
-          }
-        })
-        .catch(() => {
-          router.replace('/');
-        });
-      return;
-    }
-    if (promptMigration === '1') {
-      router.replace('/');
-    }
-  };
+    router.canGoBack() ? router.back() : router.replace('/profile');
   const ecos: Record<string, EcosystemSubTab> = {
     integrations: 'INTEGRATIONS',
     subscription: 'SUBSCRIPTION',
@@ -172,17 +138,34 @@ export default function PreferencesScreen() {
       testID={'preference-' + key}
     />
   );
+  const backButton = (
+    <CircleAction
+      testID="preferences-back"
+      icon="arrow-left"
+      label={tMineral(locale, 'mineral.common.back')}
+      onPress={back}
+    />
+  );
+  const section =
+    requestedSection && Object.keys(titles).includes(requestedSection)
+      ? (requestedSection as keyof typeof titles)
+      : 'settings';
+  const title = titles[section];
   return (
-    <Page>
-      <CircleAction
-        testID="preferences-back"
-        icon="arrow-left"
-        label={tMineral(locale, 'mineral.common.back')}
-        onPress={back}
-      />
-      <Heading
-        title={titles[section as keyof typeof titles] ?? titles.settings}
-      />
+    <Page scrollRef={scroll}>
+      {section === 'training' || section === 'account' || section === 'sync' ? (
+        <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+          {backButton}
+          <View accessible style={{ flex: 1 }} accessibilityRole="header">
+            <Label large>{title}</Label>
+          </View>
+        </View>
+      ) : (
+        <>
+          {backButton}
+          <Heading title={title} />
+        </>
+      )}
       {section === 'settings' && (
         <>
           <SectionTitle>
@@ -218,24 +201,22 @@ export default function PreferencesScreen() {
           <Group>
             {prefRow('weightUnit')}
             {prefRow('effort')}
+            <RestNotificationPreference />
           </Group>
         </>
       )}
       {section === 'account' && (
-        <ConnectedAccountView
-          initialSection="account"
-          sectionOnly
-          autoPromptMigration={promptMigration === '1'}
-          onMigrationFinished={handleMigrationFinished}
-        />
+        <ConnectedAccountView initialSection="account" sectionOnly />
       )}
       {section === 'training' && (
         <ConnectedAccountView
           initialSection="onboarding"
           sectionOnly
-          onOnboardingFinished={
-            isFirstRun ? () => router.replace('/') : undefined
-          }
+          onStepChange={() => {
+            Keyboard.dismiss();
+            scroll.current?.scrollTo({ y: 0, animated: false });
+          }}
+          onOnboardingFinished={back}
         />
       )}
       {section === 'sync' && (
@@ -257,15 +238,23 @@ export default function PreferencesScreen() {
             icon="notebook"
             onPress={() => go('export')}
           />
+          <MenuRow
+            label={titles.foodSources}
+            icon="book-open"
+            onPress={() => go('foodSources')}
+          />
         </Group>
+      )}
+      {section === 'foodSources' && (
+        <Card>
+          <Label large>Anses · Ciqual 2025</Label>
+          <Label muted>Licence Ouverte Etalab 2.0</Label>
+          <Label large>© Open Food Facts</Label>
+          <Label muted>Open Database License (ODbL) 1.0</Label>
+        </Card>
       )}
       {section === 'tools' && (
         <Group>
-          <MenuRow
-            label={titles.plates}
-            icon="dumbbell"
-            onPress={() => go('plates')}
-          />
           <MenuRow
             label={titles.integrations}
             icon="layers"
@@ -278,7 +267,6 @@ export default function PreferencesScreen() {
           />
         </Group>
       )}
-      {section === 'plates' && <PlateCalculator onClose={back} />}
       {ecos[section] && (
         <ConnectedEcosystemView
           key={section}

@@ -1,14 +1,21 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
-import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { Button, Card } from '../../components/ui';
+import { Icon } from '../../components/Icon';
+import { Sheet } from '../../components/mobile';
+import {
+  HealthInput,
+  HealthError,
+  LogEntry,
+  LogSection,
+  healthStyles as h,
+} from './HealthUI';
+import { WaterGlass } from './WaterGlass';
 import {
   tHealthActivity,
   type HealthActivityKey,
 } from '../../i18n/healthActivity';
-import { radius } from '../../theme/radius';
-import { spacing } from '../../theme/spacing';
-import { typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
 import {
   waterDisplayUnits,
@@ -17,10 +24,8 @@ import {
 } from '../../types/healthProgress';
 import {
   DEFAULT_WATER_PREFS,
-  formatWaterAmount,
+  waterDisplayValue,
   MAX_WATER_AMOUNT_ML,
-  mlToFluidOz,
-  mlToLiters,
   unitAmountToMl,
   type DayWaterSummary,
 } from './water';
@@ -41,12 +46,6 @@ function parsePositiveInput(raw: string): number | null {
   const value = Number(trimmed.replace(',', '.'));
   if (!Number.isFinite(value) || value <= 0) return null;
   return value;
-}
-
-function goalMlToInputValue(goalMl: number, unit: WaterDisplayUnit): string {
-  if (unit === 'L') return String(Math.round(mlToLiters(goalMl) * 100) / 100);
-  if (unit === 'oz') return String(Math.round(mlToFluidOz(goalMl) * 10) / 10);
-  return String(Math.round(goalMl));
 }
 
 export function WaterCard({
@@ -95,7 +94,7 @@ export function WaterCard({
       : DEFAULT_WATER_PREFS.quickPresetsMl;
 
   const handleUnitSelect = async (unit: WaterDisplayUnit) => {
-    if (busy) return;
+    if (busy || unit === activeUnit) return;
     const prevUnit = selectedUnit;
     setSelectedUnit(unit);
     setErrorMessage(null);
@@ -103,18 +102,25 @@ export function WaterCard({
       setBusy(true);
       try {
         await onChangeUnit(unit);
+        setCustomAmount('');
       } catch {
         setSelectedUnit(prevUnit);
         setErrorMessage(t('healthActivity.water.actionError'));
       } finally {
         setBusy(false);
       }
+    } else {
+      setCustomAmount('');
     }
   };
 
   const handleOpenGoalEditor = () => {
     setGoalError(null);
-    setGoalInput(goalMlToInputValue(effectiveGoalMl, activeUnit));
+    setGoalInput(
+      waterDisplayValue(effectiveGoalMl, activeUnit).toLocaleString(locale, {
+        useGrouping: false,
+      }),
+    );
     setEditingGoal(true);
   };
 
@@ -125,7 +131,11 @@ export function WaterCard({
       setGoalError(t('healthActivity.water.invalidGoal'));
       return;
     }
-    const goalMl = Math.round(unitAmountToMl(parsed, activeUnit));
+    // Re-saving a displayed goal (especially oz) should not shift the stored ml.
+    const goalMl =
+      parsed === waterDisplayValue(effectiveGoalMl, activeUnit)
+        ? effectiveGoalMl
+        : Math.round(unitAmountToMl(parsed, activeUnit));
     if (goalMl <= 0 || goalMl > MAX_WATER_AMOUNT_ML) {
       setGoalError(t('healthActivity.water.invalidGoal'));
       return;
@@ -197,274 +207,340 @@ export function WaterCard({
     }
   };
 
+  const numberFormat = new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 2,
+  });
+  const amount = (ml: number) =>
+    numberFormat.format(waterDisplayValue(ml, activeUnit));
+  const formatted = (ml: number) => amount(ml) + ' ' + activeUnit;
+  const percent = Math.round(effectivePercent);
+  const progress = t('healthActivity.water.progress', {
+    total: formatted(summary.totalMl),
+    goal: formatted(effectiveGoalMl),
+    percent,
+  });
+  const time = new Intl.DateTimeFormat(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
   return (
-    <Card>
-      <Label large>{t('healthActivity.water.title')}</Label>
+    <View style={h.stack}>
+      <Card>
+        <View style={h.row}>
+          <View
+            style={styles.total}
+            accessibilityRole="progressbar"
+            accessible
+            accessibilityLabel={t('healthActivity.water.drank')}
+            accessibilityValue={{
+              min: 0,
+              max: 100,
+              now: Math.min(100, percent),
+              text: progress,
+            }}
+          >
+            <View style={h.row}>
+              <Icon name="droplets" color={c.accent} size={19} />
+              <Text style={[h.caption, { color: c.accent }]}>
+                {t('healthActivity.water.drank')}
+              </Text>
+            </View>
+            <Text
+              adjustsFontSizeToFit
+              numberOfLines={1}
+              style={[h.data, { color: c.text }]}
+            >
+              {amount(summary.totalMl)}
+              <Text style={[h.unit, { color: c.muted }]}> {activeUnit}</Text>
+            </Text>
+            <View style={h.row}>
+              <View style={[styles.track, { backgroundColor: c.border }]}>
+                <View
+                  style={{
+                    height: '100%',
+                    width: `${clampedPercent}%`,
+                    backgroundColor: c.accent,
+                    borderRadius: 5,
+                  }}
+                />
+              </View>
+              <Text style={[styles.percent, { color: c.accent }]}>
+                {percent}
+                {locale === 'fr' ? ' %' : '%'}
+              </Text>
+            </View>
+            <View style={[h.row, { gap: 5 }]}>
+              {effectiveGoalMet && (
+                <Icon name="check" size={16} color={c.success} />
+              )}
+              <Text
+                style={[
+                  styles.status,
+                  { color: effectiveGoalMet ? c.success : c.muted },
+                ]}
+              >
+                {effectiveGoalMet
+                  ? t('healthActivity.water.goalMet')
+                  : t('healthActivity.water.remaining', {
+                      remaining: formatted(effectiveRemainingMl),
+                    })}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.art}>
+            <WaterGlass fraction={clampedPercent / 100} />
+          </View>
+        </View>
 
-      <View style={styles.progressSection}>
-        <Label>
-          {t('healthActivity.water.progress', {
-            total: formatWaterAmount(summary.totalMl, activeUnit),
-            goal: formatWaterAmount(effectiveGoalMl, activeUnit),
-            percent: Math.round(effectivePercent),
-          })}
-        </Label>
-        <View
-          accessibilityRole="progressbar"
-          accessibilityValue={{
-            min: 0,
-            max: Math.round(effectiveGoalMl),
-            now: Math.round(summary.totalMl),
-          }}
-          style={[
-            styles.progressTrack,
-            { backgroundColor: c.raised, borderColor: c.border },
+        <Pressable
+          testID="water-edit-goal-toggle"
+          accessibilityRole="button"
+          accessibilityLabel={t('healthActivity.water.editGoal')}
+          accessibilityValue={{ text: formatted(effectiveGoalMl) }}
+          disabled={busy}
+          onPress={handleOpenGoalEditor}
+          style={({ pressed }) => [
+            h.row,
+            styles.goal,
+            { borderColor: c.border, opacity: pressed ? 0.65 : 1 },
           ]}
         >
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${clampedPercent}%`,
-                backgroundColor: c.accent,
-              },
-            ]}
-          />
-        </View>
-        <Label muted>
-          {effectiveGoalMet
-            ? t('healthActivity.water.goalMet')
-            : t('healthActivity.water.remaining', {
-                remaining: formatWaterAmount(effectiveRemainingMl, activeUnit),
-              })}
-        </Label>
+          <Icon name="target" color={c.muted} size={18} />
+          <Text style={[h.caption, { flex: 1, color: c.text }]}>
+            {t('healthActivity.water.goal')}
+          </Text>
+          <Text style={[h.caption, { color: c.accent }]}>
+            {formatted(effectiveGoalMl)}
+          </Text>
+          <Icon name="chevron-right" color={c.muted} size={16} />
+        </Pressable>
+      </Card>
 
-        {!editingGoal ? (
-          <Row>
-            <Button
-              testID="water-edit-goal-toggle"
-              title={t('healthActivity.water.editGoal')}
-              secondary
-              disabled={busy}
-              onPress={handleOpenGoalEditor}
-            />
-          </Row>
-        ) : (
-          <View
-            style={[
-              styles.goalEditorBox,
-              { backgroundColor: c.raised, borderColor: c.border },
-            ]}
-          >
-            <Field
-              label={t('healthActivity.water.goalLabel', { unit: activeUnit })}
+      {editingGoal && (
+        <Sheet
+          keyboardAware
+          visible
+          title={t('healthActivity.water.editGoal')}
+          onClose={() => {
+            if (!busy) setEditingGoal(false);
+          }}
+        >
+          <View style={h.row}>
+            <HealthInput
+              testID="water-goal-input"
+              autoFocus
+              title={t('healthActivity.water.goal')}
+              accessibilityLabel={t('healthActivity.water.goalLabel', {
+                unit: activeUnit,
+              })}
               keyboardType="decimal-pad"
+              unit={activeUnit}
+              editable={!busy}
               value={goalInput}
               onChangeText={(text) => {
                 setGoalInput(text);
-                if (goalError) setGoalError(null);
+                setGoalError(null);
               }}
             />
-            {goalError ? (
-              <Text
-                accessibilityRole="alert"
-                style={[styles.errorText, { color: c.danger }]}
-              >
-                {goalError}
-              </Text>
-            ) : null}
-            <Row>
-              <Button
-                testID="water-save-goal"
-                title={t('healthActivity.water.saveGoal')}
-                disabled={busy}
-                onPress={() => {
-                  void handleSaveGoal();
-                }}
-              />
-              <Button
-                testID="water-cancel-goal"
-                title={t('healthActivity.water.cancelGoal')}
-                secondary
-                disabled={busy}
-                onPress={() => {
-                  setGoalError(null);
-                  setEditingGoal(false);
-                }}
-              />
-            </Row>
           </View>
-        )}
-      </View>
+          <HealthError message={goalError} />
+          <Button
+            testID="water-save-goal"
+            title={t('healthActivity.water.saveGoal')}
+            disabled={busy}
+            onPress={handleSaveGoal}
+          />
+          <Button
+            testID="water-cancel-goal"
+            title={t('healthActivity.water.cancelGoal')}
+            disabled={busy}
+            secondary
+            onPress={() => setEditingGoal(false)}
+          />
+        </Sheet>
+      )}
 
-      <View style={styles.section}>
-        <Label muted>{t('healthActivity.water.unitLabel')}</Label>
-        <Row>
-          {waterDisplayUnits.map((unit) => (
-            <Button
-              key={unit}
-              title={t(`healthActivity.water.unit.${unit}`)}
-              secondary={activeUnit !== unit}
-              selected={activeUnit === unit}
-              onPress={() => {
-                void handleUnitSelect(unit);
-              }}
-            />
-          ))}
-        </Row>
-      </View>
-
-      <Row>
-        {quickPresets.map((presetMl) => {
-          const formatted = formatWaterAmount(presetMl, activeUnit);
+      <Card>
+        <View style={[h.row, styles.addHead]}>
+          <Text
+            adjustsFontSizeToFit
+            numberOfLines={1}
+            style={[h.title, { color: c.text, fontSize: 17 }]}
+          >
+            {t('healthActivity.water.log')}
+          </Text>
+          <View style={[styles.segmented, { backgroundColor: c.background }]}>
+            {waterDisplayUnits.map((unit) => {
+              const selected = activeUnit === unit;
+              return (
+                <Pressable
+                  key={unit}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(`healthActivity.water.unit.${unit}`)}
+                  accessibilityState={{ selected, disabled: busy }}
+                  disabled={busy}
+                  onPress={() => handleUnitSelect(unit)}
+                  hitSlop={{ top: 5, bottom: 5 }}
+                  style={({ pressed }) => [
+                    styles.unitTab,
+                    {
+                      backgroundColor: selected ? c.soft : 'transparent',
+                      opacity: pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.unitText,
+                      { color: selected ? c.accent : c.muted },
+                    ]}
+                  >
+                    {t(`healthActivity.water.unit.${unit}`)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+        <View style={styles.presets}>
+          {quickPresets.map((preset, index) => {
+            const label = formatted(preset);
+            return (
+              <Pressable
+                key={index}
+                accessibilityRole="button"
+                accessibilityLabel={t('healthActivity.water.quickAdd', {
+                  amount: label,
+                })}
+                disabled={busy}
+                accessibilityState={{ disabled: busy }}
+                onPress={() => handleQuickAdd(preset)}
+                style={({ pressed }) => [
+                  h.row,
+                  styles.preset,
+                  {
+                    backgroundColor: c.soft,
+                    opacity: pressed || busy ? 0.65 : 1,
+                  },
+                ]}
+              >
+                <Icon name="plus" color={c.accent} size={16} />
+                <Text
+                  style={[styles.quickText, { color: c.accent }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={h.row}>
+          <HealthInput
+            accessibilityLabel={t('healthActivity.water.customLabel', {
+              unit: activeUnit,
+            })}
+            placeholder={t('healthActivity.water.amount')}
+            keyboardType="decimal-pad"
+            unit={activeUnit}
+            value={customAmount}
+            editable={!busy}
+            onChangeText={(text) => {
+              setCustomAmount(text);
+              setErrorMessage(null);
+            }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('healthActivity.water.addButton')}
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={handleCustomAdd}
+            style={({ pressed }) => [
+              styles.submit,
+              {
+                backgroundColor: c.primary,
+                opacity: pressed || busy ? 0.65 : 1,
+              },
+            ]}
+          >
+            <Text style={[styles.submitText, { color: c.onPrimary }]}>
+              {t('healthActivity.water.addButton')}
+            </Text>
+          </Pressable>
+        </View>
+        <HealthError message={errorMessage} />
+      </Card>
+      <LogSection
+        locale={locale}
+        count={summary.logs.length}
+        empty={t('healthActivity.water.emptyLogs')}
+      >
+        {[...summary.logs].reverse().map((log) => {
+          const display = formatted(log.amountMl);
           return (
-            <Button
-              key={presetMl}
-              title={t('healthActivity.water.quickAdd', { amount: formatted })}
+            <LogEntry
+              key={log.id}
+              icon="glass"
+              title={display}
+              detail={log.note}
+              amount={time.format(new Date(log.loggedAt))}
+              testID={`water-delete-${log.id}`}
               disabled={busy}
-              onPress={() => {
-                void handleQuickAdd(presetMl);
-              }}
+              deleteLabel={t('healthActivity.water.deleteLog', {
+                amount: display,
+              })}
+              onDelete={onDeleteLog ? () => handleDelete(log.id) : undefined}
             />
           );
         })}
-      </Row>
-
-      <Row>
-        <Field
-          label={t('healthActivity.water.customLabel', { unit: activeUnit })}
-          placeholder={t('healthActivity.water.customPlaceholder')}
-          keyboardType="decimal-pad"
-          value={customAmount}
-          onChangeText={(text) => {
-            setCustomAmount(text);
-            if (errorMessage) setErrorMessage(null);
-          }}
-        />
-        <Button
-          title={t('healthActivity.water.addButton')}
-          disabled={busy}
-          onPress={() => {
-            void handleCustomAdd();
-          }}
-        />
-      </Row>
-
-      {errorMessage ? (
-        <Text
-          accessibilityRole="alert"
-          style={[styles.errorText, { color: c.danger }]}
-        >
-          {errorMessage}
-        </Text>
-      ) : null}
-
-      <View style={styles.section}>
-        <Label muted>{t('healthActivity.water.recentLogs')}</Label>
-        {summary.logs.length === 0 ? (
-          <Label muted>{t('healthActivity.water.emptyLogs')}</Label>
-        ) : (
-          summary.logs.map((log) => {
-            const formatted = formatWaterAmount(log.amountMl, activeUnit);
-            const timeLabel = log.loggedAt.slice(11, 16);
-            return (
-              <View
-                key={log.id}
-                style={[
-                  styles.logRow,
-                  { backgroundColor: c.background, borderColor: c.border },
-                ]}
-              >
-                <View style={styles.logMeta}>
-                  <Label>{formatted}</Label>
-                  <Label muted>
-                    {log.note ? `${timeLabel} · ${log.note}` : timeLabel}
-                  </Label>
-                </View>
-                {onDeleteLog ? (
-                  <Pressable
-                    testID={`water-delete-${log.id}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('healthActivity.water.deleteLog', {
-                      amount: formatted,
-                    })}
-                    accessibilityState={{ disabled: busy }}
-                    disabled={busy}
-                    onPress={() => {
-                      void handleDelete(log.id);
-                    }}
-                    style={({ pressed }) => [
-                      styles.deleteBtn,
-                      {
-                        backgroundColor: c.raised,
-                        opacity: busy ? 0.45 : pressed ? 0.7 : 1,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.deleteBtnText, { color: c.danger }]}>
-                      {t('healthActivity.common.delete')}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            );
-          })
-        )}
-      </View>
-    </Card>
+      </LogSection>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  progressSection: {
-    gap: spacing.xs,
+  total: { flex: 1, gap: 4 },
+  track: { flex: 1, height: 7, borderRadius: 5, overflow: 'hidden' },
+  percent: { fontSize: 13, fontWeight: '800' },
+  status: { flexShrink: 1, fontSize: 13, fontWeight: '600' },
+  art: { width: '39%', maxWidth: 138, height: 122 },
+  goal: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 10,
+    minHeight: 45,
+    marginBottom: -7,
+    marginTop: 2,
   },
-  progressTrack: {
-    height: 12,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-  },
-  section: {
-    gap: spacing.sm,
-  },
-  errorText: {
-    fontSize: typography.caption,
-    fontWeight: '600',
-  },
-  logRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: spacing.sm,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    gap: spacing.sm,
-  },
-  logMeta: {
-    flex: 1,
-    gap: 2,
-  },
-  goalEditorBox: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    padding: spacing.sm,
-    gap: spacing.sm,
-    marginTop: spacing.xs,
-  },
-  deleteBtn: {
-    minHeight: 44,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: 14,
+  addHead: { justifyContent: 'space-between', marginBottom: 2 },
+  segmented: { flexDirection: 'row', borderRadius: 13, padding: 3 },
+  unitTab: {
+    minWidth: 35,
+    minHeight: 35,
+    paddingHorizontal: 6,
+    borderRadius: 11,
     justifyContent: 'center',
+    alignItems: 'center',
   },
-  deleteBtnText: {
-    fontSize: 15,
-    fontWeight: '600',
-    textAlign: 'center',
+  unitText: { fontSize: 13, fontWeight: '700' },
+  presets: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  preset: {
+    minHeight: 46,
+    flexBasis: '29%',
+    flexGrow: 1,
+    borderRadius: 15,
+    paddingHorizontal: 5,
+    justifyContent: 'center',
+    gap: 3,
   },
+  quickText: { fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  submit: {
+    minHeight: 50,
+    paddingHorizontal: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 16,
+  },
+  submitText: { fontSize: 15, fontWeight: '700' },
 });

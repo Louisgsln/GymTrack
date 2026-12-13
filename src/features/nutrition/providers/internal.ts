@@ -1,4 +1,9 @@
 import {
+  CIQUAL_PUBLISHED_AT,
+  ciqualSearchEntries,
+  ciqualSeed,
+} from '../../../data/ciqual';
+import {
   EXTENDED_FOOD_SEEDS,
   type InternalFoodSeed,
 } from '../../../data/foodCatalogExtended';
@@ -8,8 +13,14 @@ import {
 } from '../../../types/nutrition';
 import { computeFoodQuality } from '../quality';
 import {
+  STARTER_BONUS,
+  buildFoodQuery,
+  foodMatchScore,
+  indexFoodText,
+  type FoodTextIndex,
+} from './matching';
+import {
   normalizeBarcode,
-  normalizeFoodSearchText,
   type FoodProvider,
   type ProviderLookupOptions,
   type ProviderResult,
@@ -31,7 +42,10 @@ function mcg(value: number) {
   return { value, unit: 'µg' as const };
 }
 
-function buildInternalItem(seed: InternalFoodSeed): CanonicalFoodItem {
+function buildInternalItem(
+  seed: InternalFoodSeed & { description?: string },
+  timestamp = CATALOG_TIMESTAMP,
+): CanonicalFoodItem {
   const baseUnit = seed.baseUnit ?? 'g';
   const quality = computeFoodQuality({
     provider: 'INTERNAL',
@@ -51,9 +65,10 @@ function buildInternalItem(seed: InternalFoodSeed): CanonicalFoodItem {
     provider: 'INTERNAL',
     ...(seed.barcode ? { barcode: seed.barcode } : {}),
     name: seed.name,
+    ...(seed.description ? { description: seed.description } : {}),
     ...(seed.brand ? { brand: seed.brand } : {}),
     aliases: seed.aliases,
-    category: seed.category,
+    ...(seed.category ? { category: seed.category } : {}),
     language: 'fr',
     baseQuantity: 100,
     baseUnit,
@@ -64,8 +79,8 @@ function buildInternalItem(seed: InternalFoodSeed): CanonicalFoodItem {
     verifiedSource: true,
     allergens: seed.allergens,
     dietaryTags: seed.dietaryTags,
-    createdAt: CATALOG_TIMESTAMP,
-    updatedAt: CATALOG_TIMESTAMP,
+    createdAt: timestamp,
+    updatedAt: timestamp,
   });
 }
 
@@ -73,7 +88,12 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
   {
     id: 'chicken-breast-cooked',
     name: 'Blanc de poulet cuit',
-    aliases: ['Chicken breast', 'Grilled chicken breast', 'Poulet grille'],
+    aliases: [
+      'Poulet',
+      'Chicken breast',
+      'Grilled chicken breast',
+      'Poulet grille',
+    ],
     category: 'poultry',
     nutrients: {
       energy_kcal: kcal(165),
@@ -1186,10 +1206,10 @@ const ALL_INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
 ];
 
 export const INTERNAL_FOOD_CATALOG: readonly CanonicalFoodItem[] =
-  ALL_INTERNAL_FOOD_SEEDS.map(buildInternalItem);
+  ALL_INTERNAL_FOOD_SEEDS.map((seed) => buildInternalItem(seed));
 
-export function getInternalFoodCatalog(): CanonicalFoodItem[] {
-  return INTERNAL_FOOD_CATALOG.map((item) => ({
+function copyFood(item: CanonicalFoodItem): CanonicalFoodItem {
+  return {
     ...item,
     nutrients: Object.fromEntries(
       Object.entries(item.nutrients).map(([k, v]) => [k, { ...v }]),
@@ -1198,7 +1218,51 @@ export function getInternalFoodCatalog(): CanonicalFoodItem[] {
     aliases: item.aliases ? [...item.aliases] : undefined,
     allergens: item.allergens ? [...item.allergens] : undefined,
     dietaryTags: item.dietaryTags ? [...item.dietaryTags] : undefined,
+  };
+}
+
+/** Keep the starter list lightweight for the recipe matcher and initial screen. */
+export function getInternalFoodCatalog(): CanonicalFoodItem[] {
+  return INTERNAL_FOOD_CATALOG.map(copyFood);
+}
+
+type SearchEntry = { index: FoodTextIndex } & (
+  { starter: CanonicalFoodItem } | { code: string }
+);
+let searchIndex: SearchEntry[] | undefined;
+
+// Names are already folded to plain search text. Sorting them directly also
+// keeps page order independent of the phone's collation locale.
+function byName(a: SearchEntry, b: SearchEntry) {
+  if (a.index.name === b.index.name) return 0;
+  return a.index.name < b.index.name ? -1 : 1;
+}
+
+function getSearchIndex(): SearchEntry[] {
+  if (searchIndex) return searchIndex;
+  const starters = INTERNAL_FOOD_CATALOG.map((starter) => ({
+    starter,
+    index: indexFoodText(starter),
   }));
+  // Keep the familiar household portions for duplicate unbranded labels.
+  const seen = new Set(
+    starters.filter(({ index }) => !index.brand).map(({ index }) => index.name),
+  );
+  const additional: SearchEntry[] = [];
+  for (const food of ciqualSearchEntries()) {
+    const index = indexFoodText(food);
+    if (seen.has(index.name)) continue;
+    seen.add(index.name);
+    additional.push({ index, code: food.code });
+  }
+  additional.sort(byName);
+  searchIndex = [...starters, ...additional];
+  return searchIndex;
+}
+
+function readEntry(entry: SearchEntry): CanonicalFoodItem {
+  if ('starter' in entry) return copyFood(entry.starter);
+  return buildInternalItem(ciqualSeed(entry.code)!, CIQUAL_PUBLISHED_AT);
 }
 
 export class InternalFoodProvider implements FoodProvider {
@@ -1209,37 +1273,41 @@ export class InternalFoodProvider implements FoodProvider {
     query: string,
     options?: ProviderSearchOptions,
   ): Promise<ProviderResult<CanonicalFoodItem[]>> {
-    const normalizedQuery = normalizeFoodSearchText(query);
+    const request = buildFoodQuery(query);
     const limit = Math.max(1, options?.limit ?? 25);
     const offset = Math.max(0, options?.offset ?? 0);
 
-    const catalog = getInternalFoodCatalog();
-    if (!normalizedQuery) {
+    if (!request.text) {
       return {
         provider: this.id,
         status: 'OK',
-        data: catalog.slice(offset, offset + limit),
+        data:
+          offset + limit <= INTERNAL_FOOD_CATALOG.length
+            ? INTERNAL_FOOD_CATALOG.slice(offset, offset + limit).map(copyFood)
+            : getSearchIndex()
+                .slice(offset, offset + limit)
+                .map(readEntry),
       };
     }
 
-    const queryTokens = normalizedQuery.split(' ').filter(Boolean);
-    const matches = catalog.filter((item) => {
-      const haystacks = [
-        normalizeFoodSearchText(item.name),
-        ...(item.aliases ?? []).map(normalizeFoodSearchText),
-        item.brand ? normalizeFoodSearchText(item.brand) : '',
-        item.category ? normalizeFoodSearchText(item.category) : '',
-        item.barcode ?? '',
-      ].filter(Boolean);
-      return queryTokens.every((token) =>
-        haystacks.some((h) => h.includes(token)),
-      );
-    });
+    const matches: { entry: SearchEntry; score: number }[] = [];
+    for (const entry of getSearchIndex()) {
+      const score = foodMatchScore(entry.index, request);
+      if (score > 0) {
+        matches.push({
+          entry,
+          score: score + ('starter' in entry ? STARTER_BONUS : 0),
+        });
+      }
+    }
+    matches.sort((a, b) => b.score - a.score || byName(a.entry, b.entry));
 
     return {
       provider: this.id,
       status: 'OK',
-      data: matches.slice(offset, offset + limit),
+      data: matches
+        .slice(offset, offset + limit)
+        .map(({ entry }) => readEntry(entry)),
     };
   }
 
@@ -1257,13 +1325,13 @@ export class InternalFoodProvider implements FoodProvider {
     } catch {
       // Allow direct raw string match when called with unvalidated digits.
     }
-    const found =
-      getInternalFoodCatalog().find((item) => item.barcode === normalized) ??
-      null;
+    const found = INTERNAL_FOOD_CATALOG.find(
+      (item) => item.barcode === normalized,
+    );
     return {
       provider: this.id,
       status: 'OK',
-      data: found,
+      data: found ? copyFood(found) : null,
     };
   }
 
@@ -1271,13 +1339,22 @@ export class InternalFoodProvider implements FoodProvider {
     externalId: string,
     _options?: ProviderLookupOptions,
   ): Promise<ProviderResult<CanonicalFoodItem | null>> {
-    const found = getInternalFoodCatalog().find(
+    const code = /^(?:internal:)?ciqual-(\d+)$/.exec(externalId)?.[1];
+    if (code) {
+      const seed = ciqualSeed(code);
+      return {
+        provider: this.id,
+        status: 'OK',
+        data: seed ? buildInternalItem(seed, CIQUAL_PUBLISHED_AT) : null,
+      };
+    }
+    const found = INTERNAL_FOOD_CATALOG.find(
       (item) => item.externalId === externalId || item.id === externalId,
     );
     return {
       provider: this.id,
       status: 'OK',
-      data: found ?? null,
+      data: found ? copyFood(found) : null,
     };
   }
 }

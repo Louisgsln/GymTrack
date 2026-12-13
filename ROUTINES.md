@@ -4,7 +4,11 @@ Exigences : §30 (routine, exercices, séries modèles, create/edit/duplicate/de
 
 ## Parcours livré
 
-L’onglet Planifier contient la bibliothèque, un éditeur et le partage/import. Création, modifications valides des champs, ajout/retrait de séries et réordonnancement sont persistés immédiatement avec l’outbox. Les boutons Monter/Descendre réordonnent les routines, leurs exercices et leurs séries. Depuis le lot 5, les dossiers §31 proposent aussi le glisser-déposer pour classer et déplacer les routines ; voir [ROUTINE_FOLDERS.md](ROUTINE_FOLDERS.md).
+Dans « Modifier la séance », le bouton « Ajouter un exercice » suit la dernière carte. Après un ajout simple ou multiple, la page défile vers le bas pour présenter le dernier exercice et le bouton.
+
+À partir de deux exercices, le bouton à droite ouvre « Organiser les exercices ». Dans « Ordre », faites glisser une poignée pour déplacer une ligne. Aux bords de la liste, le défilement se poursuit tant que le doigt reste en place. Les actions d’accessibilité permettent aussi de monter ou descendre une ligne. « Enregistrer l’ordre » applique le nouvel ordre en une transaction. Fermer la fenêtre sans enregistrer annule les déplacements. Chaque exercice garde ses séries, son repos et ses notes, y compris si un même mouvement apparaît plusieurs fois.
+
+Dans un superset, on peut réordonner les membres entre eux. Déplacer un membre au-delà du groupe déplace tout le bloc. L’onglet « Supersets » permet de gérer les groupes. La gestion des dossiers est décrite dans [ROUTINE_FOLDERS.md](ROUTINE_FOLDERS.md).
 
 Une routine vide reste un brouillon éditable. Son démarrage nécessite au moins un exercice et une série par exercice. Un workout actif empêche tout autre démarrage ; aucune séance n’est remplacée implicitement. Le démarrage copie le graphe dans une seule transaction, remet toutes les séries à non validées et génère de nouveaux UUID. Le titre, les notes, les charges canoniques, les cibles, les notes d’exercice et le repos sont conservés comme valeurs indépendantes de la routine.
 

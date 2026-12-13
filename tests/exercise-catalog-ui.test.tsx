@@ -9,13 +9,16 @@ import {
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import Train from '../app/(tabs)/train';
 
-import { setup } from './helpers/database';
+import { exerciseInput, setup } from './helpers/database';
 
 import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import { usePreferences } from '../src/store/preferences';
 import { fr, en } from '../src/i18n/messages';
 import { installExerciseCatalog } from '../src/services/exerciseCatalog';
 import { exerciseCatalog } from '../src/features/training/catalog';
+import { ExerciseDetails } from '../src/features/training/ExerciseDetails';
+import { exerciseDemo } from '../src/features/training/exerciseSearch';
+import { exerciseClips } from '../src/data/exerciseClips';
 let services: Awaited<ReturnType<typeof setup>>;
 let root: ReactTestRenderer | undefined;
 let client: QueryClient;
@@ -24,6 +27,41 @@ vi.mock('../src/providers/AppProvider', () => ({
 }));
 vi.mock('../src/features/media/MediaViewer', () => ({
   MediaViewer: () => null,
+}));
+function createDemoPlayer(source: number) {
+  type Listener = (event: { status: string }) => void;
+  const listeners = new Set<Listener>();
+  return {
+    source,
+    status: 'readyToPlay',
+    muted: false,
+    loop: false,
+    audioMixingMode: 'auto',
+    play: vi.fn(),
+    pause: vi.fn(),
+    addListener(event: string, callback: Listener) {
+      if (event === 'statusChange') listeners.add(callback);
+      return { remove: () => listeners.delete(callback) };
+    },
+    fail() {
+      this.status = 'error';
+      for (const listener of listeners) listener({ status: this.status });
+    },
+  };
+}
+vi.mock('expo-video', () => ({
+  VideoView: 'VideoView',
+  useVideoPlayer(
+    source: number,
+    init: (player: ReturnType<typeof createDemoPlayer>) => void,
+  ) {
+    const [player] = React.useState(() => {
+      const instance = createDemoPlayer(source);
+      init(instance);
+      return instance;
+    });
+    return player;
+  },
 }));
 vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
 vi.mock('react-native', () => ({
@@ -120,17 +158,293 @@ async function openForm() {
   await tap(fr.addExercise);
 }
 
-it('finds a seeded exercise by French alias, shows provenance and adds it offline', async () => {
+const details = () => root!.root.findByType(ExerciseDetails);
+const detailNodes = (type: string) =>
+  details().findAll((n) => String(n.type) === type);
+const detailLines = () => detailNodes('Text').map(renderedText);
+const demoButton = () =>
+  details().findByProps({ testID: 'exercise-demo-play' });
+async function toggleDemo() {
+  await act(async () => demoButton().props.onPress());
+}
+
+async function openDemo(name: string) {
+  await installExerciseCatalog(services.repo);
+  await openForm();
+  await type(fr.search, name);
+  await tap(`${fr.exerciseDetails} · ${name}`);
+  expect(detailNodes('VideoView')).toHaveLength(0);
+  expect(demoButton().props.accessibilityLabel).toContain(name);
+  await toggleDemo();
+  expect(detailNodes('VideoView')).toHaveLength(1);
+  return detailNodes('VideoView')[0]!.props.player as ReturnType<
+    typeof createDemoPlayer
+  >;
+}
+
+const originals = [
+  ['Dumbbell Bicep Curl', 'Curl biceps aux haltères', 'dumbbell-curl'],
+  ['Dumbbell Lateral Raise', 'Élévations latérales haltères', 'lateral-raise'],
+  [
+    'Standing Dumbbell Press',
+    'Développé debout aux haltères',
+    'shoulder-press',
+  ],
+  ['Dumbbell Hammer Curl', 'Curl marteau haltères', 'hammer-curl'],
+  ['Alternate Hammer Curl', 'Curl marteau alterné', 'alternating-hammer-curl'],
+  [
+    'Front Dumbbell Raise',
+    'Élévations frontales alternées aux haltères',
+    'front-raise',
+  ],
+  [
+    'Standing Dumbbell Reverse Curl',
+    'Curl inversé debout aux haltères',
+    'reverse-curl',
+  ],
+  [
+    'Standing Palms-In Dumbbell Press',
+    'Développé debout aux haltères, prise neutre',
+    'neutral-press',
+  ],
+  ['Zottman Curl', 'Curl Zottman', 'zottman-curl'],
+] as const;
+
+it('ships a dedicated Orbit clip for every built-in movement and variant', () => {
+  expect(exerciseClips.size).toBe(924);
+  expect(exerciseClips.size).toBe(exerciseCatalog.length);
+  const videos = new Set<number>();
+  const studio = new Set<string>(originals.map(([name]) => name));
+  for (const [id, { name }] of exerciseCatalog.entries()) {
+    const clip = exerciseDemo({ source: 'GYMTRACK', name });
+    expect(clip?.provider).toBe('Orbit');
+    expect(clip?.thumbnail).toBeTruthy();
+    expect(clip?.poster).toBeTruthy();
+    if (!studio.has(name)) {
+      expect(clip?.video).toContain(
+        '/orbit_' + String(id).padStart(3, '0') + '.mp4',
+      );
+    }
+    if (clip) videos.add(clip.video);
+    expect(exerciseDemo({ source: 'CUSTOM', name })).toBeUndefined();
+    expect(exerciseDemo({ source: 'IMPORTED', name })).toBeUndefined();
+  }
+  expect(videos.size).toBe(exerciseCatalog.length);
+  expect(
+    exerciseDemo({ source: 'GYMTRACK', name: 'Unknown variant' }),
+  ).toBeUndefined();
+});
+
+it('preserves one selection, one favorite and one 3D demo when switching machine brands offline', async () => {
+  await installExerciseCatalog(services.repo);
+  await openForm();
+  await tap('Marques');
+  await tap('gym80');
+  await type(fr.search, 'belt squat');
+  expect(text()).toContain('4360 · Pure Kraft Belt Squat');
+  const name = 'Squat à la ceinture';
+  await tap(fr.addExerciseFavorite + ' · ' + name);
+  await tap(fr.selectMultipleExercises);
+  await tap(fr.selectExercise + ' · ' + name);
+  await tap('Hammer Strength');
+  expect(text()).toContain('Plate Loaded Belt Squat');
+  expect(button(fr.removeExerciseFavorite + ' · ' + name)).toBeDefined();
+  expect(
+    button(fr.selectExercise + ' · ' + name).props.accessibilityState.selected,
+  ).toBe(true);
+  await tap(fr.selectMultipleExercises);
+  await tap('Technogym');
+  await tap(fr.exerciseDetails + ' · ' + name);
+  expect(text()).toContain('Technogym · Pure Strength Belt Squat');
+  expect(detailLines().at(-1)).toContain('ceinture');
+  await toggleDemo();
+  expect(detailNodes('VideoView')).toHaveLength(1);
+  const add = detailNodes('Pressable').find(
+    (n) => n.props.accessibilityLabel === fr.addExercise,
+  )!;
+  await act(async () => add.props.onPress());
+  await settle();
+  const added = (await services.training.state()).workoutExercises;
+  expect(added).toHaveLength(1);
+  expect((await services.training.library.state()).favorites).toEqual([
+    added[0]!.exerciseId,
+  ]);
+});
+
+it('keeps one favorite and the same demo across three references for the high row', async () => {
+  await installExerciseCatalog(services.repo);
+  await openForm();
+  const name = 'Tirage haut à la machine à leviers';
+  await type(fr.search, 'gym80 high row');
+  expect(text()).toContain('4340 · Pure Kraft High Row Dual');
+  expect(text()).toContain('4382 · Pure Kraft High Row Dual');
+  await tap(fr.addExerciseFavorite + ' · ' + name);
+  for (const [query, label, hidden] of [
+    ['4382', 'gym80 · 4382', '4340'],
+    ['IL HR', 'Hammer Strength · IL-HR', '4382'],
+  ] as const) {
+    await type(fr.search, query);
+    expect(text()).toContain(label);
+    expect(text()).not.toContain(hidden);
+    expect(button(fr.removeExerciseFavorite + ' · ' + name)).toBeDefined();
+    await tap(fr.exerciseDetails + ' · ' + name);
+    expect(detailLines().join(' ')).toContain(label);
+    await toggleDemo();
+    expect(detailNodes('VideoView')[0]!.props.player.source).toBe(
+      exerciseClips.get('Leverage High Row')?.video,
+    );
+    await tap(fr.closeExerciseDetails);
+  }
+});
+
+it('finds all Orbit demos and filters by muscle in the offline library', async () => {
+  await installExerciseCatalog(services.repo);
+  await openForm();
+  await type(fr.search, '3D');
+  expect(text()).toContain(exerciseClips.size + ' exercices');
+  await type(fr.search, '3D tractions pronation');
+  expect(button(`${fr.exerciseDetails} · Tractions pronation`)).toBeDefined();
+  await type(fr.search, '3D écarté couché haltères');
+  expect(
+    button(`${fr.exerciseDetails} · Écarté couché haltères`),
+  ).toBeDefined();
+  await type(fr.search, 'Orbit');
+  expect(text()).toContain(exerciseCatalog.length + ' exercices');
+  for (const [canonical, name, slug] of originals) {
+    await type(fr.search, 'Orbit ' + name);
+    expect(button(fr.exerciseDetails + ' · ' + name)).toBeDefined();
+    const thumbnail = nodes('Image').find(
+      (n) => n.props.accessibilityLabel === fr.exerciseThumbnail + ' · ' + name,
+    );
+    expect(thumbnail?.props.source).toBe(
+      exerciseClips.get(canonical)?.thumbnail,
+    );
+    expect(thumbnail?.props.source).toContain('/' + slug + '-thumb.jpg');
+  }
+  await type(fr.search, 'Orbit pectoraux écarté');
+  expect(
+    button(`${fr.exerciseDetails} · Écarté couché haltères`),
+  ).toBeDefined();
+  expect(button(`${fr.exerciseDetails} · Tractions pronation`)).toBeUndefined();
+});
+
+it.each(originals)(
+  'plays the matching Orbit animation for %s',
+  async (canonical, name, slug) => {
+    const player = await openDemo(name);
+    expect(exerciseClips.get(canonical)?.poster).toContain('/' + slug + '.jpg');
+    expect(detailNodes('Image').map((n) => n.props.source)).toEqual([
+      exerciseClips.get(canonical)?.poster,
+    ]);
+    expect(player.source).toContain('/' + slug + '.mp4');
+    expect(player).toMatchObject({
+      loop: true,
+      muted: true,
+      audioMixingMode: 'mixWithOthers',
+    });
+    await act(async () =>
+      detailNodes('VideoView')[0]!.props.onFirstFrameRender(),
+    );
+    expect(detailNodes('Image')).toHaveLength(0);
+  },
+);
+
+it('plays the pull-up demo on demand and pauses and resumes the same clip', async () => {
+  const player = await openDemo('Tractions pronation');
+  expect(player).toMatchObject({
+    source: exerciseClips.get('Pull-up')?.video,
+    loop: true,
+    muted: true,
+  });
+  expect(player.play).toHaveBeenCalled();
+  await toggleDemo();
+  expect(player.pause).toHaveBeenCalled();
+  player.play.mockClear();
+  await toggleDemo();
+  expect(detailNodes('VideoView')[0]!.props.player).toBe(player);
+  expect(player.play).toHaveBeenCalled();
+});
+
+it.each([
+  ['Écarté couché haltères', 'Dumbbell Chest Fly'],
+  ['Tractions assistées', 'Assisted Pull-up'],
+])(
+  'retries the same 3D animation after a playback error for %s',
+  async (name, canonical) => {
+    const clip = exerciseClips.get(canonical)!;
+    const player = await openDemo(name);
+    expect(player.source).toBe(clip.video);
+    await act(async () => player.fail());
+    expect(demoButton().props.accessibilityRole).toBe('button');
+    const message = 'Lecture impossible. Réessayer';
+    expect(demoButton().props.accessibilityLabel).toBe(`${message} · ${name}`);
+    expect(renderedText(demoButton())).toContain(message);
+    expect(detailNodes('Image').map((n) => n.props.source)).toEqual([
+      clip.poster,
+    ]);
+    await toggleDemo();
+    expect(detailNodes('VideoView')).toHaveLength(1);
+    const retry = detailNodes('VideoView')[0]!.props.player;
+    expect(retry).not.toBe(player);
+    expect(retry.source).toBe(clip.video);
+    expect(retry.play).toHaveBeenCalled();
+    expect(renderedText(demoButton())).not.toContain('Lecture impossible');
+  },
+);
+
+it('keeps a personal exercise separate from an Orbit exercise of the same name', async () => {
+  await installExerciseCatalog(services.repo);
+  await services.training.createExercise({ ...exerciseInput, name: 'Pull-up' });
+  await openForm();
+  await type(fr.search, 'Pull-up');
+  expect(button(`${fr.exerciseDetails} · Tractions pronation`)).toBeDefined();
+  await tap(`${fr.exerciseDetails} · Pull-up`);
+  expect(detailLines()).toEqual([
+    'Pull-up',
+    'Pectoraux · Barre',
+    fr.addExercise,
+    'Exécution',
+    fr.noExerciseInstructions,
+  ]);
+  expect(
+    details().findAllByProps({ testID: 'exercise-demo-play' }),
+  ).toHaveLength(0);
+  expect(detailNodes('VideoView')).toHaveLength(0);
+  expect(detailNodes('Image')).toHaveLength(0);
+});
+
+it('finds an exercise by French alias, ends its detail with localized instructions and adds it offline', async () => {
   await installExerciseCatalog(services.repo);
   await openForm();
   await type(fr.search, 'developpe couche');
-  await tap(`${fr.exerciseDetails} · Barbell Bench Press`);
+  await tap(`${fr.exerciseDetails} · Développé couché à la barre`);
   // P0 #2: ExerciseDetails renders inline inside the picker Sheet — never 2 nested Modals
   expect(nodes('Modal')).toHaveLength(1);
-  expect(text()).toContain(fr.sourceGymTrack);
-  expect(text()).toContain('Développé couché à la barre');
+  expect(detailLines()).toEqual([
+    'Développé couché à la barre',
+    'Pectoraux · Barre',
+    fr.addExercise,
+    'Exécution',
+    expect.stringContaining('Allongez-vous sur un banc'),
+  ]);
+  expect(
+    detailNodes('Pressable').map((n) => n.props.accessibilityLabel),
+  ).toEqual([
+    fr.closeExerciseDetails,
+    'Lire la démonstration 3D · Développé couché à la barre',
+    fr.addExercise,
+  ]);
   await act(async () => usePreferences.setState({ locale: 'en' }));
-  expect(text()).toContain(en.sourceGymTrack);
+  expect(demoButton().props.accessibilityLabel).toBe(
+    'Play 3D demo · Barbell Bench Press',
+  );
+  expect(detailLines()).toEqual([
+    'Barbell Bench Press',
+    'Chest · Barbell',
+    en.addExercise,
+    'How to perform',
+    expect.stringContaining('Lie on a bench'),
+  ]);
   await tap(en.closeExerciseDetails);
   expect(nodes('Modal')).toHaveLength(1);
   await tap(`${en.addExercise} · Barbell Bench Press`);
@@ -138,6 +452,36 @@ it('finds a seeded exercise by French alias, shows provenance and adds it offlin
   expect(nodes('Modal')).toHaveLength(0);
   expect((await services.training.state()).workoutExercises).toHaveLength(1);
   expect((await services.training.state()).sets).toHaveLength(1);
+});
+
+it('finds a catalog addition in either language and adds it from its 3D detail offline', async () => {
+  await installExerciseCatalog(services.repo);
+  await openForm();
+  const name = 'Relevé de buste aux trois quarts';
+  await type(fr.search, '3/4 sit-up');
+  expect(button(`${fr.exerciseDetails} · ${name}`)).toBeDefined();
+  await type(fr.search, 'quarts releve');
+  await tap(`${fr.exerciseDetails} · ${name}`);
+  expect(detailLines().at(-1)).toContain('trois quarts du mouvement');
+  expect(detailNodes('Image').map((n) => n.props.source)).toEqual([
+    exerciseClips.get('3/4 Sit-Up')?.poster,
+  ]);
+  await toggleDemo();
+  expect(detailNodes('VideoView')[0]!.props.player.source).toBe(
+    exerciseClips.get('3/4 Sit-Up')?.video,
+  );
+  const add = detailNodes('Pressable').find(
+    (n) => n.props.accessibilityLabel === fr.addExercise,
+  )!;
+  await act(async () => add.props.onPress());
+  await settle();
+  const state = await services.training.state();
+  expect(state.workoutExercises).toHaveLength(1);
+  expect(state.workoutExercises[0]?.exerciseId).toBe(
+    state.exercises.find((e) => e.name === '3/4 Sit-Up')?.id,
+  );
+  expect(nodes('Modal')).toHaveLength(0);
+  expect(nodes('VideoView')).toHaveLength(0);
 });
 
 it('validates and stores custom aliases, clears the draft and excludes catalog entries from Custom', async () => {
@@ -158,7 +502,12 @@ it('validates and stores custom aliases, clears the draft and excludes catalog e
   );
   await tap(fr.createExercise);
   expect(nodes('Modal')).toHaveLength(1);
-  expect(text()).toContain(fr.sourceCustom);
+  expect(detailLines()).toEqual([
+    'Personal press',
+    'Pectoraux · Barre',
+    'Exécution',
+    fr.noExerciseInstructions,
+  ]);
   await tap(fr.closeExerciseDetails);
   expect(field(fr.exerciseAliases).props.value).toBe('');
   const custom = (await services.repo.list('exercises')).find(
@@ -173,5 +522,7 @@ it('validates and stores custom aliases, clears the draft and excludes catalog e
   await tap(fr.exerciseFilters);
   await tap(fr.filterCustom);
   expect(button(`${fr.addExercise} · Personal press`)).toBeDefined();
-  expect(button(`${fr.addExercise} · Barbell Bench Press`)).toBeUndefined();
+  expect(
+    button(`${fr.addExercise} · Développé couché à la barre`),
+  ).toBeUndefined();
 });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Alert } from 'react-native';
 import { Button, Card, Field, Label } from '../../components/ui';
 import { ReorderButtons } from '../../components/ReorderButtons';
@@ -9,12 +9,14 @@ import type { GroupParent } from '../../services/supersets';
 import { exerciseBlocks, groupLabels, type GroupedItem } from './supersets';
 export function GroupEditor({
   parent,
+  inModal = false,
   items,
   groups,
   run,
   pending,
 }: {
   parent: GroupParent;
+  inModal?: boolean;
   items: (GroupedItem & { name: string })[];
   groups: SupersetGroup[];
   run(action: () => Promise<unknown>, key?: string): Promise<boolean>;
@@ -31,15 +33,18 @@ export function GroupEditor({
   const selection = selected.filter((id) =>
     items.some((e) => e.id === id && !e.supersetGroupId),
   );
+  const Container = inModal ? Fragment : Card;
   return (
-    <Card>
-      <Button
-        secondary
-        title={t('organizeExercises')}
-        disabled={pending}
-        onPress={() => setOpen((v) => !v)}
-      />
-      {open && (
+    <Container>
+      {!inModal && (
+        <Button
+          secondary
+          title={t('organizeExercises')}
+          disabled={pending}
+          onPress={() => setOpen((v) => !v)}
+        />
+      )}
+      {(inModal || open) && (
         <>
           <Label muted>{t('groupHelp')}</Label>
           <Field
@@ -163,6 +168,6 @@ export function GroupEditor({
           />
         </>
       )}
-    </Card>
+    </Container>
   );
 }

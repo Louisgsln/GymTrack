@@ -1,10 +1,17 @@
 import type { SqlConnection } from '../database/connection';
 import { EntityRepository } from '../repositories/entities';
 import { RoutineRepository } from '../repositories/routines';
-import { schemas } from '../types/entities';
+import { schemas, type ProgramRoutine } from '../types/entities';
 import { assertPermutation } from '../features/routines/model';
+import { resolveWeek } from '../features/programs/week';
 import { DomainError } from '../utils/errors';
 import { WorkoutTemplateService } from './workoutTemplates';
+
+function assertWeekday(day: number) {
+  if (!Number.isInteger(day) || day < 1 || day > 7)
+    throw new DomainError('INVALID_DATE_RANGE');
+}
+
 export class ProgramService {
   private readonly routines: RoutineRepository;
   constructor(private readonly repo: EntityRepository) {
@@ -31,6 +38,98 @@ export class ProgramService {
     await this.live(entry.programId, tx);
     return entry;
   }
+  async week(tx: SqlConnection = this.repo.db) {
+    const rows = await tx.all<{
+      program: string;
+      item: string;
+      routine: string;
+    }>(
+      `SELECT p.payload AS program, e.payload AS item, r.payload AS routine
+       FROM program_routines e
+       JOIN programs p ON p.id = e.program_id AND p.owner_id = e.owner_id
+       JOIN routines r ON r.id = e.routine_id AND r.owner_id = e.owner_id
+       WHERE e.owner_id = ? AND p.deleted_at IS NULL AND r.deleted_at IS NULL
+         AND json_extract(e.payload, '$.deletedAt') IS NULL
+       ORDER BY p.position, p.id, e.position, e.id`,
+      [this.repo.ownerId],
+    );
+    return resolveWeek(
+      rows.map((row) => ({
+        program: schemas.programs.parse(JSON.parse(row.program)),
+        item: schemas.program_routines.parse(JSON.parse(row.item)),
+        routine: schemas.routines.parse(JSON.parse(row.routine)),
+      })),
+    );
+  }
+  assignDay(day: number, entryId: string | null) {
+    return this.repo.db.transaction(async (tx) => {
+      assertWeekday(day);
+      const items = (await this.week(tx)).map(({ item }) => item);
+      return this.writeDay(day, entryId, items, tx);
+    });
+  }
+  scheduleRoutine(
+    day: number,
+    routineId: string,
+    destination: { programId: string } | { newProgramName: string },
+  ): Promise<void> {
+    return this.repo.db.transaction(async (tx) => {
+      assertWeekday(day);
+      await this.routines.live(routineId, tx);
+      let programId: string;
+      if ('programId' in destination) {
+        programId = (await this.live(destination.programId, tx)).id;
+      } else {
+        if ((await this.list(tx)).length) throw new DomainError('CONFLICT');
+        programId = (
+          await this.insertProgram(destination.newProgramName, 0, tx)
+        ).id;
+      }
+
+      const items = (await this.week(tx)).map(({ item }) => item);
+      const siblings = items.filter((item) => item.programId === programId);
+      let entry = siblings.find((item) => item.routineId === routineId);
+      if (!entry) {
+        // Save the new occurrence with its day in a single sync operation.
+        entry = this.newEntry(programId, routineId, siblings);
+        items.push(entry);
+      }
+      return this.writeDay(day, entry.id, items, tx);
+    });
+  }
+  private async writeDay(
+    day: number,
+    entryId: string | null,
+    items: ProgramRoutine[],
+    tx: SqlConnection,
+  ) {
+    if (entryId !== null && !items.some((item) => item.id === entryId))
+      throw new DomainError('NOT_FOUND');
+    // Remove all claims, including any hidden by conflict resolution.
+    for (const item of items) {
+      const previous = item.weekdays ?? [];
+      const selected = item.id === entryId;
+      if (previous.includes(day) === selected) continue;
+      const weekdays = selected
+        ? [...previous, day].sort((a, b) => a - b)
+        : previous.filter((d) => d !== day);
+      await this.repo.save('program_routines', { ...item, weekdays }, tx);
+    }
+  }
+  startScheduled(day: number, expectedEntryId: string) {
+    return this.repo.db.transaction(async (tx) => {
+      assertWeekday(day);
+      const entry = (await this.week(tx)).find(({ weekdays }) =>
+        weekdays.includes(day),
+      );
+      if (!entry || entry.item.id !== expectedEntryId)
+        throw new DomainError('CONFLICT');
+      return new WorkoutTemplateService(this.repo).startRoutineInTransaction(
+        entry.item.routineId,
+        tx,
+      );
+    });
+  }
   detail(id: string) {
     return this.repo.db.transaction(async (tx) => {
       const program = await this.live(id, tx);
@@ -46,18 +145,16 @@ export class ProgramService {
   create(name: string) {
     return this.repo.db.transaction(async (tx) => {
       const siblings = await this.list(tx);
-      return this.repo.save(
-        'programs',
-        {
-          ...this.repo.base(),
-          name,
-          notes: '',
-          position: Math.max(-1, ...siblings.map((p) => p.position)) + 1,
-          deletedAt: null,
-        },
-        tx,
-      );
+      const position = Math.max(-1, ...siblings.map((p) => p.position)) + 1;
+      return this.insertProgram(name, position, tx);
     });
+  }
+  private insertProgram(name: string, position: number, tx: SqlConnection) {
+    return this.repo.save(
+      'programs',
+      { ...this.repo.base(), name, notes: '', position, deletedAt: null },
+      tx,
+    );
   }
   update(id: string, input: unknown) {
     const patch = schemas.programs
@@ -80,16 +177,23 @@ export class ProgramService {
       const entries = await this.entries(id, tx);
       return this.repo.save(
         'program_routines',
-        {
-          ...this.repo.base(),
-          programId: id,
-          routineId,
-          position: Math.max(-1, ...entries.map((r) => r.position)) + 1,
-          deletedAt: null,
-        },
+        this.newEntry(id, routineId, entries),
         tx,
       );
     });
+  }
+  private newEntry(
+    programId: string,
+    routineId: string,
+    entries: ProgramRoutine[],
+  ): ProgramRoutine {
+    return {
+      ...this.repo.base(),
+      programId,
+      routineId,
+      position: Math.max(-1, ...entries.map((r) => r.position)) + 1,
+      deletedAt: null,
+    };
   }
   removeRoutine(id: string) {
     return this.repo.db.transaction(async (tx) =>
@@ -145,7 +249,7 @@ export class ProgramService {
         await this.routines.live(item.routineId, tx);
         await this.repo.save(
           'program_routines',
-          { ...item, ...this.repo.base(), programId: program.id },
+          { ...item, ...this.repo.base(), programId: program.id, weekdays: [] },
           tx,
         );
       }

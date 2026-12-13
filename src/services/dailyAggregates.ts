@@ -1,5 +1,6 @@
 import type { Database, SqlConnection } from '../database/connection';
 import { localDay } from '../features/history/dates';
+import { selectedStepEntries } from '../features/health/activity';
 import {
   aggregateEntryTotals,
   assertValidDiaryDate,
@@ -86,35 +87,6 @@ async function queryByDiaryDate<K extends DateIndexedTable>(
   );
 }
 
-function deduplicateStepsByExternalId(
-  entries: readonly StepEntry[],
-): StepEntry[] {
-  const keyed = new Map<string, StepEntry>();
-  const unkeyed: StepEntry[] = [];
-
-  for (const entry of entries) {
-    if (!entry.externalEventId) {
-      unkeyed.push(entry);
-      continue;
-    }
-    const key = `${entry.source}:${entry.externalEventId}`;
-    const existing = keyed.get(key);
-    if (
-      !existing ||
-      entry.updatedAt.localeCompare(existing.updatedAt) > 0 ||
-      (entry.updatedAt === existing.updatedAt &&
-        entry.revision > existing.revision) ||
-      (entry.updatedAt === existing.updatedAt &&
-        entry.revision === existing.revision &&
-        entry.id.localeCompare(existing.id) > 0)
-    ) {
-      keyed.set(key, entry);
-    }
-  }
-
-  return [...unkeyed, ...keyed.values()];
-}
-
 function buildDailyAggregatePayload(
   slice: DailySourceSlice,
 ): DailyAggregatePayload {
@@ -132,9 +104,7 @@ function buildDailyAggregatePayload(
     0,
   );
 
-  const activeSteps = deduplicateStepsByExternalId(
-    slice.stepEntries.filter((entry) => !entry.deletedAt),
-  );
+  const activeSteps = selectedStepEntries(slice.stepEntries);
   const steps = Math.round(
     activeSteps.reduce((sum, entry) => sum + entry.steps, 0),
   );
@@ -364,16 +334,24 @@ export async function recomputeDailyAggregate(
   assertOwner(repo, ownerId);
   assertValidDiaryDate(diaryDate);
 
-  return db.transaction(async (tx) => {
-    const aggregate = await computeDailyAggregateTx(
-      tx,
-      repo,
-      ownerId,
-      diaryDate,
-    );
-    await upsertDailyAggregateTx(tx, ownerId, aggregate, repo.runtime.now());
-    return aggregate;
-  });
+  return db.transaction((tx) => refreshDailyAggregateTx(tx, repo, diaryDate));
+}
+
+/** Refresh the cache in the same transaction as the source write. */
+export async function refreshDailyAggregateTx(
+  tx: SqlConnection,
+  repo: EntityRepository,
+  diaryDate: string,
+  updatedAt = repo.runtime.now(),
+): Promise<DailyAggregatePayload> {
+  const aggregate = await computeDailyAggregateFromSources(
+    repo,
+    repo.ownerId,
+    diaryDate,
+    tx,
+  );
+  await upsertDailyAggregateTx(tx, repo.ownerId, aggregate, updatedAt);
+  return aggregate;
 }
 
 /**
@@ -589,13 +567,7 @@ export async function processPendingDailyEvents(
     const aggregates: DailyAggregatePayload[] = [];
 
     for (const diaryDate of updatedDates) {
-      const aggregate = await computeDailyAggregateTx(
-        tx,
-        repo,
-        ownerId,
-        diaryDate,
-      );
-      await upsertDailyAggregateTx(tx, ownerId, aggregate, now);
+      const aggregate = await refreshDailyAggregateTx(tx, repo, diaryDate, now);
       aggregates.push(aggregate);
     }
 

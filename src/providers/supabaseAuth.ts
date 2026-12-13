@@ -5,11 +5,13 @@ import {
   type AuthSession,
 } from '../types/authSync';
 import { DomainError } from '../utils/errors';
+import { loadSecureStoreModule } from './secureStoreModule';
 
 export type OAuthProviderKind = Exclude<AuthProviderKind, 'EMAIL'>;
 
 export interface AuthTransport {
   isConfigured(): boolean;
+  validateStoredSession?(session: AuthSession): Promise<void>;
   signUpWithEmail(email: string, password: string): Promise<AuthSession>;
   signInWithEmail(email: string, password: string): Promise<AuthSession>;
   requestPasswordReset(email: string, challenge?: string): Promise<void>;
@@ -232,8 +234,7 @@ export function createExpoSecureSessionStore(
     if (!resolving) {
       resolving = (async () => {
         try {
-          const mod =
-            (await import('expo-secure-store')) as unknown as ExpoSecureStoreModule;
+          const mod: ExpoSecureStoreModule = await loadSecureStoreModule();
           const available =
             typeof mod.isAvailableAsync === 'function'
               ? await mod.isAvailableAsync()
@@ -324,6 +325,24 @@ function mapGoTrueError(
   context: 'signup' | 'signin' | 'oauth' | 'refresh' | 'signout' | 'recover',
 ): DomainError {
   const signal = extractErrorSignal(body);
+  if (context === 'refresh') {
+    // A project/API-key error is not evidence that the member signed out.
+    const invalid = [
+      'refresh_token_not_found',
+      'refresh_token_already_used',
+      'invalid refresh token',
+      'invalid_grant',
+      'session_not_found',
+      'session_expired',
+      'user_not_found',
+      'user_banned',
+    ].some((code) => signal.includes(code));
+    return new DomainError(
+      invalid && [400, 401, 403, 422].includes(status)
+        ? 'AUTH_SESSION_EXPIRED'
+        : 'AUTH_UNAVAILABLE',
+    );
+  }
   if (
     context === 'recover' &&
     (signal.includes('flow_state') ||
@@ -359,7 +378,6 @@ function mapGoTrueError(
   }
 
   if (
-    context === 'refresh' ||
     context === 'signout' ||
     signal.includes('refresh_token_not_found') ||
     signal.includes('session_not_found') ||
@@ -524,7 +542,7 @@ export function createSupabaseAuthTransport(
         headers: {
           apikey: key,
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${bearerToken ?? key}`,
+          ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
         },
         body: body ? JSON.stringify(body) : undefined,
       });
@@ -676,8 +694,13 @@ export function createSupabaseAuthTransport(
         { refresh_token: trimmed },
         'refresh',
       );
-      if (!data) throw new DomainError('AUTH_SESSION_EXPIRED');
-      return parseGoTrueSession(data, now());
+      // Only a confirmed revocation should clear the saved account. A truncated
+      // response must also never overwrite its last usable refresh token.
+      if (!data) throw new DomainError('AUTH_UNAVAILABLE');
+      const session = parseGoTrueSession(data, now());
+      if (!session.refreshToken?.trim())
+        throw new DomainError('AUTH_UNAVAILABLE');
+      return session;
     },
 
     async signOut(accessToken: string): Promise<void> {

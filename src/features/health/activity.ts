@@ -57,10 +57,16 @@ export interface DayActivitySummaryOptions {
   activitySourcePriority?: readonly ActivitySource[];
 }
 
+export type PhoneStepSource = 'APPLE_HEALTH' | 'HEALTH_CONNECT';
+
 export interface DayActivitySummary {
   diaryDate: string;
   activities: ActivityEntry[];
   stepsEntries: StepEntry[];
+  /** Only the selected daily counter is tagged. All entries remain in history. */
+  garminStepsId?: string;
+  phoneStepsId?: string;
+  phoneSource?: PhoneStepSource;
   totalSteps: number;
   activeMinutes: number;
   totalRawCalories: number;
@@ -159,6 +165,56 @@ export function assertValidStepCount(steps: number): number {
   return steps;
 }
 
+export function phoneStepsEventId(source: PhoneStepSource, diaryDate: string) {
+  return 'orbit:steps:' + source + ':' + diaryDate;
+}
+
+/** Other events from these providers may be partial, so check the exact ID. */
+export function isPhoneStepTotal(
+  entry: StepEntry,
+): entry is StepEntry & { source: PhoneStepSource } {
+  return (
+    (entry.source === 'APPLE_HEALTH' || entry.source === 'HEALTH_CONNECT') &&
+    entry.externalEventId === phoneStepsEventId(entry.source, entry.diaryDate)
+  );
+}
+
+/**
+ * Apple Health or Health Connect can already include Garmin. Count one whole-day
+ * reading, even if it is zero, preferring a phone aggregate and then Garmin.
+ * Without a whole-day reading retain the existing per-event deduplication.
+ */
+export function selectedStepEntries(
+  entries: readonly StepEntry[],
+): StepEntry[] {
+  const latest = new Map<string, StepEntry>();
+  const dayKey = (entry: StepEntry) => entry.ownerId + ':' + entry.diaryDate;
+  for (const entry of entries) {
+    if (entry.deletedAt) continue;
+    const day = dayKey(entry);
+    const key =
+      entry.source === 'GARMIN' || isPhoneStepTotal(entry)
+        ? day
+        : entry.externalEventId
+          ? day + ':' + entry.source + ':' + entry.externalEventId
+          : day + ':' + entry.id;
+    const previous = latest.get(key);
+    if (
+      !previous ||
+      (Number(isPhoneStepTotal(entry)) - Number(isPhoneStepTotal(previous)) ||
+        entry.updatedAt.localeCompare(previous.updatedAt) ||
+        entry.revision - previous.revision ||
+        entry.id.localeCompare(previous.id)) > 0
+    ) {
+      latest.set(key, entry);
+    }
+  }
+  return [...latest.values()].filter((entry) => {
+    const total = latest.get(dayKey(entry));
+    return !total || total === entry;
+  });
+}
+
 /**
  * Bridge `ActivityEntry[]` and `StepEntry[]` into canonical `ExerciseCalorieEntry[]`
  * for `deduplicateExerciseCalories` & `applyExerciseCalorieSetting` (§90, §101).
@@ -167,6 +223,13 @@ export function assertValidStepCount(steps: number): number {
 export function activitiesAndStepsToExerciseEntries(
   activities: readonly ActivityEntry[],
   steps: readonly StepEntry[] = [],
+): ExerciseCalorieEntry[] {
+  return bridgeExerciseEntries(activities, selectedStepEntries(steps));
+}
+
+function bridgeExerciseEntries(
+  activities: readonly ActivityEntry[],
+  steps: readonly StepEntry[],
 ): ExerciseCalorieEntry[] {
   const result: ExerciseCalorieEntry[] = [];
 
@@ -244,10 +307,10 @@ export function summarizeDayActivity(
         a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
     );
 
-  const bridgedEntries = activitiesAndStepsToExerciseEntries(
-    liveActivities,
-    liveSteps,
-  );
+  const countedSteps = selectedStepEntries(liveSteps);
+  const phone = countedSteps.find(isPhoneStepTotal);
+  const garmin = countedSteps.find((entry) => entry.source === 'GARMIN');
+  const bridgedEntries = bridgeExerciseEntries(liveActivities, countedSteps);
   const allExerciseEntries: ExerciseCalorieEntry[] = [
     ...(options.extraExerciseEntries ?? []).filter(
       (entry) => entry.diaryDate === diaryDate,
@@ -273,7 +336,7 @@ export function summarizeDayActivity(
     options.exerciseCaloriePercent,
   );
 
-  const totalSteps = liveSteps.reduce((sum, item) => sum + item.steps, 0);
+  const totalSteps = countedSteps.reduce((sum, item) => sum + item.steps, 0);
   const activeMinutes = round1(
     liveActivities.reduce((sum, item) => sum + item.durationMinutes, 0),
   );
@@ -282,6 +345,8 @@ export function summarizeDayActivity(
     diaryDate,
     activities: liveActivities,
     stepsEntries: liveSteps,
+    ...(garmin ? { garminStepsId: garmin.id } : {}),
+    ...(phone ? { phoneStepsId: phone.id, phoneSource: phone.source } : {}),
     totalSteps,
     activeMinutes,
     totalRawCalories,

@@ -3,6 +3,7 @@ import type { SqlConnection } from '../database/connection';
 import type { EntityRepository } from '../repositories/entities';
 import { workoutSchema } from '../types/entities';
 import { DomainError } from '../utils/errors';
+import { sha256Hex } from '../utils/sha256';
 import { workoutSummary } from '../features/training/summary';
 import { buildPerformance } from '../features/training/performance';
 
@@ -35,9 +36,12 @@ export class WorkoutSummaryService {
     const workoutExercises = await this.repo.list('workout_exercises', tx);
     const sets = await this.repo.list('workout_sets', tx);
     // Records depend on history too. Never silently save a review of older source data.
-    const snapshot = JSON.stringify(
-      [workouts, exercises, workoutExercises, sets].map((rows) =>
-        rows.map((row) => [row.id, row.revision]),
+    // Keep the conflict token fixed-size, including for large training histories.
+    const snapshot = sha256Hex(
+      JSON.stringify(
+        [workouts, exercises, workoutExercises, sets].map((rows) =>
+          rows.map((row) => [row.id, row.revision]),
+        ),
       ),
     );
     return { workout, workouts, exercises, workoutExercises, sets, snapshot };
@@ -76,6 +80,8 @@ export class WorkoutSummaryService {
   }
   finalize(input: SummarySubmission) {
     const submission = submissionSchema.parse(input);
+    const serialized = JSON.stringify(submission);
+    const fingerprint = 'sha256:' + sha256Hex(serialized);
     return this.repo.db.transaction(async (tx) => {
       const key = `workout-finalized:${this.repo.ownerId}:${submission.review.id}`;
       const receipt = await tx.first<{ value: string }>(
@@ -83,7 +89,8 @@ export class WorkoutSummaryService {
         [key],
       );
       if (receipt) {
-        if (receipt.value !== JSON.stringify(submission))
+        // Previous releases persisted the complete submission, including notes.
+        if (receipt.value !== fingerprint && receipt.value !== serialized)
           throw new DomainError('CONFLICT');
         return this.repo.get('workouts', submission.review.workoutId, tx);
       }
@@ -107,7 +114,7 @@ export class WorkoutSummaryService {
       );
       await tx.run('INSERT INTO local_settings(key,value) VALUES (?,?)', [
         key,
-        JSON.stringify(submission),
+        fingerprint,
       ]);
       return result;
     });

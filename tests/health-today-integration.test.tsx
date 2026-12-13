@@ -17,6 +17,8 @@ import { usePreferences } from '../src/store/preferences';
 import { setup, startWithSet } from './helpers/database';
 
 vi.mock('react-native', () => ({
+  Platform: { OS: 'ios' },
+  KeyboardAvoidingView: 'KeyboardAvoidingView',
   Text: 'Text',
   Image: 'Image',
   View: 'View',
@@ -68,6 +70,13 @@ const allText = () =>
 const findButton = (label: string) =>
   nodes('Pressable').find((n) => n.props.accessibilityLabel === label);
 
+const progressWeight = () => {
+  const value = root!.root.findAllByProps({
+    testID: 'progress-weight-value',
+  })[0];
+  return value ? renderedText(value).replace(/\s/g, '') : '';
+};
+
 async function flush(turns = 4) {
   for (let i = 0; i < turns; i++) {
     await act(async () => {
@@ -97,6 +106,305 @@ async function tap(label: string) {
 }
 
 describe('Health, Progress, Aggregates & Unified Today end-to-end offline integration', () => {
+  it('shows the previous weigh-in and profile target, then saves a new weight directly from Today', async () => {
+    const s = await setup();
+    const client = createLocalQueryClient();
+    const todayDate = '2026-09-05';
+    const onOpenProgress = vi.fn();
+    const cardText = () => {
+      const card = root!.root.findAllByProps({
+        testID: 'today-card-PROGRESS',
+      })[0];
+      return card ? renderedText(card) : '';
+    };
+
+    try {
+      await s.authSync.completeOnboarding({
+        weightKg: 90,
+        targetWeightKg: 82.5,
+      });
+      await s.healthProgress.logWeight({
+        diaryDate: '2026-08-29',
+        loggedAt: '2026-08-29T08:00:00.000Z',
+        weightKg: 87.6,
+      });
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={client}>
+            <BoundTodayView
+              todayDate={todayDate}
+              healthProgress={s.healthProgress}
+              nutritionCore={s.nutritionCore}
+              nutritionAdvanced={s.nutritionAdvanced}
+              training={s.training}
+              onOpenProgress={onOpenProgress}
+            />
+          </QueryClientProvider>,
+        );
+      });
+      await waitFor(
+        () => cardText().includes('87,6') && cardText().includes('82,5'),
+        'last known weight and target with no weigh-in today',
+      );
+      expect(
+        root!.root.findAllByProps({ testID: 'today-weight-goal' }),
+      ).not.toHaveLength(0);
+      expect(
+        root!.root.findAllByProps({ testID: 'today-weight-chart' }),
+      ).toHaveLength(0);
+
+      await tap('Ajouter une pesée');
+      expect(onOpenProgress).not.toHaveBeenCalled();
+      const weight = nodes('TextInput').find(
+        (node) => node.props.accessibilityLabel === 'Poids (kg)',
+      );
+      expect(weight).toBeDefined();
+      await act(async () => {
+        weight!.props.onChangeText('86,9');
+      });
+      await tap('Enregistrer la pesée');
+      await waitFor(
+        () => nodes('Modal').length === 0 && cardText().includes('86,9'),
+        'weigh-in saved and Today refreshed without leaving the dashboard',
+      );
+      expect(onOpenProgress).not.toHaveBeenCalled();
+      expect(
+        root!.root.findAllByProps({ testID: 'today-weight-chart' }),
+      ).not.toHaveLength(0);
+      expect(await s.healthProgress.listWeightHistory()).toEqual([
+        expect.objectContaining({ diaryDate: todayDate, weightKg: 86.9 }),
+        expect.objectContaining({ diaryDate: '2026-08-29', weightKg: 87.6 }),
+      ]);
+      expect(
+        (await s.healthProgress.getDailyAggregate(todayDate))?.latestWeightKg,
+      ).toBe(86.9);
+      await tap(todayFr['today.progress.viewProgressCta']);
+      expect(onOpenProgress).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => {
+        root?.unmount();
+      });
+      root = undefined;
+      client.clear();
+      s.close();
+    }
+  });
+
+  it('backdates a weigh-in from Today and refreshes the trend without replacing today’s weight', async () => {
+    const s = await setup();
+    const client = createLocalQueryClient();
+    const todayDate = '2026-09-05';
+    const yesterday = '2026-09-04';
+    try {
+      await s.healthProgress.logWeight({
+        diaryDate: todayDate,
+        loggedAt: '2026-09-05T08:00:00.000Z',
+        weightKg: 86.9,
+      });
+      await s.healthProgress.recomputeDailyAggregate(todayDate);
+      // Cache yesterday before adding the missing entry to detect a stale aggregate.
+      await s.healthProgress.recomputeDailyAggregate(yesterday);
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={client}>
+            <BoundTodayView
+              todayDate={todayDate}
+              healthProgress={s.healthProgress}
+              nutritionCore={s.nutritionCore}
+              nutritionAdvanced={s.nutritionAdvanced}
+              training={s.training}
+            />
+          </QueryClientProvider>,
+        );
+      });
+      await waitFor(() => allText().includes('86,9'), 'today’s weight');
+      expect(
+        root!.root.findAllByProps({ testID: 'today-weight-chart' }),
+      ).toHaveLength(0);
+
+      await tap('Ajouter une pesée');
+      const previousDay = nodes('Pressable').find(
+        (node) => node.props.testID === 'weight-date-yesterday',
+      );
+      expect(previousDay).toBeDefined();
+      await act(async () => {
+        previousDay!.props.onPress();
+      });
+      const weight = nodes('TextInput').find(
+        (node) => node.props.accessibilityLabel === 'Poids (kg)',
+      );
+      await act(async () => {
+        weight!.props.onChangeText('87,4');
+      });
+      await tap('Enregistrer la pesée');
+      await waitFor(
+        () =>
+          nodes('Modal').length === 0 &&
+          root!.root.findAllByProps({ testID: 'today-weight-chart' }).length >
+            0,
+        'updated trend with yesterday’s weight',
+      );
+      const card = root!.root.findByProps({ testID: 'today-card-PROGRESS' });
+      expect(renderedText(card)).toContain('86,9');
+      expect(renderedText(card)).toContain('−0,5 kg');
+      expect(await s.healthProgress.listWeightHistory()).toEqual([
+        expect.objectContaining({ diaryDate: todayDate, weightKg: 86.9 }),
+        expect.objectContaining({ diaryDate: yesterday, weightKg: 87.4 }),
+      ]);
+      expect(
+        (await s.healthProgress.getDailyAggregate(yesterday))?.latestWeightKg,
+      ).toBe(87.4);
+      expect(
+        (await s.healthProgress.getDailyAggregate(todayDate))?.latestWeightKg,
+      ).toBe(86.9);
+
+      await act(async () => {
+        root!.update(
+          <QueryClientProvider client={client}>
+            <BoundProgressView
+              referenceDate={todayDate}
+              initialTab="BODY"
+              healthProgress={s.healthProgress}
+            />
+          </QueryClientProvider>,
+        );
+      });
+      const deleteLabel = 'Supprimer la pesée du ' + yesterday;
+      await waitFor(
+        () => !!findButton(deleteLabel),
+        'backdated weight in Progress',
+      );
+      await tap(deleteLabel);
+      await tap(progressFr['progress.common.confirm']);
+      await waitFor(() => !findButton(deleteLabel), 'deleted old weight');
+      expect(
+        (await s.healthProgress.getDailyAggregate(yesterday))?.latestWeightKg,
+      ).toBeUndefined();
+      expect(
+        (await s.healthProgress.getDailyAggregate(todayDate))?.latestWeightKg,
+      ).toBe(86.9);
+    } finally {
+      await act(async () => {
+        root?.unmount();
+      });
+      root = undefined;
+      client.clear();
+      s.close();
+    }
+  });
+
+  it('logs a backdated weight from Progress without losing the period and refreshes the mounted Today card', async () => {
+    const s = await setup();
+    const client = createLocalQueryClient();
+    const todayDate = '2026-09-05';
+    const weighInDate = '2026-09-02';
+    const onSelectTab = vi.fn();
+    const selected = (label: string) =>
+      findButton(label)?.props.accessibilityState?.selected === true;
+    const todayCard = () => {
+      const card = root!.root.findAllByProps({
+        testID: 'today-card-PROGRESS',
+      })[0];
+      return card ? renderedText(card) : '';
+    };
+    try {
+      await s.healthProgress.logWeight({
+        diaryDate: '2026-08-26',
+        loggedAt: '2026-08-26T08:00:00.000Z',
+        weightKg: 86.9,
+      });
+      await s.healthProgress.recomputeDailyAggregate(weighInDate);
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={client}>
+            <BoundProgressView
+              referenceDate={todayDate}
+              healthProgress={s.healthProgress}
+              onSelectTab={onSelectTab}
+            />
+            <BoundTodayView
+              todayDate={todayDate}
+              healthProgress={s.healthProgress}
+              nutritionCore={s.nutritionCore}
+              nutritionAdvanced={s.nutritionAdvanced}
+              training={s.training}
+            />
+          </QueryClientProvider>,
+        );
+      });
+      await waitFor(
+        () =>
+          selected('30J') &&
+          progressWeight() === '86,9kg' &&
+          todayCard().includes('86,9'),
+        'both dashboards show the original weight',
+      );
+      await tap('7J');
+      await waitFor(
+        () => selected('7J') && !progressWeight(),
+        'an older weigh-in is excluded from the week',
+      );
+      // Both screens can log weight. Start specifically from the Progress button.
+      const add = root!.root
+        .findByType(BoundProgressView)
+        .find(
+          (n) =>
+            String(n.type) === 'Pressable' &&
+            n.props.accessibilityLabel === todayFr['today.progress.add'],
+        );
+      await act(async () => add.props.onPress());
+      await tap(todayFr['today.progress.chooseDate']);
+      expect(
+        root!.root.findByProps({ testID: 'calendar-day-2026-09-06' }).props
+          .disabled,
+      ).toBe(true);
+      await act(async () => {
+        root!.root
+          .findByProps({ testID: `calendar-day-${weighInDate}` })
+          .props.onPress();
+      });
+      const input = nodes('TextInput').find(
+        (n) => n.props.accessibilityLabel === 'Poids (kg)',
+      );
+      expect(input).toBeDefined();
+      await act(async () => input!.props.onChangeText('86,2'));
+      await tap(todayFr['today.progress.save']);
+      await waitFor(
+        () =>
+          !nodes('Modal').length &&
+          progressWeight() === '86,2kg' &&
+          todayCard().includes('86,2'),
+        'both views reflect the new measurement without remounting',
+      );
+      expect(selected('7J')).toBe(true);
+      expect(onSelectTab).not.toHaveBeenCalled();
+      expect(await s.healthProgress.listWeightHistory()).toEqual([
+        expect.objectContaining({ diaryDate: weighInDate, weightKg: 86.2 }),
+        expect.objectContaining({ diaryDate: '2026-08-26', weightKg: 86.9 }),
+      ]);
+      expect(
+        (await s.healthProgress.getDailyAggregate(weighInDate))?.latestWeightKg,
+      ).toBe(86.2);
+      await tap('90J');
+      await waitFor(
+        () =>
+          selected('90J') &&
+          progressWeight() === '86,2kg' &&
+          root!.root.findAllByProps({ testID: 'weight-chart-line' }).length > 0,
+        'both dates are present in the longer trend',
+      );
+      await tap('Poids et mesures');
+      expect(onSelectTab).toHaveBeenCalledWith('BODY');
+    } finally {
+      await act(async () => {
+        root?.unmount();
+      });
+      root = undefined;
+      client.clear();
+      s.close();
+    }
+  });
+
   it('integrates water, activity, steps, weight, nutrition, workout, aggregates, TodayDashboard, ProgressView, CompleteDay, and disk restart on SQLite v11', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gymtrack-wave3-e2e-'));
     const dbPath = join(dir, 'wave3.db');
@@ -199,9 +507,9 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
 
       await waitFor(
         () =>
-          allText().includes('1400') &&
-          allText().includes('500') &&
-          allText().includes('7500'),
+          allText().includes('1\u00a0400 / 2\u00a0200 kcal') &&
+          allText().includes('500 / 2500 ml') &&
+          allText().includes('7500 pas'),
         'TodayDashboard rendered live nutrition, water, and steps',
       );
       expect(recomputeSpy).not.toHaveBeenCalled();
@@ -220,7 +528,8 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
       );
 
       expect(nodes('Modal')).toHaveLength(0);
-      await tap(todayFr['today.streaks.completeDayCta']);
+      await tap(todayFr['today.quickAddButton']);
+      await tap(todayFr['today.quickAction.COMPLETE_DAY.label']);
       await waitFor(
         () =>
           Boolean(findButton(progressFr['progress.completeDay.confirmButton'])),
@@ -232,6 +541,9 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
         () => allText().includes(todayFr['today.status.completed']),
         'day marked completed on TodayDashboard',
       );
+      expect(allText()).not.toContain('Régularité & Bilan');
+      expect(findButton('Astuces Orbit')).toBeUndefined();
+      expect(findButton('Rouvrir la journée')).toBeUndefined();
 
       // 4. Mount BoundProgressView -> verify overview, weight, and hydration tabs
       await act(async () => {
@@ -252,7 +564,7 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
       });
 
       await waitFor(
-        () => allText().includes('78.2'),
+        () => progressWeight() === '78,2kg',
         'ProgressOverview rendered live weight',
       );
 
@@ -262,7 +574,7 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
         'Hydration sub-tab shows 750 ml total',
       );
 
-      // Update water daily goal inline via ConnectedProgressView -> WaterCard onChangeGoal
+      // Update the daily goal from the hydration sheet.
       const editGoalBtn = nodes('Pressable').find(
         (n) => n.props.testID === 'water-edit-goal-toggle',
       );
@@ -271,8 +583,8 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
         await editGoalBtn!.props.onPress();
       });
       await flush(2);
-      const goalInput = nodes('TextInput').find((n) =>
-        String(n.props.accessibilityLabel ?? '').includes('ml'),
+      const goalInput = nodes('TextInput').find(
+        (n) => n.props.testID === 'water-goal-input',
       );
       expect(goalInput).toBeDefined();
       await act(async () => {
@@ -286,7 +598,7 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
         await saveGoalBtn!.props.onPress();
       });
       await waitFor(
-        () => allText().includes('2800'),
+        () => allText().replace(/\s/g, '').includes('2800ml'),
         'Updated water goal (2800 ml) rendered after saveWaterPrefs',
       );
 

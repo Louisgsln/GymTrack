@@ -1,7 +1,5 @@
 export const uiPolishFr = {
-  // Today discovery tips & customizable cards
-  'uiPolish.today.discovery.badge': 'Découverte',
-  'uiPolish.today.discovery.dismiss': 'Ignorer',
+  // Today progress card
   'uiPolish.today.progressCard.title': 'Progression',
   'uiPolish.today.progressCard.latestWeight': 'Dernier poids : {weight} kg',
   'uiPolish.today.progressCard.noWeight': 'Aucune pesée enregistrée',
@@ -66,9 +64,7 @@ export const uiPolishFr = {
 export type UiPolishKey = keyof typeof uiPolishFr;
 
 export const uiPolishEn: Record<UiPolishKey, string> = {
-  // Today discovery tips & customizable cards
-  'uiPolish.today.discovery.badge': 'Discovery tip',
-  'uiPolish.today.discovery.dismiss': 'Dismiss',
+  // Today progress card
   'uiPolish.today.progressCard.title': 'Progress',
   'uiPolish.today.progressCard.latestWeight': 'Latest weight: {weight} kg',
   'uiPolish.today.progressCard.noWeight': 'No weight logged yet',

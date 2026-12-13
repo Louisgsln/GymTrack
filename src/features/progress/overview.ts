@@ -1,4 +1,5 @@
 import { localDay } from '../history/dates';
+import { selectedStepEntries } from '../health/activity';
 import {
   aggregateEntryTotals,
   assertValidDiaryDate,
@@ -307,6 +308,7 @@ export interface ProgressOverviewReport extends ProgressOverviewSummary {
   calorieAdherencePercent?: number;
   proteinAdherencePercent?: number;
   averageWaterMlPeriod?: number;
+  averageStepsPeriod?: number;
   waterGoalMl: number;
   loggedNutritionDaysPeriod: number;
 }
@@ -487,24 +489,31 @@ export async function buildProgressOverview(
         )
       : undefined;
 
-  // Steps average over 7d (days with step entries only)
-  const steps7dByDate = new Map<string, number>();
-  for (const entry of stepEntries) {
-    if (entry.deletedAt) continue;
-    if (entry.diaryDate >= start7d && entry.diaryDate <= refDate) {
-      steps7dByDate.set(
+  // Count each recorded day once, including a measured zero. Use the same
+  // daily source selection as Activity before summing partial entries.
+  const stepsByDate = new Map<string, number>();
+  const earliest = periodDays >= 7 ? periodStartDate : start7d;
+  for (const entry of selectedStepEntries(stepEntries)) {
+    if (entry.diaryDate >= earliest && entry.diaryDate <= refDate) {
+      stepsByDate.set(
         entry.diaryDate,
-        (steps7dByDate.get(entry.diaryDate) ?? 0) + entry.steps,
+        (stepsByDate.get(entry.diaryDate) ?? 0) + entry.steps,
       );
     }
   }
-  const averageSteps7d =
-    steps7dByDate.size > 0
-      ? Math.round(
-          [...steps7dByDate.values()].reduce((s, v) => s + v, 0) /
-            steps7dByDate.size,
-        )
-      : undefined;
+  const averageStepsSince = (startDate: string) => {
+    let total = 0;
+    let days = 0;
+    for (const [date, steps] of stepsByDate) {
+      if (date < startDate) continue;
+      total += steps;
+      days++;
+    }
+    return days ? Math.round(total / days) : undefined;
+  };
+  const averageSteps7d = averageStepsSince(start7d);
+  const averageStepsPeriod =
+    periodDays === 7 ? averageSteps7d : averageStepsSince(periodStartDate);
 
   // Completed days in last 7d
   const completedDaysLast7d = new Set(
@@ -554,6 +563,7 @@ export async function buildProgressOverview(
       ? { proteinAdherencePercent }
       : {}),
     ...(averageWaterMlPeriod !== undefined ? { averageWaterMlPeriod } : {}),
+    ...(averageStepsPeriod !== undefined ? { averageStepsPeriod } : {}),
     waterGoalMl: effectiveWaterGoalMl,
     loggedNutritionDaysPeriod: diaryPeriod.size,
   };
@@ -656,8 +666,7 @@ export async function buildWeeklyDigest(
     waterByDate.size > 0 ? round1(totalWaterMl / waterByDate.size) : undefined;
 
   let totalSteps = 0;
-  for (const entry of stepEntries) {
-    if (entry.deletedAt) continue;
+  for (const entry of selectedStepEntries(stepEntries)) {
     if (entry.diaryDate < startDate || entry.diaryDate > endDate) continue;
     totalSteps += entry.steps;
   }

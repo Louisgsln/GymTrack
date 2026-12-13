@@ -11,6 +11,7 @@ import { AppText } from './AppText';
 import { Icon } from './Icon';
 import type { IconName } from '../theme/icons';
 import { useTheme } from '../theme/useTheme';
+import { radius } from '../theme/radius';
 import { usePreferences } from '../store/preferences';
 import { tMineral } from '../i18n/mineralCopy';
 
@@ -46,10 +47,10 @@ export function Heading({
           testID={testID}
           style={{
             color: c.text,
-            fontSize: 38,
-            lineHeight: 44,
+            fontSize: 34,
+            lineHeight: 42,
             letterSpacing: -1.55,
-            fontWeight: '700',
+            fontWeight: '800',
           }}
         >
           {title}
@@ -88,12 +89,12 @@ export function CircleAction({
       style={({ pressed }) => [
         s.circle,
         {
-          backgroundColor: primary ? c.accent : c.soft,
+          backgroundColor: primary ? c.primary : c.soft,
           opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
         },
       ]}
     >
-      <Icon name={icon} color={primary ? c.accentText : c.accent} size={20} />
+      <Icon name={icon} color={primary ? c.onPrimary : c.accent} size={20} />
     </Pressable>
   );
 }
@@ -103,7 +104,7 @@ export function Group({ children }: PropsWithChildren) {
     <View
       style={{
         backgroundColor: c.surface,
-        borderRadius: 18,
+        borderRadius: radius.lg,
         overflow: 'hidden',
       }}
     >
@@ -198,9 +199,9 @@ export function SectionTitle({ children }: PropsWithChildren) {
     <AppText
       accessibilityRole="header"
       style={{
-        fontWeight: '600',
-        fontSize: 19,
-        letterSpacing: -0.45,
+        fontWeight: '800',
+        fontSize: 20,
+        letterSpacing: -0.65,
         color: c.text,
         marginTop: 5,
       }}
@@ -213,8 +214,19 @@ export function Sheet({
   title,
   visible,
   onClose,
+  onDismiss,
+  keyboardAware = false,
+  fixedBody = false,
   children,
-}: PropsWithChildren<{ title: string; visible: boolean; onClose(): void }>) {
+}: PropsWithChildren<{
+  title: string;
+  visible: boolean;
+  onClose(): void;
+  onDismiss?: () => void;
+  keyboardAware?: boolean;
+  /** Child supplies its own scroll view. Use 'fit' for a shorter, content-sized sheet. */
+  fixedBody?: boolean | 'fit';
+}>) {
   const c = useTheme();
   const locale = usePreferences((s) => s.locale);
   const [dragOffset, setDragOffset] = useState(0);
@@ -244,20 +256,27 @@ export function Sheet({
     }).panHandlers;
   }, [onClose]);
 
-  if (!visible) return null;
+  // iOS delivers onDismiss only if the modal survives its closing animation.
+  if (!visible && !onDismiss) return null;
+  const avoidKeyboard = keyboardAware && RN.Platform.OS === 'ios';
+  const Container = avoidKeyboard ? RN.KeyboardAvoidingView : View;
   const handleClose = () => {
     setDragOffset(0);
     onClose();
   };
   return (
     <Modal
-      visible
+      visible={visible}
+      onDismiss={onDismiss}
       transparent
       animationType="fade"
       onRequestClose={handleClose}
       statusBarTranslucent
     >
-      <View style={s.shade}>
+      <Container
+        style={s.shade}
+        behavior={avoidKeyboard ? 'padding' : undefined}
+      >
         <Pressable
           accessible={false}
           importantForAccessibility="no"
@@ -270,6 +289,7 @@ export function Sheet({
           testID="sheet-surface"
           style={[
             s.sheet,
+            fixedBody === true && { height: '88%' },
             { backgroundColor: c.surface, borderColor: c.border },
             dragOffset > 0 && { transform: [{ translateY: dragOffset }] },
           ]}
@@ -307,15 +327,28 @@ export function Sheet({
               />
             </View>
           </View>
-          <ScrollView
-            automaticallyAdjustKeyboardInsets
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={s.sheetBody}
-          >
-            {children}
-          </ScrollView>
+          {fixedBody ? (
+            <View
+              style={[
+                s.sheetBody,
+                fixedBody === 'fit'
+                  ? { flexShrink: 1 }
+                  : { flex: 1, paddingBottom: 0 },
+              ]}
+            >
+              {children}
+            </View>
+          ) : (
+            <ScrollView
+              automaticallyAdjustKeyboardInsets={!avoidKeyboard}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={s.sheetBody}
+            >
+              {children}
+            </ScrollView>
+          )}
         </SafeAreaView>
-      </View>
+      </Container>
     </Modal>
   );
 }
@@ -346,7 +379,7 @@ const s = StyleSheet.create({
   token: {
     width: 33,
     height: 33,
-    borderRadius: 11,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -354,7 +387,7 @@ const s = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
     alignItems: 'center',
-    backgroundColor: 'rgba(18,36,35,0.38)',
+    backgroundColor: 'rgba(9,19,45,0.46)',
   },
   sheet: {
     width: '100%',

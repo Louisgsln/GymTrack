@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name = 'GymTrackCompanions'
   s.version = '1.0.0'
-  s.summary = 'Local data for GymTrack watch and widgets'
+  s.summary = 'Local data for Orbit watch and widgets'
   s.description = s.summary
   s.homepage = 'https://github.com/Louisgsln/GymTrack'
   s.license = { :type => 'Proprietary' }

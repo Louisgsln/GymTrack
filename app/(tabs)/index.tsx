@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Redirect, router } from 'expo-router';
+import { router } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Page, Label, Button } from '../../src/components/ui';
 import { useAction } from '../../src/hooks/useAction';
@@ -17,8 +17,13 @@ import {
   Sheet,
   MenuRow,
 } from '../../src/components/mobile';
-import { View } from 'react-native';
-import { ConnectedTodayView } from '../../src/features/today/ConnectedTodayView';
+import { Alert, View } from 'react-native';
+import { DomainError } from '../../src/utils/errors';
+import { weekdayForDate } from '../../src/features/programs/week';
+import {
+  ConnectedTodayView,
+  type ScheduledStart,
+} from '../../src/features/today/ConnectedTodayView';
 import { GlobalSearchModal } from '../../src/features/platform/GlobalSearchModal';
 import { HomePersonalizationSheet } from '../../src/features/platform/HomePersonalizationSheet';
 import { ShareCardModal } from '../../src/features/platform/ShareCardModal';
@@ -49,13 +54,41 @@ export default function Today() {
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
   const queryClient = useQueryClient();
-  const { social, ecosystemPlatform, healthProgress, needsWelcome, training } =
+  const { social, ecosystemPlatform, healthProgress, training, programs } =
     useServices();
   const { run, pending: starting, error: workoutError } = useAction();
-  async function startWorkout() {
-    if (starting) return;
-    if (await run(() => training.start(t('defaultWorkout')), 'start-workout')) {
-      router.navigate('/train');
+  const launching = useRef(false);
+  const lastStart = useRef<ScheduledStart | undefined>(undefined);
+  async function startWorkout(scheduled?: ScheduledStart) {
+    if (launching.current) return;
+    launching.current = true;
+    lastStart.current = scheduled;
+    try {
+      let navigate = true;
+      const success = await run(async () => {
+        try {
+          if (!scheduled) return await training.start(t('defaultWorkout'));
+          if (scheduled.day !== weekdayForDate(localDiaryDate(new Date())))
+            throw new DomainError('CONFLICT');
+          return await programs.startScheduled(
+            scheduled.day,
+            scheduled.entryId,
+          );
+        } catch (e) {
+          if (!(e instanceof DomainError)) throw e;
+          if (e.code === 'WORKOUT_ACTIVE') return;
+          if (e.code !== 'EMPTY_ROUTINE' && e.code !== 'CONFLICT') throw e;
+          navigate = false;
+          Alert.alert(
+            e.code === 'EMPTY_ROUTINE'
+              ? t('routineEmpty')
+              : tToday(locale, 'today.training.changed'),
+          );
+        }
+      }, 'start-workout');
+      if (success && navigate) router.navigate('/train');
+    } finally {
+      launching.current = false;
     }
   }
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -118,7 +151,6 @@ export default function Today() {
     }
   };
 
-  if (needsWelcome) return <Redirect href="/welcome" />;
   return (
     <Page>
       <Sheet
@@ -269,7 +301,7 @@ export default function Today() {
             title={t('retry')}
             secondary
             disabled={starting}
-            onPress={() => void startWorkout()}
+            onPress={() => void startWorkout(lastStart.current)}
           />
         </View>
       )}
@@ -285,7 +317,9 @@ export default function Today() {
             onPress={() => setToolsOpen(true)}
           />
         }
-        onStartWorkout={() => void startWorkout()}
+        onStartWorkout={startWorkout}
+        onOpenPrograms={() => router.navigate('/plan/programs')}
+        onOpenHistory={() => router.navigate('/history')}
         onResumeWorkout={() => router.navigate('/train')}
         onOpenRoutines={() => router.navigate('/plan')}
         onOpenDiary={() => router.navigate('/diary')}
@@ -298,13 +332,7 @@ export default function Today() {
         onScanBarcode={() =>
           router.navigate({
             pathname: '/diary',
-            params: { action: 'barcode' },
-          })
-        }
-        onOpenGoalsAnalytics={() =>
-          router.navigate({
-            pathname: '/diary',
-            params: { section: 'analytics' },
+            params: { action: 'barcode', scanRequest: String(Date.now()) },
           })
         }
         onQuickAddFood={() =>

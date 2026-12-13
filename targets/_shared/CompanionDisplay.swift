@@ -37,7 +37,7 @@ struct GymSnapshot {
         case "streak": label("Régularité", "Consistency")
         default: label("Séance", "Workout")
         }
-        let empty = GymReading(title: title, value: "—", detail: label("Ouvrir GymTrack", "Open GymTrack"), progress: nil)
+        let empty = GymReading(title: title, value: "—", detail: label("Ouvrir Orbit", "Open Orbit"), progress: nil)
         guard current else { return empty }
         switch kind {
         case "water":

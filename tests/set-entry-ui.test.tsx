@@ -6,7 +6,7 @@ import {
   onlineManager,
   type QueryClient,
 } from '@tanstack/react-query';
-import { Alert } from 'react-native';
+import { Alert, Linking } from 'react-native';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import Train from '../app/(tabs)/train';
 import PreferencesScreen from '../app/preferences';
@@ -16,6 +16,7 @@ import { RoutineEditor } from '../src/features/routines/RoutineEditor';
 import { setup, startWithSet } from './helpers/database';
 import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import { usePreferences } from '../src/store/preferences';
+import { palettes } from '../src/theme/colors';
 import { fr, en } from '../src/i18n/messages';
 let services: Awaited<ReturnType<typeof setup>> & { settings: SettingsService };
 let root: ReactTestRenderer | undefined;
@@ -42,11 +43,13 @@ vi.mock('react-native', () => ({
   View: 'View',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
+  InputAccessoryView: 'InputAccessoryView',
   Pressable: 'Pressable',
   Modal: 'Modal',
   StyleSheet: { create: (v: unknown) => v },
   useColorScheme: () => 'dark',
   Alert: { alert: vi.fn() },
+  Linking: { openSettings: vi.fn(async () => {}) },
 }));
 vi.mock('react-native-safe-area-context', () => ({
   SafeAreaView: 'SafeAreaView',
@@ -246,6 +249,10 @@ it('selects all RPE steps and series types through the shared routine editor', a
   const routine = await services.routines.create('Targets');
   await services.routines.addExercise(routine.id, exercise.id);
   await mount(<RoutineEditor id={routine.id} onClose={() => {}} />);
+  // The simplified active workout does not change planning shortcuts.
+  expect(text()).toContain('−2,5 kg');
+  expect(text()).toContain('+2,5 kg');
+  await tap(`${fr.setOptions} · 1`);
   await tap(fr.chooseEffort);
   for (const value of [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10]) {
     await tap(`RPE ${value}`);
@@ -270,6 +277,66 @@ it('selects all RPE steps and series types through the shared routine editor', a
     ).toBe(type);
     expect(button(`✓ ${label}`).props.accessibilityState.selected).toBe(true);
   }
+});
+it('manages the existing rest alert from training preferences, independently of haptics and duration', async () => {
+  const { workout } = await startWithSet(services);
+  const active = await services.restTimer.command({
+    requestId: services.training.newExerciseId(),
+    workoutId: workout.id,
+    action: { type: 'START', seconds: 75 },
+  });
+  const permission = vi.spyOn(services.restAdapter, 'permission');
+  services.notificationPermission.granted = false;
+  await mount(<PreferencesScreen />);
+  expect(text()).toContain(fr.restAlert);
+  expect(permission).not.toHaveBeenCalledWith(true);
+  expect(button(fr.enableRestNotifications).props.accessibilityRole).toBe(
+    'switch',
+  );
+  await tap(fr.enableRestNotifications);
+  expect(permission).toHaveBeenCalledWith(true);
+  expect(text()).toContain(fr.restNotificationsDenied);
+  expect(services.scheduledRest.size).toBe(0);
+  await tap(fr.openNotificationSettings);
+  expect(Linking.openSettings).toHaveBeenCalledOnce();
+
+  // AppProvider reconciles notifications when the app returns to the foreground.
+  services.notificationPermission.granted = true;
+  await act(async () => services.restNotifications.reconcile());
+  expect(text()).not.toContain(fr.restNotificationsDenied);
+  expect([...services.scheduledRest.values()][0]?.deadline).toBe(
+    active.restEndsAt,
+  );
+  await act(async () => root!.unmount());
+  root = undefined;
+  client.clear();
+  await mount(<PreferencesScreen />);
+  expect(
+    button(fr.disableRestNotifications).props.accessibilityState.checked,
+  ).toBe(true);
+  expect(permission.mock.calls.filter(([request]) => request)).toHaveLength(1);
+  await tap(fr.disableRestNotifications);
+  expect(services.scheduledRest.size).toBe(0);
+  expect(await services.restTimer.settings()).toMatchObject({
+    notifications: false,
+    seconds: 75,
+  });
+  expect((await services.training.state()).active?.restEndsAt).toBe(
+    active.restEndsAt,
+  );
+  expect(usePreferences.getState().hapticsEnabled).toBe(true);
+});
+it('retries failed rest notification changes in preferences without reporting false success', async () => {
+  await mount(<PreferencesScreen />);
+  vi.spyOn(services.restAdapter, 'permission').mockRejectedValueOnce(
+    new Error('PERMISSION_FAILED'),
+  );
+  await tap(fr.enableRestNotifications);
+  expect(text()).toContain(fr.restNotificationsError);
+  expect((await services.restTimer.settings()).notifications).toBe(false);
+  await tap(fr.retry);
+  expect(text()).not.toContain(fr.restNotificationsError);
+  expect((await services.restTimer.settings()).notifications).toBe(true);
 });
 it('retries profile persistence without pretending the new effort mode was saved', async () => {
   await mount(<PreferencesScreen />);
@@ -311,18 +378,21 @@ it('shows previous RIR or RPE according to preference and no invented bodyweight
   expect(text()).not.toContain('RIR');
 });
 
-it('validates 0-rep completion inline without locking Finish workout and clears set errors on edit/delete (P0 #1)', async () => {
+it('marks zero reps on the input without a visible message or blocking Finish workout', async () => {
   const { set } = await startWithSet(services);
   await mount();
   const completeSpy = vi.spyOn(services.training, 'completeSet');
+  const normalBorder = field(fr.reps).props.style.borderColor;
   await tap(fr.complete);
   expect(completeSpy).not.toHaveBeenCalled();
-  expect(text()).toContain(fr.setNeedMinReps);
+  expect(text()).not.toContain(fr.setNeedMinReps);
+  expect(field(fr.reps).props.accessibilityHint).toContain(fr.setNeedMinReps);
+  expect(field(fr.reps).props.style.borderColor).not.toBe(normalBorder);
   expect(button(fr.finish).props.disabled).toBe(false);
 
-  // Edit reps clears inline hint and allows completion
   await type(fr.reps, '10');
-  expect(text()).not.toContain(fr.setNeedMinReps);
+  expect(field(fr.reps).props.accessibilityHint).toBeUndefined();
+  expect(field(fr.reps).props.style.borderColor).toBe(normalBorder);
 
   // Even if completeSet throws a transient error, Finish workout stays enabled and editing/deleting purges the error
   completeSpy.mockRejectedValueOnce(new Error('TRANSIENT_FAILURE'));
@@ -353,7 +423,7 @@ it('removes an exercise directly from an active workout after confirmation (P0 #
   expect((await services.training.state()).sets).toHaveLength(0);
 });
 
-it('debounces rapid numeric edits (300ms), flushes immediately on blur, and invalidates only training queries', async () => {
+it('debounces rapid numeric edits (300ms) and flushes immediately on blur without reloading the session', async () => {
   await startWithSet(services);
   const unrelatedRefetch = vi.fn(async () => ({ ok: true }));
   await client.fetchQuery({
@@ -364,6 +434,7 @@ it('debounces rapid numeric edits (300ms), flushes immediately on blur, and inva
 
   await mount();
   const updateSpy = vi.spyOn(services.training, 'updateSet');
+  const reload = vi.spyOn(services.training, 'state');
 
   // Rapid typing coalesces into a single write after 300ms debounce
   await act(async () => {
@@ -376,8 +447,9 @@ it('debounces rapid numeric edits (300ms), flushes immediately on blur, and inva
 
   await waitForDebounce();
   expect(updateSpy).toHaveBeenCalledTimes(1);
+  expect(reload).not.toHaveBeenCalled();
   expect((await services.training.state()).sets[0]?.weightKg).toBe(100);
-  // Targeted invalidation: unrelated React Query caches must NOT be invalidated
+  reload.mockClear();
   expect(unrelatedRefetch).toHaveBeenCalledTimes(1);
 
   // Blur flushes immediately without waiting 300ms
@@ -385,11 +457,272 @@ it('debounces rapid numeric edits (300ms), flushes immediately on blur, and inva
   expect(updateSpy).toHaveBeenCalledTimes(1);
   await blur(fr.reps);
   expect(updateSpy).toHaveBeenCalledTimes(2);
+  expect(reload).not.toHaveBeenCalled();
   expect((await services.training.state()).sets[0]?.reps).toBe(6);
   expect(unrelatedRefetch).toHaveBeenCalledTimes(1);
 });
 
-it('supports tap-to-copy on PreviousSet, high-contrast completed check button, and collapsible exercise notes', async () => {
+it('keeps the most recent text when a slower earlier save returns during typing', async () => {
+  const { set } = await startWithSet(services);
+  await mount();
+  const weight = `${fr.weight} (kg)`;
+  const save = Promise.withResolvers<void>();
+  const updateSet = services.training.updateSet.bind(services.training);
+  vi.spyOn(services.training, 'updateSet').mockImplementationOnce(
+    async (...args) => {
+      await save.promise;
+      return updateSet(...args);
+    },
+  );
+  const cachedSet = () =>
+    client
+      .getQueryData<Awaited<ReturnType<typeof services.training.state>>>([
+        'training',
+      ])
+      ?.sets.find((s) => s.id === set.id);
+  await act(async () => field(weight).props.onFocus());
+  await type(weight, '45');
+  await waitForDebounce();
+  await type(weight, '45,5');
+  await act(async () => save.resolve());
+  await settle();
+  expect(cachedSet()?.weightKg).toBe(45);
+  expect(field(weight).props.value).toBe('45,5');
+  await waitForDebounce();
+  expect(cachedSet()?.weightKg).toBe(45.5);
+  expect(field(weight).props.value).toBe('45,5');
+});
+
+it('does not let an overlapping session refresh overwrite an edited row', async () => {
+  const { item } = await startWithSet(services);
+  await mount();
+  await services.training.addSet(item.id);
+  const staleSnapshot = await services.training.state();
+  const read = Promise.withResolvers<void>();
+  const reload = vi
+    .spyOn(services.training, 'state')
+    .mockImplementationOnce(async () => {
+      await read.promise;
+      return staleSnapshot;
+    });
+  const refresh = client.invalidateQueries({ queryKey: ['training'] });
+  try {
+    expect(reload).toHaveBeenCalledOnce();
+    await type(fr.reps, '11');
+    await blur(fr.reps);
+  } finally {
+    read.resolve();
+    await refresh;
+    await settle();
+  }
+  expect(
+    nodes('TextInput')
+      .filter((n) => n.props.accessibilityLabel === fr.reps)
+      .map((n) => n.props.value),
+  ).toEqual(['11', '0']);
+});
+
+it('keeps completed-set records in sync after retrying a failed numeric edit', async () => {
+  const { set, workout } = await startWithSet(services);
+  await services.training.updateSet(set.id, { weightKg: 50, reps: 8 });
+  await services.training.completeSet(set.id, true);
+  await mount();
+  vi.spyOn(services.training, 'updateSet').mockRejectedValueOnce(
+    new Error('Write failed'),
+  );
+  await type(fr.reps, '10');
+  await blur(fr.reps);
+  expect(field(fr.reps).props.value).toBe('10');
+  expect(button(fr.finish).props.disabled).toBe(true);
+  await tap(fr.retry);
+  expect(button(fr.finish).props.disabled).toBe(false);
+  const cached = client.getQueryData<
+    Awaited<ReturnType<typeof services.training.state>>
+  >(['training']);
+  const { performance } = await services.training.state();
+  expect(cached?.performance).toEqual(performance);
+  expect(cached?.performance.recordsByWorkoutId[workout.id]).toContainEqual(
+    expect.objectContaining({ type: 'MAX_SET_VOLUME', value: 500 }),
+  );
+});
+
+it('keeps both rows and the add-set control visually stable while weights and reps are being saved', async () => {
+  const { item, set } = await startWithSet(services);
+  const sibling = await services.training.addSet(item.id);
+  await services.training.updateSet(sibling.id, { weightKg: 50, reps: 12 });
+  await mount();
+
+  const weight = `${fr.weight} (kg)`;
+  const inputs = () =>
+    nodes('TextInput').filter((n) =>
+      [weight, fr.reps].includes(n.props.accessibilityLabel),
+    );
+  const original = inputs();
+  expect(original).toHaveLength(4);
+  const siblingHandler = original[2]!.props.onChangeText;
+  const opacities = () =>
+    nodes('Pressable')
+      .filter((n) =>
+        [fr.complete, fr.addSet].includes(n.props.accessibilityLabel),
+      )
+      .map((n) => n.props.style({ pressed: false }).opacity ?? 1);
+  const baseline = opacities();
+  expect(baseline).toEqual([1, 1, 1]);
+  const save = Promise.withResolvers<void>();
+  const updateSet = services.training.updateSet.bind(services.training);
+  const update = vi
+    .spyOn(services.training, 'updateSet')
+    .mockImplementation(async (...args) => {
+      await save.promise;
+      return updateSet(...args);
+    });
+  try {
+    await type(weight, '42,5');
+    await blur(weight);
+    expect(update).toHaveBeenCalledWith(set.id, { weightKg: 42.5 });
+    expect.soft(opacities()).toEqual(baseline);
+    await act(async () => field(fr.reps).props.onFocus());
+    await type(fr.reps, '08');
+    await waitForDebounce();
+    expect(button(fr.complete).props.disabled).toBe(true);
+    expect.soft(opacities()).toEqual(baseline);
+    expect(inputs().map((n) => n.props.value)).toEqual([
+      '42,5',
+      '08',
+      '50',
+      '12',
+    ]);
+  } finally {
+    await act(async () => save.resolve());
+    await settle();
+  }
+  inputs().forEach((input, i) => expect(input).toBe(original[i]));
+  expect(inputs()[2]!.props.onChangeText).toBe(siblingHandler);
+  expect(field(fr.reps).props.value).toBe('08');
+  expect(opacities()).toEqual(baseline);
+  expect(button(fr.complete).props.disabled).toBe(false);
+  const { sets } = await services.training.state();
+  expect(sets.find((s) => s.id === set.id)).toMatchObject({
+    weightKg: 42.5,
+    reps: 8,
+  });
+  expect(sets.find((s) => s.id === sibling.id)).toMatchObject({
+    weightKg: 50,
+    reps: 12,
+  });
+});
+
+it('keeps the reps input mounted without extra rows during validation, saving and completion', async () => {
+  const { set } = await startWithSet(services);
+  await mount();
+  const reps = field(fr.reps);
+  const expectStableEntry = () => {
+    expect(field(fr.reps)).toBe(reps);
+    const visible = text();
+    expect(visible).not.toContain(fr.nextExercise);
+    expect(visible).not.toContain(fr.followCircuit);
+    expect(visible).not.toContain(fr.validation);
+    expect(visible).not.toContain(fr.saving);
+  };
+  expectStableEntry();
+  await act(async () => reps.props.onFocus());
+  await type(fr.reps, '');
+  expectStableEntry();
+  expect(reps.props.accessibilityHint).toBe(fr.validation);
+  expect(reps.props.style.borderColor).toBe(palettes.dark.danger);
+  expect(button(fr.complete).props.disabled).toBe(true);
+
+  const save = Promise.withResolvers<void>();
+  const updateSet = services.training.updateSet.bind(services.training);
+  const update = vi
+    .spyOn(services.training, 'updateSet')
+    .mockImplementationOnce(async (...args) => {
+      await save.promise;
+      return updateSet(...args);
+    });
+  try {
+    await type(fr.reps, '8');
+    await waitForDebounce();
+    expect(update).toHaveBeenCalledWith(set.id, { reps: 8 });
+    expectStableEntry();
+    expect(reps.props.accessibilityHint).toBeUndefined();
+    expect(reps.props.style.borderColor).not.toBe(palettes.dark.danger);
+  } finally {
+    await act(async () => save.resolve());
+    await settle();
+  }
+  expectStableEntry();
+  await blur(fr.reps);
+
+  const completion = Promise.withResolvers<void>();
+  const completeSet = services.training.completeSet.bind(services.training);
+  const complete = vi
+    .spyOn(services.training, 'completeSet')
+    .mockImplementationOnce(async (...args) => {
+      await completion.promise;
+      return completeSet(...args);
+    });
+  try {
+    await tap(fr.complete);
+    expect(complete).toHaveBeenCalledWith(set.id, true);
+    expectStableEntry();
+  } finally {
+    await act(async () => completion.resolve());
+    await settle();
+  }
+  expect(button(`✓ ${fr.uncomplete}`)).toBeDefined();
+  expectStableEntry();
+  expect(reps.props.value).toBe('8');
+});
+
+it('saves multiline exercise notes on blur and on collapse even before the debounce expires', async () => {
+  const { exercise, item } = await startWithSet(services);
+  await mount();
+  const open = `${fr.exerciseNoteButton} · ${exercise.name}`;
+  const close = `${fr.hideExerciseNote} · ${exercise.name}`;
+  const savedNote = async () =>
+    (await services.training.state()).workoutExercises.find(
+      (row) => row.id === item.id,
+    )?.notes;
+  expect(field(fr.exerciseNotes)).toBeUndefined();
+  expect(button(open).props.accessibilityState.expanded).toBe(false);
+  expect(text()).toContain(fr.addExerciseNote);
+  await tap(open);
+  expect(button(close).props.accessibilityState.expanded).toBe(true);
+  expect(field(fr.exerciseNotes).props.autoFocus).toBe(true);
+  expect(field(fr.exerciseNotes).props.multiline).toBe(true);
+  expect(field(fr.exerciseNotes).props.maxLength).toBe(5000);
+  expect(field(fr.exerciseNotes).props.placeholder).toBe(
+    fr.exerciseNotePlaceholder,
+  );
+  await type(fr.exerciseNotes, 'Keep elbows tucked');
+  await blur(fr.exerciseNotes);
+  expect(await savedNote()).toBe('Keep elbows tucked');
+
+  const note = 'Keep elbows tucked\nPause at the bottom';
+  await type(fr.exerciseNotes, note);
+  await tap(close);
+  expect(field(fr.exerciseNotes)).toBeUndefined();
+  expect(await savedNote()).toBe(note);
+  const preview = button(open).find(
+    (n) => String(n.type) === 'Text' && n.props.numberOfLines === 1,
+  );
+  expect(renderedText(preview)).toContain('Keep elbows tucked');
+  await tap(open);
+  expect(field(fr.exerciseNotes).props.value).toBe(note);
+
+  // Returning to a session should not focus the keyboard on a saved note.
+  await mount();
+  expect(field(fr.exerciseNotes).props.value).toBe(note);
+  expect(field(fr.exerciseNotes).props.autoFocus).toBe(false);
+  await type(fr.exerciseNotes, '');
+  await tap(close);
+  expect(await savedNote()).toBe('');
+  expect(text()).toContain(fr.addExerciseNote);
+  expect(text()).not.toContain('Keep elbows tucked');
+});
+
+it('supports tap-to-copy on PreviousSet and a high-contrast completed check button', async () => {
   const {
     exercise,
     workout: prior,
@@ -408,17 +741,21 @@ it('supports tap-to-copy on PreviousSet, high-contrast completed check button, a
   await services.training.addExercise(workout.id, exercise.id);
   await mount();
 
-  // Exercise notes start collapsed behind a discreet Note button
-  expect(field(fr.exerciseNotes)).toBeUndefined();
-  await tap(`${fr.exerciseNoteButton} · ${exercise.name}`);
-  expect(field(fr.exerciseNotes)).toBeDefined();
-  await type(fr.exerciseNotes, 'Keep elbows tucked');
-  await blur(fr.exerciseNotes);
-  expect(
-    (await services.training.state()).workoutExercises.find(
-      (we) => we.workoutId === workout.id,
-    )?.notes,
-  ).toBe('Keep elbows tucked');
+  // Wide layouts expose the compact previous column and preserve the same copy action.
+  const grid = nodes('View').find((n) =>
+    String(n.props.testID).startsWith('set-grid-'),
+  )!;
+  await act(async () =>
+    grid.props.onLayout({ nativeEvent: { layout: { width: 322 } } }),
+  );
+  expect(text()).toContain(fr.previous);
+  expect(text()).toContain('82,5 × 10');
+  expect(text()).not.toContain('82,5 kg · 10');
+  await tap(`${fr.setOptions} · 1`);
+  expect(text()).toContain('82,5 kg · 10');
+  expect(text()).toContain('RPE 8');
+  expect(text()).not.toMatch(/[+−-]2[,.]5/);
+  await tap(`${fr.setOptions} · 1`);
 
   // Tap-to-copy previous set fills weight and reps in 1 tap
   await tap(`${fr.copyPreviousSet} · 1`);
@@ -426,6 +763,14 @@ it('supports tap-to-copy on PreviousSet, high-contrast completed check button, a
     (s) => s.id !== priorSet.id,
   )!;
   expect(activeSet).toMatchObject({ weightKg: 82.5, reps: 10 });
+
+  // Narrow grids move history below the inputs without losing a draft.
+  await type(`${fr.weight} (kg)`, '82,5');
+  await act(async () =>
+    grid.props.onLayout({ nativeEvent: { layout: { width: 268 } } }),
+  );
+  expect(field(`${fr.weight} (kg)`).props.value).toBe('82,5');
+  expect(text()).toContain('82,5 kg · 10');
 
   // Completed check button switches to high-contrast selected state
   const beforeCompleteStyle = button(fr.complete).props.style({
@@ -440,7 +785,7 @@ it('supports tap-to-copy on PreviousSet, high-contrast completed check button, a
   );
 });
 
-it('adjusts weight in 1 tap with ±2.5 kg / ±5 lb steppers without keyboard and hides them on bodyweight sets', async () => {
+it('keeps only manual weight entry and the iOS Done key on active sets in kg and lb', async () => {
   const { workout, set } = await startWithSet(services);
   const bwExercise = await services.training.createExercise({
     name: 'Tractions',
@@ -454,48 +799,34 @@ it('adjusts weight in 1 tap with ±2.5 kg / ±5 lb steppers without keyboard and
   await services.training.addExercise(workout.id, bwExercise.id);
   await mount();
 
-  const minusBtn = root!.root.find(
-    (n) =>
-      String(n.type) === 'Pressable' &&
-      n.props.testID === `weight-step-minus-${set.id}`,
-  );
-  const plusBtn = root!.root.find(
-    (n) =>
-      String(n.type) === 'Pressable' &&
-      n.props.testID === `weight-step-plus-${set.id}`,
-  );
-  expect(
-    minusBtn.props.style({ pressed: false }).minHeight,
-  ).toBeGreaterThanOrEqual(44);
-  expect(
-    plusBtn.props.style({ pressed: false }).minHeight,
-  ).toBeGreaterThanOrEqual(44);
-  // Only 1 set has weight steppers (bodyweight exercise must not show them)
-  expect(
-    nodes('Pressable').filter((n) =>
-      String(n.props.testID ?? '').startsWith('weight-step-plus-'),
-    ),
-  ).toHaveLength(1);
-
-  // +2.5 kg twice -> 5 kg
-  await tap(`${fr.weightStepIncrease} 2,5 kg · 1`);
-  await tap(`${fr.weightStepIncrease} 2,5 kg · 1`);
-  expect((await services.training.state()).sets[0]?.weightKg).toBe(5);
-
-  // -2.5 kg three times -> clamped to 0 kg
-  await tap(`${fr.weightStepDecrease} 2,5 kg · 1`);
-  expect((await services.training.state()).sets[0]?.weightKg).toBe(2.5);
-  await tap(`${fr.weightStepDecrease} 2,5 kg · 1`);
-  await tap(`${fr.weightStepDecrease} 2,5 kg · 1`);
-  expect((await services.training.state()).sets[0]?.weightKg).toBe(0);
-
-  // Switching to lb switches steppers to ±5 lb
-  await act(async () => usePreferences.setState({ weightUnit: 'lb' }));
-  await settle();
-  await tap(`${fr.weightStepIncrease} 5 lb · 1`);
-  expect(Number(field(`${fr.weight} (lb)`).props.value)).toBeCloseTo(5, 3);
-  await tap(`${fr.weightStepDecrease} 5 lb · 1`);
-  expect(Number(field(`${fr.weight} (lb)`).props.value)).toBeCloseTo(0, 3);
+  for (const unit of ['kg', 'lb'] as const) {
+    await act(async () => usePreferences.setState({ weightUnit: unit }));
+    await settle();
+    const label = `${fr.weight} (${unit})`;
+    expect(
+      nodes('TextInput').filter((n) => n.props.accessibilityLabel === label),
+    ).toHaveLength(1);
+    expect(text()).not.toMatch(/[+−-](?:2[,.]5|5)/);
+    expect(
+      nodes('Pressable').some((n) =>
+        String(n.props.testID).startsWith('weight-step-'),
+      ),
+    ).toBe(false);
+    const accessory = nodes('InputAccessoryView').find(
+      (n) => n.props.nativeID === field(label).props.inputAccessoryViewID,
+    )!;
+    const controls = accessory.findAll((n) => String(n.type) === 'Pressable');
+    expect(controls.map((n) => n.props.accessibilityLabel)).toEqual([
+      fr.keyboardDone,
+    ]);
+    await type(label, unit === 'kg' ? '12,5' : '44,09245');
+    await act(async () => controls[0]!.props.onPress());
+    await settle();
+    const saved = (await services.training.state()).sets.find(
+      (s) => s.id === set.id,
+    )!;
+    expect(saved.weightKg).toBeCloseTo(unit === 'kg' ? 12.5 : 20, 3);
+  }
 });
 
 it('triggers light haptic on set completion, success haptic on PR & workout finish, and respects hapticsEnabled/platform', async () => {
@@ -516,7 +847,8 @@ it('triggers light haptic on set completion, success haptic on PR & workout fini
       ReturnType<typeof usePreferences.getState>
     >),
   );
-  await tap(`${fr.weightStepIncrease} 2,5 kg · 1`);
+  await tap(`✓ ${fr.uncomplete}`);
+  await tap(fr.complete);
   expect(vibrateMock).not.toHaveBeenCalled();
 
   // Web platform safely no-ops
@@ -526,7 +858,8 @@ it('triggers light haptic on set completion, success haptic on PR & workout fini
     >),
   );
   mockPlatform.OS = 'web';
-  await tap(`${fr.weightStepIncrease} 2,5 kg · 1`);
+  await tap(`✓ ${fr.uncomplete}`);
+  await tap(fr.complete);
   expect(vibrateMock).not.toHaveBeenCalled();
 
   // Finishing the workout via WorkoutSummary triggers success haptic

@@ -433,7 +433,8 @@ describe('§270–§274 Complete Unified Product Scenario (Training × Nutrition
         'TodayDashboard rendered live hydration & nutrition state',
       );
 
-      await tap(todayFr['today.streaks.completeDayCta']);
+      await tap(todayFr['today.quickAddButton']);
+      await tap(todayFr['today.quickAction.COMPLETE_DAY.label']);
       await waitFor(
         () =>
           Boolean(findButton(progressFr['progress.completeDay.confirmButton'])),

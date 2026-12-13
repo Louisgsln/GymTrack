@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { Appearance } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { CompanionSync } from '../src/features/platform/CompanionSync';
+import { StepAutoSync } from '../src/features/integrations/GarminAutoSync';
 import { Stack } from 'expo-router';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { AppProvider } from '../src/providers/AppProvider';
+import { AppProvider, useServices } from '../src/providers/AppProvider';
 import { useTheme } from '../src/theme/useTheme';
 import { useTranslation } from '../src/i18n/useTranslation';
 import { palettes } from '../src/theme/colors';
@@ -15,6 +16,7 @@ import { fontFace } from '../src/theme/typography';
 import { usePreferences } from '../src/store/preferences';
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 function Navigation() {
+  const { entryStage, garmin, phoneSteps } = useServices();
   const c = useTheme(),
     t = useTranslation();
   const preference = usePreferences((state) => state.theme);
@@ -25,6 +27,11 @@ function Navigation() {
   return (
     <>
       <StatusBar style={statusBarStyle} />
+      {entryStage === 'ready' && <CompanionSync />}
+      {entryStage === 'ready' && garmin && <StepAutoSync service={garmin} />}
+      {entryStage === 'ready' && phoneSteps?.platform.bridge && (
+        <StepAutoSync service={phoneSteps} />
+      )}
       <Stack
         screenOptions={{
           contentStyle: { backgroundColor: c.background },
@@ -34,23 +41,37 @@ function Navigation() {
           headerTitleStyle: { fontFamily: fontFace(600), color: c.text },
         }}
       >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen
-          name="welcome"
-          options={{ headerShown: false, gestureEnabled: false }}
-        />
-        <Stack.Screen name="account/[mode]" options={{ headerShown: false }} />
-        <Stack.Screen name="preferences" options={{ headerShown: false }} />
-        <Stack.Screen name="plan" options={{ title: '' }} />
-        <Stack.Screen
-          name="meal-plan"
-          options={{ title: t('planTabMealPlan') }}
-        />
-        <Stack.Screen name="history" options={{ title: '' }} />
-        <Stack.Screen
-          name="notifications"
-          options={{ title: t('todayNotificationsBadge') }}
-        />
+        <Stack.Protected guard={entryStage === 'welcome'}>
+          <Stack.Screen
+            name="welcome"
+            options={{ headerShown: false, gestureEnabled: false }}
+          />
+          <Stack.Screen
+            name="account/[mode]"
+            options={{ headerShown: false }}
+          />
+        </Stack.Protected>
+        <Stack.Protected guard={entryStage === 'onboarding'}>
+          <Stack.Screen
+            name="onboarding"
+            options={{ headerShown: false, gestureEnabled: false }}
+          />
+        </Stack.Protected>
+        <Stack.Protected guard={entryStage === 'ready'}>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="preferences" options={{ headerShown: false }} />
+          <Stack.Screen name="plan" options={{ headerShown: false }} />
+          <Stack.Screen name="plan/programs" options={{ headerShown: false }} />
+          <Stack.Screen
+            name="meal-plan"
+            options={{ title: t('planTabMealPlan') }}
+          />
+          <Stack.Screen name="history" options={{ headerShown: false }} />
+          <Stack.Screen
+            name="notifications"
+            options={{ title: t('todayNotificationsBadge') }}
+          />
+        </Stack.Protected>
       </Stack>
     </>
   );
@@ -71,7 +92,6 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AppProvider onReady={handleAppReady}>
-        <CompanionSync />
         <Navigation />
       </AppProvider>
     </SafeAreaProvider>

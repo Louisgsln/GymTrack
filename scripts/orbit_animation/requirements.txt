@@ -1,0 +1,10 @@
+av==19.1.0
+bpy==5.1.2
+fast-simplification==0.2.0
+glcontext==3.2.0
+moderngl==5.13.0
+numpy==2.3.5
+opencv-python-headless==5.1.0.95
+pillow==13.0.0
+scikit-image==0.26.0
+scipy==1.18.1

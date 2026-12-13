@@ -1,3 +1,5 @@
+import { APP_NAME } from '../constants/brand';
+
 export const groupsNotifsFr = {
   // Groups directory & creation (§144)
   'groupsNotifs.groups.title': 'Groupes communautaires',
@@ -82,7 +84,7 @@ export const groupsNotifsFr = {
     'Bannir {member} de ce groupe ? Ce membre ne pourra plus publier ni rejoindre.',
   'groupsNotifs.detail.banMemberConfirm': 'Confirmer le bannissement',
   'groupsNotifs.detail.cancelAction': 'Annuler',
-  'groupsNotifs.detail.authorFallback': 'Membre GymTrack',
+  'groupsNotifs.detail.authorFallback': `Membre ${APP_NAME}`,
   'groupsNotifs.detail.actionError':
     'Impossible d’effectuer cette action pour le moment.',
   'groupsNotifs.detail.postError':
@@ -234,7 +236,7 @@ export const groupsNotifsEn: Record<GroupsNotifsMessageKey, string> = {
     'Ban {member} from this group? They will no longer be able to post or rejoin.',
   'groupsNotifs.detail.banMemberConfirm': 'Confirm ban',
   'groupsNotifs.detail.cancelAction': 'Cancel',
-  'groupsNotifs.detail.authorFallback': 'GymTrack member',
+  'groupsNotifs.detail.authorFallback': `${APP_NAME} member`,
   'groupsNotifs.detail.actionError':
     'Unable to complete this action right now.',
   'groupsNotifs.detail.postError': 'Unable to publish this post right now.',

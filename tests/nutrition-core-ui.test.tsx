@@ -3,6 +3,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fr as baseFr, en as baseEn } from '../src/i18n/messages';
+import { barcodeCameraFr } from '../src/i18n/barcodeCamera';
 import {
   nutritionCoreEn,
   nutritionCoreFr,
@@ -16,11 +17,12 @@ import { DiaryView } from '../src/features/nutrition/DiaryView';
 import type {
   CanonicalFoodItem,
   DiaryEntry,
-  FoodNote,
   MealSlot,
 } from '../src/types/nutrition';
 
-vi.mock('react-native', () => ({
+vi.mock('react-native', async () => ({
+  ...(await import('./helpers/nativeSwipe')),
+  ActivityIndicator: 'ActivityIndicator',
   Text: 'Text',
   Image: 'Image',
   View: 'View',
@@ -28,9 +30,7 @@ vi.mock('react-native', () => ({
   TextInput: 'TextInput',
   Pressable: 'Pressable',
   Modal: 'Modal',
-  PanResponder: {
-    create: (handlers: Record<string, unknown>) => ({ panHandlers: handlers }),
-  },
+  StatusBar: 'StatusBar',
   StyleSheet: { create: (v: unknown) => v },
   useColorScheme: () => 'dark',
 }));
@@ -77,6 +77,9 @@ const allText = () =>
   nodes('Text')
     .map((n) => renderedText(n))
     .join('\n');
+
+const nutritionSummary = () =>
+  renderedText(root!.root.findByProps({ testID: 'food-nutrition-summary' }));
 
 async function tap(label: string) {
   const btn = findButton(label);
@@ -376,10 +379,199 @@ describe('QuickAdd UI', () => {
 });
 
 describe('FoodDetails UI', () => {
-  it('recalculates fractional servings live, preserves unknown micros as dash, toggles favorite, supports multi-day log and submits error reports', async () => {
+  it('uses the weight of the reference serving when changing a menu item to grams', async () => {
+    const onLog = vi.fn();
+    const bowl: CanonicalFoodItem = {
+      ...SAMPLE_FOOD,
+      baseUnit: 'serving',
+      baseQuantity: 1,
+      servings: [
+        {
+          id: 'bowl',
+          label: '1 bol',
+          unit: 'serving',
+          amount: 1,
+          gramWeight: 200,
+        },
+      ],
+    };
+    await mount(
+      <FoodDetails food={bowl} diaryDate="2026-09-15" onLog={onLog} />,
+    );
+    await tap(
+      tNutrition('fr', 'nutrition.details.customOption', { unit: 'g' }),
+    );
+    expect(nutritionSummary()).toContain('380 kcal');
+    await typeText(
+      tNutrition('fr', 'nutrition.details.customAmount', { unit: 'g' }),
+      '50',
+    );
+    expect(nutritionSummary()).toContain('95 kcal');
+    await tap(nutritionCoreFr['nutrition.details.log']);
+    expect(onLog).toHaveBeenCalledWith(
+      expect.objectContaining({ grams: 50, servingId: null }),
+    );
+  });
+
+  it('does not offer a gram conversion if a serving has no reference weight', async () => {
+    const portion: CanonicalFoodItem = {
+      ...SAMPLE_FOOD,
+      baseUnit: 'serving',
+      baseQuantity: 1,
+      servings: [{ id: 'piece', label: '1 pièce', unit: 'serving', amount: 1 }],
+    };
+    await mount(
+      <FoodDetails food={portion} diaryDate="2026-09-15" onLog={vi.fn()} />,
+    );
+    expect(
+      findButton(
+        tNutrition('fr', 'nutrition.details.customOption', { unit: 'g' }),
+      ),
+    ).toBeUndefined();
+    await tap('0,5×');
+    expect(nutritionSummary()).toContain('190 kcal');
+  });
+
+  it('steps by half a portion, leaves smaller typed amounts intact and logs the chosen meal', async () => {
+    const onLog = vi.fn();
+    const lunch = MEAL_SLOTS[1]!;
+    const dinner = MEAL_SLOTS[2]!;
+    await mount(
+      <FoodDetails
+        food={SAMPLE_FOOD}
+        diaryDate="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        initialMealSlotId={lunch.id}
+        onLog={onLog}
+      />,
+    );
+
+    expect(allText()).toContain(lunch.label);
+    expect(findButton(dinner.label)).toBeUndefined();
+    expect(nutritionSummary()).toContain('190 kcal');
+    await tap('Augmenter la quantité');
+    expect(nutritionSummary()).toContain('285 kcal');
+    expect(nutritionSummary()).toContain('10,5 g');
+    await tap('Diminuer la quantité');
+    await tap('Diminuer la quantité');
+    expect(nutritionSummary()).toContain('95 kcal');
+    expect(findButton('Diminuer la quantité')?.props.disabled).toBe(true);
+
+    await typeText(nutritionCoreFr['nutrition.details.quantity'], '0,25');
+    expect(findButton('Diminuer la quantité')?.props.disabled).toBe(true);
+    await tap('Choisir le repas');
+    expect(
+      findButton('Choisir le repas')?.props.accessibilityState.expanded,
+    ).toBe(true);
+    await tap(dinner.label);
+    expect(
+      findButton('Choisir le repas')?.props.accessibilityState.expanded,
+    ).toBe(false);
+    expect(findButton(lunch.label)).toBeUndefined();
+    expect(allText()).toContain(dinner.label);
+    await tap(nutritionCoreFr['nutrition.details.log']);
+    expect(onLog).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        mealSlotId: dinner.id,
+        meal: dinner.label,
+        servingId: 'srv-50g',
+        servings: 0.25,
+        grams: 12.5,
+        logDates: ['2026-09-15'],
+      }),
+    );
+  });
+
+  it('scales a custom volume in ml and distinguishes missing macros from measured zeroes', async () => {
+    const drink: CanonicalFoodItem = {
+      ...SAMPLE_FOOD,
+      name: 'Jus de pomme',
+      baseUnit: 'ml',
+      nutrients: {
+        energy_kcal: { value: 44, unit: 'kcal' },
+        carbohydrates: { value: 11, unit: 'g' },
+        fat: { value: 0, unit: 'g' },
+      },
+      servings: [
+        {
+          id: 'glass',
+          label: '1 verre (200 ml)',
+          unit: 'serving',
+          amount: 1,
+          mlVolume: 200,
+          isDefault: true,
+        },
+      ],
+    };
+    const onLog = vi.fn();
+    await mount(
+      <FoodDetails food={drink} diaryDate="2026-09-15" onLog={onLog} />,
+    );
+    expect(nutritionSummary()).toContain('88 kcal');
+    expect(nutritionSummary()).toContain(nutritionCoreFr['nutrition.dash']);
+    expect(nutritionSummary()).toContain('0 g');
+    await tap(
+      tNutrition('fr', 'nutrition.details.customOption', { unit: 'ml' }),
+    );
+    await typeText(
+      tNutrition('fr', 'nutrition.details.customAmount', { unit: 'ml' }),
+      '250',
+    );
+    await tap('0,5×');
+    expect(nutritionSummary()).toContain('55 kcal');
+    await tap(nutritionCoreFr['nutrition.details.log']);
+    expect(onLog).toHaveBeenCalledTimes(1);
+    const logged = onLog.mock.calls[0]![0];
+    expect(logged.grams).toBeNull();
+    expect(logged.ml).toBe(125);
+    expect(logged.servingId).toBeNull();
+    expect(logged.servingDescription).toBe('125 ml');
+    expect(logged.nutrients.energy_kcal).toEqual({ value: 55, unit: 'kcal' });
+    expect(logged.nutrients.protein).toBeUndefined();
+    expect(logged.nutrients.fat).toEqual({ value: 0, unit: 'g' });
+  });
+
+  it('ends the food page at the micronutrient accordion while keeping the brand and quality visible', async () => {
+    const food: CanonicalFoodItem = {
+      ...SAMPLE_FOOD,
+      provider: 'OPEN_FOOD_FACTS',
+      name: 'Original',
+      brand: 'Pringles',
+      barcode: '5053990156009',
+      qualityLabel: 'COMMUNITY',
+      verifiedSource: false,
+    };
+    const onLog = vi.fn();
+    await mount(
+      <FoodDetails food={food} diaryDate="2026-09-15" onLog={onLog} />,
+    );
+    const checkFooter = () => {
+      const text = allText();
+      expect(text).toContain(nutritionCoreFr['nutrition.details.micros']);
+      expect(text).not.toContain('Plus d’options');
+      expect(findButton('Plus d’options')).toBeUndefined();
+      expect(text).not.toContain(food.barcode);
+      expect(text).not.toContain('Open Food Facts');
+      expect(text).not.toContain('ODbL');
+    };
+    expect(allText()).toContain('Pringles');
+    expect(allText()).toContain(nutritionCoreFr['nutrition.quality.COMMUNITY']);
+    checkFooter();
+    await tap(
+      tNutrition('fr', 'nutrition.details.microsToggleShow', { count: 11 }),
+    );
+    checkFooter();
+    await tap(nutritionCoreFr['nutrition.details.microsToggleHide']);
+    checkFooter();
+    await tap(nutritionCoreFr['nutrition.details.log']);
+    expect(onLog).toHaveBeenCalledWith(
+      expect.objectContaining({ food, logDates: ['2026-09-15'] }),
+    );
+  });
+
+  it('recalculates fractional servings live, preserves unknown micros as dash, toggles favorite and logs the selected day', async () => {
     const onToggleFavorite = vi.fn();
     const onLog = vi.fn();
-    const onReportError = vi.fn();
 
     await mount(
       <FoodDetails
@@ -392,17 +584,20 @@ describe('FoodDetails UI', () => {
         locale="fr"
         onToggleFavorite={onToggleFavorite}
         onLog={onLog}
-        onReportError={onReportError}
       />,
     );
 
-    // Displays quality badge, warning, brand, barcode, and default serving (50g = 190 kcal)
+    // The nutrition summary is based on the default 50 g portion.
     expect(allText()).toContain(nutritionCoreFr['nutrition.quality.VERIFIED']);
     expect(allText()).toContain('Vérifiez le poids cuit vs cru');
-    expect(allText()).toContain('190 kcal');
-    expect(allText()).toContain('7 g');
+    expect(nutritionSummary()).toContain('190 kcal');
+    expect(nutritionSummary()).toContain('7 g');
+    expect(findButton('Enregistrer sur plusieurs jours')).toBeUndefined();
+    expect(findField('Note (facultatif)')).toBeUndefined();
+    expect(findButton('Signaler une erreur')).toBeUndefined();
     // Micronutrients accordion is collapsed by default so CTA is immediately accessible
     const initialText = allText();
+    expect(initialText).toContain(nutritionCoreFr['nutrition.details.log']);
     expect(
       initialText.indexOf(nutritionCoreFr['nutrition.details.log']),
     ).toBeLessThan(
@@ -425,14 +620,14 @@ describe('FoodDetails UI', () => {
     expect(onToggleFavorite).toHaveBeenCalledWith(SAMPLE_FOOD);
 
     // Quick fraction 1.5x on 50g serving => 75g => 285 kcal, 10.5g protein
-    await tap('1.5×');
-    expect(allText()).toContain('285 kcal');
-    expect(allText()).toContain('10.5 g');
+    await tap('1,5×');
+    expect(nutritionSummary()).toContain('285 kcal');
+    expect(nutritionSummary()).toContain('10,5 g');
 
     // Fractional input 0.25 on 100g serving => 25g => 95 kcal
     await tap('100 g');
     await typeText(nutritionCoreFr['nutrition.details.quantity'], '0,25');
-    expect(allText()).toContain('95 kcal');
+    expect(nutritionSummary()).toContain('95 kcal');
 
     // Custom gram option: 150 g * 1x => 570 kcal
     await tap(
@@ -443,41 +638,20 @@ describe('FoodDetails UI', () => {
       tNutrition('fr', 'nutrition.details.customAmount', { unit: 'g' }),
       '150',
     );
-    expect(allText()).toContain('570 kcal');
+    expect(nutritionSummary()).toContain('570 kcal');
 
-    // Switch back to 100g * 0.25 for multi-day logging assertion
+    // Log a quarter of the standard portion on the selected diary date.
     await tap('100 g');
     await typeText(nutritionCoreFr['nutrition.details.quantity'], '0,25');
 
-    // Multi-day logging
-    await tap(nutritionCoreFr['nutrition.details.multiDayToggle']);
-    await tap('2026-09-16');
-    await typeText(nutritionCoreFr['nutrition.details.note'], 'Porridge');
-
-    await tap(tNutrition('fr', 'nutrition.details.logMultiple', { count: 2 }));
+    await tap(nutritionCoreFr['nutrition.details.log']);
     expect(onLog).toHaveBeenCalledTimes(1);
     const logged = onLog.mock.calls[0]![0];
-    expect(logged.logDates).toEqual(['2026-09-15', '2026-09-16']);
+    expect(logged.logDates).toEqual(['2026-09-15']);
     expect(logged.grams).toBe(25);
     expect(logged.nutrients.energy_kcal).toEqual({ value: 95, unit: 'kcal' });
     expect(logged.nutrients.vitamin_d).toBeUndefined();
-    expect(logged.note).toBe('Porridge');
-
-    // Report error workflow (§60)
-    await tap(nutritionCoreFr['nutrition.details.reportToggle']);
-    await tap(nutritionCoreFr['nutrition.reportReason.INCORRECT_MACROS']);
-    await typeText(
-      nutritionCoreFr['nutrition.details.reportComment'],
-      'Protéines indiquées à 12g sur le paquet',
-    );
-    await tap(nutritionCoreFr['nutrition.details.reportSubmit']);
-    expect(onReportError).toHaveBeenCalledWith(
-      'INCORRECT_MACROS',
-      'Protéines indiquées à 12g sur le paquet',
-    );
-    expect(allText()).toContain(
-      nutritionCoreFr['nutrition.details.reportSent'],
-    );
+    expect(logged.note).toBeUndefined();
   });
 
   it('translates all extra micronutrients via nutrientLabelKey (no raw snake_case)', async () => {
@@ -589,6 +763,140 @@ describe('FoodCreator UI', () => {
 });
 
 describe('FoodSearch UI', () => {
+  const mixedResults: CanonicalFoodItem[] = [
+    { ...SAMPLE_FOOD, id: 'internal:ciqual-1234' },
+    { ...SECOND_FOOD, provider: 'OPEN_FOOD_FACTS' },
+  ];
+  const loaders = () =>
+    root!.root.findAllByProps({ testID: 'food-search-loading' });
+  const expectLoading = () => {
+    expect(loaders()).toHaveLength(1);
+    expect(loaders()[0]!.props).toMatchObject({
+      accessibilityRole: 'progressbar',
+      accessibilityState: { busy: true },
+    });
+    const text = allText();
+    expect(text).not.toContain(nutritionCoreFr['nutrition.search.empty']);
+    expect(text).not.toMatch(/Anses|Ciqual|Open Food Facts|ODbL/i);
+    expect(
+      findButton(nutritionCoreFr['nutrition.search.loadMore']),
+    ).toBeUndefined();
+  };
+  const expectMixedResults = () => {
+    const text = allText();
+    expect(text).toContain(SAMPLE_FOOD.name);
+    expect(text).toContain(SECOND_FOOD.name);
+    expect(text).not.toMatch(/Anses|Ciqual|Open Food Facts|ODbL/i);
+  };
+
+  it('replaces initial loading with food results and no provider footer', async () => {
+    const props = { onSelectFood: vi.fn(), onLoadMore: vi.fn(), hasMore: true };
+    await mount(<FoodSearch {...props} loading results={[]} />);
+    expectLoading();
+    await act(async () => {
+      root!.update(<FoodSearch {...props} results={mixedResults} />);
+    });
+    expect(loaders()).toHaveLength(0);
+    expectMixedResults();
+    await tap(nutritionCoreFr['nutrition.search.loadMore']);
+    expect(props.onLoadMore).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { mode: 'online search', state: { loading: true, expanding: true } },
+    { mode: 'pagination', state: { loadingMore: true } },
+  ])(
+    'keeps existing food rows during $mode and hides progress on other tabs',
+    async ({ state }) => {
+      await mount(
+        <FoodSearch
+          {...state}
+          initialQuery="avoine"
+          results={mixedResults}
+          recentFoods={[SECOND_FOOD]}
+          hasMore
+          onExpandSearch={vi.fn()}
+          onLoadMore={vi.fn()}
+          onSelectFood={vi.fn()}
+        />,
+      );
+      expectLoading();
+      expectMixedResults();
+      await tap(nutritionCoreFr['nutrition.search.tab.RECENT']);
+      expect(loaders()).toHaveLength(0);
+      expect(allText()).toContain(SECOND_FOOD.name);
+      expect(allText()).not.toContain(SAMPLE_FOOD.name);
+    },
+  );
+
+  it('keeps Essential as the only view and shows calories and macros for the exact portion added', async () => {
+    const onExpandSearch = vi.fn();
+    const onQuickLog = vi.fn();
+    const onSearch = vi.fn();
+    await mount(
+      <FoodSearch
+        results={[SAMPLE_FOOD]}
+        mealName="Petit-déjeuner"
+        debounceMs={0}
+        onExpandSearch={onExpandSearch}
+        onSearch={onSearch}
+        onSelectFood={vi.fn()}
+        onQuickLog={onQuickLog}
+      />,
+    );
+    const label = nutritionCoreFr['nutrition.search.placeholder'];
+    const query = '  GymTrack avoIne ';
+    await typeText(label, query);
+    expect(onSearch).toHaveBeenLastCalledWith(query.trim());
+    expect(onExpandSearch).not.toHaveBeenCalled();
+    expect(findField(label)?.props.autoCorrect).toBe(false);
+    expect(allText()).toContain('Petit-déjeuner');
+    expect(findButton('Affichage')).toBeUndefined();
+    expect(root!.root.findAllByProps({ testID: 'food-layout' })).toHaveLength(
+      0,
+    );
+    const row = renderedText(
+      root!.root.findByProps({ testID: 'food-row-list' }),
+    );
+    expect(row).toContain('190 kcal');
+    expect(row).toContain('1 bol (50 g)');
+    expect(row).toContain('P 7 g');
+    expect(row).toContain('G 30 g');
+    expect(row).toContain('L 3,5 g');
+    expect(findField(label)?.props.value).toBe(query);
+    await tap('Rechercher en ligne');
+    expect(onExpandSearch).toHaveBeenCalledExactlyOnceWith(query.trim());
+    expect(findField(label)?.props.value).toBe(query);
+    await tap(
+      `${nutritionCoreFr['nutrition.search.quickLogLabel']} · ${SAMPLE_FOOD.name}`,
+    );
+    expect(onQuickLog).toHaveBeenCalledWith(SAMPLE_FOOD);
+  });
+
+  it('does not send partial words to remote providers or overwrite an explicit submission with a stale debounce', async () => {
+    vi.useFakeTimers();
+    const onSearch = vi.fn();
+    const onExpandSearch = vi.fn();
+    await mount(
+      <FoodSearch
+        results={[]}
+        onSelectFood={vi.fn()}
+        onSearch={onSearch}
+        onExpandSearch={onExpandSearch}
+      />,
+    );
+    const label = nutritionCoreFr['nutrition.search.placeholder'];
+    await typeText(label, 'sk');
+    await typeText(label, 'skyr');
+    await act(async () => {
+      findField(label)?.props.onSubmitEditing();
+      vi.advanceTimersByTime(600);
+    });
+    expect(onSearch).not.toHaveBeenCalled();
+    expect(onExpandSearch).toHaveBeenCalledExactlyOnceWith('skyr');
+    expect(findField(label)?.props.value).toBe('skyr');
+  });
+
   it('supports tabs, debounced search, offline banner, quick log, and manual barcode lookup with not-found create CTA', async () => {
     const onSearch = vi.fn();
     const onSelectFood = vi.fn();
@@ -651,9 +959,12 @@ describe('FoodSearch UI', () => {
     await tap(nutritionCoreFr['nutrition.search.tab.MY_FOODS']);
     expect(allText()).toContain(SECOND_FOOD.name);
 
-    // Manual barcode lookup miss -> shows not-found message and Create CTA with barcode
+    // The single search field also accepts a barcode.
+    expect(
+      findField(nutritionCoreFr['nutrition.search.barcodeLabel']),
+    ).toBeUndefined();
     await typeText(
-      nutritionCoreFr['nutrition.search.barcodeLabel'],
+      nutritionCoreFr['nutrition.search.placeholder'],
       '9999999999999',
     );
     await tap(nutritionCoreFr['nutrition.search.barcodeSubmit']);
@@ -698,7 +1009,7 @@ describe('FoodSearch UI', () => {
     expect(onSearch).toHaveBeenCalledWith('oats');
 
     await typeText(
-      nutritionCoreEn['nutrition.search.barcodeLabel'],
+      nutritionCoreEn['nutrition.search.placeholder'],
       '3017620422003',
     );
     await tap(nutritionCoreEn['nutrition.search.barcodeSubmit']);
@@ -707,29 +1018,673 @@ describe('FoodSearch UI', () => {
 });
 
 describe('DiaryView UI', () => {
-  it('handles date navigation, custom meal slot creation, copy-yesterday, timestamps toggle, private note save, and bulk operations', async () => {
-    const onChangeDate = vi.fn();
+  async function longPressEntry(entry: DiaryEntry) {
+    const row = root!.root.findByProps({ testID: `diary-entry-${entry.id}` });
+    const button = row.find(
+      (node) => String(node.type) === 'Pressable' && !!node.props.onLongPress,
+    );
+    expect(button.props.disabled).not.toBe(true);
+    await act(async () => {
+      button.props.onLongPress();
+    });
+    expect(
+      row.find((node) => node.props.accessibilityRole === 'checkbox').props
+        .accessibilityState.checked,
+    ).toBe(true);
+  }
+
+  it('lists each food once inside its meal, with its own energy and macros and no second summary', async () => {
+    const almonds: DiaryEntry = {
+      ...SAMPLE_ENTRIES[0]!,
+      id: '00000000-0000-4000-8000-000000000203',
+      name: 'Amandes nature',
+      grams: 30,
+      servingDescription: '30 g',
+      nutrients: {
+        energy_kcal: { value: 173.7, unit: 'kcal' },
+        protein: { value: 6.4, unit: 'g' },
+        carbohydrates: { value: 6.5, unit: 'g' },
+        fat: { value: 15, unit: 'g' },
+      },
+    };
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={[...SAMPLE_ENTRIES, almonds]}
+        onChangeDate={vi.fn()}
+        onEditEntry={vi.fn()}
+      />,
+    );
+
+    expect(allText()).toContain('Mes repas');
+    expect(allText()).not.toContain('Résumé du jour');
+    for (const slot of MEAL_SLOTS) {
+      expect(
+        nodes('Text').filter((n) => renderedText(n) === slot.label),
+      ).toHaveLength(1);
+      const meal = root!.root.findByProps({ testID: `diary-meal-${slot.id}` });
+      for (const food of [...SAMPLE_ENTRIES, almonds]) {
+        expect(
+          meal.findAllByProps({ testID: `diary-entry-${food.id}` }),
+        ).toHaveLength(food.mealSlotId === slot.id ? 1 : 0);
+      }
+    }
+
+    const row = root!.root.findByProps({ testID: `diary-entry-${almonds.id}` });
+    expect(renderedText(row).replace(/\s/g, '')).toMatch(
+      /Amandesnature174kcal.*P6,4gG6,5gL15g/,
+    );
+    expect(
+      findButton('Options · Amandes nature')?.props.accessibilityValue.text,
+    ).toContain('Protéines 6,4 g, Glucides 6,5 g, Lipides 15 g');
+    expect(findButton('Petit-déjeuner')?.props.accessibilityValue.text).toBe(
+      '364 kcal',
+    );
+  });
+
+  it('folds meals independently while keeping totals and meal actions available', async () => {
+    const copyYesterday = vi.fn();
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={SAMPLE_ENTRIES}
+        onChangeDate={vi.fn()}
+        onCopyFromYesterday={copyYesterday}
+      />,
+    );
+
+    const checkMeals = (breakfast: boolean, lunch: boolean) => {
+      expect(allText()).toContain('438 kcal');
+      for (const [index, expanded] of [breakfast, lunch].entries()) {
+        const slot = MEAL_SLOTS[index]!;
+        const title = findButton(slot.label);
+        expect(title?.props.testID).toBe(`meal-toggle-${slot.id}`);
+        expect(title?.props.accessibilityState.expanded).toBe(expanded);
+        expect(title?.props.accessibilityValue.text).toBe(
+          index === 0 ? '190 kcal' : '248 kcal',
+        );
+        expect(allText().includes(SAMPLE_ENTRIES[index]!.name)).toBe(expanded);
+      }
+    };
+
+    checkMeals(true, true);
+    await tap('Petit-déjeuner');
+    checkMeals(false, true);
+    await tap('Déjeuner');
+    checkMeals(false, false);
+    for (const slot of MEAL_SLOTS) {
+      expect(findButton(`Options · ${slot.label}`)).toBeDefined();
+      expect(
+        findButton(
+          `${nutritionCoreFr['nutrition.diary.slotAddFood']} · ${slot.label}`,
+        ),
+      ).toBeDefined();
+    }
+    await tap('Options · Déjeuner');
+    await tap(
+      `${nutritionCoreFr['nutrition.diary.slotSameAsYesterday']} · Déjeuner`,
+    );
+    expect(copyYesterday).toHaveBeenCalledWith(MEAL_SLOTS[1]!.id);
+    checkMeals(false, false);
+    await tap('Petit-déjeuner');
+    checkMeals(true, false);
+    await tap('Déjeuner');
+    checkMeals(true, true);
+  });
+
+  describe('meal order', () => {
+    const breakfast = MEAL_SLOTS[0]!;
+    const lunch = MEAL_SLOTS[1]!;
+    const snack: MealSlot = {
+      ...breakfast,
+      id: '00000000-0000-4000-8000-000000000104',
+      key: 'POST_WORKOUT',
+      label: 'Après la séance',
+      position: 3,
+      isDefault: false,
+    };
+    const button = (id: string) =>
+      nodes('Pressable').find((node) => node.props.testID === id);
+    const press = async (id: string) => {
+      const target = button(id);
+      expect(target, id).toBeDefined();
+      expect(target!.props.disabled).not.toBe(true);
+      await act(async () => target!.props.onPress());
+    };
+    const order = () =>
+      nodes('View')
+        .filter((node) => node.props.testID?.startsWith('meal-drag-'))
+        .map((node) => node.props.testID.slice('meal-drag-'.length));
+
+    it('previews active meals, cancels cleanly and retries the same order after a failed save', async () => {
+      const save = vi.fn().mockRejectedValueOnce(new Error('disk full'));
+      await mount(
+        <DiaryView
+          date="2026-09-15"
+          mealSlots={[
+            snack,
+            { ...MEAL_SLOTS[2]!, archived: true },
+            lunch,
+            breakfast,
+          ]}
+          entries={SAMPLE_ENTRIES}
+          onChangeDate={vi.fn()}
+          onReorderMealSlots={save}
+        />,
+      );
+      await tap(breakfast.label);
+      const original = [breakfast.id, lunch.id, snack.id];
+      const moved = [snack.id, breakfast.id, lunch.id];
+      const moveSnackFirst = async () => {
+        await press('meal-order-open');
+        expect(order()).toEqual(original);
+        expect(button('meal-order-save')?.props.disabled).toBe(true);
+        const handle = root!.root.findByProps({
+          testID: `meal-drag-${snack.id}`,
+        });
+        const event = (pageY: number) => ({ nativeEvent: { pageY } });
+        await act(async () => handle.props.onResponderGrant(event(280)));
+        await act(async () => handle.props.onResponderMove(event(128)));
+        await act(async () => handle.props.onResponderRelease(event(128)));
+        expect(order()).toEqual(moved);
+      };
+
+      await moveSnackFirst();
+      await press('sheet-close');
+      expect(order()).toEqual([]);
+      await moveSnackFirst();
+      expect(save).not.toHaveBeenCalled();
+      await press('meal-order-save');
+      expect(order()).toEqual(moved);
+      await press('meal-order-save');
+      expect(save.mock.calls).toEqual([[moved], [moved]]);
+      expect(order()).toEqual([]);
+      expect(
+        findButton(breakfast.label)?.props.accessibilityState.expanded,
+      ).toBe(false);
+      expect(allText()).toContain('438 kcal');
+    });
+
+    it('hides the order control when only one meal is active', async () => {
+      await mount(
+        <DiaryView
+          date="2026-09-15"
+          mealSlots={[breakfast, { ...lunch, deletedAt: NOW }]}
+          entries={[]}
+          onChangeDate={vi.fn()}
+          onReorderMealSlots={vi.fn()}
+        />,
+      );
+      expect(button('meal-order-open')).toBeUndefined();
+    });
+  });
+
+  describe('deleting meals and individual foods', () => {
+    type SwipeRow = MealSlot | DiaryEntry;
+    const breakfast = MEAL_SLOTS[0]!;
+    const dinner = MEAL_SLOTS[2]!;
+    const oats = SAMPLE_ENTRIES[0]!;
+    const almonds: DiaryEntry = {
+      ...oats,
+      id: '00000000-0000-4000-8000-000000000203',
+      name: 'Amandes nature',
+    };
+    const onDeleteMealSlot = vi.fn();
+    const onDeleteEntry = vi.fn();
+    const releaseHint = 'Relâcher pour supprimer';
+
+    beforeEach(async () => {
+      onDeleteMealSlot.mockClear();
+      onDeleteEntry.mockClear();
+      await mount(
+        <DiaryView
+          date="2026-09-15"
+          mealSlots={MEAL_SLOTS}
+          entries={[...SAMPLE_ENTRIES, almonds]}
+          onChangeDate={vi.fn()}
+          onDeleteMealSlot={onDeleteMealSlot}
+          onDeleteEntry={onDeleteEntry}
+          onBulkDelete={vi.fn()}
+        />,
+      );
+    });
+
+    const rowKind = (row: SwipeRow) => ('meal' in row ? 'food' : 'meal');
+    const deleteButton = (row: SwipeRow) =>
+      nodes('Pressable').find(
+        (node) =>
+          node.props.testID === `${rowKind(row)}-delete-${row.id}` &&
+          !node.props.disabled,
+      );
+    const responder = (row: SwipeRow) =>
+      root!.root.findByProps({ testID: `${rowKind(row)}-swipe-${row.id}` })
+        .props;
+    const gesture = (dx: number, dy = 0) => ({
+      dx,
+      dy,
+      vx: 0,
+      vy: 0,
+      numberActiveTouches: 1,
+    });
+    const drag = async (row: SwipeRow, dx: number) => {
+      const props = responder(row);
+      let state = gesture(dx);
+      expect(props.onMoveShouldSetPanResponderCapture({}, state)).toBe(true);
+      await act(async () => {
+        props.onPanResponderGrant({}, state);
+        props.onPanResponderMove({}, state);
+      });
+      return {
+        move: async (nextDx: number) => {
+          state = gesture(nextDx);
+          await act(async () => {
+            props.onPanResponderMove({}, state);
+          });
+        },
+        release: async () => {
+          await act(async () => {
+            props.onPanResponderRelease({}, state);
+          });
+        },
+        cancel: async () => {
+          await act(async () => {
+            props.onPanResponderTerminate({}, state);
+          });
+        },
+      };
+    };
+    const swipe = async (row: SwipeRow, dx: number) => {
+      const finger = await drag(row, dx);
+      await finger.release();
+    };
+    const expectBreakfastDeleted = () => {
+      expect(onDeleteMealSlot).toHaveBeenCalledTimes(1);
+      expect(onDeleteMealSlot).toHaveBeenCalledWith(breakfast.id, [
+        oats.id,
+        almonds.id,
+      ]);
+      expect(onDeleteEntry).not.toHaveBeenCalled();
+      expect(nodes('Modal')).toHaveLength(0);
+    };
+    const expectOnlyAlmondsDeleted = () => {
+      expect(onDeleteEntry).toHaveBeenCalledTimes(1);
+      expect(onDeleteEntry).toHaveBeenCalledWith(almonds.id);
+      expect(onDeleteMealSlot).not.toHaveBeenCalled();
+      expect(nodes('Modal')).toHaveLength(0);
+    };
+
+    it('deletes the meal and all its foods through its ellipsis menu without another modal', async () => {
+      await tap(`Options · ${breakfast.label}`);
+      expect(nodes('Modal')).toHaveLength(1);
+      const action = nodes('Modal')[0]!.find(
+        (node) =>
+          String(node.type) === 'Pressable' &&
+          renderedText(node) === nutritionCoreFr['nutrition.diary.deleteSlot'],
+      );
+      expect(action.props.disabled).not.toBe(true);
+      expect(onDeleteMealSlot).not.toHaveBeenCalled();
+      await act(async () => {
+        action.props.onPress();
+      });
+      expectBreakfastDeleted();
+    });
+
+    it('shares a single revealed action between meals and foods and deletes only the tapped food', async () => {
+      await swipe(breakfast, -75);
+      await swipe(oats, -75);
+      expect(deleteButton(breakfast)).toBeUndefined();
+      expect(deleteButton(oats)).toBeDefined();
+      await swipe(oats, 75);
+      expect(deleteButton(oats)).toBeUndefined();
+      await swipe(oats, -75);
+      await swipe(almonds, -75);
+      expect(deleteButton(oats)).toBeUndefined();
+      expect(deleteButton(almonds)).toBeDefined();
+      expect(onDeleteEntry).not.toHaveBeenCalled();
+      await act(async () => {
+        deleteButton(almonds)!.props.onPress();
+      });
+      expectOnlyAlmondsDeleted();
+    });
+
+    it('deletes a food only on release of a sustained left swipe', async () => {
+      const aborted = await drag(almonds, -265);
+      await aborted.move(-75);
+      await aborted.release();
+      expect(onDeleteEntry).not.toHaveBeenCalled();
+      await swipe(almonds, 75);
+      const finger = await drag(almonds, -265);
+      expect(allText()).toContain(releaseHint);
+      expect(onDeleteEntry).not.toHaveBeenCalled();
+      await finger.release();
+      expectOnlyAlmondsDeleted();
+    });
+
+    it('disables food swipes during bulk selection and restores them on exit', async () => {
+      await longPressEntry(oats);
+      expect(
+        root!.root.findAllByProps({ testID: `food-swipe-${almonds.id}` }),
+      ).toHaveLength(0);
+      expect(deleteButton(almonds)).toBeUndefined();
+      await tap(nutritionCoreFr['nutrition.diary.bulkCancel']);
+      await swipe(almonds, -75);
+      expect(deleteButton(almonds)).toBeDefined();
+      expect(onDeleteEntry).not.toHaveBeenCalled();
+      expect(onDeleteMealSlot).not.toHaveBeenCalled();
+    });
+
+    it('ignores small and vertical movements and reveals at most one action', async () => {
+      const capture = responder(breakfast).onMoveShouldSetPanResponderCapture;
+      expect(capture({}, gesture(-3))).toBe(false);
+      expect(capture({}, gesture(-20, 75))).toBe(false);
+      expect(deleteButton(breakfast)).toBeUndefined();
+      await swipe(breakfast, -75);
+      expect(deleteButton(breakfast)).toBeDefined();
+      await swipe(breakfast, 75);
+      expect(deleteButton(breakfast)).toBeUndefined();
+      expect(allText()).toContain(SAMPLE_ENTRIES[0]!.name);
+
+      await swipe(breakfast, -75);
+      await swipe(dinner, -75);
+      expect(deleteButton(breakfast)).toBeUndefined();
+      expect(deleteButton(dinner)).toBeDefined();
+      expect(onDeleteMealSlot).not.toHaveBeenCalled();
+      await act(async () => {
+        deleteButton(dinner)!.props.onPress();
+      });
+      expect(onDeleteMealSlot).toHaveBeenCalledTimes(1);
+      expect(onDeleteMealSlot).toHaveBeenCalledWith(dinner.id, []);
+      expect(nodes('Modal')).toHaveLength(0);
+    });
+
+    it('deletes the meal and its foods immediately when the revealed button is tapped', async () => {
+      await swipe(breakfast, -75);
+      expect(onDeleteMealSlot).not.toHaveBeenCalled();
+      await act(async () => {
+        deleteButton(breakfast)!.props.onPress();
+      });
+      expectBreakfastDeleted();
+    });
+
+    it.each([
+      { start: 'closed', dx: -265 },
+      { start: 'revealed', dx: -155 },
+    ])(
+      'deletes on release after a long swipe from a $start row',
+      async ({ start, dx }) => {
+        if (start === 'revealed') await swipe(breakfast, -75);
+        const finger = await drag(breakfast, dx);
+        expect(allText()).toContain(releaseHint);
+        expect(onDeleteMealSlot).not.toHaveBeenCalled();
+        await finger.release();
+        expectBreakfastDeleted();
+      },
+    );
+
+    it('cancels the deletion when the finger retreats or the system interrupts', async () => {
+      const interrupted = await drag(breakfast, -265);
+      expect(allText()).toContain(releaseHint);
+      await interrupted.cancel();
+      expect(allText()).not.toContain(releaseHint);
+      expect(onDeleteMealSlot).not.toHaveBeenCalled();
+
+      const finger = await drag(breakfast, -265);
+      expect(allText()).toContain(releaseHint);
+      await finger.move(-75);
+      expect(allText()).not.toContain(releaseHint);
+      await finger.release();
+      expect(onDeleteMealSlot).not.toHaveBeenCalled();
+      expect(nodes('Modal')).toHaveLength(0);
+    });
+
+    it('supports direct deletion through the accessibility action', async () => {
+      const title = findButton(breakfast.label)!;
+      expect(title.props.accessibilityActions).toContainEqual(
+        expect.objectContaining({ name: 'delete' }),
+      );
+      await act(async () => {
+        title.props.onAccessibilityAction({
+          nativeEvent: { actionName: 'delete' },
+        });
+      });
+      expectBreakfastDeleted();
+    });
+  });
+
+  it('keeps logged foods and their energy visible after the last meal was removed', async () => {
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        mealSlots={[]}
+        entries={SAMPLE_ENTRIES}
+        onChangeDate={vi.fn()}
+        onCreateMealSlot={vi.fn()}
+        onDeleteMealSlot={vi.fn()}
+      />,
+    );
+
+    expect(allText()).toContain('Aliments sans repas');
+    expect(allText()).toContain('438 kcal');
+    for (const food of SAMPLE_ENTRIES) {
+      expect(allText()).toContain(food.name);
+    }
+    expect(findButton('Ajouter un repas')).toBeDefined();
+  });
+
+  it('can move preserved foods into the only remaining meal', async () => {
+    const onMoveEntry = vi.fn();
+    const food = SAMPLE_ENTRIES[0]!;
+    const dinner = MEAL_SLOTS[2]!;
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        mealSlots={[dinner]}
+        entries={[food]}
+        onChangeDate={vi.fn()}
+        onMoveEntry={onMoveEntry}
+      />,
+    );
+
+    expect(allText()).toContain('Aliments sans repas');
+    expect(findButton('Options · Dîner')?.props.accessibilityValue.text).toBe(
+      '—',
+    );
+    await tap(`Options · ${food.name}`);
+    const move = nutritionCoreFr['nutrition.diary.entryMove'];
+    await tap(move);
+    await tap(`${move} → ${dinner.label}`);
+    expect(onMoveEntry).toHaveBeenCalledWith(food.id, dinner.id);
+  });
+
+  it('moves or deletes the selected food through its own menu', async () => {
+    const onMoveEntry = vi.fn();
+    const onDeleteEntry = vi.fn();
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={SAMPLE_ENTRIES}
+        onChangeDate={vi.fn()}
+        onMoveEntry={onMoveEntry}
+        onDeleteEntry={onDeleteEntry}
+      />,
+    );
+
+    await tap(`Options · ${SAMPLE_ENTRIES[1]!.name}`);
+    await tap(nutritionCoreFr['nutrition.diary.entryMove']);
+    await tap(
+      `${nutritionCoreFr['nutrition.diary.entryMove']} → ${MEAL_SLOTS[2]!.label}`,
+    );
+    expect(onMoveEntry).toHaveBeenCalledWith(
+      SAMPLE_ENTRIES[1]!.id,
+      MEAL_SLOTS[2]!.id,
+    );
+    await tap(`Options · ${SAMPLE_ENTRIES[0]!.name}`);
+    await tap(nutritionCoreFr['nutrition.diary.entryDelete']);
+    expect(onDeleteEntry).toHaveBeenCalledWith(SAMPLE_ENTRIES[0]!.id);
+  });
+
+  it('shows the selected day’s totals and opens food search only through the meal rows', async () => {
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={SAMPLE_ENTRIES}
+        calorieGoal={1750}
+        proteinGoalG={150}
+        carbsGoalG={270}
+        fatGoalG={80}
+        onChangeDate={vi.fn()}
+        onBarcodeLookup={vi.fn()}
+      />,
+    );
+
+    expect(allText()).toContain('Énergie du jour');
+    expect(allText()).toContain('25 %');
+    expect(allText()).toContain('53,5 / 150 g');
+    expect(allText()).toContain('30 / 270 g');
+    expect(allText()).toContain('8,9 / 80 g');
+    expect(findButton('Petit-déjeuner')?.props.accessibilityValue.text).toBe(
+      '190 kcal',
+    );
+    const dinner = root!.root.findByProps({
+      testID: `diary-meal-${MEAL_SLOTS[2]!.id}`,
+    });
+    expect(renderedText(dinner)).toContain('—');
+    expect(findButton('Dîner')).toBeUndefined();
+    for (const testID of ['diary-add-food', 'diary-scan-barcode']) {
+      expect(root!.root.findAllByProps({ testID })).toHaveLength(0);
+    }
+    const addFood = nutritionCoreFr['nutrition.diary.slotAddFood'];
+    const scan = barcodeCameraFr['barcodeCamera.openScanner'];
+    expect(findButton(addFood)).toBeUndefined();
+    expect(findButton(scan)).toBeUndefined();
+    await tap(`${addFood} · Dîner`);
+    expect(allText()).toContain(nutritionCoreFr['nutrition.search.title']);
+    await tap(scan);
+    expect(nodes('Modal').some((m) => m.props.visible === true)).toBe(true);
+  });
+
+  it('keeps missing energy and macros unknown and reports partial data', async () => {
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={[
+          {
+            ...SAMPLE_ENTRIES[0]!,
+            nutrients: { protein: { value: 0, unit: 'g' } },
+          },
+        ]}
+        locale="en"
+        calorieGoal={1750}
+        proteinGoalG={150}
+        carbsGoalG={270}
+        onChangeDate={vi.fn()}
+      />,
+    );
+
+    expect(allText()).toContain('Daily energy');
+    expect(allText()).not.toContain('Daily summary');
+    expect(allText()).toContain(
+      nutritionCoreEn['nutrition.diary.partialTotals'],
+    );
+    expect(allText()).toContain('0 / 150 g');
+    expect(allText()).toContain('— / 270 g');
+    expect(allText()).not.toContain('0 %');
+    const row = root!.root.findByProps({
+      testID: `diary-entry-${SAMPLE_ENTRIES[0]!.id}`,
+    });
+    const detail = renderedText(row).replace(/\s/g, '');
+    expect(detail).toContain('P0g');
+    expect(detail).toContain('C—');
+    expect(detail).toContain('F—');
+    expect(detail).not.toContain('0kcal');
+    expect(findButton('Petit-déjeuner')?.props.accessibilityValue.text).toBe(
+      '—',
+    );
+  });
+
+  it('creates a meal inside the meals card and clears the draft on cancel', async () => {
     const onCreateMealSlot = vi.fn();
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={SAMPLE_ENTRIES}
+        onChangeDate={vi.fn()}
+        onCreateMealSlot={onCreateMealSlot}
+      />,
+    );
+
+    const card = root!.root.findByProps({ testID: 'diary-meals' });
+    const addMeal = card.findByProps({ testID: 'diary-add-meal' });
+    expect(addMeal.props.accessibilityLabel).toBe('Ajouter un repas');
+    expect(allText().match(/Ajouter un repas/g)).toHaveLength(1);
+    expect(renderedText(card)).toMatch(/Dîner.*Ajouter un repas/s);
+    const field = nutritionCoreFr['nutrition.diary.newSlotLabel'];
+    const save = nutritionCoreFr['nutrition.diary.createSlot'];
+    expect(findField(field)).toBeUndefined();
+    await tap('Ajouter un repas');
+    expect(card.findByProps({ accessibilityLabel: field }).props.value).toBe(
+      '',
+    );
+    await typeText(field, '   ');
+    expect(findButton(save)?.props.disabled).toBe(true);
+    await typeText(field, 'Goûter');
+    await tap(nutritionCoreFr['nutrition.cancel']);
+    expect(findField(field)).toBeUndefined();
+    expect(onCreateMealSlot).not.toHaveBeenCalled();
+
+    await tap('Ajouter un repas');
+    expect(findField(field)?.props.value).toBe('');
+    await typeText(field, '  Post-entraînement  ');
+    await tap(save);
+    expect(onCreateMealSlot).toHaveBeenCalledTimes(1);
+    expect(onCreateMealSlot).toHaveBeenCalledWith('Post-entraînement');
+    expect(findField(field)).toBeUndefined();
+    expect(findButton('Ajouter un repas')).toBeDefined();
+  });
+
+  it.each([
+    ['2026-12-31', 'Hier', 'fr'],
+    ['2027-01-01', 'Aujourd’hui', 'fr'],
+    ['2027-01-02', 'Demain', 'fr'],
+    ['2027-01-03', 'Dimanche', 'fr'],
+    ['2027-01-02', 'Tomorrow', 'en'],
+  ] as const)(
+    'shows the correct selected day for %s (%s)',
+    async (date, label, locale) => {
+      const onChangeDate = vi.fn();
+      await mount(
+        <DiaryView
+          date={date}
+          todayDate="2027-01-01"
+          locale={locale}
+          mealSlots={MEAL_SLOTS}
+          entries={[]}
+          onChangeDate={onChangeDate}
+        />,
+      );
+      const button = root!.root.findByProps({ testID: 'diary-selected-date' });
+      expect(renderedText(button)).toContain(label);
+      if (date !== '2027-01-01')
+        expect(renderedText(button)).not.toContain('Aujourd’hui');
+      expect(button.props.accessibilityValue.text).toContain(date.slice(0, 4));
+      expect(findButton(date)?.props.accessibilityState.selected).toBe(true);
+      await act(async () => button.props.onPress());
+      expect(onChangeDate).toHaveBeenCalledWith('2027-01-01');
+    },
+  );
+
+  it('handles date navigation, copying and bulk actions without private notes or day options', async () => {
+    const onChangeDate = vi.fn();
     const onCopyFromYesterday = vi.fn();
-    const onToggleHideTimestamps = vi.fn();
-    const onSaveNote = vi.fn();
     const onBulkDelete = vi.fn();
     const onBulkMove = vi.fn();
     const onLogFood = vi.fn();
-
-    const notes: FoodNote[] = [
-      {
-        id: '00000000-0000-4000-8000-000000000301',
-        ownerId: OWNER_ID,
-        revision: 1,
-        createdAt: NOW,
-        updatedAt: NOW,
-        diaryDate: '2026-09-15',
-        mealSlotId: null,
-        content: 'Bonne énergie',
-        isPrivate: true,
-      },
-    ];
 
     await mount(
       <DiaryView
@@ -737,75 +1692,48 @@ describe('DiaryView UI', () => {
         todayDate="2026-09-16"
         mealSlots={MEAL_SLOTS}
         entries={SAMPLE_ENTRIES}
-        notes={notes}
         loggedDates={['2026-09-15']}
         searchResults={[SAMPLE_FOOD]}
         searchDebounceMs={0}
         locale="fr"
         onChangeDate={onChangeDate}
-        onCreateMealSlot={onCreateMealSlot}
         onCopyFromYesterday={onCopyFromYesterday}
-        onToggleHideTimestamps={onToggleHideTimestamps}
-        onSaveNote={onSaveNote}
         onBulkDelete={onBulkDelete}
         onBulkMove={onBulkMove}
         onLogFood={onLogFood}
       />,
     );
 
-    // Summary includes fiber when present and entry count
-    expect(allText()).toContain('437.5 kcal');
-    expect(allText()).toContain('Fib 5g');
-    expect(allText()).toContain(
-      tNutrition('fr', 'nutrition.diary.entriesCount', { count: 2 }),
-    );
-    expect(allText()).toContain('08:15');
+    expect(allText()).toContain(SAMPLE_ENTRIES[0]!.name);
+    expect(allText()).toContain(SAMPLE_ENTRIES[1]!.name);
+    expect(allText()).toContain('1 × 1 bol (50 g)');
+    expect(allText()).not.toMatch(/08:15|12:45/);
+    expect(findButton('Options du jour')).toBeUndefined();
+    expect(findButton('Sélection multiple')).toBeUndefined();
+    expect(findButton('Note privée du jour')).toBeUndefined();
+    expect(findButton('Outils du journal')).toBeUndefined();
 
     // Date navigation: prev, next, today
     await tap(nutritionCoreFr['nutrition.diary.prevDay']);
     expect(onChangeDate).toHaveBeenCalledWith('2026-09-14');
     await tap(nutritionCoreFr['nutrition.diary.nextDay']);
     expect(onChangeDate).toHaveBeenCalledWith('2026-09-16');
-    await tap(nutritionCoreFr['nutrition.diary.today']);
+    await tap(nutritionCoreFr['nutrition.diary.quickDateYesterday']);
     expect(onChangeDate).toHaveBeenCalledWith('2026-09-16');
-
-    // Timestamps hide toggle (§67)
-    await tap('Options du jour');
-    await tap(nutritionCoreFr['nutrition.diary.hideTimestamps']);
-    expect(onToggleHideTimestamps).toHaveBeenCalledWith(true);
-    expect(allText()).not.toContain('08:15');
 
     // Copy from yesterday (§63)
     await tap(`Options · ${MEAL_SLOTS[0]!.label}`);
+    expect(allText()).not.toContain('Note du repas');
     await tap(
       `${nutritionCoreFr['nutrition.diary.slotSameAsYesterday']} · ${MEAL_SLOTS[0]!.label}`,
     );
     expect(onCopyFromYesterday).toHaveBeenCalledWith(MEAL_SLOTS[0]!.id);
 
-    // Custom meal slot creation (§39)
-    await tap(nutritionCoreFr['nutrition.diary.addSlot']);
-    await typeText(
-      nutritionCoreFr['nutrition.diary.newSlotLabel'],
-      'Post-entraînement',
+    // Long press selects the first entry. Deselecting it disables bulk actions.
+    await longPressEntry(SAMPLE_ENTRIES[0]!);
+    await tap(
+      `${nutritionCoreFr['nutrition.diary.entryDeselect']} · ${SAMPLE_ENTRIES[0]!.name}`,
     );
-    await tap(nutritionCoreFr['nutrition.diary.createSlot']);
-    expect(onCreateMealSlot).toHaveBeenCalledWith('Post-entraînement');
-
-    await tap(nutritionCoreFr['nutrition.diary.privateNoteTitle']);
-    // Private daily note (§68)
-    expect(allText()).toContain(
-      nutritionCoreFr['nutrition.diary.privateNoteBadge'],
-    );
-    await typeText(
-      nutritionCoreFr['nutrition.diary.privateNoteTitle'],
-      'Hydratation ok',
-    );
-    await tap(nutritionCoreFr['nutrition.diary.privateNoteSave']);
-    expect(onSaveNote).toHaveBeenCalledWith('Hydratation ok', null);
-
-    // Bulk selection mode (§66): actions disabled at 0 selected
-    await tap('Options du jour');
-    await tap(nutritionCoreFr['nutrition.diary.bulkSelect']);
     expect(
       findButton(nutritionCoreFr['nutrition.diary.bulkDelete'])?.props.disabled,
     ).toBe(true);
@@ -831,11 +1759,7 @@ describe('DiaryView UI', () => {
     );
 
     // Bulk delete flow
-    await tap('Options du jour');
-    await tap(nutritionCoreFr['nutrition.diary.bulkSelect']);
-    await tap(
-      `${nutritionCoreFr['nutrition.diary.entrySelect']} · ${SAMPLE_ENTRIES[0]!.name}`,
-    );
+    await longPressEntry(SAMPLE_ENTRIES[0]!);
     await tap(nutritionCoreFr['nutrition.diary.bulkDelete']);
     expect(onBulkDelete).toHaveBeenCalledWith([SAMPLE_ENTRIES[0]!.id]);
 
@@ -845,15 +1769,16 @@ describe('DiaryView UI', () => {
     );
     expect(allText()).toContain(nutritionCoreFr['nutrition.search.title']);
     await tap(SAMPLE_FOOD.name);
-    expect(allText()).toContain(nutritionCoreFr['nutrition.details.macros']);
+    expect(nutritionSummary()).toContain('190 kcal');
     await tap(nutritionCoreFr['nutrition.details.log']);
-    expect(onLogFood).toHaveBeenCalledTimes(1);
-    expect(allText()).toContain(
-      nutritionCoreFr['nutrition.diary.summaryTitle'],
+    expect(onLogFood).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ mealSlotId: MEAL_SLOTS[0]!.id }),
     );
+    expect(allText()).toContain('Mes repas');
+    expect(allText()).not.toContain('Résumé du jour');
   });
 
-  it('respects per-entry timestampHidden and supports bulk copy & bulk duplicate', async () => {
+  it('hides all entry times and supports cancelling selection, copying and duplicating', async () => {
     const onChangeDate = vi.fn();
     const onBulkCopy = vi.fn();
     const onBulkDuplicate = vi.fn();
@@ -874,16 +1799,19 @@ describe('DiaryView UI', () => {
       />,
     );
 
-    // Entry 0 has timestampHidden=true (08:15 hidden), Entry 1 shows 12:45
-    expect(allText()).not.toContain('08:15');
-    expect(allText()).toContain('12:45');
+    expect(allText()).not.toMatch(/08:15|12:45/);
+    expect(findButton('Day options')).toBeUndefined();
+    expect(allText()).toContain('150 g');
+    await longPressEntry(hiddenEntry);
+    await tap(nutritionCoreEn['nutrition.diary.bulkCancel']);
+    expect(
+      findButton(nutritionCoreEn['nutrition.diary.bulkCopy']),
+    ).toBeUndefined();
+    expect(onBulkCopy).not.toHaveBeenCalled();
+    expect(onBulkDuplicate).not.toHaveBeenCalled();
 
     // Bulk copy
-    await tap('Day options');
-    await tap(nutritionCoreEn['nutrition.diary.bulkSelect']);
-    await tap(
-      `${nutritionCoreEn['nutrition.diary.entrySelect']} · ${SAMPLE_ENTRIES[1]!.name}`,
-    );
+    await longPressEntry(SAMPLE_ENTRIES[1]!);
     await tap(nutritionCoreEn['nutrition.diary.bulkCopy']);
     await typeText(
       nutritionCoreEn['nutrition.diary.bulkTargetDate'],
@@ -897,16 +1825,12 @@ describe('DiaryView UI', () => {
     );
 
     // Bulk duplicate
-    await tap('Day options');
-    await tap(nutritionCoreEn['nutrition.diary.bulkSelect']);
-    await tap(
-      `${nutritionCoreEn['nutrition.diary.entrySelect']} · ${SAMPLE_ENTRIES[1]!.name}`,
-    );
+    await longPressEntry(SAMPLE_ENTRIES[1]!);
     await tap(nutritionCoreEn['nutrition.diary.bulkDuplicate']);
     expect(onBulkDuplicate).toHaveBeenCalledWith([SAMPLE_ENTRIES[1]!.id]);
   });
 
-  it('lets users choose target meal slot in bulk copy and save a filled slot directly as a saved meal', async () => {
+  it('lets users choose the bulk copy destination and save a meal through its options', async () => {
     const onBulkCopy = vi.fn();
     const onSaveSlotAsSavedMeal = vi.fn();
 
@@ -923,10 +1847,14 @@ describe('DiaryView UI', () => {
       />,
     );
 
-    // Direct "Enregistrer ce repas" action on filled slot
-    await tap(
-      `${nutritionCoreFr['nutrition.diary.saveAsMeal']} · ${MEAL_SLOTS[0]!.label}`,
+    const saveLabel = `${nutritionCoreFr['nutrition.diary.saveAsMeal']} · ${MEAL_SLOTS[0]!.label}`;
+    await tap(`Options · ${MEAL_SLOTS[0]!.label}`);
+    const saveAction = findButton(saveLabel)!;
+    const actionStyles = saveAction.props.style({ pressed: false });
+    expect(Object.assign({}, ...actionStyles).minHeight).toBeGreaterThanOrEqual(
+      44,
     );
+    await tap(saveLabel);
     await typeText(
       nutritionCoreFr['nutrition.diary.saveAsMealName'],
       'Mon petit-déj protéiné',
@@ -940,11 +1868,7 @@ describe('DiaryView UI', () => {
     expect(allText()).toContain('Mon petit-déj protéiné');
 
     // Bulk copy to chosen target slot (Dîner)
-    await tap('Options du jour');
-    await tap(nutritionCoreFr['nutrition.diary.bulkSelect']);
-    await tap(
-      `${nutritionCoreFr['nutrition.diary.entrySelect']} · ${SAMPLE_ENTRIES[0]!.name}`,
-    );
+    await longPressEntry(SAMPLE_ENTRIES[0]!);
     await tap(nutritionCoreFr['nutrition.diary.bulkCopy']);
     await tap(
       `${nutritionCoreFr['nutrition.diary.bulkTargetSlot']} · ${MEAL_SLOTS[2]!.label}`,
@@ -957,50 +1881,21 @@ describe('DiaryView UI', () => {
     );
   });
 
-  it('exposes a 1-tap scan-barcode icon button in the header and keeps compact chips >= 44pt', async () => {
+  it('still opens the scanner when the diary is launched with the barcode action', async () => {
     await mount(
       <DiaryView
+        initialAction="barcode"
         date="2026-09-15"
         todayDate="2026-09-15"
         mealSlots={MEAL_SLOTS}
         entries={SAMPLE_ENTRIES}
         locale="fr"
         onChangeDate={vi.fn()}
-        onSaveSlotAsSavedMeal={vi.fn()}
         onBarcodeLookup={vi.fn()}
       />,
     );
 
-    const scanBtn = nodes('Pressable').find(
-      (n) => n.props.testID === 'diary-scan-barcode',
-    );
-    expect(scanBtn).toBeDefined();
-    expect(scanBtn!.props.accessibilityLabel).toBe(
-      nutritionCoreFr['nutrition.diary.scanBarcode'],
-    );
-    const scanStyles =
-      typeof scanBtn!.props.style === 'function'
-        ? scanBtn!.props.style({ pressed: false })
-        : scanBtn!.props.style;
-    expect(scanStyles).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ width: 44, height: 44 }),
-      ]),
-    );
-
-    // Save-as-meal chip meets WCAG >= 44pt height
-    const saveChip = findButton(
-      `${nutritionCoreFr['nutrition.diary.saveAsMeal']} · ${MEAL_SLOTS[0]!.label}`,
-    );
-    expect(saveChip).toBeDefined();
-    expect(saveChip!.props.style).toEqual(
-      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
-    );
-
-    // 1-tap opens FoodSearch with barcode scanner modal open
-    await act(async () => {
-      await scanBtn!.props.onPress();
-    });
+    expect(allText()).toContain(nutritionCoreFr['nutrition.search.title']);
     expect(nodes('Modal').some((m) => m.props.visible === true)).toBe(true);
   });
 });

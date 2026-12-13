@@ -26,6 +26,9 @@ export class RoutineFolderService {
       routines: await this.routines.list(tx),
     }));
   }
+  summaries(ids: string[]) {
+    return this.routines.summaries(ids);
+  }
   create(name: string) {
     return this.repo.db.transaction(async (tx) => {
       const folders = await this.list(tx);

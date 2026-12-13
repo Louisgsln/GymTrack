@@ -1,4 +1,85 @@
 export const integrationsFr = {
+  'integrations.phone.deleted':
+    'Supprimer le relevé suspend son import pour cette journée.',
+  'integrations.phone.intro':
+    'Orbit lit uniquement les pas des 7 derniers jours et enregistre les totaux dans ton compte Orbit. Aucune donnée n’est écrite dans {provider}.',
+  'integrations.phone.priority':
+    'Orbit utilise en priorité le total fourni par {provider}. Il peut inclure les pas de ta montre et de ton téléphone.',
+  'integrations.phone.garmin': 'Avec ta Garmin',
+  'integrations.phone.ios':
+    'Dans Santé, ouvre ton profil → Apps et services → Connect. Autorise l’écriture des pas, puis garde Garmin Connect ouvert pendant la synchro de ta montre.',
+  'integrations.phone.android':
+    'Sur Android 14 ou plus récent, autorise Garmin Connect à écrire les pas dans Santé Connect, puis synchronise ta montre.',
+  'integrations.phone.guide': 'Voir le guide Garmin',
+  'integrations.phone.go':
+    'Expo Go ne peut pas lire tes pas. Installe une version native d’Orbit pour autoriser la lecture depuis {provider}.',
+  'integrations.phone.build':
+    'Cette version d’Orbit ne contient pas le module de lecture des pas. Installe la nouvelle version de l’application.',
+  'integrations.phone.native': 'Version native requise',
+  'integrations.phone.connect': 'Autoriser la lecture des pas',
+  'integrations.phone.pause': 'Arrêter l’import',
+  'integrations.phone.keep':
+    'Arrêter l’import conserve ton historique. Tu peux aussi retirer l’autorisation dans {provider}.',
+  'integrations.phone.missing':
+    'Aucun nouveau total pour aujourd’hui. Vérifie les pas dans {provider} et l’autorisation de lecture d’Orbit.',
+  'integrations.phone.paused':
+    'L’import des pas du jour est suspendu après la suppression du relevé.',
+  'integrations.phone.automatic':
+    'Orbit vérifie tes pas à l’ouverture puis toutes les 15 minutes.',
+  'integrations.phone.settings': 'Ouvrir Santé Connect',
+  'integrations.phone.error.AUTH':
+    'Lecture des pas non autorisée. Vérifie les permissions d’Orbit dans {provider}.',
+  'integrations.phone.error.UPDATE':
+    'Mets à jour Santé Connect pour lire les pas.',
+  'integrations.phone.error.UNAVAILABLE':
+    '{provider} n’est pas disponible sur cet appareil.',
+  'integrations.phone.error.READ':
+    'Lecture impossible. Déverrouille le téléphone et vérifie les permissions dans {provider}.',
+  'integrations.phone.error.STORAGE':
+    'Impossible d’enregistrer la synchronisation sur ce téléphone.',
+  'integrations.phone.link':
+    'Impossible d’ouvrir ce lien. Vérifie les autorisations dans {provider}.',
+  'integrations.garmin.connect': 'Connecter Garmin',
+  'integrations.garmin.connected': 'Pas Garmin',
+  'integrations.garmin.title': 'Garmin Connect',
+  'integrations.garmin.intro':
+    'Importe tes pas des 7 derniers jours dans ton compte Orbit. Ta clé personnelle est enregistrée dans le stockage sécurisé de ce téléphone.',
+  'integrations.garmin.priority':
+    'Les pas de Garmin remplacent les saisies manuelles dans le total. Si tu connectes aussi l’app santé du téléphone, son relevé est prioritaire.',
+  'integrations.garmin.create': 'Créer ma clé sur Garmin Connect',
+  'integrations.garmin.key': 'Clé personnelle Garmin',
+  'integrations.garmin.paste': 'Colle ta clé ici',
+  'integrations.garmin.auto':
+    'Orbit vérifie tes pas toutes les 15 minutes quand l’application est ouverte. Synchronise d’abord ta montre avec Garmin Connect.',
+  'integrations.garmin.linked': 'Garmin connecté',
+  'integrations.garmin.busy': 'Synchronisation…',
+  'integrations.garmin.updated': 'Dernière synchro · {time}',
+  'integrations.garmin.today': 'Aujourd’hui · {steps} pas',
+  'integrations.garmin.none':
+    'Aucun relevé reçu pour aujourd’hui lors de cette synchro.',
+  'integrations.garmin.paused':
+    'Le relevé Garmin du jour a été supprimé. Orbit utilise les autres saisies de la journée.',
+  'integrations.garmin.restore': 'Réimporter les pas du jour',
+  'integrations.garmin.sync': 'Synchroniser maintenant',
+  'integrations.garmin.disconnect': 'Déconnecter Garmin',
+  'integrations.garmin.keep':
+    'La déconnexion efface la clé de ce téléphone et conserve les pas déjà importés.',
+  'integrations.garmin.error.AUTH':
+    'Clé refusée ou expirée. Crée une nouvelle clé sur Garmin Connect.',
+  'integrations.garmin.error.LIMIT':
+    'Garmin limite les demandes. Réessaie un peu plus tard.',
+  'integrations.garmin.error.UNAVAILABLE':
+    'Garmin est injoignable. Vérifie ta connexion puis réessaie.',
+  'integrations.garmin.error.INVALID_DATA':
+    'Orbit n’a pas pu lire les relevés transmis par Garmin.',
+  'integrations.garmin.error.STORAGE':
+    'Impossible d’accéder aux données sur ce téléphone. Déverrouille-le puis réessaie.',
+  'integrations.garmin.error.link':
+    'Ouvre Garmin Connect sur le Web puis accède à la clé API personnelle dans les réglages.',
+  'integrations.garmin.retry': 'Connexion à vérifier',
+  'integrations.garmin.excluded': 'Hors total',
+  'integrations.garmin.deleted':
+    'Si tu supprimes le relevé Garmin, ce jour ne sera plus importé.',
   // Header & privacy banner (§151–§157)
   'integrations.title': 'Intégrations & appareils',
   'integrations.subtitle':
@@ -17,7 +98,7 @@ export const integrationsFr = {
 
   // Providers
   'integrations.provider.APPLE_HEALTH': 'Apple Santé',
-  'integrations.provider.HEALTH_CONNECT': 'Health Connect',
+  'integrations.provider.HEALTH_CONNECT': 'Santé Connect',
   'integrations.provider.STRAVA': 'Strava',
   'integrations.provider.GARMIN': 'Garmin',
   'integrations.provider.FITBIT': 'Fitbit',
@@ -115,6 +196,84 @@ export const integrationsFr = {
 export type IntegrationsMessageKey = keyof typeof integrationsFr;
 
 export const integrationsEn: Record<IntegrationsMessageKey, string> = {
+  'integrations.phone.deleted':
+    'Deleting a reading pauses its import for that day.',
+  'integrations.phone.intro':
+    'Orbit reads only your last 7 days of steps and saves daily totals to your Orbit account. Nothing is written to {provider}.',
+  'integrations.phone.priority':
+    'The {provider} total takes priority. It may include steps from your watch and phone.',
+  'integrations.phone.garmin': 'Using a Garmin watch',
+  'integrations.phone.ios':
+    'In Health, open your profile → Apps and Services → Connect. Allow Connect to write steps, then keep Garmin Connect open while your watch syncs.',
+  'integrations.phone.android':
+    'On Android 14 or later, let Garmin Connect write your steps to Health Connect, then sync your watch.',
+  'integrations.phone.guide': 'Open Garmin guide',
+  'integrations.phone.go':
+    'Expo Go cannot read your steps. Install a native build of Orbit to allow access to {provider}.',
+  'integrations.phone.build':
+    'This version of Orbit does not include step tracking. Install the latest app build.',
+  'integrations.phone.native': 'Native build required',
+  'integrations.phone.connect': 'Allow step access',
+  'integrations.phone.pause': 'Stop importing',
+  'integrations.phone.keep':
+    'Stopping imports keeps your history. You can also revoke access in {provider}.',
+  'integrations.phone.missing':
+    'No new reading for today. Check steps in {provider} and make sure Orbit can read them.',
+  'integrations.phone.paused':
+    'Today’s reading was deleted and its import is paused.',
+  'integrations.phone.automatic':
+    'Steps are checked on launch and every 15 minutes while Orbit is open.',
+  'integrations.phone.settings': 'Open Health Connect',
+  'integrations.phone.error.AUTH':
+    'Step access denied. Check Orbit permissions in {provider}.',
+  'integrations.phone.error.UPDATE': 'Update Health Connect to read steps.',
+  'integrations.phone.error.UNAVAILABLE':
+    '{provider} is unavailable on this device.',
+  'integrations.phone.error.READ':
+    'Could not read steps. Unlock your phone and check access in {provider}.',
+  'integrations.phone.error.STORAGE': 'Could not save your sync on this phone.',
+  'integrations.phone.link':
+    'Could not open this link. Check permissions in {provider}.',
+  'integrations.garmin.connect': 'Connect Garmin',
+  'integrations.garmin.connected': 'Garmin steps',
+  'integrations.garmin.title': 'Garmin Connect',
+  'integrations.garmin.intro':
+    'Import your last 7 days of steps into your Orbit account. Your personal key is saved in secure storage on this phone.',
+  'integrations.garmin.priority':
+    'Garmin steps replace manual steps in your total. Your phone’s health app takes priority if connected and providing data.',
+  'integrations.garmin.create': 'Create my key on Garmin Connect',
+  'integrations.garmin.key': 'Garmin personal key',
+  'integrations.garmin.paste': 'Paste your key here',
+  'integrations.garmin.auto':
+    'Orbit checks your steps every 15 minutes while the app is open. Sync your watch with Garmin Connect first.',
+  'integrations.garmin.linked': 'Garmin connected',
+  'integrations.garmin.busy': 'Syncing…',
+  'integrations.garmin.updated': 'Last sync · {time}',
+  'integrations.garmin.today': 'Today · {steps} steps',
+  'integrations.garmin.none': 'No reading received for today during this sync.',
+  'integrations.garmin.paused':
+    'Today’s Garmin reading was deleted. Orbit uses other entries for this day.',
+  'integrations.garmin.restore': 'Reimport today’s steps',
+  'integrations.garmin.sync': 'Sync now',
+  'integrations.garmin.disconnect': 'Disconnect Garmin',
+  'integrations.garmin.keep':
+    'Disconnecting removes the key from this phone and keeps previously imported steps.',
+  'integrations.garmin.error.AUTH':
+    'Key rejected or expired. Create a new personal key in Garmin Connect.',
+  'integrations.garmin.error.LIMIT':
+    'Garmin is limiting requests. Try again later.',
+  'integrations.garmin.error.UNAVAILABLE':
+    'Garmin is unavailable. Check your connection and try again.',
+  'integrations.garmin.error.INVALID_DATA':
+    'Orbit could not read the data provided by Garmin.',
+  'integrations.garmin.error.STORAGE':
+    'Unable to access data on this phone. Unlock it and try again.',
+  'integrations.garmin.error.link':
+    'Open Garmin Connect on the web and find your personal API key in settings.',
+  'integrations.garmin.retry': 'Check connection',
+  'integrations.garmin.excluded': 'Not counted',
+  'integrations.garmin.deleted':
+    'If you delete the Garmin reading, that day will no longer be imported.',
   // Header & privacy banner (§151–§157)
   'integrations.title': 'Integrations & Devices',
   'integrations.subtitle':

@@ -18,6 +18,11 @@ export const todayFr = {
 
   // Training card (§12)
   'today.training.title': 'Entraînement',
+  'today.training.scheduled': 'Séance du jour',
+  'today.training.done': 'Séance terminée',
+  'today.training.history': 'Historique',
+  'today.training.plan': 'Mon planning',
+  'today.training.changed': 'Le planning a changé. Vérifiez la séance du jour.',
   'today.training.activeBadge': 'Séance en cours',
   'today.training.activeProgress': '{exercises} · {sets}',
   'today.training.exerciseCount': '{count} exercices',
@@ -26,7 +31,9 @@ export const todayFr = {
   'today.training.setCount.one': '{count} série validée',
   'today.training.resumeCta': 'Reprendre la séance',
   'today.training.startCta': 'Démarrer une séance',
-  'today.training.routinesCta': 'Routines',
+  'today.training.startShort': 'Démarrer',
+  'today.training.resumeShort': 'Reprendre',
+  'today.training.routinesCta': 'Mes séances',
   'today.training.completedCount': '{count} séances terminées aujourd’hui',
   'today.training.completedCount.one': '{count} séance terminée aujourd’hui',
   'today.training.emptyState': 'Aucune séance enregistrée aujourd’hui.',
@@ -49,7 +56,6 @@ export const todayFr = {
   'today.nutrition.macroOnly': '{consumed} g',
   'today.nutrition.openDiary': 'Ouvrir le journal',
   'today.nutrition.logFood': 'Ajouter un aliment',
-  'today.nutrition.goalsAnalytics': 'Objectifs & Analytique',
 
   // Hydration & Activity strip (§12)
   'today.hydration.title': 'Hydratation',
@@ -62,11 +68,12 @@ export const todayFr = {
   'today.activity.steps': '{steps} pas',
   'today.activity.noSteps': 'Aucun pas enregistré',
   'today.activity.exerciseCalories': '{calories} kcal actives (dédupliquées)',
-  'today.activity.activityCount': '{count} activité(s)',
+  'today.activity.activityCount': '{count} activités',
+  'today.activity.activityCount.one': '{count} activité',
   'today.activity.emptyState': 'Aucune activité enregistrée aujourd’hui.',
   'today.activity.logActivity': 'Ajouter une activité',
 
-  // Fasting & Streaks card (§12)
+  // Fasting and progress
   'today.fasting.title': 'Jeûne en cours',
   'today.fasting.protocol': 'Protocole {protocol}',
   'today.fasting.protocol.16_8': '16:8',
@@ -77,15 +84,18 @@ export const todayFr = {
   'today.fasting.elapsed': 'Écoulé : {duration}',
   'today.fasting.remaining': 'Restant : {duration}',
   'today.fasting.percent': '{percent} %',
-  'today.streaks.title': 'Régularité & Bilan',
-  'today.streaks.nutrition': 'Nutrition',
-  'today.streaks.training': 'Entraînement',
-  'today.streaks.water': 'Hydratation',
-  'today.streaks.completion': 'Jours validés',
-  'today.streaks.days': '{count} j',
-  'today.streaks.completeDayCta': 'Terminer la journée',
-  'today.streaks.reopenDayCta': 'Rouvrir la journée',
-  'today.streaks.viewProgressCta': 'Voir la progression',
+  'today.progress.viewProgressCta': 'Voir la progression',
+  'today.progress.add': 'Ajouter une pesée',
+  'today.progress.save': 'Enregistrer la pesée',
+  'today.progress.dateButton': 'Date',
+  'today.progress.chooseDate': 'Choisir la date de la pesée',
+  'today.progress.first': 'Ajoute ta première pesée avec le bouton +.',
+  'today.progress.date': 'Pesée du {date}',
+  'today.progress.span': 'sur {count} j',
+  'today.progress.span.one': 'sur {count} j',
+  'today.progress.goal': 'Objectif',
+  'today.progress.reached': 'Objectif atteint',
+  'today.progress.invalid': 'Saisis un poids entre {min} et {max} {unit}.',
 
   // Contextual Quick Action Sheet (§9)
   'today.quickSheet.title': 'Action rapide',
@@ -96,7 +106,7 @@ export const todayFr = {
     'Continuer « {title} » ({sets} série(s))',
   'today.quickAction.START_WORKOUT.label': 'Démarrer une séance',
   'today.quickAction.START_WORKOUT.subtitle':
-    'Lancer un nouvel entraînement ou une routine',
+    'Lancer une séance libre ou enregistrée',
   'today.quickAction.LOG_FOOD.label': 'Ajouter un aliment',
   'today.quickAction.LOG_FOOD.subtitle':
     'Rechercher ou scanner un aliment dans le journal',
@@ -139,6 +149,11 @@ export const todayEn: Record<TodayMessageKey, string> = {
 
   // Training card (§12)
   'today.training.title': 'Training',
+  'today.training.scheduled': 'Today’s workout',
+  'today.training.done': 'Workout completed',
+  'today.training.history': 'History',
+  'today.training.plan': 'My schedule',
+  'today.training.changed': 'Your schedule changed. Check today’s workout.',
   'today.training.activeBadge': 'Active workout',
   'today.training.activeProgress': '{exercises} · {sets}',
   'today.training.exerciseCount': '{count} exercises',
@@ -147,7 +162,9 @@ export const todayEn: Record<TodayMessageKey, string> = {
   'today.training.setCount.one': '{count} completed set',
   'today.training.resumeCta': 'Resume workout',
   'today.training.startCta': 'Start workout',
-  'today.training.routinesCta': 'Routines',
+  'today.training.startShort': 'Start',
+  'today.training.resumeShort': 'Resume',
+  'today.training.routinesCta': 'My workouts',
   'today.training.completedCount': '{count} workouts completed today',
   'today.training.completedCount.one': '{count} workout completed today',
   'today.training.emptyState': 'No workouts logged today.',
@@ -170,7 +187,6 @@ export const todayEn: Record<TodayMessageKey, string> = {
   'today.nutrition.macroOnly': '{consumed} g',
   'today.nutrition.openDiary': 'Open Diary',
   'today.nutrition.logFood': 'Log Food',
-  'today.nutrition.goalsAnalytics': 'Goals & Analytics',
 
   // Hydration & Activity strip (§12)
   'today.hydration.title': 'Hydration',
@@ -183,11 +199,12 @@ export const todayEn: Record<TodayMessageKey, string> = {
   'today.activity.steps': '{steps} steps',
   'today.activity.noSteps': 'No steps logged',
   'today.activity.exerciseCalories': '{calories} active kcal (deduplicated)',
-  'today.activity.activityCount': '{count} activity(ies)',
+  'today.activity.activityCount': '{count} activities',
+  'today.activity.activityCount.one': '{count} activity',
   'today.activity.emptyState': 'No activity logged today.',
   'today.activity.logActivity': 'Log Activity',
 
-  // Fasting & Streaks card (§12)
+  // Fasting and progress
   'today.fasting.title': 'Active fast',
   'today.fasting.protocol': 'Protocol {protocol}',
   'today.fasting.protocol.16_8': '16:8',
@@ -198,15 +215,18 @@ export const todayEn: Record<TodayMessageKey, string> = {
   'today.fasting.elapsed': 'Elapsed: {duration}',
   'today.fasting.remaining': 'Remaining: {duration}',
   'today.fasting.percent': '{percent}%',
-  'today.streaks.title': 'Streaks & Daily Check-in',
-  'today.streaks.nutrition': 'Nutrition',
-  'today.streaks.training': 'Training',
-  'today.streaks.water': 'Water',
-  'today.streaks.completion': 'Completed days',
-  'today.streaks.days': '{count}d',
-  'today.streaks.completeDayCta': 'Complete Day',
-  'today.streaks.reopenDayCta': 'Reopen Day',
-  'today.streaks.viewProgressCta': 'View Progress',
+  'today.progress.viewProgressCta': 'View Progress',
+  'today.progress.add': 'Add weigh-in',
+  'today.progress.save': 'Save weight',
+  'today.progress.dateButton': 'Date',
+  'today.progress.chooseDate': 'Choose weigh-in date',
+  'today.progress.first': 'Tap + to log your first weigh-in.',
+  'today.progress.date': 'Weighed on {date}',
+  'today.progress.span': 'over {count} days',
+  'today.progress.span.one': 'over {count} day',
+  'today.progress.goal': 'Goal',
+  'today.progress.reached': 'Goal reached',
+  'today.progress.invalid': 'Enter a weight between {min} and {max} {unit}.',
 
   // Contextual Quick Action Sheet (§9)
   'today.quickSheet.title': 'Quick Action',
@@ -216,7 +236,7 @@ export const todayEn: Record<TodayMessageKey, string> = {
   'today.quickAction.RESUME_WORKOUT.subtitle':
     'Continue "{title}" ({sets} set(s))',
   'today.quickAction.START_WORKOUT.label': 'Start workout',
-  'today.quickAction.START_WORKOUT.subtitle': 'Begin a new workout or routine',
+  'today.quickAction.START_WORKOUT.subtitle': 'Start an open or saved workout',
   'today.quickAction.LOG_FOOD.label': 'Log food',
   'today.quickAction.LOG_FOOD.subtitle':
     'Search or scan a food into your diary',

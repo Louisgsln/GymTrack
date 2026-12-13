@@ -1,0 +1,4 @@
+<resources>
+  <string name="orbit_steps_privacy_title">Orbit · Santé Connect</string>
+  <string name="orbit_steps_privacy_text">Avec ton autorisation, Orbit lit le total de tes pas des sept derniers jours pour afficher ton activité et ta progression. La date et le nombre de pas sont enregistrés dans ton compte Orbit. Orbit ne modifie aucune donnée dans Santé Connect.\n\nTu peux retirer cet accès à tout moment dans Santé Connect pour arrêter les prochains imports. Les relevés déjà importés peuvent être supprimés dans Activité.</string>
+</resources>

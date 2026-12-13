@@ -1,5 +1,8 @@
+import { machineMovements } from '../../data/machineMovements';
 import { exerciseSchema } from '../../types/entities';
 import { exerciseCatalogExtended } from '../../data/exerciseCatalogExtended';
+import exercises from '../../data/freeExercises.json';
+import translations from '../../data/exerciseNamesFr.json';
 
 // Original GymTrack definitions, authored for this repository. No external dataset or media.
 // Names are English; French names and common variants are searchable aliases.
@@ -136,7 +139,9 @@ export const coreExerciseCatalog = entries.map(
     }),
 );
 
-export const exerciseCatalog = [
+// Keep this prefix immutable. Both local installation and account migration
+// match an existing exercise's UUID by its original position.
+export const legacyExerciseCatalog = [
   ...coreExerciseCatalog,
   ...exerciseCatalogExtended.map(
     ({
@@ -160,5 +165,28 @@ export const exerciseCatalog = [
         source: 'GYMTRACK',
         defaultRestSeconds,
       }),
+  ),
+];
+
+// Free Exercise DB (yuhonas, public domain). See scripts/import-exercise-db.mjs
+// for the revision, duplicate mapping, equipment and muscle classifications.
+const frenchNames: Readonly<Record<string, string>> = translations;
+export const exerciseCatalog = [
+  ...legacyExerciseCatalog,
+  ...exercises.map(({ id, ...entry }) =>
+    catalogDefinitionSchema.parse({
+      ...entry,
+      source: 'GYMTRACK',
+      aliases: [frenchNames[id]],
+    }),
+  ),
+  ...machineMovements.map((entry) =>
+    catalogDefinitionSchema.parse({
+      ...entry,
+      source: 'GYMTRACK',
+      equipment: 'machine',
+      trackingType: 'WEIGHT_REPS',
+      defaultRestSeconds: 90,
+    }),
   ),
 ];

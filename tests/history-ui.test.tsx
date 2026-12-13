@@ -7,11 +7,14 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { router } from 'expo-router';
 import { setup, exerciseInput } from './helpers/database';
 import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import { usePreferences } from '../src/store/preferences';
 import { fr, en } from '../src/i18n/messages';
+import { tMineral } from '../src/i18n/mineralCopy';
 import History from '../app/history';
+import { HistoryScreen } from '../src/features/history/HistoryScreen';
 import type { Exercise } from '../src/types/entities';
 import { DomainError } from '../src/utils/errors';
 
@@ -22,17 +25,27 @@ vi.mock('../src/features/media/MediaViewer', () => ({
 let root: ReactTestRenderer | undefined;
 let client: QueryClient;
 const nativeShare = vi.hoisted(() => vi.fn());
+const backListener = vi.hoisted(() => vi.fn(() => ({ remove: vi.fn() })));
 vi.mock('../src/providers/AppProvider', () => ({
   useServices: () => services,
 }));
-vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
+vi.mock('expo-router', () => ({
+  router: {
+    navigate: vi.fn(),
+    canGoBack: vi.fn(() => true),
+    back: vi.fn(),
+    replace: vi.fn(),
+  },
+}));
 vi.mock('react-native', () => ({
   AppState: { addEventListener: () => ({ remove: () => {} }) },
-  BackHandler: { addEventListener: () => ({ remove: () => {} }) },
+  BackHandler: { addEventListener: backListener },
   PanResponder: { create: () => ({ panHandlers: {} }) },
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
+  Modal: 'Modal',
+  Image: 'Image',
   TextInput: 'TextInput',
   Pressable: 'Pressable',
   StyleSheet: { create: (value: unknown) => value },
@@ -84,6 +97,31 @@ async function mount() {
   });
   await settle();
 }
+it('releases the Android back button when the progress tab loses focus', async () => {
+  const tree = (isFocused: boolean) => (
+    <QueryClientProvider client={client}>
+      <HistoryScreen
+        initialView="PROGRESS"
+        progressTab="ACTIVITY"
+        isFocused={isFocused}
+      />
+    </QueryClientProvider>
+  );
+  backListener.mockClear();
+  await act(async () => {
+    root = create(tree(true));
+  });
+  const listener = backListener.mock.results.at(-1)?.value;
+  expect(listener).toBeDefined();
+  await act(async () => {
+    root!.update(tree(false));
+  });
+  expect(listener.remove).toHaveBeenCalledOnce();
+  await act(async () => {
+    root!.update(tree(true));
+  });
+  expect(backListener).toHaveBeenCalledTimes(2);
+});
 const button = (label: string) =>
   root!.root.findAll(
     (n) =>
@@ -106,7 +144,7 @@ const preview = () =>
       String(n.type) === 'TextInput' &&
       n.props.accessibilityLabel === fr.workoutShareContent,
   )[0]?.props.value as string | undefined;
-async function shareFixture() {
+async function shareFixture(seconds = 0) {
   const workout = await services.training.start('Review this workout');
   await services.training.editWorkout(workout.id, { notes: 'Private details' });
   const exercise = await services.training.createExercise(exerciseInput);
@@ -114,9 +152,32 @@ async function shareFixture() {
   const set = (await services.training.state()).sets[0]!;
   await services.training.updateSet(set.id, { weightKg: 50, reps: 8 });
   await services.training.completeSet(set.id, true);
+  services.clock.value = new Date(
+    Date.parse(workout.startedAt) + seconds * 1000,
+  ).toISOString();
   await services.training.finish(workout.id);
   return { workout, item, set };
 }
+it('keeps elapsed time, completed sets and volume consistent across card expansion', async () => {
+  await shareFixture(3723);
+  await mount();
+  expect(text()).toContain('1 h 02');
+  expect(text()).toContain('1 série');
+  expect(text()).toContain('400 kg');
+  expect(text()).not.toContain('Private details');
+  expect(button(fr.details).props.accessibilityState.expanded).toBe(false);
+  await tap(fr.details);
+  expect(button(fr.close).props.accessibilityState.expanded).toBe(true);
+  const metric = (testID: string) =>
+    renderedText(root!.root.findByProps({ testID }));
+  expect(metric('summary-duration')).toBe('01:02:03');
+  expect(metric('summary-sets')).toBe('1');
+  expect(metric('summary-volume')).toBe('400 kg');
+  expect(text()).toContain('Private details');
+  await tap(fr.close);
+  expect(text()).not.toContain('Private details');
+  expect(text()).toContain('400 kg');
+});
 it('requires review, makes notes/loads explicit choices and shares exactly the displayed snapshot without changing privacy or outbox', async () => {
   const { workout } = await shareFixture();
   const queue = await services.db.all('SELECT * FROM sync_queue');
@@ -237,25 +298,15 @@ it('never offers stale text after options change or read failure, and recovers t
   await tap(fr.shareIncludeNotes);
   expect(preview()).toBeDefined();
 });
-async function type(label: string, value: string) {
-  await act(async () =>
-    root!.root
-      .find(
-        (n) =>
-          String(n.type) === 'TextInput' &&
-          n.props.accessibilityLabel === label,
-      )
-      .props.onChangeText(value),
-  );
-  await settle();
-}
-const dayButton = (day: string) =>
+const dayButton = (day: string, grid: 'history' | 'calendar' = 'history') =>
   root!.root.find(
     (n) =>
-      String(n.type) === 'Pressable' && n.props.testID === `history-day-${day}`,
+      String(n.type) === 'Pressable' && n.props.testID === `${grid}-day-${day}`,
   );
-async function dayTap(day: string) {
-  await act(async () => dayButton(day).props.onPress());
+async function dayTap(day: string, grid: 'history' | 'calendar' = 'history') {
+  const cell = dayButton(day, grid);
+  expect(cell.props.disabled).not.toBe(true);
+  await act(async () => cell.props.onPress());
   await settle();
 }
 async function session(
@@ -269,12 +320,70 @@ async function session(
   await services.training.finish(workout.id);
   return workout;
 }
-async function applyRange(start: string, end: string) {
-  await tap(fr.historyCustom);
-  await type(fr.historyFrom, start);
-  await type(fr.historyTo, end);
-  await tap(fr.applyDateRange);
+async function choosePeriod(label: string) {
+  await tap(fr.historyPeriod);
+  await tap(label);
+  expect(button(fr.historyWeek)).toBeUndefined();
 }
+async function expectSelectedPeriod(label: string) {
+  await tap(fr.historyPeriod);
+  expect(button(label).props.accessibilityState.selected).toBe(true);
+  await tap(fr.close);
+}
+async function openCustomDates() {
+  await tap(fr.historyPeriod);
+  await tap(fr.historyCustom);
+}
+async function applyRange(start: string, end: string) {
+  await openCustomDates();
+  await tap(fr.historyFrom);
+  await dayTap(start, 'calendar');
+  expect(button(fr.historyTo).props.accessibilityState.selected).toBe(true);
+  await dayTap(end, 'calendar');
+  await tap(fr.applyDateRange);
+  expect(button(fr.applyDateRange)).toBeUndefined();
+}
+
+it('returns from the history header to its caller, or to training when opened directly', async () => {
+  await mount();
+  const back = tMineral('fr', 'mineral.common.back');
+  await tap(back);
+  expect(router.back).toHaveBeenCalledOnce();
+  expect(router.replace).not.toHaveBeenCalled();
+  vi.mocked(router.canGoBack).mockReturnValueOnce(false);
+  await tap(back);
+  expect(router.replace).toHaveBeenCalledWith('/train');
+  expect(router.back).toHaveBeenCalledOnce();
+});
+
+it('keeps filters in a sheet and discards unconfirmed date changes', async () => {
+  await session('Visible workout', 2026, 9, 8);
+  await session('Older workout', 2026, 8, 24);
+  await mount();
+  expect(button(fr.historyPeriod).props.testID).toBe('history-period');
+  expect(button(fr.historyWeek)).toBeUndefined();
+  expect(button(fr.historyQuickToday)).toBeUndefined();
+  expect(button(fr.historyCustom)).toBeUndefined();
+  expect(text()).not.toContain(fr.historyDateHelp);
+  await applyRange('2026-09-08', '2026-09-08');
+  expect(text()).toContain('Visible workout');
+  expect(text()).not.toContain('Older workout');
+  await openCustomDates();
+  await tap(fr.historyFrom);
+  await dayTap('2026-09-03', 'calendar');
+  await dayTap('2026-09-05', 'calendar');
+  expect(button(fr.applyDateRange).props.disabled).not.toBe(true);
+  await tap(fr.close);
+  expect(button(fr.applyDateRange)).toBeUndefined();
+  expect(text()).toContain('Visible workout');
+  expect(text()).not.toContain('Older workout');
+  await openCustomDates();
+  expect(
+    dayButton('2026-09-08', 'calendar').props.accessibilityState.selected,
+  ).toBe(true);
+  await tap(fr.applyDateRange);
+  expect(text()).toContain('Visible workout');
+});
 
 it('filters week/month/year offline, navigates periods and resets pagination after narrowing a list', async () => {
   for (let i = 0; i < 21; i++) await session(`September ${i}`, 2026, 9, 8);
@@ -282,27 +391,27 @@ it('filters week/month/year offline, navigates periods and resets pagination aft
   await session('Old year', 2025, 12, 31);
   const queue = await services.db.all('SELECT * FROM sync_queue');
   await mount();
-  expect(text()).toContain('23 séance(s)');
+  expect(text()).toContain('23 séances');
   await tap(fr.next);
   expect(text()).toContain('Page 2 / 2');
-  await tap(fr.historyWeek);
-  expect(button(fr.historyWeek).props.accessibilityState.selected).toBe(true);
-  expect(text()).toContain('21 séance(s)');
+  await choosePeriod(fr.historyWeek);
+  await expectSelectedPeriod(fr.historyWeek);
+  expect(text()).toContain('21 séances');
   expect(text()).toContain('Page 1 / 2');
   await tap(fr.previousPeriod);
   expect(text()).toContain('August session');
   expect(text()).not.toContain('September 0');
   await tap(fr.currentPeriod);
-  expect(text()).toContain('21 séance(s)');
-  await tap(fr.historyMonth);
+  expect(text()).toContain('21 séances');
+  await choosePeriod(fr.historyMonth);
   await tap(fr.previousPeriod);
-  expect(text()).toContain('1 séance(s)');
-  await tap(fr.historyYear);
-  expect(text()).toContain('22 séance(s)');
+  expect(text()).toContain('1 séance');
+  await choosePeriod(fr.historyYear);
+  expect(text()).toContain('22 séances');
   await tap(fr.previousPeriod);
   expect(text()).toContain('Old year');
   await tap(fr.nextPeriod);
-  expect(text()).toContain('22 séance(s)');
+  expect(text()).toContain('22 séances');
   expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
 });
 it('shares inclusive custom filters between calendar/list, validates dates, selects and clears days', async () => {
@@ -312,21 +421,25 @@ it('shares inclusive custom filters between calendar/list, validates dates, sele
   await session('Outside', 2026, 9, 2);
   await mount();
   await applyRange('2026-08-31', '2026-09-01');
-  expect(text()).toContain('3 séance(s)');
+  expect(text()).toContain('3 séances');
   expect(text()).not.toContain('Outside');
-  await type(fr.historyFrom, '2026-02-30');
+  await openCustomDates();
+  await tap(fr.historyTo);
+  await tap(fr.previousMonth);
+  await dayTap('2026-08-30', 'calendar');
   expect(button(fr.applyDateRange).props.disabled).toBe(true);
   expect(text()).toContain(fr.invalidDateRange);
-  expect(text()).toContain('3 séance(s)');
-  await type(fr.historyFrom, '2026-09-03');
-  expect(button(fr.applyDateRange).props.disabled).toBe(true);
-  await type(fr.historyFrom, '2026-08-31');
+  expect(text()).toContain('3 séances');
+  await dayTap('2026-09-01', 'calendar');
+  expect(button(fr.applyDateRange).props.disabled).toBe(false);
+  expect(text()).not.toContain(fr.invalidDateRange);
+  await tap(fr.applyDateRange);
   await tap(fr.historyCalendar);
   expect(dayButton('2026-08-31').props.accessibilityLabel).toContain(
-    '1 séance(s)',
+    '1 séance',
   );
   expect(dayButton('2026-09-01').props.accessibilityLabel).toContain(
-    '2 séance(s)',
+    '2 séances',
   );
   expect(dayButton('2026-09-02').props.disabled).toBe(true);
   expect(button(fr.previousMonth).props.disabled).toBe(true);
@@ -334,19 +447,23 @@ it('shares inclusive custom filters between calendar/list, validates dates, sele
   expect(button(fr.nextMonth).props.disabled).toBe(true);
   await dayTap('2026-09-01');
   expect(dayButton('2026-09-01').props.accessibilityState.selected).toBe(true);
-  expect(text()).toContain('2 séance(s)');
+  expect(text()).toContain('2 séances');
   expect(text()).not.toContain('\nFirst\n');
   await tap(fr.historyList);
-  expect(text()).toContain('2 séance(s)');
+  expect(text()).toContain('2 séances');
   await tap(fr.clearHistoryDay);
-  expect(text()).toContain('3 séance(s)');
+  expect(text()).toContain('3 séances');
   await tap(fr.historyCalendar);
   await dayTap('2026-09-01');
   await dayTap('2026-09-01');
-  expect(text()).toContain('3 séance(s)');
-  await tap(fr.historyAll);
+  expect(text()).toContain('3 séances');
+  await choosePeriod(fr.historyAll);
   await dayTap('2026-09-03');
   expect(text()).toContain(fr.noHistoryResults);
+  expect(text()).not.toContain(fr.emptyHistory);
+  await tap(fr.historyAll);
+  expect(text()).toContain('4 séances');
+  expect(button(fr.clearHistoryDay)).toBeUndefined();
 });
 it('recovers from a failed initial read and refreshes a finished workout while preserving filters without writing on navigation', async () => {
   await session('Saved', 2026, 9, 8);
@@ -360,7 +477,7 @@ it('recovers from a failed initial read and refreshes a finished workout while p
   expect(text()).toContain(fr.error);
   await tap(fr.retry);
   expect(text()).toContain('Saved');
-  await tap(fr.historyMonth);
+  await choosePeriod(fr.historyMonth);
   await session('Newly finished', 2026, 9, 9);
   const queue = await services.db.all('SELECT * FROM sync_queue');
   await act(async () => {
@@ -368,18 +485,35 @@ it('recovers from a failed initial read and refreshes a finished workout while p
   });
   await settle();
   expect(text()).toContain('Newly finished');
-  expect(text()).toContain('2 séance(s)');
+  expect(text()).toContain('2 séances');
   await act(async () => usePreferences.setState({ locale: 'en' }));
-  expect(text()).toContain('2 workout(s)');
+  expect(text()).toContain('2 workouts');
   await tap(en.historyCalendar);
   expect(dayButton('2026-09-09').props.accessibilityLabel).toContain(
     'Wednesday, September 9, 2026',
   );
   expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
 });
+it('links to training when empty and lets the user resume without creating another session', async () => {
+  await mount();
+  await tap('Aller à l’entraînement');
+  expect(router.navigate).toHaveBeenLastCalledWith('/train');
+  expect((await services.training.state()).active).toBeNull();
+  const active = await services.training.start('In progress');
+  await act(async () => {
+    await client.invalidateQueries();
+  });
+  await settle();
+  expect(button('Aller à l’entraînement')).toBeUndefined();
+  vi.mocked(router.navigate).mockClear();
+  await tap(fr.resume);
+  expect(router.navigate).toHaveBeenCalledWith('/train');
+  expect((await services.training.state()).active?.id).toBe(active.id);
+});
 it('shows a genuine empty state and clamps a stale page when refreshed data shrinks', async () => {
   await mount();
   expect(text()).toContain(fr.emptyHistory);
+  expect(text()).not.toContain('0 séance');
   for (let i = 0; i < 21; i++) await session(`Session ${i}`, 2026, 9, 8);
   await act(async () => {
     await client.invalidateQueries();
@@ -449,7 +583,7 @@ it('renders duration, distance, assistance and bodyweight details in order, keep
   expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
 });
 
-it('ensures calendar day cells reach minHeight >= 44 and supports 1-tap Today / 7d / 30d quick date shortcuts', async () => {
+it('keeps calendar targets at least 44 points high and applies Today / 7d / 30d from the filter sheet', async () => {
   // System date in beforeEach is 2026-09-08
   await session('Today workout', 2026, 9, 8);
   await session('Five days ago', 2026, 9, 3);
@@ -457,34 +591,29 @@ it('ensures calendar day cells reach minHeight >= 44 and supports 1-tap Today / 
   await session('Older than 30d', 2026, 7, 25);
   await mount();
 
-  expect(text()).toContain('4 séance(s)');
+  expect(text()).toContain('4 séances');
+  expect(text().match(/Septembre 2026/g)).toHaveLength(1);
+  expect(text()).toContain('Août 2026');
+  expect(text()).toContain('Juillet 2026');
 
   // Quick shortcut: Aujourd’hui
-  const todayBtn = button(fr.historyQuickToday);
-  expect(todayBtn).toBeDefined();
-  await tap(fr.historyQuickToday);
-  expect(button(fr.historyQuickToday).props.accessibilityState.selected).toBe(
-    true,
-  );
-  expect(text()).toContain('1 séance(s)');
+  await choosePeriod(fr.historyQuickToday);
+  await expectSelectedPeriod(fr.historyQuickToday);
+  expect(text()).toContain('1 séance');
   expect(text()).toContain('Today workout');
   expect(text()).not.toContain('Five days ago');
 
   // Quick shortcut: 7 j
-  await tap(fr.historyQuick7d);
-  expect(button(fr.historyQuick7d).props.accessibilityState.selected).toBe(
-    true,
-  );
-  expect(text()).toContain('2 séance(s)');
+  await choosePeriod(fr.historyQuick7d);
+  await expectSelectedPeriod(fr.historyQuick7d);
+  expect(text()).toContain('2 séances');
   expect(text()).toContain('Five days ago');
   expect(text()).not.toContain('Twenty days ago');
 
   // Quick shortcut: 30 j
-  await tap(fr.historyQuick30d);
-  expect(button(fr.historyQuick30d).props.accessibilityState.selected).toBe(
-    true,
-  );
-  expect(text()).toContain('3 séance(s)');
+  await choosePeriod(fr.historyQuick30d);
+  await expectSelectedPeriod(fr.historyQuick30d);
+  expect(text()).toContain('3 séances');
   expect(text()).toContain('Twenty days ago');
   expect(text()).not.toContain('Older than 30d');
 
@@ -500,6 +629,7 @@ it('ensures calendar day cells reach minHeight >= 44 and supports 1-tap Today / 
   // English labels for quick shortcuts
   await act(async () => usePreferences.setState({ locale: 'en' }));
   await settle();
+  await tap(en.historyPeriod);
   expect(button(en.historyQuickToday)).toBeDefined();
   expect(button(en.historyQuick7d)).toBeDefined();
   expect(button(en.historyQuick30d)).toBeDefined();

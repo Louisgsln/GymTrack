@@ -6,6 +6,7 @@ import { beforeEach, afterEach, expect, it } from 'vitest';
 import { setup, nodeDatabase, exerciseInput } from './helpers/database';
 import { EntityRepository } from '../src/repositories/entities';
 import { ProgramService } from '../src/services/programs';
+import { weekdayForDate } from '../src/features/programs/week';
 import { migrate, migrations } from '../src/database/migrations';
 let s: Awaited<ReturnType<typeof setup>>;
 beforeEach(async () => {
@@ -23,6 +24,251 @@ async function routine(name = 'Push') {
   await s.routines.updateSet(set.id, { weightKg: 50, reps: 8 });
   return { model, item, set };
 }
+it('uses ISO weekdays for local calendar dates across DST and year changes', () => {
+  expect(weekdayForDate('2026-03-29')).toBe(7);
+  expect(weekdayForDate('2026-03-30')).toBe(1);
+  expect(weekdayForDate('2026-10-25')).toBe(7);
+  expect(weekdayForDate('2027-01-01')).toBe(5);
+  expect(() => weekdayForDate('2026-02-29')).toThrow('INVALID_DATE_RANGE');
+});
+it('plans by occurrence across programs, preserving other days and order on edits and copies', async () => {
+  const a = await s.programs.create('A');
+  const b = await s.programs.create('B');
+  const routine = await s.routines.create('Push');
+  const first = await s.programs.addRoutine(a.id, routine.id);
+  const next = await s.programs.addRoutine(a.id, routine.id);
+  const other = await s.programs.addRoutine(b.id, routine.id);
+  expect(first.weekdays).toBeUndefined();
+  await s.programs.assignDay(7, first.id);
+  await s.programs.assignDay(1, first.id);
+  await s.programs.assignDay(4, next.id);
+  const copy = await s.programs.duplicate(a.id, 'Copy');
+  await s.programs.reorder([b.id, a.id, copy.id]);
+  await s.programs.reorderRoutines(a.id, [next.id, first.id]);
+  await s.routines.update(routine.id, { name: 'Bench' });
+  expect(await s.programs.week()).toMatchObject([
+    { item: { id: other.id }, weekdays: [] },
+    { item: { id: next.id }, weekdays: [4] },
+    { item: { id: first.id }, routine: { name: 'Bench' }, weekdays: [1, 7] },
+    { program: { id: copy.id }, weekdays: [] },
+    { program: { id: copy.id }, weekdays: [] },
+  ]);
+  await s.programs.assignDay(1, other.id);
+  await s.programs.assignDay(4, null);
+  expect((await s.programs.week()).map((e) => e.weekdays)).toEqual([
+    [1],
+    [],
+    [7],
+    [],
+    [],
+  ]);
+  await s.programs.removeRoutine(first.id);
+  await s.programs.remove(b.id);
+  expect((await s.programs.week()).flatMap((e) => e.weekdays)).toEqual([]);
+  await s.routines.remove(routine.id);
+  expect(await s.programs.week()).toEqual([]);
+});
+it('creates the first program once and queues the scheduled occurrence offline', async () => {
+  const model = await s.routines.create('Push');
+  const destination = { newProgramName: '  My week  ' };
+  await Promise.all([
+    s.programs.scheduleRoutine(7, model.id, destination),
+    expect(
+      s.programs.scheduleRoutine(1, model.id, destination),
+    ).rejects.toThrow('CONFLICT'),
+  ]);
+  expect(await s.programs.list()).toMatchObject([
+    { name: 'My week', position: 0 },
+  ]);
+  expect(await s.programs.week()).toMatchObject([
+    { item: { routineId: model.id, position: 0, revision: 1 }, weekdays: [7] },
+  ]);
+  expect(
+    await s.db
+      .all(`SELECT entity_type, json_extract(payload,'$.weekdays') AS days
+       FROM sync_queue WHERE entity_type IN ('programs','program_routines') ORDER BY rowid`),
+  ).toEqual([
+    { entity_type: 'programs', days: null },
+    { entity_type: 'program_routines', days: '[7]' },
+  ]);
+});
+it('links a routine once per program and reuses the first occurrence in display order', async () => {
+  const a = await s.programs.create('A');
+  const b = await s.programs.create('B');
+  const push = await s.routines.create('Push');
+  const pull = await s.routines.create('Pull');
+  const original = await s.programs.addRoutine(a.id, push.id);
+  const other = await s.programs.addRoutine(b.id, pull.id);
+  await s.programs.assignDay(1, original.id);
+  await s.programs.assignDay(3, original.id);
+  const destination = { programId: b.id };
+  await Promise.all([
+    s.programs.scheduleRoutine(3, push.id, destination),
+    s.programs.scheduleRoutine(7, push.id, destination),
+  ]);
+  const week = await s.programs.week();
+  expect(week).toMatchObject([
+    { item: { id: original.id }, weekdays: [1] },
+    { item: { id: other.id }, weekdays: [] },
+    {
+      item: { routineId: push.id, programId: b.id, position: 1 },
+      weekdays: [3, 7],
+    },
+  ]);
+  const linked = week[2]!.item;
+  const first = await s.programs.addRoutine(b.id, push.id);
+  await s.programs.reorderRoutines(b.id, [other.id, first.id, linked.id]);
+  await s.programs.scheduleRoutine(7, push.id, destination);
+  expect(await s.programs.week()).toMatchObject([
+    { item: { id: original.id }, weekdays: [1] },
+    { item: { id: other.id }, weekdays: [] },
+    { item: { id: first.id }, weekdays: [7] },
+    { item: { id: linked.id }, weekdays: [3] },
+  ]);
+});
+it('rejects invalid days, names, deleted and foreign targets before changing the schedule', async () => {
+  const model = await s.routines.create('Push');
+  const deleted = await s.routines.create('Pull');
+  await s.routines.remove(deleted.id);
+  const removed = await s.programs.create('Deleted');
+  await s.programs.remove(removed.id);
+  const foreign = new ProgramService(
+    new EntityRepository(s.db, randomUUID(), s.repo.runtime),
+  );
+  const other = await foreign.create('Other');
+  const destination = { newProgramName: 'Weekly' };
+  const queue = await s.db.all('SELECT * FROM sync_queue');
+  for (const day of [0, 8, 1.5, NaN])
+    await expect(
+      s.programs.scheduleRoutine(day, model.id, destination),
+    ).rejects.toThrow('INVALID_DATE_RANGE');
+  await expect(
+    s.programs.scheduleRoutine(1, model.id, { newProgramName: ' ' }),
+  ).rejects.toThrow();
+  await expect(
+    s.programs.scheduleRoutine(1, deleted.id, destination),
+  ).rejects.toThrow('NOT_FOUND');
+  for (const programId of [removed.id, other.id])
+    await expect(
+      s.programs.scheduleRoutine(1, model.id, { programId }),
+    ).rejects.toThrow('NOT_FOUND');
+  await expect(
+    foreign.scheduleRoutine(1, model.id, { programId: other.id }),
+  ).rejects.toThrow('NOT_FOUND');
+  expect(await s.programs.list()).toEqual([]);
+  expect(await s.db.all('SELECT * FROM sync_queue')).toEqual(queue);
+  await s.programs.scheduleRoutine(1, model.id, destination);
+  expect(await s.programs.list()).toMatchObject([{ name: 'Weekly' }]);
+});
+it('rolls back both first-time creation and day replacement on a failed queue write', async () => {
+  const push = await s.routines.create('Push');
+  const pull = await s.routines.create('Pull');
+  const queue = await s.db.all('SELECT * FROM sync_queue');
+  const destination = { newProgramName: 'Weekly' };
+  const rejectLink = `CREATE TRIGGER reject_link BEFORE INSERT ON sync_queue
+     WHEN NEW.entity_type='program_routines' AND NEW.base_revision=0
+     BEGIN SELECT RAISE(ABORT,'DISK_FULL'); END;`;
+  await s.db.exec(rejectLink);
+  await expect(
+    s.programs.scheduleRoutine(1, push.id, destination),
+  ).rejects.toThrow('DISK_FULL');
+  expect(await s.repo.list('programs')).toEqual([]);
+  expect(await s.repo.list('program_routines')).toEqual([]);
+  expect(await s.db.all('SELECT * FROM sync_queue')).toEqual(queue);
+  await s.db.exec('DROP TRIGGER reject_link');
+  await s.programs.scheduleRoutine(1, push.id, destination);
+  const before = await s.programs.week();
+  const programId = before[0]!.program.id;
+  const pending = await s.db.all('SELECT * FROM sync_queue');
+  await s.db.exec(rejectLink);
+  await expect(
+    s.programs.scheduleRoutine(1, pull.id, { programId }),
+  ).rejects.toThrow('DISK_FULL');
+  expect(await s.programs.week()).toEqual(before);
+  expect(await s.db.all('SELECT * FROM sync_queue')).toEqual(pending);
+});
+it('starts exactly the assigned routine and rejects stale or concurrent launches', async () => {
+  const program = await s.programs.create('Weekly');
+  const { model } = await routine();
+  const first = await s.programs.addRoutine(program.id, model.id);
+  const replacement = await s.programs.addRoutine(program.id, model.id);
+  await s.programs.assignDay(2, first.id);
+  await s.programs.assignDay(2, replacement.id);
+  await expect(s.programs.startScheduled(2, first.id)).rejects.toThrow(
+    'CONFLICT',
+  );
+  await expect(s.programs.startScheduled(3, replacement.id)).rejects.toThrow(
+    'CONFLICT',
+  );
+  expect((await s.training.state()).active).toBeNull();
+  const [workout] = await Promise.all([
+    s.programs.startScheduled(2, replacement.id),
+    expect(s.programs.startScheduled(2, replacement.id)).rejects.toThrow(
+      'WORKOUT_ACTIVE',
+    ),
+  ]);
+  expect(workout).toMatchObject({ title: model.name, routineId: model.id });
+  expect((await s.training.state()).sets[0]).toMatchObject({
+    weightKg: 50,
+    reps: 8,
+  });
+  await s.programs.remove(program.id);
+  await expect(s.programs.startScheduled(2, replacement.id)).rejects.toThrow(
+    'CONFLICT',
+  );
+  expect((await s.training.state()).active?.id).toBe(workout.id);
+});
+it('isolates owners and commits schedule edits and sync operations together', async () => {
+  const a = await s.programs.create('A');
+  const model = await s.routines.create('Push');
+  const first = await s.programs.addRoutine(a.id, model.id);
+  const second = await s.programs.addRoutine(a.id, model.id);
+  const foreign = new ProgramService(
+    new EntityRepository(s.db, randomUUID(), s.repo.runtime),
+  );
+  await s.programs.assignDay(6, first.id);
+  const before = await s.programs.week();
+  const queue = await s.db.all('SELECT * FROM sync_queue');
+  expect(await foreign.week()).toEqual([]);
+  await foreign.assignDay(6, null);
+  await expect(foreign.assignDay(6, first.id)).rejects.toThrow('NOT_FOUND');
+  await expect(foreign.startScheduled(6, first.id)).rejects.toThrow('CONFLICT');
+  for (const day of [0, 8, 1.5, NaN])
+    await expect(s.programs.assignDay(day, null)).rejects.toThrow(
+      'INVALID_DATE_RANGE',
+    );
+  await expect(s.programs.assignDay(6, randomUUID())).rejects.toThrow(
+    'NOT_FOUND',
+  );
+  await s.programs.assignDay(6, first.id);
+  await s.db.exec(`CREATE TRIGGER reject_assigned BEFORE INSERT ON sync_queue
+     WHEN NEW.entity_id='${second.id}' BEGIN SELECT RAISE(ABORT,'DISK_FULL'); END;`);
+  await expect(s.programs.assignDay(6, second.id)).rejects.toThrow('DISK_FULL');
+  expect(await s.programs.week()).toEqual(before);
+  expect(await s.db.all('SELECT * FROM sync_queue')).toEqual(queue);
+});
+it('resolves conflicting synced weekdays consistently and clears every claim', async () => {
+  const program = await s.programs.create('PPL');
+  const model = await s.routines.create('Push');
+  const first = await s.programs.addRoutine(program.id, model.id);
+  const second = await s.programs.addRoutine(program.id, model.id);
+  await s.db.transaction(async (tx) => {
+    for (const item of [first, second])
+      await s.repo.save('program_routines', { ...item, weekdays: [1] }, tx);
+  });
+  const winners = async () =>
+    (await s.programs.week())
+      .filter((e) => e.weekdays.includes(1))
+      .map((e) => e.item.id);
+  const expected = [first.id, second.id].sort()[0];
+  expect(await winners()).toEqual([expected]);
+  await s.programs.reorderRoutines(program.id, [second.id, first.id]);
+  expect(await winners()).toEqual([expected]);
+  await s.programs.assignDay(1, null);
+  expect(
+    (await s.repo.list('program_routines')).every((e) => !e.weekdays?.length),
+  ).toBe(true);
+});
 it('composes a six-entry PPL from three shared routines with independent occurrence IDs', async () => {
   const program = await s.programs.create('PPL 6 Days');
   const models = await Promise.all(
@@ -210,13 +456,19 @@ it('reopens program composition from SQLite without emitting new operations', as
   try {
     const program = await s.programs.create('PPL');
     const { model } = await routine();
-    await s.programs.addRoutine(program.id, model.id);
+    await s.programs.scheduleRoutine(5, model.id, { programId: program.id });
+    const entry = (await s.programs.week())[0]!.item;
+    await s.programs.assignDay(2, entry.id);
     const before = await s.programs.detail(program.id);
     const queue = await s.db.all('SELECT * FROM sync_queue');
     const owner = s.ownerId;
     s.close();
     s = await setup(path, owner);
+    await s.programs.scheduleRoutine(5, model.id, { programId: program.id });
     expect(await s.programs.detail(program.id)).toEqual(before);
+    expect(await s.programs.week()).toMatchObject([
+      { item: { id: entry.id }, weekdays: [2, 5] },
+    ]);
     expect(await s.db.all('SELECT * FROM sync_queue')).toEqual(queue);
   } finally {
     s.close();

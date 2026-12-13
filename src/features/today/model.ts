@@ -39,6 +39,8 @@ export interface TodayWaterSummary {
 
 export interface TodayActivitySummary {
   steps: number;
+  usesGarmin?: boolean;
+  phoneSource?: 'APPLE_HEALTH' | 'HEALTH_CONNECT';
   deduplicatedExerciseCalories: number;
   activityCount: number;
 }
@@ -125,11 +127,7 @@ export interface TodayDashboardInput {
     goalMl?: number | null;
     percent?: number;
   };
-  activity?: {
-    steps?: number;
-    deduplicatedExerciseCalories?: number;
-    activityCount?: number;
-  };
+  activity?: Partial<TodayActivitySummary>;
   fasting?: {
     enabled?: boolean;
     active?: boolean;
@@ -427,6 +425,10 @@ export function buildTodayDashboardSummary(
     },
     activity: {
       steps,
+      ...(input.activity?.usesGarmin ? { usesGarmin: true } : {}),
+      ...(input.activity?.phoneSource
+        ? { phoneSource: input.activity.phoneSource }
+        : {}),
       deduplicatedExerciseCalories,
       activityCount,
     },
@@ -619,12 +621,16 @@ export function formatTodayDate(
   if (Number.isNaN(date.getTime())) return diaryDate;
 
   try {
-    return new Intl.DateTimeFormat(locale === 'fr' ? 'fr-FR' : 'en-US', {
-      weekday: 'long',
-      month: 'long',
-      day: 'numeric',
-      timeZone: 'UTC',
-    }).format(date);
+    const formatted = new Intl.DateTimeFormat(
+      locale === 'fr' ? 'fr-FR' : 'en-US',
+      {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'UTC',
+      },
+    ).format(date);
+    return formatted.charAt(0).toUpperCase() + formatted.slice(1);
   } catch {
     return diaryDate;
   }

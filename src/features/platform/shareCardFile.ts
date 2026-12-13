@@ -1,10 +1,11 @@
+import { APP_NAME } from '../../constants/brand';
 import type { ShareCardExportPayload } from './ShareCardModal';
 
 export async function shareCardFile({ card, svg }: ShareCardExportPayload) {
   const Sharing = await import('expo-sharing');
   if (await Sharing.isAvailableAsync()) {
     const { File, Paths } = await import('expo-file-system');
-    const file = new File(Paths.cache, 'GymTrack-' + Date.now() + '.svg');
+    const file = new File(Paths.cache, `${APP_NAME}-${Date.now()}.svg`);
     file.write(svg);
     await Sharing.shareAsync(file.uri, {
       mimeType: 'image/svg+xml',

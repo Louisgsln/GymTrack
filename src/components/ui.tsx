@@ -4,6 +4,8 @@ import {
   useState,
   type PropsWithChildren,
   type ReactNode,
+  type Ref,
+  type ComponentRef,
 } from 'react';
 import {
   Pressable,
@@ -17,12 +19,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { palettes } from '../theme/colors';
 import { useTheme } from '../theme/useTheme';
 import { spacing } from '../theme/spacing';
+import { radius } from '../theme/radius';
 import { AppText as Text } from './AppText';
 import { fontFace, typography } from '../theme/typography';
 
 /** WCAG 1.4.11 (>= 3:1) non-text UI border colors for inputs on light/dark surfaces. */
-export const INPUT_BORDER_LIGHT = '#76837F';
-export const INPUT_BORDER_DARK = '#8B9A94';
+export const INPUT_BORDER_LIGHT = '#7785A1';
+export const INPUT_BORDER_DARK = '#8398BE';
 
 export function inputBorderColor(
   theme: ReturnType<typeof useTheme>,
@@ -49,9 +52,16 @@ export function PageInsetProvider({
 
 export function Page({
   children,
+  backdrop,
   footer,
   insetTop,
-}: PropsWithChildren<{ footer?: ReactNode; insetTop?: boolean }>) {
+  scrollRef,
+}: PropsWithChildren<{
+  backdrop?: ReactNode;
+  footer?: ReactNode;
+  insetTop?: boolean;
+  scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
+}>) {
   const c = useTheme();
   const inheritedInsetTop = useContext(PageInsetContext);
   const includeTop = insetTop ?? inheritedInsetTop;
@@ -60,7 +70,9 @@ export function Page({
       edges={includeTop ? ['top', 'left', 'right'] : ['left', 'right']}
       style={{ flex: 1, backgroundColor: c.background }}
     >
+      {backdrop}
       <ScrollView
+        ref={scrollRef}
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.page}
@@ -100,10 +112,9 @@ export function Label({
               : muted
                 ? typography.caption
                 : typography.body,
-        lineHeight: metric ? 46 : title ? 46 : large ? 28 : muted ? 18 : 22,
-        letterSpacing: title ? -1.2 : large ? -0.4 : 0,
-        fontWeight:
-          title || metric ? '700' : large ? '600' : muted ? '500' : '400',
+        lineHeight: metric || title ? 42 : large ? 26 : muted ? 18 : 22,
+        letterSpacing: title || metric ? -1.4 : large ? -0.6 : -0.15,
+        fontWeight: title || metric ? '800' : large ? '700' : '500',
       }}
     >
       {children}
@@ -150,16 +161,16 @@ export function Button({
       style={({ pressed }) => [
         styles.button,
         {
-          backgroundColor: selected ? c.soft : secondary ? c.raised : c.accent,
+          backgroundColor: selected ? c.soft : secondary ? c.raised : c.primary,
           opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
         },
       ]}
     >
       <Text
         style={{
-          color: selected ? c.accent : secondary ? c.text : c.accentText,
+          color: selected ? c.accent : secondary ? c.text : c.onPrimary,
           fontSize: 15,
-          fontWeight: '600',
+          fontWeight: '700',
           textAlign: 'center',
         }}
       >
@@ -224,20 +235,20 @@ export const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   card: {
-    borderRadius: 18,
+    borderRadius: radius.lg,
     padding: 16,
     gap: 10,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   button: {
     minHeight: 48,
     padding: spacing.md,
-    borderRadius: 14,
+    borderRadius: 26,
     justifyContent: 'center',
   },
   input: {
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: radius.md,
+    fontVariant: ['tabular-nums'],
     padding: spacing.md,
     minHeight: 48,
     fontSize: 16,

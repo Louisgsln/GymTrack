@@ -1,4 +1,10 @@
-import { getBrowserScript } from './browser-assets';
+import {
+  BRAND_MARK_URL,
+  FAVICON_LINK,
+  getBrandMark,
+  getBrowserScript,
+} from './browser-assets';
+import { APP_NAME } from '../src/constants/brand';
 import { webFontData } from '../src/theme/webTypography';
 import {
   createHash,
@@ -78,6 +84,7 @@ import {
 import { renderAdminWebDocument, type AdminWebTheme } from './admin/render';
 import {
   DEFAULT_COMPANION_ROUTE,
+  companionExportFilename,
   loadWebCompanionSnapshot,
   resolveCompanionPathRoute,
   resolveCompanionQueryRoute,
@@ -124,7 +131,7 @@ export const SESSION_COOKIE_NAME = 'gymtrack_web_session';
 export const CSRF_HEADER_NAME = 'x-gymtrack-csrf';
 const MAX_JSON_BODY_BYTES = 64 * 1024;
 const GZIP_MIN_BYTES = 1024;
-const ASSET_SCRIPT_CACHE_CONTROL =
+const ASSET_CACHE_CONTROL =
   'public, max-age=3600, stale-while-revalidate=86400';
 const ASSET_FONT_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
@@ -540,12 +547,13 @@ function writeUnauthorized(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>GymTrack — Authentication Required</title>
+  <title>${APP_NAME} — Authentication Required</title>
+  ${FAVICON_LINK}
 </head>
 <body>
   <main role="alert">
     <h1>Authentication Required</h1>
-    <p>Provide a valid <code>Authorization: Bearer &lt;token&gt;</code> header or authenticated session cookie to access this GymTrack instance.</p>
+    <p>Provide a valid <code>Authorization: Bearer &lt;token&gt;</code> header or authenticated session cookie to access this ${APP_NAME} instance.</p>
   </main>
 </body>
 </html>`,
@@ -989,13 +997,16 @@ export async function createGymTrackWebServer(
         200,
         'text/javascript; charset=utf-8',
         "window.addEventListener('load',()=>window.print())",
-        { 'Cache-Control': ASSET_SCRIPT_CACHE_CONTROL },
+        { 'Cache-Control': ASSET_CACHE_CONTROL },
         isHead,
         acceptEncoding,
       );
       return;
     }
-    if (normalizedPath === '/favicon.ico') {
+    if (
+      normalizedPath === BRAND_MARK_URL ||
+      normalizedPath === '/favicon.ico'
+    ) {
       if (!isGetOrHead) {
         writeJson(
           res,
@@ -1007,8 +1018,19 @@ export async function createGymTrackWebServer(
         );
         return;
       }
-      res.writeHead(204, { ...SECURITY_HEADERS });
-      res.end();
+      if (normalizedPath === BRAND_MARK_URL) {
+        writeResponse(
+          res,
+          200,
+          'image/png',
+          await getBrandMark(),
+          { 'Cache-Control': ASSET_CACHE_CONTROL },
+          isHead,
+        );
+      } else {
+        res.writeHead(204, { ...SECURITY_HEADERS });
+        res.end();
+      }
       return;
     }
     if (normalizedPath === '/assets/gymtrack.js') {
@@ -1039,7 +1061,7 @@ export async function createGymTrackWebServer(
         200,
         'text/javascript; charset=utf-8',
         await getBrowserScript(),
-        { 'Cache-Control': ASSET_SCRIPT_CACHE_CONTROL },
+        { 'Cache-Control': ASSET_CACHE_CONTROL },
         isHead,
         acceptEncoding,
       );
@@ -1246,10 +1268,7 @@ export async function createGymTrackWebServer(
           'text/csv; charset=utf-8',
           csv,
           {
-            'Content-Disposition':
-              'attachment; filename="gymtrack-' +
-              (diary ? 'diary' : 'workouts') +
-              '.csv"',
+            'Content-Disposition': `attachment; filename="${companionExportFilename(diary ? 'diary.csv' : 'workouts.csv')}"`,
           },
           isHead,
           acceptEncoding,
@@ -1269,8 +1288,7 @@ export async function createGymTrackWebServer(
           'application/json; charset=utf-8',
           serializeUserDataExportJson(exportPayload),
           {
-            'Content-Disposition':
-              'attachment; filename="gymtrack-export.json"',
+            'Content-Disposition': `attachment; filename="${companionExportFilename('json')}"`,
           },
           isHead,
           acceptEncoding,

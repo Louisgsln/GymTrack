@@ -1,3 +1,4 @@
+import { FAVICON_LINK } from '../browser-assets';
 import { mineralCss, desktopLayout } from '../mineralCss';
 import { createRequire } from 'node:module';
 import React from 'react';
@@ -352,6 +353,7 @@ export function renderAdminWebDocument(
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="${theme === 'light' ? 'light dark' : 'dark light'}" />
   <title>${escapeHtml(title)}</title>
+  ${FAVICON_LINK}
   <style>
 ${ADMIN_CSS}
   </style>

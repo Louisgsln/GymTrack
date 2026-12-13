@@ -48,7 +48,7 @@ Dépôt sans code : seul le cahier des charges existe. Aucun package, écran, as
 | 33  | Training                    | WORKOUT HISTORY                                               | DONE        |
 | 34  | Training                    | WORKOUT STATISTICS                                            | DONE        |
 | 35  | Training                    | MUSCLE STATISTICS                                             | DONE        |
-| 36  | Training                    | PLATE CALCULATOR                                              | DONE        |
+| 36  | Training                    | PLATE CALCULATOR                                              | NOT_STARTED |
 | 37  | Training                    | WARMUP CALCULATOR                                             | DONE        |
 | 38  | Nutrition                   | DÉBUT DU MODULE NUTRITION                                     | DONE        |
 | 39  | Nutrition                   | FOOD DIARY                                                    | DONE        |
@@ -498,7 +498,7 @@ L’action share de §33 est livrée avec prévisualisation et feuille système.
 
 ## Lot 12 — calculateur de disques — 2026-09-08
 
-§36 passe à DONE pour son parcours local. Training → Calculateur de disques accepte cible, barre et quantités disponibles, puis restitue les deux côtés. Configurations kg/lb séparées et sauvegardées explicitement. Voir [PLATE_CALCULATOR.md](PLATE_CALCULATOR.md). Le calculateur d’échauffement §37 reste NOT_STARTED.
+Le calculateur de disques du lot 12 a été retiré à la demande du propriétaire d’Orbit. Le calculateur d’échauffement §37 reste disponible.
 
 | Fonction                               | Statut  | Preuve / limite                                                                                                                                           |
 | -------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1948,7 +1948,9 @@ Documenter précisément le traitement des muscles secondaires.
 
 ### 36. PLATE CALCULATOR
 
-Statut : DONE
+Statut : NOT_STARTED
+
+Fonctionnalité retirée. Les critères ci-dessous sont conservés pour référence historique.
 
 <details>
 <summary>Critères originaux intégraux</summary>

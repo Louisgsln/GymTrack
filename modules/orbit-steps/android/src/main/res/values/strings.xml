@@ -1,0 +1,4 @@
+<resources>
+  <string name="orbit_steps_privacy_title">Orbit · Health Connect</string>
+  <string name="orbit_steps_privacy_text">With your permission, Orbit reads daily step totals for the last seven days to show your activity and progress. It saves the date and step count to your Orbit account. Orbit does not write to Health Connect.\n\nYou can revoke read access in Health Connect at any time. Revoking access stops future imports. You can delete previously imported totals in Activity.</string>
+</resources>

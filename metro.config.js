@@ -1,6 +1,12 @@
 const path = require('node:path');
 const { getDefaultConfig } = require('expo/metro-config');
 
+// Expo Go has no production origin for loading relative chunks in --no-dev
+// previews. Ship the whole graph, including account and recovery modules.
+if (process.argv.includes('--no-dev')) {
+  process.env.EXPO_NO_METRO_LAZY = '1';
+}
+
 const projectRoot = __dirname;
 const config = getDefaultConfig(projectRoot);
 

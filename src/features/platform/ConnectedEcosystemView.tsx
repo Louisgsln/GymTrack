@@ -8,6 +8,8 @@ import { useServices } from '../../providers/AppProvider';
 import { usePreferences } from '../../store/preferences';
 import { localDiaryDate } from '../nutrition/calculations';
 import type { EcosystemPlatformServices } from '../../services/ecosystemPlatform';
+import type { GarminSync } from '../../services/garminSync';
+import type { PhoneStepSync } from '../../services/phoneStepSync';
 import {
   IntegrationsView,
   type ProviderActionOutcome,
@@ -36,6 +38,8 @@ export type EcosystemSubTab =
 
 export interface BoundEcosystemViewProps {
   ecosystemPlatform: EcosystemPlatformServices;
+  garmin?: GarminSync;
+  phoneSteps?: PhoneStepSync;
   hideDeletion?: boolean;
   sectionOnly?: boolean;
   initialTab?: EcosystemSubTab;
@@ -74,6 +78,8 @@ const DevCommandPalette: ComponentType<DevCommandPaletteProps> | null =
 
 export function BoundEcosystemView({
   ecosystemPlatform,
+  garmin,
+  phoneSteps,
   initialTab = 'INTEGRATIONS',
   sectionOnly = false,
   hideDeletion = false,
@@ -395,6 +401,8 @@ export function BoundEcosystemView({
 
       {subTab === 'INTEGRATIONS' && (
         <IntegrationsView
+          garmin={garmin}
+          phoneSteps={phoneSteps}
           locale={locale}
           connections={data.connections}
           availability={data.availability}
@@ -471,10 +479,12 @@ export function ConnectedEcosystemView({
   sectionOnly?: boolean;
   initialTab?: EcosystemSubTab;
 }) {
-  const { ecosystemPlatform, authSync } = useServices();
+  const { ecosystemPlatform, authSync, garmin, phoneSteps } = useServices();
   return (
     <BoundEcosystemView
       ecosystemPlatform={ecosystemPlatform}
+      garmin={garmin}
+      phoneSteps={phoneSteps}
       initialTab={initialTab}
       sectionOnly={sectionOnly}
       hideDeletion={sectionOnly && Boolean(authSync.auth.getState().session)}

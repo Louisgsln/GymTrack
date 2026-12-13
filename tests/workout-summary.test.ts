@@ -168,6 +168,27 @@ it('requires a fresh review after source edits, rejects closed/foreign workouts 
     'WORKOUT_CLOSED',
   );
 });
+it('stores only fixed-size fingerprints and still recognizes historical receipts', async () => {
+  const { workout } = await working();
+  const { review } = await s.workoutSummary.review(workout.id);
+  expect(review.snapshot).toMatch(/^[a-f0-9]{64}$/);
+  const saved = await s.workoutSummary.finalize({ review, metadata });
+  const key = `workout-finalized:${s.repo.ownerId}:${review.id}`;
+  const receipt = await s.db.first<{ value: string }>(
+    'SELECT value FROM local_settings WHERE key=?',
+    [key],
+  );
+  expect(receipt?.value).toMatch(/^sha256:[a-f0-9]{64}$/);
+  const legacy = { review: { ...review, snapshot: '[[],[],[],[]]' }, metadata };
+  await s.db.run('UPDATE local_settings SET value=? WHERE key=?', [
+    JSON.stringify(legacy),
+    key,
+  ]);
+  expect(await s.workoutSummary.finalize(legacy)).toEqual(saved);
+  await expect(s.workoutSummary.finalize({ review, metadata })).rejects.toThrow(
+    'CONFLICT',
+  );
+});
 it('rolls back both final entity and outbox on receipt failure and retries without duplicated operations', async () => {
   const { workout } = await working();
   const review = await s.workoutSummary.review(workout.id),

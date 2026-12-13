@@ -1,36 +1,30 @@
-import {
-  Children,
-  Fragment,
-  isValidElement,
-  memo,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { Alert, AppState, Pressable, View } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { RestTimer } from './RestTimer';
-import { Heading, CircleAction, Sheet } from '../../components/mobile';
+import { WorkoutHeader } from './WorkoutHeader';
+import { Sheet } from '../../components/mobile';
 import { AppText } from '../../components/AppText';
-import { Icon } from '../../components/Icon';
-import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { Icon, IconButton } from '../../components/Icon';
+import { fontFace } from '../../theme/typography';
+import { WorkoutFields } from './WorkoutFields';
+import { WorkoutOptions, DiscardWorkout } from './WorkoutOptions';
+import { Button, Card, Label } from '../../components/ui';
 import { useTheme } from '../../theme/useTheme';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useAction, type ActionQueryKeys } from '../../hooks/useAction';
 import { usePreferences } from '../../store/preferences';
 import type { TrainingService } from '../../services/training';
 import type { Exercise, Workout, WorkoutSet } from '../../types/entities';
-import { summarizeSets, fromKg } from './calculations';
-import { SetRow } from './SetRow';
+import { summarizeSets } from './calculations';
+import { ExerciseSets, SetRow } from './SetRow';
+import { useSetEdits } from './useSetEdits';
 import { SetGridHeader } from './SetTargetFields';
 import { ExercisePicker } from './ExercisePicker';
+import { exerciseDisplayName } from './exerciseSearch';
 import { WorkoutRecords } from './PerformanceView';
 import { GroupEditor } from './GroupEditor';
 import { circuitSequence, groupLabels } from './supersets';
-import { ReorderButtons } from '../../components/ReorderButtons';
 import { WorkoutSummary } from './WorkoutSummary';
 import { ExerciseDetails, ExerciseDetailsButton } from './ExerciseDetails';
 import { triggerHaptic } from '../../utils/haptics';
@@ -60,56 +54,19 @@ const SET_FIELD_KEYS = [
   'flush',
 ] as const;
 
-/** Isolated 1 Hz leaf clock so ticking never re-renders ActiveWorkout or its SetRows. */
-const ElapsedClock = memo(function ElapsedClock({
-  startedAt,
-}: {
-  startedAt: string;
-}) {
-  const [now, setNow] = useState(() => new Date().toISOString());
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date().toISOString()), 1000);
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') setNow(new Date().toISOString());
-    });
-    return () => {
-      clearInterval(id);
-      subscription.remove();
-    };
-  }, []);
-  const elapsed = Math.max(
-    0,
-    Math.floor((Date.parse(now) - Date.parse(startedAt)) / 1000),
-  );
-  const clock = [
-    ...(elapsed >= 3600 ? [Math.floor(elapsed / 3600)] : []),
-    Math.floor(elapsed / 60) % 60,
-    elapsed % 60,
-  ]
-    .map((n) => String(n).padStart(2, '0'))
-    .join(':');
-  return <Label metric>{clock}</Label>;
-});
-
-function DebouncedTextField({
-  label,
-  defaultValue,
-  maxLength,
-  multiline,
-  debounceMs = 300,
-  validate,
-  onValidityChange,
-  onCommit,
-}: {
-  label: string;
-  defaultValue: string;
-  maxLength: number;
-  multiline?: boolean;
+type DebouncedTextProps = {
   debounceMs?: number;
   validate?: (text: string) => boolean;
   onValidityChange?: (valid: boolean) => void;
   onCommit: (text: string) => void;
-}) {
+};
+
+function useDebouncedText({
+  debounceMs = 300,
+  validate,
+  onValidityChange,
+  onCommit,
+}: DebouncedTextProps) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<string | null>(null);
   const commitRef = useRef(onCommit);
@@ -131,31 +88,52 @@ function DebouncedTextField({
 
   useEffect(() => () => flush(), [flush]);
 
+  const onChangeText = (text: string) => {
+    const isValid = validate ? validate(text) : true;
+    onValidityChange?.(isValid);
+    if (timer.current !== null) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+    if (!isValid) {
+      pending.current = null;
+      return;
+    }
+    pending.current = text;
+    if (debounceMs <= 0) {
+      flush();
+    } else {
+      timer.current = setTimeout(flush, debounceMs);
+    }
+  };
+  return { onBlur: flush, onChangeText };
+}
+
+function LiveWorkoutFields({
+  workout,
+  invalidTitle,
+  onValidityChange,
+  onTitle,
+  onNotes,
+}: {
+  workout: Workout;
+  invalidTitle: boolean;
+  onValidityChange: (valid: boolean) => void;
+  onTitle: (title: string) => void;
+  onNotes: (notes: string) => void;
+}) {
+  const title = useDebouncedText({
+    validate: (text) => Boolean(text.trim()),
+    onValidityChange,
+    onCommit: onTitle,
+  });
+  const notes = useDebouncedText({ onCommit: onNotes });
   return (
-    <Field
-      label={label}
-      defaultValue={defaultValue}
-      multiline={multiline}
-      maxLength={maxLength}
-      onBlur={flush}
-      onChangeText={(text) => {
-        const isValid = validate ? validate(text) : true;
-        onValidityChange?.(isValid);
-        if (timer.current !== null) {
-          clearTimeout(timer.current);
-          timer.current = null;
-        }
-        if (!isValid) {
-          pending.current = null;
-          return;
-        }
-        pending.current = text;
-        if (debounceMs <= 0) {
-          flush();
-        } else {
-          timer.current = setTimeout(flush, debounceMs);
-        }
-      }}
+    <WorkoutFields
+      inSheet
+      invalidTitle={invalidTitle}
+      title={{ defaultValue: workout.title, ...title }}
+      notes={{ defaultValue: workout.notes, ...notes }}
     />
   );
 }
@@ -169,119 +147,172 @@ const ExerciseNoteSection = memo(function ExerciseNoteSection({
   itemId: string;
   exerciseName: string;
   initialNotes: string;
-  onCommit: (notes: string) => void;
+  onCommit: (id: string, notes: string) => void;
 }) {
   const t = useTranslation();
   const c = useTheme();
-  const [open, setOpen] = useState(() => initialNotes.trim().length > 0);
-  if (!open) {
-    return (
+  // Saved notes can be read on arrival without summoning the keyboard.
+  const [mode, setMode] = useState<'closed' | 'read' | 'edit'>(() =>
+    initialNotes.trim() ? 'read' : 'closed',
+  );
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState<string>();
+  const { onChangeText, onBlur } = useDebouncedText({
+    onCommit: (notes) => onCommit(itemId, notes),
+  });
+  const open = mode !== 'closed';
+  const notes = draft ?? initialNotes;
+  const preview = !open && notes.trim();
+  return (
+    <View
+      style={[
+        noteStyles.panel,
+        {
+          backgroundColor: open ? c.raised : 'transparent',
+          borderColor: focused ? c.accent : c.border,
+        },
+      ]}
+    >
       <Pressable
         testID={`exercise-note-toggle-${itemId}`}
         accessibilityRole="button"
-        accessibilityLabel={`${t('exerciseNoteButton')} · ${exerciseName}`}
+        accessibilityLabel={`${t(open ? 'hideExerciseNote' : 'exerciseNoteButton')} · ${exerciseName}`}
+        accessibilityState={{ expanded: open }}
         disabled={false}
-        onPress={() => setOpen(true)}
-        style={({ pressed }) => ({
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 6,
-          minHeight: 44,
-          paddingHorizontal: 10,
-          borderRadius: 10,
-          alignSelf: 'flex-start',
-          backgroundColor: pressed ? c.soft : 'transparent',
-        })}
+        onPress={() => {
+          if (open) {
+            onBlur();
+            setFocused(false);
+          }
+          setMode(open ? 'closed' : 'edit');
+        }}
+        style={({ pressed }) => [
+          noteStyles.header,
+          { opacity: pressed ? 0.65 : 1 },
+        ]}
       >
-        <Icon name="notebook" size={16} color={c.muted} />
-        <AppText style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>
-          {t('exerciseNoteButton')}
-        </AppText>
+        <Icon name="notebook" size={18} color={c.accent} />
+        <View style={noteStyles.content}>
+          <AppText
+            style={[
+              noteStyles.title,
+              { color: open || preview ? c.text : c.muted },
+            ]}
+          >
+            {t(open || preview ? 'exerciseNotes' : 'addExerciseNote')}
+          </AppText>
+          {!!preview && (
+            <AppText
+              numberOfLines={1}
+              style={[noteStyles.preview, { color: c.muted }]}
+            >
+              {preview}
+            </AppText>
+          )}
+        </View>
+        <View style={open && noteStyles.up}>
+          <Icon name="chevron-down" size={18} color={c.muted} />
+        </View>
       </Pressable>
-    );
-  }
-  return (
-    <View style={{ gap: 4 }}>
-      <DebouncedTextField
-        label={t('exerciseNotes')}
-        defaultValue={initialNotes}
-        multiline
-        maxLength={5000}
-        onCommit={onCommit}
-      />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${t('hideExerciseNote')} · ${exerciseName}`}
-        disabled={false}
-        onPress={() => setOpen(false)}
-        style={({ pressed }) => ({
-          alignSelf: 'flex-end',
-          minHeight: 44,
-          justifyContent: 'center',
-          paddingHorizontal: 8,
-          borderRadius: 8,
-          backgroundColor: pressed ? c.soft : 'transparent',
-        })}
-      >
-        <AppText style={{ color: c.muted, fontSize: 12, fontWeight: '600' }}>
-          {t('hideExerciseNote')}
-        </AppText>
-      </Pressable>
+      {open && (
+        <TextInput
+          accessibilityLabel={t('exerciseNotes')}
+          placeholder={t('exerciseNotePlaceholder')}
+          placeholderTextColor={c.muted}
+          selectionColor={c.accent}
+          autoFocus={mode === 'edit'}
+          multiline
+          maxLength={5000}
+          value={notes}
+          onChangeText={(text) => {
+            setDraft(text);
+            onChangeText(text);
+          }}
+          onFocus={() => setFocused(true)}
+          onBlur={() => {
+            setFocused(false);
+            onBlur();
+          }}
+          style={[
+            noteStyles.input,
+            { color: c.text, borderTopColor: c.border },
+          ]}
+        />
+      )}
     </View>
   );
 });
 
-/**
- * Separates inline tool triggers (e.g. MenuRow) from overlay modal tools (e.g. PlateCalculator)
- * so an overlay modal is never nested inside the Options <Sheet> <Modal> on iOS.
- */
-function splitToolElements(node: ReactNode): {
-  inline: ReactNode[];
-  overlays: ReactNode[];
-} {
-  const inline: ReactNode[] = [];
-  const overlays: ReactNode[] = [];
-  const walk = (item: ReactNode) => {
-    Children.forEach(item, (child) => {
-      if (!child) return;
-      if (isValidElement<{ children?: ReactNode; onClose?: unknown }>(child)) {
-        if (child.type === Fragment) {
-          walk(child.props.children);
-          return;
-        }
-        if (typeof child.props?.onClose === 'function') {
-          overlays.push(child);
-          return;
-        }
-      }
-      inline.push(child);
-    });
-  };
-  walk(node);
-  return { inline, overlays };
-}
+const noteStyles = StyleSheet.create({
+  panel: {
+    alignSelf: 'stretch',
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 13,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 44,
+    paddingVertical: 9,
+    gap: 9,
+  },
+  content: { flex: 1, minWidth: 0, gap: 3 },
+  title: { fontWeight: '700', fontSize: 14, lineHeight: 20 },
+  preview: { fontWeight: '500', fontSize: 13, lineHeight: 18 },
+  up: { transform: [{ rotate: '180deg' }] },
+  input: {
+    minHeight: 92,
+    maxHeight: 164,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 0,
+    paddingTop: 10,
+    paddingBottom: 14,
+    fontSize: 15,
+    lineHeight: 22,
+    fontFamily: fontFace('500'),
+    textAlignVertical: 'top',
+  },
+});
 
 export function ActiveWorkout({
   workout,
   data,
   training,
-  tools,
+  onMinimize,
 }: {
-  tools?: ReactNode;
+  onMinimize: () => void;
   workout: Workout;
   data: TrainingState;
   training: TrainingService;
 }) {
   const t = useTranslation();
   const queryClient = useQueryClient();
-  const { run, retry, clearError, pending, error } =
-    useAction(TRAINING_QUERY_KEYS);
+  const {
+    run,
+    retry,
+    clearError: clearActionError,
+    pending,
+    error,
+  } = useAction(TRAINING_QUERY_KEYS);
+  const edits = useSetEdits(training, workout.id);
+  const { clearError: clearEditError } = edits;
+  const clearError = useCallback(
+    (key?: string) => {
+      clearActionError(key);
+      clearEditError(key);
+    },
+    [clearActionError, clearEditError],
+  );
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
-  const fr = usePreferences((s) => s.locale) === 'fr',
+  const locale = usePreferences((s) => s.locale);
+  const fr = locale === 'fr',
     optionsLabel = fr ? 'Options de la séance' : 'Workout options';
+  const c = useTheme();
   const [guided, setGuided] = useState(false);
+  const effort = usePreferences((s) => s.effort);
+  const [gridWidth, setGridWidth] = useState(0);
   const [invalidRows, setInvalidRows] = useState<Record<string, boolean>>({});
-  const unit = usePreferences((s) => s.weightUnit);
 
   const workoutRecords = useMemo(
     () => data.performance.recordsByWorkoutId[workout.id] ?? [],
@@ -338,6 +369,10 @@ export function ActiveWorkout({
     () => new Map(data.exercises.map((e) => [e.id, e])),
     [data.exercises],
   );
+  const nameFor = (id: string) => {
+    const exercise = exercisesById.get(id);
+    return exercise ? exerciseDisplayName(exercise, locale) : '';
+  };
   const setsByWeId = useMemo(() => {
     const map = new Map<string, WorkoutSet[]>();
     for (const set of data.sets) {
@@ -368,8 +403,11 @@ export function ActiveWorkout({
     return result;
   }, [items, setsByWeId]);
   const nextSet = useMemo(
-    () => circuitSequence(items, sessionSets).find((set) => !set.completedAt),
-    [items, sessionSets],
+    () =>
+      guided
+        ? circuitSequence(items, sessionSets).find((set) => !set.completedAt)
+        : undefined,
+    [guided, items, sessionSets],
   );
   const nextItem = useMemo(
     () => items.find((item) => item.id === nextSet?.workoutExerciseId),
@@ -378,6 +416,7 @@ export function ActiveWorkout({
   const summary = useMemo(() => summarizeSets(sessionSets), [sessionSets]);
 
   const blocked = pending || Object.values(invalidRows).some(Boolean);
+  const finishingBlocked = blocked || edits.pending || edits.error;
   const onValidity = useCallback(
     (id: string, valid: boolean) =>
       setInvalidRows((previous) =>
@@ -391,218 +430,244 @@ export function ActiveWorkout({
     [run],
   );
   const closeModal = useCallback(() => setActiveModal(null), []);
+  const openExercise = useCallback((exercise: Exercise) => {
+    setActiveModal({ kind: 'exerciseDetails', exercise });
+  }, []);
+  const saveExerciseNotes = useCallback(
+    (id: string, notes: string) => {
+      void run(() => training.editExercise(id, notes), `${id}-notes`);
+    },
+    [run, training],
+  );
 
-  const { inline: inlineTools, overlays: toolOverlays } =
-    splitToolElements(tools);
-  const hasToolOverlay = toolOverlays.length > 0;
-  const pickerOpen = activeModal?.kind === 'picker' && !hasToolOverlay;
-  const optionsOpen = activeModal?.kind === 'options' && !hasToolOverlay;
-  const reviewOpen = activeModal?.kind === 'review' && !hasToolOverlay;
+  const pickerOpen = activeModal?.kind === 'picker';
+  const optionsOpen = activeModal?.kind === 'options';
+  const reviewOpen = activeModal?.kind === 'review';
   const detailsExercise =
-    activeModal?.kind === 'exerciseDetails' && !hasToolOverlay
-      ? activeModal.exercise
-      : null;
-  const failure = error && (
+    activeModal?.kind === 'exerciseDetails' ? activeModal.exercise : null;
+  const failure = (error || edits.error) && (
     <Card>
       <Label>{t('error')}</Label>
       <Button
         title={t('retry')}
-        disabled={pending}
-        onPress={() => void retry()}
+        disabled={pending || edits.pending}
+        onPress={() => void (edits.error ? edits.retry() : retry())}
       />
     </Card>
   );
   return (
-    <RestTimer {...{ workout, run, pending }}>
-      <Heading
-        title={workout.title}
-        detail={fr ? 'Séance en cours' : 'Workout in progress'}
-        testID="active-workout-title"
-        action={
-          <CircleAction
-            icon="ellipsis"
-            label={optionsLabel}
-            onPress={() => setActiveModal({ kind: 'options' })}
-          />
+    <RestTimer workout={workout} pending={pending}>
+      <WorkoutHeader
+        workout={workout}
+        completed={summary.completedSets}
+        total={sessionSets.length}
+        volumeKg={summary.volumeKg}
+        blocked={finishingBlocked}
+        savingSet={edits.pending}
+        optionsLabel={optionsLabel}
+        onOptions={() => setActiveModal({ kind: 'options' })}
+        onFinish={
+          items.length ? () => setActiveModal({ kind: 'review' }) : undefined
         }
+        onMinimize={onMinimize}
       />
-      <Card>
-        <Row>
-          <View style={{ flex: 1, minWidth: 100 }}>
-            <Label muted>{t('elapsed')}</Label>
-            <ElapsedClock startedAt={workout.startedAt} />
-          </View>
-          {sessionSets.length > 0 && (
-            <View style={{ alignItems: 'flex-end' }}>
-              <Label muted>{t('completedSets')}</Label>
-              <Label large>
-                {summary.completedSets + ' / ' + sessionSets.length}
-              </Label>
-            </View>
-          )}
-        </Row>
-        {summary.volumeKg > 0 && (
-          <Label muted>
-            {Number(fromKg(summary.volumeKg, unit).toFixed(1)) + ' ' + unit}
-          </Label>
-        )}
-        {blocked && <Label muted>{t(pending ? 'saving' : 'validation')}</Label>}
-      </Card>
       {!pickerOpen && !optionsOpen && failure}
-      {items.length > 0 && (
-        <Button
-          title={t('finish')}
-          disabled={blocked}
-          onPress={() => setActiveModal({ kind: 'review' })}
-        />
-      )}
-      {nextItem && (
-        <Card>
-          <Label>{`${t('nextExercise')} · ${labels[nextItem.id] ?? ''} ${exercisesById.get(nextItem.exerciseId)?.name} · ${t('set')} ${
-            (setsByWeId.get(nextItem.id) ?? EMPTY_SETS).findIndex(
-              (s) => s.id === nextSet?.id,
-            ) + 1
-          }`}</Label>
-          <Button
-            secondary
-            title={t(guided ? 'showAllSets' : 'followCircuit')}
-            disabled={blocked}
-            onPress={() => setGuided((v) => !v)}
-          />
-        </Card>
-      )}
-      {items
-        .filter((item) => !guided || !nextItem || item.id === nextItem.id)
-        .map((item) => {
-          const exercise = exercisesById.get(item.exerciseId);
-          const itemSets = setsByWeId.get(item.id) ?? EMPTY_SETS;
-          const groupMembers = item.supersetGroupId
-            ? items.filter((e) => e.supersetGroupId === item.supersetGroupId)
-            : [];
-          const trackingType = exercise?.trackingType ?? 'WEIGHT_REPS';
-          return (
-            <Card key={item.id}>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                }}
-              >
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Label large>
-                    {labels[item.id] ? labels[item.id] + ' · ' : ''}
-                    {exercise?.name}
-                  </Label>
-                </View>
-                <CircleAction
-                  icon="x"
-                  label={
-                    exercise
-                      ? `${t('removeExercise')} · ${exercise.name}`
-                      : t('removeExercise')
-                  }
-                  disabled={pending}
-                  onPress={() =>
-                    Alert.alert(
-                      t('removeExercise'),
-                      groupMembers.length > 0 && groupMembers.length <= 2
-                        ? t('removeGroupedExercise')
-                        : (exercise?.name ?? t('removeExercise')),
-                      [
-                        { text: t('cancel'), style: 'cancel' },
-                        {
-                          text: t('remove'),
-                          style: 'destructive',
-                          onPress: () => {
-                            void run(async () => {
-                              await training.removeExercise(item.id);
-                              clearError(`${item.id}-notes`);
-                              for (const s of itemSets) {
-                                onValidity(s.id, true);
-                                clearError(`complete-${s.id}`);
-                                for (const f of SET_FIELD_KEYS)
-                                  clearError(`${s.id}-${f}`);
-                              }
-                            });
-                          },
-                        },
-                      ],
-                    )
-                  }
-                />
-              </View>
-              {itemSets.length > 0 && (
-                <SetGridHeader trackingType={trackingType} />
-              )}
-              {itemSets.map(
-                (set, index) =>
-                  (!guided || !nextSet || set.id === nextSet.id) && (
-                    <SetRow
-                      key={set.id}
-                      previous={data.performance.previousBySetId[set.id]}
-                      options={
-                        <ReorderButtons
-                          ids={itemSets.map((s) => s.id)}
-                          id={set.id}
-                          disabled={pending}
-                          onReorder={(ids) => {
-                            void run(() => training.reorderSets(item.id, ids));
-                          }}
-                        />
-                      }
-                      trackingType={trackingType}
-                      {...{
-                        set,
-                        index,
-                        training,
-                        run,
-                        clearError,
-                        pending,
-                        onValidity,
-                      }}
-                    />
-                  ),
-              )}
-              <Button
-                title={t('addSet')}
-                secondary
-                disabled={pending}
-                onPress={() => {
-                  void run(() => training.addSet(item.id));
-                }}
-              />
-              <Row>
-                {exercise && (
-                  <ExerciseDetailsButton
-                    exercise={exercise}
-                    disabled={pending}
-                    onOpen={(ex) =>
-                      setActiveModal({ kind: 'exerciseDetails', exercise: ex })
-                    }
-                  />
-                )}
-                <ExerciseNoteSection
-                  itemId={item.id}
-                  exerciseName={exercise?.name ?? ''}
-                  initialNotes={item.notes}
-                  onCommit={(notes) => {
-                    void run(
-                      () => training.editExercise(item.id, notes),
-                      `${item.id}-notes`,
-                    );
+      {items.map((item, itemIndex) => {
+        if (guided && nextItem && item.id !== nextItem.id) return null;
+        const exercise = exercisesById.get(item.exerciseId);
+        const exerciseName = nameFor(item.exerciseId);
+        const itemSets = setsByWeId.get(item.id) ?? EMPTY_SETS;
+        const groupMembers = item.supersetGroupId
+          ? items.filter((e) => e.supersetGroupId === item.supersetGroupId)
+          : [];
+        const trackingType = exercise?.trackingType ?? 'WEIGHT_REPS';
+        // Keep the full set history below the inputs if an effort column needs the room.
+        const showPrevious =
+          trackingType === 'WEIGHT_REPS' &&
+          gridWidth >= (effort === 'OFF' ? 264 : 310);
+        return (
+          <Card key={item.id}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <AppText
+                  style={{
+                    fontWeight: '700',
+                    fontSize: 12,
+                    color: c.accent,
+                    marginBottom: 5,
                   }}
+                >
+                  {`${fr ? 'Exercice' : 'Exercise'} ${String(itemIndex + 1).padStart(2, '0')} / ${String(items.length).padStart(2, '0')}`}
+                </AppText>
+                <AppText
+                  accessibilityRole="header"
+                  style={{
+                    fontSize: 22,
+                    fontWeight: '800',
+                    letterSpacing: -0.8,
+                    color: c.text,
+                  }}
+                >
+                  {labels[item.id] ? labels[item.id] + ' · ' : ''}
+                  {exerciseName}
+                </AppText>
+              </View>
+              {exercise && (
+                <ExerciseDetailsButton
+                  compact
+                  exercise={exercise}
+                  disabled={pending}
+                  onOpen={openExercise}
                 />
-              </Row>
-            </Card>
-          );
-        })}
-      <WorkoutRecords
-        records={workoutRecords}
-        exercises={data.exercises}
-        provisional
-      />
+              )}
+              <IconButton
+                name="trash"
+                color={c.muted}
+                size={18}
+                label={
+                  exercise
+                    ? `${t('removeExercise')} · ${exerciseName}`
+                    : t('removeExercise')
+                }
+                disabled={pending}
+                onPress={() =>
+                  Alert.alert(
+                    t('removeExercise'),
+                    groupMembers.length > 0 && groupMembers.length <= 2
+                      ? t('removeGroupedExercise')
+                      : exerciseName || t('removeExercise'),
+                    [
+                      { text: t('cancel'), style: 'cancel' },
+                      {
+                        text: t('remove'),
+                        style: 'destructive',
+                        onPress: () => {
+                          void run(async () => {
+                            await training.removeExercise(item.id);
+                            clearError(`${item.id}-notes`);
+                            for (const s of itemSets) {
+                              onValidity(s.id, true);
+                              clearError(`complete-${s.id}`);
+                              for (const f of SET_FIELD_KEYS)
+                                clearError(`${s.id}-${f}`);
+                            }
+                          });
+                        },
+                      },
+                    ],
+                  )
+                }
+              />
+            </View>
+            <View
+              testID={`set-grid-${item.id}`}
+              onLayout={
+                itemIndex === 0 || guided
+                  ? (e) => setGridWidth(Math.round(e.nativeEvent.layout.width))
+                  : undefined
+              }
+            >
+              {itemSets.length > 0 && (
+                <SetGridHeader
+                  trackingType={trackingType}
+                  showPrevious={showPrevious}
+                />
+              )}
+              <ExerciseSets.Provider value={itemSets}>
+                {itemSets.map(
+                  (set, index) =>
+                    (!guided || !nextSet || set.id === nextSet.id) && (
+                      <SetRow
+                        key={set.id}
+                        saving={!!edits.writes[set.id]}
+                        save={edits.save}
+                        showPrevious={showPrevious}
+                        previous={data.performance.previousBySetId[set.id]}
+                        trackingType={trackingType}
+                        {...{
+                          set,
+                          index,
+                          training,
+                          run,
+                          clearError,
+                          pending,
+                          onValidity,
+                        }}
+                      />
+                    ),
+                )}
+              </ExerciseSets.Provider>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('addSet')}
+              accessibilityState={{ disabled: pending }}
+              disabled={pending}
+              style={({ pressed }) => ({
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexDirection: 'row',
+                gap: 7,
+                borderRadius: 28,
+                backgroundColor: c.soft,
+                minHeight: 48,
+                opacity: pending ? 0.45 : pressed ? 0.7 : 1,
+              })}
+              onPress={() => {
+                void run(() => training.addSet(item.id));
+              }}
+            >
+              <Icon name="plus" color={c.accent} size={20} />
+              <AppText
+                style={{ color: c.accent, fontWeight: '700', fontSize: 15 }}
+              >
+                {t('addSet')}
+              </AppText>
+            </Pressable>
+            <ExerciseNoteSection
+              itemId={item.id}
+              exerciseName={exerciseName}
+              initialNotes={item.notes}
+              onCommit={saveExerciseNotes}
+            />
+          </Card>
+        );
+      })}
+      {!items.length && (
+        <View
+          style={{
+            alignItems: 'center',
+            paddingTop: 20,
+            paddingBottom: 8,
+            gap: 16,
+          }}
+        >
+          <View
+            style={{ padding: 18, borderRadius: 40, backgroundColor: c.soft }}
+          >
+            <Icon name="dumbbell" size={36} color={c.accent} />
+          </View>
+          <AppText
+            style={{
+              textAlign: 'center',
+              fontSize: 18,
+              fontWeight: '700',
+              color: c.text,
+            }}
+          >
+            {fr
+              ? 'Choisissez votre premier exercice'
+              : 'Choose your first exercise'}
+          </AppText>
+        </View>
+      )}
       <Button
         testID="workout-add-exercise"
         title={t('addExercise')}
@@ -614,7 +679,12 @@ export function ActiveWorkout({
           )
         }
       />
-      <Sheet title={t('addExercise')} visible={pickerOpen} onClose={closeModal}>
+      <Sheet
+        fixedBody
+        title={t('addExercise')}
+        visible={pickerOpen}
+        onClose={closeModal}
+      >
         {failure}
         <ExercisePicker
           inModal
@@ -637,49 +707,64 @@ export function ActiveWorkout({
         }}
       >
         {failure}
-        <Card>
-          <DebouncedTextField
-            label={t('workoutTitle')}
-            defaultValue={workout.title}
-            maxLength={160}
-            validate={(title) => Boolean(title.trim())}
-            onValidityChange={(valid) => onValidity('title', valid)}
-            onCommit={(title) => {
-              void run(
-                () => training.editWorkout(workout.id, { title }),
-                'title',
-              );
-            }}
-          />
-          {invalidRows.title && <Label>{t('validation')}</Label>}
-          <DebouncedTextField
-            label={t('notes')}
-            defaultValue={workout.notes}
-            multiline
-            maxLength={10000}
-            onCommit={(notes) => {
-              void run(
-                () => training.editWorkout(workout.id, { notes }),
-                'notes',
-              );
-            }}
-          />
-        </Card>
-        {inlineTools}
-        {items.length > 1 && (
-          <GroupEditor
-            parent={{ workoutId: workout.id }}
-            items={items.map((item) => ({
-              ...item,
-              name: exercisesById.get(item.exerciseId)?.name ?? '',
-            }))}
-            groups={data.groups.filter((g) => g.workoutId === workout.id)}
-            {...{ run, pending }}
+        <LiveWorkoutFields
+          workout={workout}
+          invalidTitle={!!invalidRows.title}
+          onValidityChange={(valid) => onValidity('title', valid)}
+          onTitle={(title) => {
+            void run(
+              () => training.editWorkout(workout.id, { title }),
+              'title',
+            );
+          }}
+          onNotes={(notes) => {
+            void run(
+              () => training.editWorkout(workout.id, { notes }),
+              'notes',
+            );
+          }}
+        />
+        <WorkoutOptions
+          guided={guided}
+          pending={pending}
+          blocked={finishingBlocked}
+          onGuide={
+            guided || sessionSets.length > 1
+              ? () => {
+                  setGuided((v) => !v);
+                  closeModal();
+                }
+              : undefined
+          }
+          organizer={
+            items.length > 1 && (
+              <GroupEditor
+                inModal
+                parent={{ workoutId: workout.id }}
+                items={items.map((item) => ({
+                  ...item,
+                  name: nameFor(item.exerciseId),
+                }))}
+                groups={data.groups.filter((g) => g.workoutId === workout.id)}
+                {...{ run, pending }}
+              />
+            )
+          }
+        />
+        <WorkoutRecords
+          records={workoutRecords}
+          exercises={data.exercises}
+          provisional
+          inSheet
+        />
+        {!items.length && (
+          <Button
+            title={t('finish')}
+            disabled={finishingBlocked}
+            onPress={() => setActiveModal({ kind: 'review' })}
           />
         )}
-        <Button
-          title={t('discard')}
-          secondary
+        <DiscardWorkout
           disabled={pending}
           onPress={() =>
             Alert.alert(t('discardTitle'), t('discardBody'), [
@@ -688,22 +773,17 @@ export function ActiveWorkout({
                 text: t('discard'),
                 style: 'destructive',
                 onPress: () => {
-                  void run(() => training.finish(workout.id, true));
+                  void run(
+                    () => training.finish(workout.id, true),
+                    'discard-workout',
+                    [...TRAINING_QUERY_KEYS, ['today']],
+                  );
                 },
               },
             ])
           }
         />
-        {!items.length && (
-          <Button
-            secondary
-            title={t('finish')}
-            disabled={blocked}
-            onPress={() => setActiveModal({ kind: 'review' })}
-          />
-        )}
       </Sheet>
-      {hasToolOverlay && toolOverlays}
       {reviewOpen && (
         <WorkoutSummary
           workoutId={workout.id}

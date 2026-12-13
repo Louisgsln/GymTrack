@@ -14,7 +14,7 @@ appId: app.gymtrack.mobile
 - takeScreenshot: diary
 - scrollUntilVisible:
     element:
-      text: '^Petit-déjeuner$'
+      id: meal-options-BREAKFAST
     direction: DOWN
     timeout: 15000
 - tapOn:

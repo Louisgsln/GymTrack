@@ -1,1 +1,1 @@
-export const radius = { sm: 8, md: 12, lg: 22, pill: 999 };
+export const radius = { sm: 10, md: 16, lg: 25, pill: 999 };

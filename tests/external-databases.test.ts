@@ -8,7 +8,7 @@ import {
 import {
   DEFAULT_OFF_TIMEOUT_MS,
   DEFAULT_OFF_USER_AGENT,
-  OPEN_FOOD_FACTS_FR_BASE_URL,
+  OPEN_FOOD_FACTS_SEARCH_URL,
   OpenFoodFactsProvider,
 } from '../src/features/nutrition/providers/openFoodFacts';
 import { computeFoodQuality } from '../src/features/nutrition/quality';
@@ -112,13 +112,30 @@ describe('Extended Offline Food Catalog (120+ foods) & Hardened Open Food Facts'
       ),
     ).toBe(true);
 
-    const barcodeHit = await provider.lookupBarcode('3046920028004');
+    const barcodeHit = await provider.lookupBarcode('3228857000166');
     expect(barcodeHit.status).toBe('OK');
-    expect(barcodeHit.data?.externalId).toBe('dark-chocolate-85');
+    expect(barcodeHit.data?.externalId).toBe('sliced-whole-wheat-bread');
   });
 
-  it('uses GymTrack/1.0 User-Agent, 5s timeout, FR regional endpoint with world fallback, and SQLite cache fallback', async () => {
-    expect(DEFAULT_OFF_USER_AGENT).toContain('GymTrack/1.0');
+  it.each([
+    ['fromage-blanc-0', '3270190207924'],
+    ['soy-drink-unsweetened', '3029330003533'],
+    ['almond-drink-unsweetened', '3229820794532'],
+    ['dark-chocolate-85', '3046920028004'],
+    ['quaker-oats-ref', '3168930010265'],
+  ])(
+    'keeps %s and its portions without claiming another product’s EAN',
+    async (id, code) => {
+      const provider = new InternalFoodProvider();
+      const { data: food } = await provider.getById(id);
+      expect(food?.servings.length).toBeGreaterThanOrEqual(2);
+      expect(food?.barcode).toBeUndefined();
+      expect((await provider.lookupBarcode(code)).data).toBeNull();
+    },
+  );
+
+  it('identifies Orbit, searches in French with a 5s timeout and falls back to cached OFF foods offline', async () => {
+    expect(DEFAULT_OFF_USER_AGENT).toContain('Orbit/1.0');
     expect(DEFAULT_OFF_TIMEOUT_MS).toBe(5000);
 
     const env = await setup();
@@ -127,14 +144,14 @@ describe('Extended Offline Food Catalog (120+ foods) & Hardened Open Food Facts'
       const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
         seenUrls.push(url);
         const headers = init?.headers as Record<string, string>;
-        expect(headers['User-Agent']).toContain('GymTrack/1.0');
-        if (url.startsWith(OPEN_FOOD_FACTS_FR_BASE_URL)) {
+        expect(headers['User-Agent']).toBe(DEFAULT_OFF_USER_AGENT);
+        if (url.startsWith(OPEN_FOOD_FACTS_SEARCH_URL)) {
           return jsonResponse({
-            products: [
+            hits: [
               {
                 code: '3033491276606',
                 product_name_fr: 'Skyr Nature Bio',
-                brands: 'Danone',
+                brands: ['xx:danone'],
                 nutriments: {
                   'energy-kcal_100g': 62,
                   proteins_100g: 10.5,
@@ -145,7 +162,7 @@ describe('Extended Offline Food Catalog (120+ foods) & Hardened Open Food Facts'
             ],
           });
         }
-        return jsonResponse({ products: [] });
+        return jsonResponse({ hits: [] });
       });
 
       const off = new OpenFoodFactsProvider({
@@ -157,7 +174,8 @@ describe('Extended Offline Food Catalog (120+ foods) & Hardened Open Food Facts'
       const frRes = await off.search('skyr', { language: 'fr' });
       expect(frRes.status).toBe('OK');
       expect(frRes.data).toHaveLength(1);
-      expect(seenUrls[0]).toContain(OPEN_FOOD_FACTS_FR_BASE_URL);
+      expect(seenUrls[0]).toContain(OPEN_FOOD_FACTS_SEARCH_URL);
+      expect(new URL(seenUrls[0]!).searchParams.get('langs')).toEqual('fr');
 
       // Now simulate offline -> falls back to local SQLite food_cache cleanly
       const offlineOff = new OpenFoodFactsProvider({

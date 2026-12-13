@@ -1,12 +1,12 @@
 import type { TextStyle } from 'react-native';
 export const typography = {
-  title: 39,
-  heading: 22,
+  title: 34,
+  heading: 20,
   cardTitle: 16,
   body: 15,
   caption: 13,
   micro: 11,
-  metric: 40,
+  metric: 34,
   stat: 26,
 };
 export function fontFace(
@@ -14,9 +14,11 @@ export function fontFace(
   numeric = false,
 ): string {
   const n = weight === 'bold' ? 700 : Number(weight) || 400;
-  const cut =
-    n >= 700 ? 'Bold' : n >= 600 ? 'SemiBold' : n >= 500 ? 'Medium' : 'Regular';
-  return (numeric ? 'IBMPlexMono-' : 'InstrumentSans-') + cut;
+  if (n >= 800) return 'Manrope-ExtraBold';
+  if (n >= 700) return 'Manrope-Bold';
+  if (n >= 600) return 'Manrope-SemiBold';
+  if (n >= 500 || numeric) return 'Manrope-Medium';
+  return 'Manrope-Regular';
 }
 interface TextRun {
   text: string;

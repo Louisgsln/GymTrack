@@ -84,9 +84,9 @@ export const subscriptionsFr = {
   'subscriptions.flag.ADVANCED_ANALYTICS.name': 'Analytique avancée',
   'subscriptions.flag.ADVANCED_ANALYTICS.desc':
     'Tendances détaillées des nutriments, volumes et contributeurs alimentaires.',
-  'subscriptions.flag.UNLIMITED_ROUTINES.name': 'Routines illimitées',
+  'subscriptions.flag.UNLIMITED_ROUTINES.name': 'Modèles de séance illimités',
   'subscriptions.flag.UNLIMITED_ROUTINES.desc':
-    'Créez et organisez un nombre illimité de routines et programmes.',
+    'Créez et organisez un nombre illimité de modèles de séance et de programmes.',
   'subscriptions.flag.DATA_EXPORT.name': 'Export de données (RGPD)',
   'subscriptions.flag.DATA_EXPORT.desc':
     'Export complet JSON/CSV et rapport imprimable toujours inclus en Gratuit.',
@@ -204,9 +204,9 @@ export const subscriptionsEn: Record<SubscriptionMessageKey, string> = {
   'subscriptions.flag.ADVANCED_ANALYTICS.name': 'Advanced Analytics',
   'subscriptions.flag.ADVANCED_ANALYTICS.desc':
     'Detailed nutrient trends, training volume, and top food contributors.',
-  'subscriptions.flag.UNLIMITED_ROUTINES.name': 'Unlimited Routines',
+  'subscriptions.flag.UNLIMITED_ROUTINES.name': 'Unlimited workout templates',
   'subscriptions.flag.UNLIMITED_ROUTINES.desc':
-    'Create and organize unlimited custom routines and programs.',
+    'Create and organize unlimited workout templates and programs.',
   'subscriptions.flag.DATA_EXPORT.name': 'Data Export (GDPR)',
   'subscriptions.flag.DATA_EXPORT.desc':
     'Full JSON/CSV export and printable report always included in Free.',

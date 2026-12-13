@@ -14,6 +14,12 @@ import { usePreferences } from '../src/store/preferences';
 const backListeners = new Set<() => boolean>();
 
 vi.mock('react-native', () => ({
+  useWindowDimensions: () => ({
+    width: 390,
+    height: 844,
+    fontScale: 1,
+    scale: 3,
+  }),
   BackHandler: {
     addEventListener: (_event: string, listener: () => boolean) => {
       backListeners.add(listener);
@@ -24,6 +30,8 @@ vi.mock('react-native', () => ({
       };
     },
   },
+  Platform: { OS: 'ios' },
+  KeyboardAvoidingView: 'KeyboardAvoidingView',
   Modal: 'Modal',
   Text: 'Text',
   Image: 'Image',
@@ -122,6 +130,382 @@ describe('Onboarding i18n slice (§11)', () => {
 });
 
 describe('OnboardingFlow UI (§11)', () => {
+  it('explains automatic backup only on a cloud profile', async () => {
+    await mount(<OnboardingFlow firstRun locale="fr" />);
+    expect(allText()).not.toContain(onboardingFr['onboarding.cloudProfile']);
+    await act(async () => {
+      root!.update(<OnboardingFlow firstRun cloudProfile locale="fr" />);
+    });
+    expect(allText()).toContain(onboardingFr['onboarding.cloudProfile']);
+  });
+
+  it('requires the first-run basics, allows optional steps to be skipped and leaves no stale unsaved answers', async () => {
+    const onComplete = vi.fn();
+    const onSaveStep = vi.fn();
+    const onStepChange = vi.fn();
+    await mount(
+      <OnboardingFlow
+        firstRun
+        locale="fr"
+        onSaveStep={onSaveStep}
+        onStepChange={onStepChange}
+        onComplete={onComplete}
+      />,
+    );
+    expect(findButton('Tout ignorer')).toBeUndefined();
+    expect(findButton('Passer cette étape')).toBeUndefined();
+    await typeInto('Nom affiché', '   ');
+    await tap('Suivant');
+    expect(allText()).toContain('Ce champ est obligatoire.');
+    expect(onSaveStep).not.toHaveBeenCalled();
+    await typeInto('Nom affiché', ' Camille ');
+    expect(allText()).not.toContain('Ce champ est obligatoire.');
+    await tap('Suivant');
+    expect(onStepChange).toHaveBeenLastCalledWith(1);
+    await typeInto('Poids actuel (kg)', '85');
+    await typeInto('Date de naissance (JJ/MM/AAAA)', '31022000');
+    await tap('Suivant');
+    expect(allText()).toContain(
+      'Saisissez une date valide au format JJ/MM/AAAA',
+    );
+    await tap('Passer cette étape');
+    expect(onSaveStep).toHaveBeenLastCalledWith(1, {});
+    expect(findButton('Passer cette étape')).toBeUndefined();
+    await tap('Suivant');
+    expect(allText()).toContain('Étape 3 sur 6');
+    await tap('Force');
+    await tap('Suivant');
+    expect(allText()).toContain('Ce champ est obligatoire.');
+    await tap('Actif');
+    await tap('Suivant');
+    expect(findButton('Passer cette étape')).toBeUndefined();
+    await tap('Suivant');
+    expect(allText()).toContain('Étape 4 sur 6');
+    await tap('Débutant');
+    await typeInto('Séances par semaine (0–14)', '15');
+    await tap('Suivant');
+    expect(allText()).toContain('un entier entre 0 et 14');
+    await typeInto('Séances par semaine (0–14)', '0');
+    await tap('Suivant');
+    await tap('Arachides');
+    await tap('Passer cette étape');
+    expect(allText()).toContain('Étape 6 sur 6');
+    expect(allText()).not.toContain('Arachides');
+    expect(
+      findButton('Utiliser cette estimation pour mon journal'),
+    ).toBeUndefined();
+    expect(onStepChange.mock.calls.map(([step]) => step)).toEqual([
+      1, 2, 3, 4, 5,
+    ]);
+    await tap('Accéder à Orbit');
+    expect(onComplete).toHaveBeenCalledWith(
+      {
+        displayName: 'Camille',
+        weightUnit: 'kg',
+        distanceUnit: 'km',
+        measurementUnit: 'cm',
+        locale: 'fr',
+        fitnessGoal: 'STRENGTH',
+        activityLevel: 'ACTIVE',
+        liftingExperience: 'BEGINNER',
+        weeklySessions: 0,
+      },
+      false,
+    );
+  });
+
+  it('resumes first run after the last saved screen, normalizes localized inputs and persists explicit removals', async () => {
+    const onSaveStep = vi.fn();
+    await mount(
+      <OnboardingFlow
+        firstRun
+        locale="fr"
+        initialProfile={{ displayName: 'Alex', onboardingStep: 0 }}
+        onSaveStep={onSaveStep}
+      />,
+    );
+    expect(allText()).toContain('Étape 2 sur 6');
+    await typeInto('Date de naissance (JJ/MM/AAAA)', '15051995');
+    expect(findInput('Date de naissance (JJ/MM/AAAA)')?.props.value).toBe(
+      '15/05/1995',
+    );
+    await typeInto('Poids actuel (kg)', '78,5');
+    await tap('Suivant');
+    expect(onSaveStep).toHaveBeenLastCalledWith(1, {
+      birthDate: '1995-05-15',
+      weightKg: 78.5,
+    });
+    await tap('Retour');
+    await typeInto('Poids actuel (kg)', '');
+    await tap('Suivant');
+    expect(onSaveStep).toHaveBeenLastCalledWith(1, {
+      birthDate: '1995-05-15',
+      weightKg: null,
+    });
+  });
+
+  it('resumes an incomplete legacy draft at its first missing required step', async () => {
+    await mount(
+      <OnboardingFlow
+        firstRun
+        locale="en"
+        initialProfile={{
+          displayName: 'Alex',
+          onboardingStep: 4,
+          fitnessGoal: 'STRENGTH',
+        }}
+      />,
+    );
+    expect(allText()).toContain('Step 3 of 6');
+    expect(findButton('Strength')?.props.accessibilityState.selected).toBe(
+      true,
+    );
+    expect(findButton('Skip All')).toBeUndefined();
+  });
+
+  const savedAnswers = {
+    displayName: 'Max',
+    birthDate: '1997-01-11',
+    heightCm: 185,
+    weightKg: 80,
+    fitnessGoal: 'STRENGTH',
+    activityLevel: 'MODERATE',
+    liftingExperience: 'ADVANCED',
+    weeklySessions: 4,
+    onboardingStep: 4,
+    onboardingCompleted: false,
+  } as const;
+
+  describe('Completed sports profile', () => {
+    const profile = {
+      ...savedAnswers,
+      onboardingCompleted: true,
+      onboardingStep: 6,
+    };
+    const buttonById = (id: string) =>
+      nodes('Pressable').find((node) => node.props.testID === id);
+
+    async function press(id: string) {
+      const button = buttonById(id);
+      expect(button, `Missing control "${id}"`).toBeDefined();
+      await act(async () => button!.props.onPress());
+    }
+
+    it('opens the profile even after early completion and discloses calorie details on demand', async () => {
+      await mount(
+        <OnboardingFlow
+          locale="en"
+          nowDate="2026-01-01"
+          initialProfile={{ ...profile, onboardingStep: 0 }}
+        />,
+      );
+      expect(allText()).toContain('Strength');
+      expect(allText()).not.toContain('Profile Setup');
+      expect(allText()).not.toContain('6/6');
+      expect(backListeners.size).toBe(0);
+      for (let section = 0; section < 5; section++)
+        expect(buttonById('onboarding-edit-' + section)).toBeDefined();
+      expect(buttonById('onboarding-finish')).toBeUndefined();
+      expect(buttonById('onboarding-apply-energy')).toBeUndefined();
+      expect(allText()).not.toContain('Mifflin-St Jeor');
+      await press('sport-energy-toggle');
+      expect(allText()).toContain('Mifflin-St Jeor');
+      expect(buttonById('onboarding-apply-energy')).toBeUndefined();
+      await press('sport-energy-toggle');
+      expect(allText()).not.toContain('Mifflin-St Jeor');
+    });
+
+    it('discards unsaved identity, language and unit changes on close', async () => {
+      const onSaveStep = vi.fn();
+      const onLocaleChange = vi.fn();
+      const onWeightUnitChange = vi.fn();
+      await mount(
+        <OnboardingFlow
+          initialProfile={profile}
+          locale="fr"
+          onSaveStep={onSaveStep}
+          onLocaleChange={onLocaleChange}
+          onWeightUnitChange={onWeightUnitChange}
+        />,
+      );
+      await press('onboarding-edit-0');
+      await typeInto('Nom affiché', 'Lou');
+      await tap('lb');
+      await tap('English');
+      expect(usePreferences.getState().weightUnit).toBe('kg');
+      await press('sheet-close');
+      expect(nodes('Modal')).toHaveLength(0);
+      expect(onLocaleChange).not.toHaveBeenCalled();
+      expect(onWeightUnitChange).not.toHaveBeenCalled();
+      expect(onSaveStep).not.toHaveBeenCalled();
+      await press('onboarding-edit-0');
+      expect(findInput('Nom affiché')?.props.value).toBe('Max');
+      expect(findButton('kg')?.props.accessibilityState.selected).toBe(true);
+    });
+
+    it('uses localized dates and decimals and only saves the changed measurements section', async () => {
+      const onSaveStep = vi.fn();
+      await mount(
+        <OnboardingFlow
+          locale="fr"
+          nowDate="2026-01-01"
+          initialProfile={{ ...profile, weightKg: 78.5, targetWeightKg: 75 }}
+          onSaveStep={onSaveStep}
+        />,
+      );
+      await press('onboarding-edit-1');
+      expect(findInput('Poids actuel (kg)')?.props.value).toBe('78,5');
+      expect(findInput('Date de naissance (JJ/MM/AAAA)')?.props.value).toBe(
+        '11/01/1997',
+      );
+      await typeInto('Poids actuel (kg)', '79,2');
+      await typeInto('Poids cible (kg)', '');
+      await press('onboarding-next');
+      expect(onSaveStep).toHaveBeenCalledWith(1, {
+        birthDate: '1997-01-11',
+        weightKg: 79.2,
+        targetWeightKg: null,
+        heightCm: 185,
+      });
+      expect(allText()).toContain('79,2');
+      expect(nodes('Modal')).toHaveLength(0);
+    });
+
+    it('allows a skipped profile to be filled out without showing a calorie estimate or invented goals', async () => {
+      await mount(
+        <OnboardingFlow
+          locale="fr"
+          initialProfile={{ onboardingCompleted: true, onboardingStep: 0 }}
+        />,
+      );
+      expect(allText()).toContain('Choisir un objectif');
+      expect(buttonById('sport-energy-toggle')).toBeUndefined();
+      await press('onboarding-edit-3');
+      expect(findInput('Séances par semaine (0–14)')?.props.value).toBe('');
+    });
+
+    it('keeps edits after a failed save and updates only the selected section on retry', async () => {
+      const onSaveStep = vi.fn().mockRejectedValueOnce(new Error('DISK_FULL'));
+      const onComplete = vi.fn();
+      await mount(
+        <OnboardingFlow
+          initialProfile={profile}
+          locale="fr"
+          onSaveStep={onSaveStep}
+          onComplete={onComplete}
+        />,
+      );
+      await press('onboarding-edit-2');
+      await tap('Maintien');
+      await press('onboarding-next');
+      expect(nodes('Modal')).toHaveLength(1);
+      expect(allText()).toContain(onboardingFr['onboarding.error.saveFailed']);
+      expect(findButton('Maintien')?.props.accessibilityState.selected).toBe(
+        true,
+      );
+      await press('onboarding-next');
+      expect(onSaveStep).toHaveBeenLastCalledWith(2, {
+        fitnessGoal: 'MAINTENANCE',
+        activityLevel: 'MODERATE',
+      });
+      expect(nodes('Modal')).toHaveLength(0);
+      expect(allText()).toContain('Maintien');
+      expect(onComplete).not.toHaveBeenCalled();
+    });
+  });
+
+  it('edits a section from the review, validates it and returns directly to the summary', async () => {
+    const onSaveStep = vi.fn();
+    const onComplete = vi.fn();
+    await mount(
+      <OnboardingFlow
+        firstRun
+        initialProfile={savedAnswers}
+        locale="en"
+        nowDate="2026-01-01"
+        onSaveStep={onSaveStep}
+        onComplete={onComplete}
+      />,
+    );
+    await tap('Edit Training Profile');
+    expect(allText()).toContain('Step 4 of 6');
+    expect(findButton('Skip Step')).toBeUndefined();
+    await tap('Add a session per week');
+    await tap('Save changes');
+    expect(onSaveStep).toHaveBeenCalledWith(
+      3,
+      expect.objectContaining({ weeklySessions: 5 }),
+    );
+    expect(allText()).toContain('Step 6 of 6');
+    await tap('Edit Identity & Units');
+    await typeInto('Display name', '');
+    await tap('Save changes');
+    expect(allText()).toContain('Step 1 of 6');
+    await tap('Back');
+    expect(allText()).toContain('Step 6 of 6');
+    expect(onSaveStep).toHaveBeenCalledTimes(1);
+    await tap('Open Orbit');
+    expect(onComplete).toHaveBeenCalledWith(
+      expect.objectContaining({ displayName: 'Max', weeklySessions: 5 }),
+      false,
+    );
+  });
+
+  it('offers opt-in calorie targets only at the final review and resets consent after going back', async () => {
+    const onComplete = vi.fn();
+    const checkbox = 'Use this estimate in my diary';
+    await mount(
+      <OnboardingFlow
+        firstRun
+        locale="en"
+        nowDate="2026-01-01"
+        initialProfile={savedAnswers}
+        onComplete={onComplete}
+      />,
+    );
+    expect(allText()).toContain('Step 6 of 6');
+    expect(allText()).toContain('01/11/1997');
+    expect(allText()).toContain('80 kg');
+    expect(findButton(checkbox)?.props.accessibilityState.checked).toBe(false);
+    await tap(checkbox);
+    expect(findButton(checkbox)?.props.accessibilityState.checked).toBe(true);
+    await tap('Back');
+    await tap('Next');
+    expect(findButton(checkbox)?.props.accessibilityState.checked).toBe(false);
+    await tap(checkbox);
+    await tap('Open Orbit');
+    expect(onComplete).toHaveBeenCalledWith(
+      expect.objectContaining({ displayName: 'Max' }),
+      true,
+    );
+  });
+
+  it.each([
+    { birthDate: '2010-03-05' },
+    { birthDate: '1916-01-01', weightKg: 20, heightCm: 50 },
+  ])(
+    'does not offer an unsuitable estimate or block setup for %o',
+    async (metrics) => {
+      const onComplete = vi.fn();
+      await mount(
+        <OnboardingFlow
+          firstRun
+          locale="en"
+          nowDate="2026-01-01"
+          initialProfile={{ ...savedAnswers, ...metrics }}
+          onComplete={onComplete}
+        />,
+      );
+      expect(allText()).not.toContain('kcal/day');
+      expect(findButton('Use this estimate in my diary')).toBeUndefined();
+      await tap('Open Orbit');
+      expect(onComplete).toHaveBeenCalledWith(
+        expect.objectContaining(metrics),
+        false,
+      );
+    },
+  );
+
   it('validates invalid fields inline, allows fixing, navigates across all 6 steps, toggles chips, renders live Mifflin-St Jeor preview & completes', async () => {
     const onSaveStep = vi.fn().mockResolvedValue(undefined);
     const onComplete = vi.fn().mockResolvedValue(undefined);

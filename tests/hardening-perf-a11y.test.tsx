@@ -77,7 +77,6 @@ import type {
 import type {
   CanonicalFoodItem,
   DiaryEntry,
-  FoodNote,
   MealSlot,
 } from '../src/types/nutrition';
 import type { ComputedDailyGoal } from '../src/types/nutritionAdvanced';
@@ -629,7 +628,6 @@ describe('§194 Accessibility across key screens', () => {
         onResumeWorkout={vi.fn()}
         onOpenDiary={vi.fn()}
         onLogFood={vi.fn()}
-        onOpenGoalsAnalytics={vi.fn()}
         onQuickAddWater={vi.fn()}
         onLogActivity={vi.fn()}
         onCompleteDay={vi.fn()}
@@ -647,7 +645,7 @@ describe('§194 Accessibility across key screens', () => {
     expect(text).toContain('8420');
   });
 
-  it('DiaryView exposes accessible navigation, note inputs, and non-color-only badges', async () => {
+  it('DiaryView exposes accessible navigation, meal creation and food selection', async () => {
     const mealSlots: MealSlot[] = [
       {
         id: '00000000-0000-4000-8000-000000000101',
@@ -694,15 +692,12 @@ describe('§194 Accessibility across key screens', () => {
         foodBrand: null,
       },
     ];
-    const notes: FoodNote[] = [];
-
     const r = await mount(
       <DiaryView
         date="2026-09-15"
         todayDate="2026-09-15"
         mealSlots={mealSlots}
         entries={entries}
-        notes={notes}
         loggedDates={['2026-09-15']}
         searchResults={[]}
         searchDebounceMs={0}
@@ -710,8 +705,7 @@ describe('§194 Accessibility across key screens', () => {
         onChangeDate={vi.fn()}
         onCreateMealSlot={vi.fn()}
         onCopyFromYesterday={vi.fn()}
-        onToggleHideTimestamps={vi.fn()}
-        onSaveNote={vi.fn()}
+        onEditEntry={vi.fn()}
         onBulkDelete={vi.fn()}
         onBulkMove={vi.fn()}
         onLogFood={vi.fn()}
@@ -722,6 +716,19 @@ describe('§194 Accessibility across key screens', () => {
     const labels = pressables.map((p) => p.props.accessibilityLabel);
     expect(labels).toContain(nutritionCoreFr['nutrition.diary.prevDay']);
     expect(labels).toContain(nutritionCoreFr['nutrition.diary.nextDay']);
+    expect(labels).not.toContain('Options du jour');
+    expect(labels).not.toContain('Masquer les heures');
+    expect(labels).not.toContain('Note privée du jour');
+    expect(labels).toContain(nutritionCoreFr['nutrition.diary.addSlot']);
+    const food = pressables.find(
+      (p) => p.props.accessibilityLabel === 'Options · Flocons d’avoine',
+    );
+    expect(food?.props.accessibilityValue.text).toContain('80 g');
+    expect(food?.props.accessibilityValue.text).not.toContain('08:15');
+    expect(food?.props.accessibilityActions).toContainEqual({
+      name: 'select',
+      label: nutritionCoreFr['nutrition.diary.entrySelect'],
+    });
     const open = (label: string) =>
       act(async () => {
         r.root
@@ -729,7 +736,18 @@ describe('§194 Accessibility across key screens', () => {
           .find((n) => n.props.accessibilityLabel === label)!
           .props.onPress();
       });
-    await open('Options du jour');
+    await act(async () => {
+      food!.props.onAccessibilityAction({
+        nativeEvent: { actionName: 'select' },
+      });
+    });
+    const selected = assertInteractiveControlsAccessible(
+      r,
+      'Food selection',
+    ).pressables.find((p) => p.props.accessibilityRole === 'checkbox');
+    expect(selected?.props.accessibilityState.checked).toBe(true);
+    await open(nutritionCoreFr['nutrition.diary.bulkCancel']);
+    await open('Options · Petit-déjeuner');
     expect(
       r.root.findAll(
         (n) =>
@@ -738,21 +756,30 @@ describe('§194 Accessibility across key screens', () => {
       ),
     ).toHaveLength(1);
     expect(
-      assertInteractiveControlsAccessible(r, 'Day options').pressables.map(
+      assertInteractiveControlsAccessible(r, 'Meal options').pressables.map(
         (n) => n.props.accessibilityLabel,
       ),
-    ).toContain(nutritionCoreFr['nutrition.diary.bulkSelect']);
+    ).toContain(
+      `${nutritionCoreFr['nutrition.diary.slotQuickAdd']} · Petit-déjeuner`,
+    );
     await act(async () => {
       r.root
         .findAll((n) => String(n.type) === 'Pressable')
         .find((n) => n.props.testID === 'sheet-close')!
         .props.onPress();
     });
-    await open(nutritionCoreFr['nutrition.diary.privateNoteTitle']);
-
-    const text = extractText(r.root);
-    expect(text).toContain('311 kcal');
-    expect(text).toContain(nutritionCoreFr['nutrition.diary.privateNoteBadge']);
+    await open(nutritionCoreFr['nutrition.diary.addSlot']);
+    const form = assertInteractiveControlsAccessible(r, 'Meal creation');
+    expect(
+      form.inputs.map((input) => input.props.accessibilityLabel),
+    ).toContain(nutritionCoreFr['nutrition.diary.newSlotLabel']);
+    expect(form.pressables.map((p) => p.props.accessibilityLabel)).toEqual(
+      expect.arrayContaining([
+        nutritionCoreFr['nutrition.diary.createSlot'],
+        nutritionCoreFr['nutrition.cancel'],
+      ]),
+    );
+    expect(extractText(r.root)).toContain('311 kcal');
   });
 
   it('PrivacyCenterView exposes switch roles, checked accessibilityState, and textual deletion validation', async () => {

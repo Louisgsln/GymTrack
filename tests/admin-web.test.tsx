@@ -559,7 +559,7 @@ describe('AdminWebApp RBAC-gated console (§185–§188)', () => {
 
     const rootMain = findByTestId('admin-web-root')!;
     expect(rootMain.props.lang).toBe('fr');
-    expect(collectText(rootMain)).toContain('Console Admin GymTrack');
+    expect(collectText(rootMain)).toContain('Console Admin Orbit');
     expect(collectText(findByTestId('admin-tab-FOOD')!)).toBe(
       'Modération aliments',
     );

@@ -3,8 +3,10 @@ import { muscles, equipment, taxonomyLabel } from './taxonomy';
 import { usePreferences } from '../../store/preferences';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as RN from 'react-native';
-import { Image, Pressable, View } from 'react-native';
-import { CircleAction } from '../../components/mobile';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Icon } from '../../components/Icon';
+import { ExercisePhoto } from './ExercisePhoto';
+import { ExerciseToolbar } from './ExerciseToolbar';
 import { AppText } from '../../components/AppText';
 import { useTheme } from '../../theme/useTheme';
 import { useQuery } from '@tanstack/react-query';
@@ -13,10 +15,12 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
 import { exerciseTypes, type Exercise } from '../../types/entities';
 import type { TrainingService } from '../../services/training';
-import { ExerciseDetailsButton } from './ExerciseDetails';
+import { ExerciseDetails } from './ExerciseDetails';
 import {
   emptyExerciseFilters,
-  filterExercises,
+  buildExerciseIndex,
+  matchExerciseIndex,
+  exerciseDisplayName,
   normalizeExerciseSearch,
   type ExerciseFilters,
 } from './exerciseSearch';
@@ -31,9 +35,11 @@ export type ExerciseLibraryProps = {
   training: TrainingService;
   onAddMany(ids: string[], requestId: string): Promise<unknown>;
   onAddedSingle?(): void;
+  onAddedMultiple?(): void;
+  onCreate?(): void;
+  inModal?: boolean;
   run(action: () => Promise<unknown>, key?: string): Promise<boolean>;
   pending: boolean;
-  onOpenDetails?(exercise: Exercise): void;
   filters?: ExerciseFilters;
   onFiltersChange?(next: ExerciseFilters): void;
 };
@@ -43,9 +49,11 @@ export function ExerciseLibrary({
   training,
   onAddMany,
   onAddedSingle,
+  onAddedMultiple,
   run,
   pending,
-  onOpenDetails,
+  inModal = false,
+  onCreate,
   filters: controlledFilters,
   onFiltersChange,
 }: ExerciseLibraryProps) {
@@ -62,6 +70,7 @@ export function ExerciseLibrary({
     if (onFiltersChange) onFiltersChange(next);
     else setInternalFilters(next);
   };
+  const [details, setDetails] = useState<Exercise | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [page, setPage] = useState(0);
   const [multiple, setMultiple] = useState(false);
@@ -79,12 +88,12 @@ export function ExerciseLibrary({
   const [wgerSearchedTerm, setWgerSearchedTerm] = useState('');
   const busy = useRef(false);
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const query = useQuery({
     queryKey: ['exerciseLibrary', training.library.ownerId],
     queryFn: () => training.library.state(),
@@ -94,25 +103,38 @@ export function ExerciseLibrary({
     () => query.data ?? { favorites: [], recent: {} },
     [query.data],
   );
-  const results = useMemo(
-    () => filterExercises(exercises, filters, state),
-    [exercises, filters, state],
+  const index = useMemo(
+    () => buildExerciseIndex(exercises, locale),
+    [exercises, locale],
   );
+  const matches = useMemo(
+    () => matchExerciseIndex(index, filters, state),
+    [index, filters, state],
+  );
+  const results = useMemo(() => matches.map((m) => m.exercise), [matches]);
   const lastPage = Math.max(0, Math.ceil(results.length / 30) - 1);
   const visiblePage = Math.min(page, lastPage);
   const visibleExercises = useMemo(
-    () => results.slice(visiblePage * 30, (visiblePage + 1) * 30),
+    () => results.slice(0, (visiblePage + 1) * 30),
     [results, visiblePage],
   );
-  const visibleIds = useMemo(
-    () => visibleExercises.map((e) => e.id),
-    [visibleExercises],
+  // The Orbit catalogue always uses the thumbnail from its 3D demo.
+  const personalIds = useMemo(
+    () => exercises.filter((e) => e.source !== 'GYMTRACK').map((e) => e.id),
+    [exercises],
   );
   const thumbnailsQuery = useQuery({
-    queryKey: ['exerciseMediaBatch', training.library.ownerId, visibleIds],
-    enabled: visibleIds.length > 0,
+    queryKey: ['exerciseMediaBatch', training.library.ownerId, personalIds],
+    enabled: personalIds.length > 0,
     queryFn: async (): Promise<Record<string, string | null>> => {
-      const idsWithImages = await training.exerciseIdsWithImages(visibleIds);
+      const idsWithImages: string[] = [];
+      // Keep SQLite parameter lists bounded even for large personal libraries.
+      for (let i = 0; i < personalIds.length; i += 400)
+        idsWithImages.push(
+          ...(await training.exerciseIdsWithImages(
+            personalIds.slice(i, i + 400),
+          )),
+        );
       if (!idsWithImages.length) return {};
       const entries = await Promise.all(
         idsWithImages.map(async (id) => {
@@ -155,6 +177,7 @@ export function ExerciseLibrary({
             setSelected([]);
             setFailedSubmit(false);
             if (isSingle) onAddedSingle?.();
+            else onAddedMultiple?.();
           }
         } catch (cause) {
           if (mounted.current) setFailedSubmit(true);
@@ -165,7 +188,7 @@ export function ExerciseLibrary({
         }
       });
     },
-    [locked, training, run, onAddMany, onAddedSingle],
+    [locked, training, run, onAddMany, onAddedSingle, onAddedMultiple],
   );
   const handleExerciseAction = useCallback(
     (exercise: Exercise) => {
@@ -217,80 +240,153 @@ export function ExerciseLibrary({
     });
   };
 
-  const renderExerciseRow = (exercise: Exercise) => {
-    const isFavorite = state.favorites.includes(exercise.id);
+  const FlatListComponent = 'FlatList' in RN ? RN.FlatList : undefined;
+  const listRef = useRef<RN.FlatList<Exercise>>(null);
+  useEffect(() => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [filters]);
+
+  const detail = details && (
+    <ExerciseDetails
+      exercise={details}
+      machine={matches.find((m) => m.exercise.id === details.id)?.model}
+      inline
+      onClose={() => setDetails(null)}
+      onAdd={() => {
+        handleExerciseAction(details);
+        setDetails(null);
+      }}
+      disabled={locked}
+    />
+  );
+  if (detail && !inModal) return detail;
+
+  const renderExerciseRow = (exercise: Exercise, index: number) => {
+    const favorite = state.favorites.includes(exercise.id);
     const isPicked = (multiple ? selected : lastAdded).includes(exercise.id);
     const actionDisabled =
-      locked ||
-      (multiple && selected.length >= 100 && !selected.includes(exercise.id));
-    const uri = thumbnails[exercise.id] ?? null;
-    const failedUri = failedThumbnails[exercise.id];
-    const imageFailed = Boolean(uri && failedUri === uri);
+      locked || (multiple && selected.length >= 100 && !isPicked);
+    const uri = thumbnails[exercise.id] ?? undefined;
+    const imageFailed = uri && failedThumbnails[exercise.id] === uri;
+    const name = exerciseDisplayName(exercise, locale);
+    const model = matches[index]?.model;
+    const actionLabel =
+      t(multiple ? 'selectExercise' : 'addExercise') + ' · ' + name;
     return (
-      <View
-        key={exercise.id}
-        style={{
-          paddingVertical: 8,
-          gap: 5,
-          borderBottomWidth: 1,
-          borderColor: c.border,
-        }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      <View key={exercise.id}>
+        <View style={[s.row, { borderColor: c.border }]}>
+          <Pressable
+            testID={'exercise-view-' + index}
+            accessibilityRole="button"
+            accessibilityLabel={
+              multiple ? name : t('exerciseDetails') + ' · ' + name
+            }
+            accessibilityHint={
+              model ? model.brand + ' · ' + model.model : undefined
+            }
+            accessibilityState={{
+              disabled: actionDisabled,
+              selected: multiple ? isPicked : undefined,
+            }}
+            disabled={actionDisabled}
+            onPress={() => {
+              if (multiple) return handleExerciseAction(exercise);
+              if ('Keyboard' in RN) RN.Keyboard.dismiss();
+              setDetails(exercise);
+            }}
+            style={({ pressed }) => [s.main, { opacity: pressed ? 0.7 : 1 }]}
+          >
+            <ExercisePhoto
+              exercise={exercise}
+              size={57}
+              label={t('exerciseThumbnail') + ' · ' + name}
+              uri={imageFailed ? undefined : uri}
+              onError={() => {
+                if (uri)
+                  setFailedThumbnails((prev) => ({
+                    ...prev,
+                    [exercise.id]: uri,
+                  }));
+              }}
+            />
+            <View style={s.body}>
+              <AppText numberOfLines={3} style={[s.name, { color: c.text }]}>
+                {name}
+              </AppText>
+              {model && (
+                <AppText
+                  style={[s.meta, { fontWeight: '600', color: c.accent }]}
+                >
+                  {filters.machineBrand === model.brand
+                    ? model.model
+                    : model.brand + ' · ' + model.model}
+                </AppText>
+              )}
+              <AppText numberOfLines={2} style={[s.meta, { color: c.muted }]}>
+                {taxonomyLabel(muscles, exercise.primaryMuscle, locale)} ·{' '}
+                {taxonomyLabel(equipment, exercise.equipment, locale)}
+              </AppText>
+            </View>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={exercise.name}
-            accessibilityState={{ disabled: actionDisabled }}
-            disabled={actionDisabled}
-            onPress={() => handleExerciseAction(exercise)}
-            style={({ pressed }) => ({
-              flex: 1,
-              minWidth: 0,
-              minHeight: 44,
-              justifyContent: 'center',
-              gap: 3,
-              paddingRight: 4,
-              opacity: pressed ? 0.7 : 1,
-            })}
-          >
-            <AppText
-              numberOfLines={2}
-              style={{ fontWeight: '600', color: c.text, fontSize: 15 }}
-            >
-              {exercise.name}
-            </AppText>
-            <AppText numberOfLines={1} style={{ color: c.muted, fontSize: 12 }}>
-              {taxonomyLabel(muscles, exercise.primaryMuscle, locale)} ·{' '}
-              {taxonomyLabel(equipment, exercise.equipment, locale)}
-            </AppText>
-          </Pressable>
-          <CircleAction
-            icon="star"
-            primary={isFavorite}
-            selected={isFavorite}
-            label={`${t(isFavorite ? 'removeExerciseFavorite' : 'addExerciseFavorite')} · ${exercise.name}`}
+            accessibilityLabel={
+              t(favorite ? 'removeExerciseFavorite' : 'addExerciseFavorite') +
+              ' · ' +
+              name
+            }
             disabled={locked || !query.data || query.isError}
-            onPress={() => {
-              const enabled = !isFavorite;
+            accessibilityState={{ selected: favorite }}
+            onPress={() =>
               void run(() =>
-                training.library.setFavorite(exercise.id, enabled),
-              );
+                training.library.setFavorite(exercise.id, !favorite),
+              )
+            }
+            style={({ pressed }) => [
+              s.favorite,
+              { opacity: pressed ? 0.55 : 1 },
+            ]}
+          >
+            <Icon
+              name="star"
+              size={19}
+              color={favorite ? c.accent : c.muted}
+              filled={favorite}
+            />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={actionLabel}
+            accessibilityState={{
+              disabled: actionDisabled,
+              selected: multiple ? isPicked : undefined,
             }}
-          />
-          <ExerciseDetailsButton
-            compact
-            exercise={exercise}
-            disabled={locked}
-            onOpen={onOpenDetails}
-          />
-          <CircleAction
-            icon={isPicked ? 'check' : 'plus'}
-            primary={isPicked}
-            label={`${t(multiple ? 'selectExercise' : 'addExercise')} · ${exercise.name}`}
-            selected={multiple ? selected.includes(exercise.id) : undefined}
             disabled={actionDisabled}
             onPress={() => handleExerciseAction(exercise)}
-          />
+            style={({ pressed }) => [
+              s.add,
+              { opacity: actionDisabled ? 0.45 : pressed ? 0.6 : 1 },
+            ]}
+          >
+            <View
+              style={[
+                s.circle,
+                { backgroundColor: isPicked ? c.primary : c.soft },
+              ]}
+            >
+              {isPicked && multiple ? (
+                <AppText style={[s.number, { color: c.onPrimary }]}>
+                  {selected.indexOf(exercise.id) + 1}
+                </AppText>
+              ) : (
+                <Icon
+                  name={isPicked ? 'check' : 'plus'}
+                  size={20}
+                  color={isPicked ? c.onPrimary : c.accent}
+                />
+              )}
+            </View>
+          </Pressable>
         </View>
         {lastAdded.includes(exercise.id) && (
           <AppText
@@ -300,57 +396,126 @@ export function ExerciseLibrary({
             {locale === 'fr' ? 'Exercice ajouté' : 'Exercise added'}
           </AppText>
         )}
-        {uri && !imageFailed ? (
-          <Image
-            source={{ uri }}
-            style={{ width: 72, height: 72, borderRadius: 8 }}
-            resizeMode="cover"
-            accessibilityLabel={`${t('exerciseThumbnail')} · ${exercise.name}`}
-            onError={() =>
-              setFailedThumbnails((prev) => ({ ...prev, [exercise.id]: uri }))
-            }
-          />
-        ) : thumbnailsQuery.isError || imageFailed ? (
-          <>
-            <Label muted>{t('thumbnailUnavailable')}</Label>
-            <Button
-              title={`${t('retryThumbnail')} · ${exercise.name}`}
-              secondary
-              onPress={() => {
-                setFailedThumbnails((prev) => {
-                  const next = { ...prev };
-                  delete next[exercise.id];
-                  return next;
-                });
-                void thumbnailsQuery.refetch();
-              }}
-            />
-          </>
-        ) : null}
+        {exercise.source !== 'GYMTRACK' &&
+          (imageFailed || thumbnailsQuery.isError) && (
+            <>
+              <Label muted>{t('thumbnailUnavailable')}</Label>
+              <Button
+                title={`${t('retryThumbnail')} · ${exercise.name}`}
+                secondary
+                onPress={() => {
+                  setFailedThumbnails((prev) => {
+                    const next = { ...prev };
+                    delete next[exercise.id];
+                    return next;
+                  });
+                  void thumbnailsQuery.refetch();
+                }}
+              />
+            </>
+          )}
       </View>
     );
   };
-
-  const FlatListComponent = 'FlatList' in RN ? RN.FlatList : undefined;
-
-  return (
-    <>
-      <Label>{t('library')}</Label>
-      {query.isPending && <Label muted>{t('loading')}</Label>}
-      <Field
-        testID="exercise-search"
-        label={t('search')}
-        value={filters.search}
-        onChangeText={(search) => filter({ search })}
-      />
+  const onlineResults = filters.search.trim().length >= 2 && (
+    <Card>
+      <Label>{t('wgerResultsTitle')}</Label>
       <Button
-        title={t('exerciseFilters')}
-        selected={expanded}
+        title={wgerLoading ? t('wgerSearching') : t('wgerSearchButton')}
         secondary
-        onPress={() => setExpanded((value) => !value)}
+        disabled={locked || wgerLoading}
+        onPress={() => {
+          void runWgerSearch();
+        }}
+      />
+      {wgerStatus === 'offline' && <Label muted>{t('wgerOffline')}</Label>}
+      {wgerStatus === 'timeout' && <Label muted>{t('wgerTimeout')}</Label>}
+      {wgerStatus === 'error' && <Label muted>{t('wgerError')}</Label>}
+      {wgerStatus === 'ok' && wgerResults.length === 0 && (
+        <Label muted>{t('wgerNoResults')}</Label>
+      )}
+      {wgerResults.map((item) => {
+        const alreadyLocal =
+          wgerImportedIds.includes(item.wgerId) ||
+          localNormalizedNames.has(normalizeExerciseSearch(item.name));
+        return (
+          <View
+            key={`${item.wgerId}-${item.name}`}
+            style={{
+              paddingVertical: 6,
+              borderTopWidth: 1,
+              borderColor: c.border,
+              gap: 4,
+            }}
+          >
+            <AppText style={{ fontWeight: '600', color: c.text, fontSize: 15 }}>
+              {item.name}
+            </AppText>
+            <AppText style={{ color: c.muted, fontSize: 13 }}>
+              {taxonomyLabel(muscles, item.definition.primaryMuscle, locale)} ·{' '}
+              {taxonomyLabel(equipment, item.definition.equipment, locale)}
+            </AppText>
+            {alreadyLocal ? (
+              <Label muted>
+                {wgerImportedIds.includes(item.wgerId)
+                  ? t('wgerImported')
+                  : t('wgerAlreadyInLibrary')}
+              </Label>
+            ) : (
+              <Button
+                title={`${t('wgerImport')} · ${item.name}`}
+                secondary
+                disabled={locked}
+                onPress={() => importWgerExercise(item)}
+              />
+            )}
+          </View>
+        );
+      })}
+    </Card>
+  );
+  const more = visiblePage < lastPage;
+  const next = () => setPage(visiblePage + 1);
+  const footer = (
+    <View style={s.finish}>
+      {more ? (
+        <Button secondary title={t('nextExercisePage')} onPress={next} />
+      ) : (
+        onlineResults
+      )}
+    </View>
+  );
+  // Keep the list mounted under the inline detail so returning from a demo
+  // preserves both the scroll offset and the accumulated pages.
+  const library = (
+    <View
+      style={[s.content, inModal && s.stretch, details && s.hidden]}
+      pointerEvents={details ? 'none' : 'auto'}
+      accessibilityElementsHidden={!!details}
+      importantForAccessibility={details ? 'no-hide-descendants' : 'auto'}
+    >
+      <ExerciseToolbar
+        filters={filters}
+        filter={filter}
+        expanded={expanded}
+        toggleFilters={() => setExpanded(!expanded)}
+        multiple={multiple}
+        toggleMultiple={() => {
+          setMultiple(!multiple);
+          setSelected([]);
+          setFailedSubmit(false);
+        }}
+        count={results.length}
+        disabled={locked}
+        unavailable={!query.data || query.isError}
+        onCreate={onCreate}
       />
       {expanded && (
-        <Card>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          style={[s.panel, { backgroundColor: c.background }]}
+          contentContainerStyle={s.panelBody}
+        >
           <Field
             label={t('filterMuscle')}
             value={filters.muscle}
@@ -379,29 +544,6 @@ export function ExerciseLibrary({
           />
           <Row>
             <Button
-              title={t('filterFavorites')}
-              selected={filters.favorites}
-              secondary
-              disabled={!query.data || query.isError}
-              onPress={() => filter({ favorites: !filters.favorites })}
-            />
-            <Button
-              title={t('filterRecent')}
-              selected={filters.recent}
-              secondary
-              disabled={!query.data || query.isError}
-              onPress={() => filter({ recent: !filters.recent })}
-            />
-            <Button
-              title={t('filterCustom')}
-              selected={filters.custom}
-              secondary
-              onPress={() => filter({ custom: !filters.custom })}
-            />
-          </Row>
-          <Label muted>{t('customLibraryHelp')}</Label>
-          <Row>
-            <Button
               title={t('allExerciseTypes')}
               selected={!filters.trackingType}
               secondary
@@ -421,13 +563,19 @@ export function ExerciseLibrary({
             title={t('resetExerciseFilters')}
             secondary
             onPress={() => {
+              setExpanded(false);
               setFilters(emptyExerciseFilters);
               setPage(0);
               setWgerStatus(null);
               setWgerResults([]);
             }}
           />
-        </Card>
+
+          <Button
+            title={locale === 'fr' ? 'Afficher les résultats' : 'Show results'}
+            onPress={() => setExpanded(false)}
+          />
+        </ScrollView>
       )}
       {query.isError && (
         <>
@@ -441,151 +589,179 @@ export function ExerciseLibrary({
           />
         </>
       )}
-      <Button
-        title={t('selectMultipleExercises')}
-        secondary
-        selected={multiple}
-        disabled={locked}
-        onPress={() => {
-          setMultiple((value) => !value);
-          setSelected([]);
-          setFailedSubmit(false);
-        }}
-      />
-      {multiple && (
-        <Card>
-          <Label>{`${t('selectedExercises')} · ${selected.length}/100`}</Label>
-          {selected.map((id, index) => (
-            <Button
-              key={id}
-              title={`${t('deselectExercise')} · ${index + 1} · ${exercises.find((e) => e.id === id)?.name ?? id}`}
-              secondary
-              disabled={locked}
-              onPress={() => {
-                setSelected((ids) => ids.filter((value) => value !== id));
-                setFailedSubmit(false);
-              }}
-            />
-          ))}
-          <Button
-            title={t('clearExerciseSelection')}
-            secondary
-            disabled={locked || !selected.length}
-            onPress={() => {
-              setSelected([]);
-              setFailedSubmit(false);
-            }}
-          />
-          <Button
-            title={`${t('addSelectedExercises')} · ${selected.length}`}
-            disabled={locked || !selected.length}
-            onPress={() => submit([...selected], false)}
-          />
-        </Card>
-      )}
+
       {(submitted || failedSubmit) && (
         <Label>{pending ? t('saving') : t('exerciseSelectionRetry')}</Label>
       )}
-      <Label muted>{`${t('exerciseResults')} · ${results.length}`}</Label>
       {!results.length ? (
-        <Label muted>
-          {t(exercises.length ? 'noMatchingExercises' : 'noExercises')}
-        </Label>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={s.finish}
+        >
+          <Label muted>
+            {t(exercises.length ? 'noMatchingExercises' : 'noExercises')}
+          </Label>
+          {onlineResults}
+        </ScrollView>
       ) : FlatListComponent ? (
         <FlatListComponent
+          ref={listRef}
           data={visibleExercises}
-          keyExtractor={(item: Exercise) => item.id}
-          renderItem={({ item }: { item: Exercise }) => renderExerciseRow(item)}
-          scrollEnabled={false}
-          removeClippedSubviews={false}
-          initialNumToRender={15}
-          maxToRenderPerBatch={15}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item, index }) => renderExerciseRow(item, index)}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
           windowSize={5}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets
+          scrollEnabled={inModal}
+          showsVerticalScrollIndicator={false}
+          onEndReached={inModal && more ? next : undefined}
+          onEndReachedThreshold={0.65}
+          ListFooterComponent={footer}
+          style={inModal ? s.stretch : undefined}
         />
       ) : (
-        visibleExercises.map((exercise) => renderExerciseRow(exercise))
+        <>
+          {visibleExercises.map(renderExerciseRow)}
+          {footer}
+        </>
       )}
-      {results.length > 30 && (
-        <Row>
-          <Button
-            title={t('previousExercisePage')}
-            secondary
-            disabled={visiblePage === 0}
-            onPress={() => setPage(visiblePage - 1)}
-          />
-          <Label>{`${visiblePage + 1}/${lastPage + 1}`}</Label>
-          <Button
-            title={t('nextExercisePage')}
-            secondary
-            disabled={visiblePage === lastPage}
-            onPress={() => setPage(visiblePage + 1)}
-          />
-        </Row>
-      )}
-      {filters.search.trim().length >= 2 && (
-        <Card>
-          <Label>{t('wgerResultsTitle')}</Label>
-          <Button
-            title={wgerLoading ? t('wgerSearching') : t('wgerSearchButton')}
-            secondary
-            disabled={locked || wgerLoading}
-            onPress={() => {
-              void runWgerSearch();
-            }}
-          />
-          {wgerStatus === 'offline' && <Label muted>{t('wgerOffline')}</Label>}
-          {wgerStatus === 'timeout' && <Label muted>{t('wgerTimeout')}</Label>}
-          {wgerStatus === 'error' && <Label muted>{t('wgerError')}</Label>}
-          {wgerStatus === 'ok' && wgerResults.length === 0 && (
-            <Label muted>{t('wgerNoResults')}</Label>
-          )}
-          {wgerResults.map((item) => {
-            const alreadyLocal =
-              wgerImportedIds.includes(item.wgerId) ||
-              localNormalizedNames.has(normalizeExerciseSearch(item.name));
-            return (
-              <View
-                key={`${item.wgerId}-${item.name}`}
-                style={{
-                  paddingVertical: 6,
-                  borderTopWidth: 1,
-                  borderColor: c.border,
-                  gap: 4,
-                }}
-              >
-                <AppText
-                  style={{ fontWeight: '600', color: c.text, fontSize: 15 }}
-                >
-                  {item.name}
-                </AppText>
-                <AppText style={{ color: c.muted, fontSize: 13 }}>
-                  {taxonomyLabel(
-                    muscles,
-                    item.definition.primaryMuscle,
-                    locale,
-                  )}{' '}
-                  ·{' '}
-                  {taxonomyLabel(equipment, item.definition.equipment, locale)}
-                </AppText>
-                {alreadyLocal ? (
-                  <Label muted>
-                    {wgerImportedIds.includes(item.wgerId)
-                      ? t('wgerImported')
-                      : t('wgerAlreadyInLibrary')}
-                  </Label>
-                ) : (
-                  <Button
-                    title={`${t('wgerImport')} · ${item.name}`}
-                    secondary
+      {multiple && (
+        <View style={[s.selection, { borderTopColor: c.border }]}>
+          <View style={s.tools}>
+            <ScrollView
+              horizontal
+              keyboardShouldPersistTaps="handled"
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={s.picks}
+            >
+              {!selected.length && (
+                <Label muted>{t('selectedExercises')} · 0/100</Label>
+              )}
+              {selected.map((id, index) => {
+                const ex = exercises.find((e) => e.id === id);
+                const name = ex ? exerciseDisplayName(ex, locale) : id;
+                return (
+                  <Pressable
+                    key={id}
+                    accessibilityRole="button"
+                    accessibilityLabel={[
+                      t('deselectExercise'),
+                      index + 1,
+                      name,
+                    ].join(' · ')}
                     disabled={locked}
-                    onPress={() => importWgerExercise(item)}
-                  />
-                )}
-              </View>
-            );
-          })}
-        </Card>
+                    onPress={() => {
+                      setSelected((ids) => ids.filter((value) => value !== id));
+                      setFailedSubmit(false);
+                    }}
+                    style={[s.pick, { backgroundColor: c.soft }]}
+                  >
+                    <AppText style={[s.meta, { color: c.text }]}>
+                      {index + 1} · {name}
+                    </AppText>
+                    <Icon name="x" size={15} color={c.muted} />
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('clearExerciseSelection')}
+              disabled={locked || !selected.length}
+              style={s.clear}
+              onPress={() => {
+                setSelected([]);
+                setFailedSubmit(false);
+              }}
+            >
+              <AppText style={[s.meta, { color: c.accent }]}>
+                {locale === 'fr' ? 'Vider' : 'Clear'}
+              </AppText>
+            </Pressable>
+          </View>
+          <Button
+            title={t('addSelectedExercises') + ' · ' + selected.length}
+            disabled={locked || !selected.length}
+            onPress={() => submit([...selected], false)}
+          />
+        </View>
       )}
-    </>
+    </View>
+  );
+  if (!inModal) return library;
+  return (
+    <View style={s.stretch}>
+      {library}
+      {detail && (
+        <ScrollView
+          style={s.overlay}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={s.detail}
+        >
+          {detail}
+        </ScrollView>
+      )}
+    </View>
   );
 }
+const s = StyleSheet.create({
+  hidden: { opacity: 0 },
+  overlay: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 },
+  content: { gap: 8 },
+  stretch: { flex: 1 },
+  detail: { paddingBottom: 26 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 12,
+  },
+  main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  body: { flex: 1, gap: 5 },
+  name: {
+    fontWeight: '700',
+    fontSize: 15,
+    lineHeight: 20,
+    letterSpacing: -0.32,
+  },
+  meta: { fontWeight: '500', fontSize: 12, lineHeight: 16 },
+  favorite: {
+    width: 40,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  add: {
+    width: 42,
+    minHeight: 44,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  circle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  number: { fontSize: 14, fontWeight: '800' },
+  panel: { maxHeight: 224, flexShrink: 1, borderRadius: 18 },
+  panelBody: { gap: 9, padding: 12 },
+  finish: { gap: 10, paddingBottom: 16 },
+  selection: { paddingBottom: 10, gap: 6, borderTopWidth: 1 },
+  tools: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  picks: { gap: 7, alignItems: 'center' },
+  pick: {
+    minHeight: 36,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    gap: 6,
+  },
+  clear: { minHeight: 42, justifyContent: 'center' },
+});

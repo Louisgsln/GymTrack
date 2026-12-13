@@ -9,7 +9,7 @@ mkdir -p screenshots "$output"
 
 status=0
 "$maestro" --device "$device" test .maestro/mobile.yaml --test-output-dir "$output" || status=$?
-for screen in welcome login register recovery today diary train progress profile today-slate active-workout; do
+for screen in welcome login register onboarding onboarding-review today diary train progress profile today-slate active-workout; do
   file=$(find "$output" -name "$screen.png" -print -quit)
   if [[ -n "$file" ]]; then
     cp "$file" "screenshots/$screen.png"

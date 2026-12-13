@@ -1,4 +1,5 @@
 import type { Database } from '../database/connection';
+import { isDeviceSession } from '../providers/deviceAuth';
 import type { EntityRepository } from '../repositories/entities';
 import {
   createExpoSecureSessionStore,
@@ -38,12 +39,14 @@ import {
   compactSyncedOperations,
   deriveSyncDisplayStatus,
   getSyncStatusSummary,
+  pushProfileChanges,
   syncBidirectional,
   type CompactSyncedOptions,
   type SyncBidirectionalOptions,
   type SyncStatusSummary,
 } from '../sync/coordinator';
 import {
+  pullRemoteChanges,
   listSyncCursors,
   resetSyncCursors,
   type BidirectionalSyncTransport,
@@ -80,6 +83,9 @@ export function createAuthSyncServices(
       now: repo.runtime.now,
     });
 
+  const isCloudConfigured = () =>
+    authTransport.isConfigured() && !isDeviceSession(auth.getState().session);
+
   return {
     repo,
     db,
@@ -88,7 +94,7 @@ export function createAuthSyncServices(
     localDatabaseName: LOCAL_DATABASE_NAME,
     databaseNameForAccount,
 
-    isCloudConfigured: () => authTransport.isConfigured(),
+    isCloudConfigured,
 
     // Account migration (§10, §167)
     inspectLocalMigrationCandidates: (
@@ -119,6 +125,29 @@ export function createAuthSyncServices(
     // Onboarding & User Profile (§11)
     getUserProfile: (targetOwnerId: string = ownerId) =>
       getUserProfile(repo, targetOwnerId),
+    async backupCompletedProfile() {
+      if (!options.syncTransport || !isCloudConfigured()) return;
+      if (auth.getState().session?.accountId !== ownerId) return;
+      const profile = await getUserProfile(repo, ownerId);
+      if (!profile?.onboardingCompleted) return;
+      await pushProfileChanges(
+        db,
+        ownerId,
+        options.syncTransport,
+        repo.runtime.now,
+      );
+    },
+    async restoreProfile() {
+      const current = await getUserProfile(repo, ownerId);
+      if (current || !options.syncTransport) return current;
+      if (auth.getState().session?.accountId !== ownerId)
+        throw new DomainError('AUTH_SESSION_EXPIRED');
+      await pullRemoteChanges(db, ownerId, options.syncTransport, {
+        entityTypes: ['user_profiles'],
+        now: repo.runtime.now,
+      });
+      return getUserProfile(repo, ownerId);
+    },
     saveOnboardingStep: (
       input: SaveOnboardingStepInput,
       targetOwnerId: string = ownerId,

@@ -1,15 +1,21 @@
 import { muscles, equipment, taxonomyLabel } from './taxonomy';
 import { usePreferences } from '../../store/preferences';
-import { useRef, useState } from 'react';
-import { Modal, StyleSheet, View } from 'react-native';
+import { memo, useState } from 'react';
+import { Pressable, Modal, StyleSheet, View } from 'react-native';
+import { AppText } from '../../components/AppText';
+import { exerciseDemo, exerciseDisplayName } from './exerciseSearch';
+import { ExercisePhoto } from './ExercisePhoto';
+import { ExerciseDemo } from './ExerciseDemo';
+import { modelsFor, type MachineModel } from '../../data/machineModels';
+import { exercisePhotoIds } from '../../data/exercisePhotoIds';
+import cues from '../../data/exerciseCuesFr.json';
 import { CircleAction } from '../../components/mobile';
 import { Button, Label, Page } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useTheme } from '../../theme/useTheme';
 import type { Exercise } from '../../types/entities';
-import { ExerciseMedia } from '../media/WorkoutMedia';
 
-export function ExerciseDetailsButton({
+export const ExerciseDetailsButton = memo(function ExerciseDetailsButton({
   exercise,
   disabled = false,
   compact = false,
@@ -21,6 +27,8 @@ export function ExerciseDetailsButton({
   onOpen?(exercise: Exercise): void;
 }) {
   const t = useTranslation();
+  const locale = usePreferences((s) => s.locale);
+  const label = `${t('exerciseDetails')} · ${exerciseDisplayName(exercise, locale)}`;
   const [open, setOpen] = useState(false);
   const trigger = () => {
     if (onOpen) onOpen(exercise);
@@ -28,82 +36,109 @@ export function ExerciseDetailsButton({
   };
   return (
     <>
-      {compact ? (
+      {compact && exercise.source === 'GYMTRACK' ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          disabled={disabled}
+          onPress={trigger}
+          style={({ pressed }) => ({ opacity: pressed || disabled ? 0.6 : 1 })}
+        >
+          <ExercisePhoto exercise={exercise} size={48} />
+        </Pressable>
+      ) : compact ? (
         <CircleAction
           icon="ellipsis"
-          label={`${t('exerciseDetails')} · ${exercise.name}`}
+          label={label}
           disabled={disabled}
           onPress={trigger}
         />
       ) : (
-        <Button
-          title={`${t('exerciseDetails')} · ${exercise.name}`}
-          secondary
-          disabled={disabled}
-          onPress={trigger}
-        />
+        <Button title={label} secondary disabled={disabled} onPress={trigger} />
       )}
       {!onOpen && open && (
         <ExerciseDetails exercise={exercise} onClose={() => setOpen(false)} />
       )}
     </>
   );
-}
+});
 export function ExerciseDetails({
   exercise,
   onClose,
   inline = false,
+  machine,
+  onAdd,
+  disabled = false,
 }: {
   exercise: Exercise;
   onClose(): void;
   inline?: boolean;
+  machine?: MachineModel;
+  onAdd?: () => void;
+  disabled?: boolean;
 }) {
   const t = useTranslation();
   const c = useTheme();
   const locale = usePreferences((s) => s.locale);
-  const busyRef = useRef(false);
-  const [pending, setPending] = useState(false);
-  const close = () => {
-    if (!busyRef.current) onClose();
-  };
+  const name = exerciseDisplayName(exercise, locale);
+  const clip = exerciseDemo(exercise);
+  const modelLabel = machine
+    ? machine.brand + ' · ' + machine.model
+    : [...new Set(modelsFor(exercise).map((m) => m.brand))].join(' · ');
+  const builtin = exercise.source === 'GYMTRACK';
+  const pictureId = builtin ? exercisePhotoIds[exercise.name] : undefined;
+  const frenchCue = pictureId
+    ? (cues as Record<string, string>)[pictureId]
+    : undefined;
+  const steps = builtin
+    ? exercise.instructions.split(' / ')
+    : [exercise.instructions];
+  const instructions =
+    locale === 'fr' ? frenchCue || steps[0] : (steps[1] ?? steps[0]);
+  const closeAction = (
+    <CircleAction
+      icon={inline ? 'arrow-left' : 'x'}
+      label={t('closeExerciseDetails')}
+      onPress={onClose}
+    />
+  );
   const body = (
     <>
       <View style={styles.header}>
+        {inline && closeAction}
         <View style={styles.grow}>
-          <Label large>{exercise.name}</Label>
+          <Label large>{name}</Label>
+          {!!modelLabel && (
+            <AppText style={[styles.model, { color: c.accent }]}>
+              {modelLabel}
+            </AppText>
+          )}
+          <AppText style={[styles.info, { color: c.muted }]}>
+            {taxonomyLabel(muscles, exercise.primaryMuscle, locale)} ·{' '}
+            {taxonomyLabel(equipment, exercise.equipment, locale)}
+          </AppText>
         </View>
-        <CircleAction
-          icon="x"
-          label={t('closeExerciseDetails')}
-          disabled={pending}
-          onPress={close}
-        />
+        {!inline && closeAction}
       </View>
+      {clip && <ExerciseDemo key={exercise.id} clip={clip} name={name} />}
+      {onAdd && (
+        <Button title={t('addExercise')} disabled={disabled} onPress={onAdd} />
+      )}
       <View style={[styles.infoBox, { backgroundColor: c.soft }]}>
-        <Label>{`${t('exerciseAliases')} · ${exercise.aliases?.join(', ') || '—'}`}</Label>
-        <Label>{`${t('exerciseSource')} · ${t(exercise.source === 'GYMTRACK' ? 'sourceGymTrack' : exercise.source === 'IMPORTED' ? 'sourceImported' : 'sourceCustom')}`}</Label>
-        <Label>{`${t('muscle')} · ${taxonomyLabel(muscles, exercise.primaryMuscle, locale)}`}</Label>
-        <Label>{`${t('secondaryMuscles')} · ${exercise.secondaryMuscles.map((value) => taxonomyLabel(muscles, value, locale)).join(', ') || '—'}`}</Label>
-        <Label>{`${t('equipment')} · ${taxonomyLabel(equipment, exercise.equipment, locale)}`}</Label>
-        <Label>{`${t('exerciseTracking')} · ${t(exercise.trackingType)}`}</Label>
-        <Label>{`${t('restSeconds')} · ${exercise.defaultRestSeconds}`}</Label>
+        <AppText style={[styles.heading, { color: c.text }]}>
+          {locale === 'fr' ? 'Exécution' : 'How to perform'}
+        </AppText>
+        <AppText style={[styles.steps, { color: c.text }]}>
+          {instructions || t('noExerciseInstructions')}
+        </AppText>
       </View>
-      <Label large>{t('exerciseInstructions')}</Label>
-      <Label>{exercise.instructions || t('noExerciseInstructions')}</Label>
-      <ExerciseMedia
-        exerciseId={exercise.id}
-        onPendingChange={(value) => {
-          busyRef.current = value;
-          setPending(value);
-        }}
-      />
     </>
   );
   if (inline) {
     return <View style={{ gap: 10 }}>{body}</View>;
   }
   return (
-    <Modal visible animationType="slide" onRequestClose={close}>
+    <Modal visible animationType="slide" onRequestClose={onClose}>
       <Page>{body}</Page>
     </Modal>
   );
@@ -116,9 +151,13 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   grow: { flex: 1, minWidth: 0 },
+  heading: { fontSize: 16, fontWeight: '700', letterSpacing: -0.25 },
+  model: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  info: { fontSize: 14, fontWeight: '500', marginTop: 4 },
+  steps: { fontSize: 14, lineHeight: 21, fontWeight: '500' },
   infoBox: {
-    borderRadius: 14,
-    padding: 12,
+    borderRadius: 19,
+    padding: 16,
     gap: 6,
   },
 });

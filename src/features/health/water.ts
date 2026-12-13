@@ -107,23 +107,21 @@ export function unitAmountToMl(amount: number, unit: WaterDisplayUnit): number {
   return assertFiniteNonNegative(amount);
 }
 
-/** Format a canonical milliliter value for display in `ml`, `L`, or `oz` without mutating source data. */
-export function formatWaterAmount(ml: number, unit: WaterDisplayUnit): string {
+/** Convert once at the display boundary, without rounding persisted quantities. */
+export function waterDisplayValue(ml: number, unit: WaterDisplayUnit): number {
   const validMl = assertFiniteNonNegative(ml);
   const validUnit = waterDisplayUnitSchema.safeParse(unit);
   if (!validUnit.success) {
     throw new DomainError('INVALID_WATER_AMOUNT');
   }
-  if (validUnit.data === 'L') {
-    const liters = roundTo(mlToLiters(validMl), 2);
-    return `${liters} L`;
-  }
-  if (validUnit.data === 'oz') {
-    const oz = roundTo(mlToFluidOz(validMl), 1);
-    return `${oz} oz`;
-  }
-  const roundedMl = roundTo(validMl, 1);
-  return `${roundedMl} ml`;
+  if (validUnit.data === 'L') return roundTo(mlToLiters(validMl), 2);
+  if (validUnit.data === 'oz') return roundTo(mlToFluidOz(validMl), 1);
+  return roundTo(validMl, 1);
+}
+
+/** Format a canonical milliliter value for display in `ml`, `L`, or `oz` without mutating source data. */
+export function formatWaterAmount(ml: number, unit: WaterDisplayUnit): string {
+  return `${waterDisplayValue(ml, unit)} ${unit}`;
 }
 
 /** Clone default hydration preferences safely. */

@@ -1,8 +1,13 @@
 export const healthActivityFr = {
   // Water (§96–§97)
+  'healthActivity.common.log': 'Historique du jour',
+  'healthActivity.water.drank': 'Eau bue',
+  'healthActivity.water.goal': 'Objectif quotidien',
+  'healthActivity.water.log': 'Ajouter de l’eau',
+  'healthActivity.water.amount': 'Quantité',
   'healthActivity.water.title': 'Hydratation',
   'healthActivity.water.progress': '{total} / {goal} ({percent}%)',
-  'healthActivity.water.remaining': 'Restant : {remaining}',
+  'healthActivity.water.remaining': 'Encore {remaining}',
   'healthActivity.water.goalMet': 'Objectif atteint',
   'healthActivity.water.quickAdd': '+{amount}',
   'healthActivity.water.customLabel': 'Quantité personnalisée ({unit})',
@@ -13,7 +18,8 @@ export const healthActivityFr = {
   'healthActivity.water.unit.L': 'L',
   'healthActivity.water.unit.oz': 'oz',
   'healthActivity.water.recentLogs': 'Entrées récentes',
-  'healthActivity.water.emptyLogs': 'Aucune eau enregistrée aujourd’hui.',
+  'healthActivity.water.emptyLogs':
+    'Aucune boisson enregistrée pour cette journée.',
   'healthActivity.water.deleteLog': 'Supprimer {amount}',
   'healthActivity.water.invalidAmount':
     'Saisissez une quantité strictement positive (max 20 000 ml).',
@@ -28,6 +34,19 @@ export const healthActivityFr = {
   'healthActivity.common.delete': 'Supprimer',
 
   // Activity, Cardio, Steps & Calorie Adjustment (§98–§101)
+  'healthActivity.activity.steps': 'Pas du jour',
+  'healthActivity.activity.stepUnit': 'pas',
+  'healthActivity.activity.addSteps': 'Ajouter des pas',
+  'healthActivity.activity.time': 'Temps actif',
+  'healthActivity.activity.energy': 'Calories actives',
+  'healthActivity.activity.details': 'Détail des calories',
+  'healthActivity.activity.add': 'Ajouter une activité',
+  'healthActivity.activity.duration': 'Durée',
+  'healthActivity.activity.distance': 'Distance',
+  'healthActivity.activity.calories': 'Calories',
+  'healthActivity.activity.optional': 'Facultatif',
+  'healthActivity.activity.estimate': 'Estimer',
+  'healthActivity.activity.empty': 'Aucune activité pour cette journée.',
   'healthActivity.activity.title': 'Activité & Cardio',
   'healthActivity.activity.logSectionTitle': 'Enregistrer une activité',
   'healthActivity.activity.typeLabel': 'Type d’activité',
@@ -39,20 +58,20 @@ export const healthActivityFr = {
   'healthActivity.activity.type.HIIT': 'HIIT',
   'healthActivity.activity.type.SPORTS': 'Sports',
   'healthActivity.activity.type.OTHER': 'Autre',
-  'healthActivity.activity.labelField': 'Libellé',
+  'healthActivity.activity.labelField': 'Nom de l’activité',
   'healthActivity.activity.labelPlaceholder': 'ex. Sortie footing 5 km',
   'healthActivity.activity.durationField': 'Durée (min)',
   'healthActivity.activity.distanceField': 'Distance (m, facultatif)',
   'healthActivity.activity.caloriesField': 'Calories (kcal)',
   'healthActivity.activity.estimateButton': 'Estimer (MET)',
   'healthActivity.activity.estimateHint':
-    'Estimation indicative (MET {met}, {weight} kg) : ~{kcal} kcal — valeur non médicale, modifiable librement.',
+    'Estimation de {kcal} kcal pour {weight} kg (MET {met}).',
   'healthActivity.activity.saveActivity': 'Enregistrer l’activité',
   'healthActivity.activity.invalidActivity':
     'Vérifiez le libellé, la durée (> 0 min) et les calories (>= 0).',
   'healthActivity.activity.stepsSectionTitle': 'Pas quotidiens (manuel)',
   'healthActivity.activity.stepsManualNotice':
-    'Saisie manuelle uniquement : la synchronisation podomètre natif, Apple Health et Health Connect n’est pas connectée.',
+    'Saisis ton total de pas pour cette journée. Il remplacera la saisie manuelle précédente.',
   'healthActivity.activity.stepsField': 'Nombre de pas',
   'healthActivity.activity.stepsPlaceholder': 'ex. 8500',
   'healthActivity.activity.saveSteps': 'Enregistrer les pas',
@@ -61,11 +80,9 @@ export const healthActivityFr = {
   'healthActivity.activity.summaryTitle': 'Résumé du jour',
   'healthActivity.activity.summarySteps': 'Pas : {steps}',
   'healthActivity.activity.summaryMinutes': 'Minutes actives : {minutes} min',
-  'healthActivity.activity.summaryRawCalories': 'Calories brutes : {kcal} kcal',
-  'healthActivity.activity.summaryDeduplicatedCalories':
-    'Calories retenues (anti-doublon) : {kcal} kcal',
-  'healthActivity.activity.summaryAdjustmentBonus':
-    'Ajustement calories ({mode}) : +{bonus} kcal',
+  'healthActivity.activity.summaryRawCalories': 'Calories brutes',
+  'healthActivity.activity.summaryDeduplicatedCalories': 'Sans les doublons',
+  'healthActivity.activity.summaryAdjustmentBonus': 'Ajout à l’objectif',
   'healthActivity.activity.deduplicatedNotice':
     '{count} entrée(s) en double ignorée(s) pour éviter le double comptage.',
   'healthActivity.activity.dedupReason.DUPLICATE_ID': 'Identifiant identique',
@@ -128,6 +145,11 @@ export type HealthActivityKey = keyof typeof healthActivityFr;
 
 export const healthActivityEn: Record<HealthActivityKey, string> = {
   // Water (§96–§97)
+  'healthActivity.common.log': 'Daily log',
+  'healthActivity.water.drank': 'Water intake',
+  'healthActivity.water.goal': 'Daily goal',
+  'healthActivity.water.log': 'Add water',
+  'healthActivity.water.amount': 'Amount',
   'healthActivity.water.title': 'Hydration',
   'healthActivity.water.progress': '{total} / {goal} ({percent}%)',
   'healthActivity.water.remaining': 'Remaining: {remaining}',
@@ -156,6 +178,20 @@ export const healthActivityEn: Record<HealthActivityKey, string> = {
   'healthActivity.common.delete': 'Delete',
 
   // Activity, Cardio, Steps & Calorie Adjustment (§98–§101)
+  'healthActivity.activity.steps': 'Daily steps',
+  'healthActivity.activity.stepUnit': 'steps',
+  'healthActivity.activity.addSteps': 'Add steps',
+  'healthActivity.activity.time': 'Active time',
+  'healthActivity.activity.energy': 'Active calories',
+  'healthActivity.activity.details': 'Calorie details',
+  'healthActivity.activity.add': 'Add an activity',
+  'healthActivity.activity.duration': 'Duration',
+  'healthActivity.activity.distance': 'Distance',
+  'healthActivity.activity.calories': 'Calories',
+  'healthActivity.activity.optional': 'Optional',
+  'healthActivity.activity.estimate': 'Estimate',
+  'healthActivity.activity.empty':
+    'No steps or activities logged for this day.',
   'healthActivity.activity.title': 'Activity & Cardio',
   'healthActivity.activity.logSectionTitle': 'Log an activity',
   'healthActivity.activity.typeLabel': 'Activity type',
@@ -167,20 +203,20 @@ export const healthActivityEn: Record<HealthActivityKey, string> = {
   'healthActivity.activity.type.HIIT': 'HIIT',
   'healthActivity.activity.type.SPORTS': 'Sports',
   'healthActivity.activity.type.OTHER': 'Other',
-  'healthActivity.activity.labelField': 'Label',
+  'healthActivity.activity.labelField': 'Activity name',
   'healthActivity.activity.labelPlaceholder': 'e.g. Easy 5K run',
   'healthActivity.activity.durationField': 'Duration (min)',
   'healthActivity.activity.distanceField': 'Distance (m, optional)',
   'healthActivity.activity.caloriesField': 'Calories (kcal)',
   'healthActivity.activity.estimateButton': 'Estimate (MET)',
   'healthActivity.activity.estimateHint':
-    'Informational estimate (MET {met}, {weight} kg): ~{kcal} kcal — non-medical, freely editable.',
+    'Estimated {kcal} kcal at {weight} kg (MET {met}).',
   'healthActivity.activity.saveActivity': 'Save activity',
   'healthActivity.activity.invalidActivity':
     'Check the label, duration (> 0 min), and calories (>= 0).',
   'healthActivity.activity.stepsSectionTitle': 'Daily steps (manual)',
   'healthActivity.activity.stepsManualNotice':
-    'Manual entry only: native pedometer, Apple Health, and Health Connect sync are not connected.',
+    'Enter your total steps for the day. This will replace your previous manual entry.',
   'healthActivity.activity.stepsField': 'Step count',
   'healthActivity.activity.stepsPlaceholder': 'e.g. 8500',
   'healthActivity.activity.saveSteps': 'Save steps',
@@ -189,11 +225,9 @@ export const healthActivityEn: Record<HealthActivityKey, string> = {
   'healthActivity.activity.summaryTitle': 'Daily summary',
   'healthActivity.activity.summarySteps': 'Steps: {steps}',
   'healthActivity.activity.summaryMinutes': 'Active minutes: {minutes} min',
-  'healthActivity.activity.summaryRawCalories': 'Raw calories: {kcal} kcal',
-  'healthActivity.activity.summaryDeduplicatedCalories':
-    'Counted calories (deduplicated): {kcal} kcal',
-  'healthActivity.activity.summaryAdjustmentBonus':
-    'Calorie adjustment ({mode}): +{bonus} kcal',
+  'healthActivity.activity.summaryRawCalories': 'Raw calories',
+  'healthActivity.activity.summaryDeduplicatedCalories': 'Excluding duplicates',
+  'healthActivity.activity.summaryAdjustmentBonus': 'Added to goal',
   'healthActivity.activity.deduplicatedNotice':
     '{count} overlapping or duplicate entry excluded to prevent double counting.',
   'healthActivity.activity.dedupReason.DUPLICATE_ID': 'Duplicate ID',

@@ -11,15 +11,19 @@ import {
 } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createLocalQueryClient } from './localQueryClient';
+import { watchSessionRefresh } from './sessionRefresh';
 import { bootstrap, type Services } from '../services/bootstrap';
+import { finishAccountSetup } from '../services/accountEntry';
 import { usePreferences } from '../store/preferences';
-import { reportError } from '../utils/errors';
+import { DomainError, reportError } from '../utils/errors';
 import { useTranslation } from '../i18n/useTranslation';
-import { Button, Label, Page } from '../components/ui';
+import { Button, Card, Label, Page } from '../components/ui';
+import { BrandWordmark } from '../components/WorkoutHero';
+import { PlateStack, StudioLight } from '../components/PlateArt';
 
 const Context = createContext<Services | null>(null);
 const SessionContext = createContext<{
-  enter(): Promise<void>;
+  finishSetup(): Promise<void>;
   reloadAccount(): Promise<void>;
 } | null>(null);
 let initialization: ReturnType<typeof bootstrap> | null = null;
@@ -30,12 +34,19 @@ function initialize() {
   });
   return initialization;
 }
+function startupMessage(error: unknown) {
+  return error instanceof DomainError && error.code === 'AUTH_UNAVAILABLE'
+    ? 'startupSessionError'
+    : 'startupError';
+}
 export function AppProvider({
   children,
   onReady,
 }: PropsWithChildren<{ onReady?: () => void }>) {
   const [services, setServices] = useState<Services | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<ReturnType<
+    typeof startupMessage
+  > | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [queryClient, setQueryClient] = useState(createLocalQueryClient);
   const switching = useRef<Promise<void> | null>(null);
@@ -53,11 +64,11 @@ export function AppProvider({
   }, [queryClient]);
 
   useEffect(() => {
-    if ((services !== null || failed) && !readyNotifiedRef.current) {
+    if ((services !== null || failure) && !readyNotifiedRef.current) {
       readyNotifiedRef.current = true;
       onReady?.();
     }
-  }, [services, failed, onReady]);
+  }, [services, failure, onReady]);
 
   useEffect(() => {
     let mounted = true;
@@ -69,7 +80,7 @@ export function AppProvider({
       })
       .catch((error: unknown) => {
         reportError('bootstrap', error);
-        if (mounted) setFailed(true);
+        if (mounted) setFailure(startupMessage(error));
       });
     return () => {
       mounted = false;
@@ -90,15 +101,15 @@ export function AppProvider({
     };
   }, [services]);
 
-  const enter = useCallback(async () => {
+  const finishSetup = useCallback(async () => {
     const active = servicesRef.current;
-    if (!active) throw new Error('SERVICES_NOT_READY');
-    await active.settings.finishWelcome();
-    if (active.needsWelcome) {
-      const next = { ...active, needsWelcome: false };
-      initialization = Promise.resolve(next);
-      setServices(next);
-    }
+    if (!active || active.entryStage !== 'onboarding')
+      throw new Error('SERVICES_NOT_READY');
+    await finishAccountSetup(active.authSync, active.settings);
+    if (active !== servicesRef.current || switching.current) return;
+    const next: Services = { ...active, entryStage: 'ready' };
+    initialization = Promise.resolve(next);
+    setServices(next);
   }, []);
 
   const reloadAccount = useCallback(() => {
@@ -108,7 +119,9 @@ export function AppProvider({
         const currentClient = queryClientRef.current;
         try {
           await currentClient.cancelQueries();
-          const next = await bootstrap();
+          const next = await bootstrap({
+            initialLocale: usePreferences.getState().locale,
+          });
           initialization = Promise.resolve(next);
           usePreferences.setState(next.preferences);
           setQueryClient(createLocalQueryClient());
@@ -116,7 +129,7 @@ export function AppProvider({
         } catch (error) {
           initialization = null;
           setServices(null);
-          setFailed(true);
+          setFailure(startupMessage(error));
           throw error;
         } finally {
           currentClient.clear();
@@ -131,25 +144,58 @@ export function AppProvider({
     return switching.current;
   }, []);
 
+  useEffect(
+    () =>
+      services?.authSync.auth.onSessionExpired(() => {
+        void reloadAccount().catch((error: unknown) =>
+          reportError('session.expired', error),
+        );
+      }),
+    [services, reloadAccount],
+  );
+
+  const account = services?.authSync;
+  useEffect(() => account && watchSessionRefresh(account, AppState), [account]);
+
+  useEffect(() => {
+    if (services?.entryStage !== 'ready' || !account?.isCloudConfigured())
+      return;
+    const backup = () => {
+      void account
+        .backupCompletedProfile()
+        .catch((error: unknown) => reportError('profile.backup', error));
+    };
+    if (AppState.currentState === 'active') backup();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') backup();
+    });
+    return () => subscription.remove();
+  }, [account, services?.entryStage]);
+
   const sessionValue = useMemo(
-    () => ({ enter, reloadAccount }),
-    [enter, reloadAccount],
+    () => ({ finishSetup, reloadAccount }),
+    [finishSetup, reloadAccount],
   );
 
   if (!services) {
-    if (!failed && onReady) return null;
+    if (!failure && onReady && attempt === 0) return null;
     return (
-      <Page>
-        <Label>{t(failed ? 'startupError' : 'loading')}</Label>
-        {failed && (
-          <Button
-            title={t('retry')}
-            onPress={() => {
-              setFailed(false);
-              setAttempt((n) => n + 1);
-            }}
-          />
-        )}
+      <Page backdrop={<StudioLight />}>
+        <BrandWordmark />
+        <PlateStack width="62%" maxWidth={236} pose="side" />
+        <Card>
+          <Label testID="startup-status">{t(failure ?? 'loading')}</Label>
+          {failure && (
+            <Button
+              testID="startup-retry"
+              title={t('retry')}
+              onPress={() => {
+                setFailure(null);
+                setAttempt((n) => n + 1);
+              }}
+            />
+          )}
+        </Card>
       </Page>
     );
   }

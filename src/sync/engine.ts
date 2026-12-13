@@ -107,16 +107,16 @@ export class SyncEngine {
   }
 
   /** Flushes pending outbox operations and returns a structured report. */
-  flushWithReport(): Promise<SyncFlushReport> {
+  flushWithReport(scope: 'all' | 'profile' = 'all'): Promise<SyncFlushReport> {
     if (!this.running) {
-      this.running = this.perform().finally(() => {
+      this.running = this.perform(scope).finally(() => {
         this.running = null;
       });
     }
     return this.running;
   }
 
-  private async perform(): Promise<SyncFlushReport> {
+  private async perform(scope: 'all' | 'profile'): Promise<SyncFlushReport> {
     const report: SyncFlushReport = {
       applied: 0,
       duplicates: 0,
@@ -127,17 +127,21 @@ export class SyncEngine {
       authExpired: false,
     };
 
+    // Profiles have no dependencies on other entities. Preserve FIFO within
+    // their own stream and leave unrelated in-flight operations untouched.
+    const filter =
+      scope === 'profile' ? "AND entity_type = 'user_profiles'" : '';
     // Recovery after process death while a request was in flight.
     await this.db.transaction((tx) =>
       tx.run(
-        "UPDATE sync_queue SET status='PENDING' WHERE owner_id=? AND status='SYNCING'",
+        `UPDATE sync_queue SET status='PENDING' WHERE owner_id=? AND status='SYNCING' ${filter}`,
         [this.ownerId],
       ),
     );
 
     while (true) {
       const operation = await this.db.transaction(async (tx) => {
-        // Global FIFO ordering preserves foreign keys and stops descendants behind
+        // FIFO ordering preserves foreign keys and stops descendants behind
         // unresolved CONFLICT rows, while permanently failed / dead-lettered rows
         // (PERMANENT_ERROR, MAX_RETRIES_EXCEEDED) do NOT deadlock subsequent ops.
         const row = await tx.first<
@@ -149,6 +153,7 @@ export class SyncEngine {
         >(
           `SELECT * FROM sync_queue
            WHERE owner_id = ?
+             ${filter}
              AND (
                status IN ('PENDING', 'SYNCING')
                OR (status = 'ERROR' AND error_code = 'CONFLICT')

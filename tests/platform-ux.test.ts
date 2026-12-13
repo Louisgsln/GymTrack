@@ -585,6 +585,7 @@ describe('Wave 8 Platform UX — Personalization, Allergens, Share Cards, Deep L
 
     const defaultSvg = renderShareCardSvg(defaultCard);
     expect(defaultSvg).toContain('<svg');
+    expect(defaultSvg).toContain('>Orbit</text>');
     expect(defaultSvg).toContain('Upper Body &lt;Push&gt; &amp; Pull');
     expect(defaultSvg).not.toContain('78.4');
     expect(defaultSvg).not.toContain('2350');

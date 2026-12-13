@@ -1,3 +1,5 @@
+import { APP_NAME } from '../constants/brand';
+
 export const onboardingFr = {
   // Header & navigation (§11)
   'onboarding.title': 'Configuration du profil',
@@ -10,46 +12,57 @@ export const onboardingFr = {
   'onboarding.skipStep': 'Passer cette étape',
   'onboarding.skipAll': 'Tout ignorer',
   'onboarding.finish': 'Terminer',
+  'onboarding.start': `Accéder à ${APP_NAME}`,
+  'onboarding.edit': 'Modifier',
+  'onboarding.applyChanges': 'Enregistrer',
+  'onboarding.addSession': 'Ajouter une séance par semaine',
+  'onboarding.removeSession': 'Retirer une séance par semaine',
+  'onboarding.cloudProfile':
+    'Votre profil sera sauvegardé dans votre compte dès la fin du questionnaire.',
+  'onboarding.optional': 'Facultatif',
   'onboarding.saving': 'Enregistrement…',
   'onboarding.optionalHint': 'Tous les champs de cette étape sont facultatifs.',
 
   // Step titles & subtitles (0..5)
   'onboarding.step.IDENTITY.title': 'Identité et unités',
   'onboarding.step.IDENTITY.subtitle':
-    'Choisissez votre nom affiché, votre langue et vos unités préférées.',
-  'onboarding.step.BODY_METRICS.title': 'Mesures corporelles',
+    'Choisissez votre nom et vos unités de mesure.',
+  'onboarding.step.BODY_METRICS.title': 'Vos mesures',
   'onboarding.step.BODY_METRICS.subtitle':
-    'Facultatif : sert uniquement à estimer vos besoins énergétiques indicatifs.',
+    'Ces informations permettent d’estimer vos besoins énergétiques à partir de 18 ans.',
   'onboarding.step.GOALS_ACTIVITY.title': 'Objectif et activité',
   'onboarding.step.GOALS_ACTIVITY.subtitle':
-    'Indiquez votre priorité actuelle et votre niveau d’activité quotidien.',
-  'onboarding.step.TRAINING_PROFILE.title': 'Profil d’entraînement',
+    'Quel est votre objectif en ce moment ?',
+  'onboarding.step.TRAINING_PROFILE.title': 'Votre rythme',
   'onboarding.step.TRAINING_PROFILE.subtitle':
-    'Précisez votre expérience, votre fréquence et le matériel disponible.',
-  'onboarding.step.DIETARY_ALLERGENS.title': 'Préférences alimentaires',
+    'Quel est votre niveau en musculation ?',
+  'onboarding.step.DIETARY_ALLERGENS.title': 'Alimentation',
   'onboarding.step.DIETARY_ALLERGENS.subtitle':
-    'Sélectionnez vos préférences alimentaires et allergènes éventuels.',
+    'Plusieurs choix sont possibles.',
   'onboarding.step.REVIEW.title': 'Récapitulatif',
   'onboarding.step.REVIEW.subtitle':
-    'Vérifiez votre profil avant de démarrer. Vous pourrez tout modifier plus tard.',
+    'Vérifiez vos réponses. Vous pourrez les modifier à tout moment.',
 
   // Step 0 — Identity & Units
   'onboarding.field.displayName': 'Nom affiché',
   'onboarding.field.displayNamePlaceholder': 'Ex. Alex Martin',
   'onboarding.field.username': 'Nom d’utilisateur',
+  'onboarding.field.optionalUsername': 'Nom d’utilisateur (facultatif)',
   'onboarding.field.usernamePlaceholder': 'ex. alex_martin',
   'onboarding.field.usernameHelp':
-    '3 à 32 caractères : minuscules, chiffres, tiret (-) ou underscore (_).',
+    '3 à 32 caractères parmi les lettres minuscules, les chiffres et les tirets (- ou _).',
   'onboarding.field.locale': 'Langue',
   'onboarding.locale.fr': 'Français',
   'onboarding.locale.en': 'English',
-  'onboarding.field.weightUnit': 'Unité de poids',
-  'onboarding.field.distanceUnit': 'Unité de distance',
-  'onboarding.field.measurementUnit': 'Unité de mensurations',
+  'onboarding.field.weightUnit': 'Poids',
+  'onboarding.field.distanceUnit': 'Distance',
+  'onboarding.field.measurementUnit': 'Mensurations',
 
   // Step 1 — Body Metrics
   'onboarding.field.birthDate': 'Date de naissance (AAAA-MM-JJ)',
   'onboarding.field.birthDatePlaceholder': '1995-05-15',
+  'onboarding.field.birthDateLocal': 'Date de naissance (JJ/MM/AAAA)',
+  'onboarding.field.birthDateLocalPlaceholder': '15/05/1995',
   'onboarding.field.biologicalSex': 'Sexe biologique (facultatif)',
   'onboarding.field.biologicalSexHelp':
     'Uniquement utilisé dans la formule Mifflin-St Jeor si vous souhaitez l’indiquer.',
@@ -85,6 +98,7 @@ export const onboardingFr = {
   'onboarding.experience.ADVANCED': 'Avancé',
   'onboarding.field.weeklySessions': 'Séances par semaine (0–14)',
   'onboarding.field.availableEquipment': 'Matériel disponible',
+  'onboarding.field.optionalEquipment': 'Matériel disponible (facultatif)',
 
   // Step 4 — Dietary & Allergens
   'onboarding.field.dietaryPreferences': 'Préférences alimentaires',
@@ -108,16 +122,43 @@ export const onboardingFr = {
   'onboarding.allergen.sesame': 'Sésame',
 
   // Step 5 — Review & Energy Preview
+  'onboarding.sport.measures': 'Mes mesures',
+  'onboarding.sport.weight': 'Poids',
+  'onboarding.sport.target': 'Cible',
+  'onboarding.sport.training': 'Entraînement',
+  'onboarding.sport.goal': 'Choisir un objectif',
+  'onboarding.sport.activity': 'Définir mon niveau d’activité',
+  'onboarding.sport.configure': 'À compléter',
+  'onboarding.sport.once': '1 séance / sem.',
+  'onboarding.sport.weekly': '{count} séances / sem.',
+  'onboarding.sport.dietCount': '{count} préférences',
+  'onboarding.sport.oneAllergen': '1 allergène',
+  'onboarding.sport.allergenCount': '{count} allergènes',
+  'onboarding.sport.energy': 'Estimation calorique',
+
   'onboarding.review.summaryTitle': 'Votre profil',
+  'onboarding.review.units': 'Unités',
+  'onboarding.review.birthDate': 'Date de naissance',
+  'onboarding.review.height': 'Taille',
+  'onboarding.review.weight': 'Poids actuel',
+  'onboarding.review.targetWeight': 'Poids cible',
+  'onboarding.review.startingWeight':
+    'Ce poids servira de point de départ si vous n’avez encore enregistré aucune pesée.',
+  'onboarding.review.applyEnergy': 'Utiliser cette estimation pour mon journal',
+  'onboarding.review.energyDetails':
+    'La répartition initiale est de 30 % de protéines, 40 % de glucides et 30 % de lipides. Vous pourrez la modifier. Si vous avez déjà un objectif, vous le conserverez.',
+  'onboarding.review.energyUnavailable':
+    'Aucune estimation disponible. Vous pourrez définir un objectif dans le journal.',
   'onboarding.review.notProvided': 'Non renseigné',
-  'onboarding.review.sessionsPerWeek': '{count} séance(s) / semaine',
-  'onboarding.review.energyTitle': 'Estimation énergétique indicative',
-  'onboarding.review.energyFormula': 'Formule : Mifflin-St Jeor',
-  'onboarding.review.bmr': 'Métabolisme de base (BMR) : {value} kcal/j',
-  'onboarding.review.tdee': 'Dépense journalière (TDEE) : {value} kcal/j',
-  'onboarding.review.recommendedCalories':
-    'Repère calorique estimé : {value} kcal/j',
-  'onboarding.review.dailyAdjustment': 'Ajustement quotidien : {value} kcal',
+  'onboarding.review.frequency': 'Rythme d’entraînement',
+  'onboarding.review.oneSession': '1 séance par semaine',
+  'onboarding.review.sessionsPerWeek': '{count} séances par semaine',
+  'onboarding.review.energyTitle': 'Objectif calorique estimé',
+  'onboarding.review.energyFormula': 'Selon la formule de Mifflin-St Jeor',
+  'onboarding.review.bmr': 'Métabolisme de base',
+  'onboarding.review.tdee': 'Dépense quotidienne',
+  'onboarding.review.recommendedCalories': '{value} kcal/j',
+  'onboarding.review.dailyAdjustment': 'Ajustement de {value} kcal par jour',
   'onboarding.review.floorNotice':
     'Plancher de prudence appliqué (1 200 kcal/j minimum).',
   'onboarding.review.nonMedicalDisclaimer':
@@ -126,6 +167,11 @@ export const onboardingFr = {
     'Mesures corporelles non renseignées : aucune estimation calorique calculée. Vous pourrez la configurer plus tard.',
 
   // Validation & error messages
+  'onboarding.error.required': 'Ce champ est obligatoire.',
+  'onboarding.error.checkAnswers':
+    'Vérifiez les champs signalés avant de continuer.',
+  'onboarding.error.birthDateLocal':
+    'Saisissez une date valide au format JJ/MM/AAAA (âge entre 10 et 120 ans).',
   'onboarding.error.INVALID_DISPLAY_NAME':
     'Le nom affiché doit contenir entre 1 et 80 caractères.',
   'onboarding.error.INVALID_USERNAME':
@@ -181,6 +227,14 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
   'onboarding.skipStep': 'Skip Step',
   'onboarding.skipAll': 'Skip All',
   'onboarding.finish': 'Finish',
+  'onboarding.start': `Open ${APP_NAME}`,
+  'onboarding.edit': 'Edit',
+  'onboarding.applyChanges': 'Save changes',
+  'onboarding.addSession': 'Add a session per week',
+  'onboarding.removeSession': 'Remove a session per week',
+  'onboarding.cloudProfile':
+    'Your profile will be saved to your account when you finish.',
+  'onboarding.optional': 'Optional',
   'onboarding.saving': 'Saving…',
   'onboarding.optionalHint': 'All fields on this step are optional.',
 
@@ -190,16 +244,16 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
     'Choose your display name, language, and preferred measurement units.',
   'onboarding.step.BODY_METRICS.title': 'Body Metrics',
   'onboarding.step.BODY_METRICS.subtitle':
-    'Optional: used only to compute an informational energy preview.',
+    'Your birth date, height and weight help estimate your energy needs if you are 18 or older.',
   'onboarding.step.GOALS_ACTIVITY.title': 'Goals & Activity',
   'onboarding.step.GOALS_ACTIVITY.subtitle':
     'Select your main fitness goal and everyday activity level.',
   'onboarding.step.TRAINING_PROFILE.title': 'Training Profile',
   'onboarding.step.TRAINING_PROFILE.subtitle':
-    'Share your lifting experience, weekly frequency, and available equipment.',
+    'Choose your experience level and how many sessions you plan to do each week.',
   'onboarding.step.DIETARY_ALLERGENS.title': 'Dietary & Allergens',
   'onboarding.step.DIETARY_ALLERGENS.subtitle':
-    'Pick any dietary preferences or food allergens you want tracked.',
+    'Select your eating preferences and any allergens you avoid. You can pick more than one.',
   'onboarding.step.REVIEW.title': 'Review',
   'onboarding.step.REVIEW.subtitle':
     'Check your profile summary before getting started. Everything can be edited later.',
@@ -208,19 +262,22 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
   'onboarding.field.displayName': 'Display name',
   'onboarding.field.displayNamePlaceholder': 'e.g. Alex Runner',
   'onboarding.field.username': 'Username',
+  'onboarding.field.optionalUsername': 'Username (optional)',
   'onboarding.field.usernamePlaceholder': 'e.g. alex_runner',
   'onboarding.field.usernameHelp':
     '3–32 characters: lowercase letters, digits, hyphen (-), or underscore (_).',
   'onboarding.field.locale': 'Language',
   'onboarding.locale.fr': 'Français',
   'onboarding.locale.en': 'English',
-  'onboarding.field.weightUnit': 'Weight unit',
-  'onboarding.field.distanceUnit': 'Distance unit',
-  'onboarding.field.measurementUnit': 'Body measurement unit',
+  'onboarding.field.weightUnit': 'Weight',
+  'onboarding.field.distanceUnit': 'Distance',
+  'onboarding.field.measurementUnit': 'Measurements',
 
   // Step 1 — Body Metrics
   'onboarding.field.birthDate': 'Birth date (YYYY-MM-DD)',
   'onboarding.field.birthDatePlaceholder': '1995-05-15',
+  'onboarding.field.birthDateLocal': 'Birth date (MM/DD/YYYY)',
+  'onboarding.field.birthDateLocalPlaceholder': '05/15/1995',
   'onboarding.field.biologicalSex': 'Biological sex (optional)',
   'onboarding.field.biologicalSexHelp':
     'Used only in the Mifflin-St Jeor equation if you choose to provide it.',
@@ -256,6 +313,7 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
   'onboarding.experience.ADVANCED': 'Advanced',
   'onboarding.field.weeklySessions': 'Weekly sessions (0–14)',
   'onboarding.field.availableEquipment': 'Available equipment',
+  'onboarding.field.optionalEquipment': 'Available equipment (optional)',
 
   // Step 4 — Dietary & Allergens
   'onboarding.field.dietaryPreferences': 'Dietary preferences',
@@ -279,16 +337,43 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
   'onboarding.allergen.sesame': 'Sesame',
 
   // Step 5 — Review & Energy Preview
+  'onboarding.sport.measures': 'Body measurements',
+  'onboarding.sport.weight': 'Weight',
+  'onboarding.sport.target': 'Target',
+  'onboarding.sport.training': 'Training',
+  'onboarding.sport.goal': 'Choose a goal',
+  'onboarding.sport.activity': 'Set activity level',
+  'onboarding.sport.configure': 'Set up',
+  'onboarding.sport.once': '1 session / week',
+  'onboarding.sport.weekly': '{count} sessions / week',
+  'onboarding.sport.dietCount': '{count} preferences',
+  'onboarding.sport.oneAllergen': '1 allergen',
+  'onboarding.sport.allergenCount': '{count} allergens',
+  'onboarding.sport.energy': 'Calorie estimate',
+
   'onboarding.review.summaryTitle': 'Your Profile',
+  'onboarding.review.units': 'Units',
+  'onboarding.review.birthDate': 'Birth date',
+  'onboarding.review.height': 'Height',
+  'onboarding.review.weight': 'Current weight',
+  'onboarding.review.targetWeight': 'Target weight',
+  'onboarding.review.startingWeight':
+    'This will be your starting weight if you have no previous weigh-ins.',
+  'onboarding.review.applyEnergy': 'Use this estimate in my diary',
+  'onboarding.review.energyDetails':
+    'The initial split is 30% protein, 40% carbs and 30% fat. You can adjust it later. If you already have a goal, you’ll keep it.',
+  'onboarding.review.energyUnavailable':
+    'No estimate available. You can set a goal in your diary later.',
   'onboarding.review.notProvided': 'Not provided',
-  'onboarding.review.sessionsPerWeek': '{count} session(s) / week',
-  'onboarding.review.energyTitle': 'Informational Energy Preview',
-  'onboarding.review.energyFormula': 'Formula: Mifflin-St Jeor',
-  'onboarding.review.bmr': 'Basal Metabolic Rate (BMR): {value} kcal/day',
-  'onboarding.review.tdee': 'Daily Expenditure (TDEE): {value} kcal/day',
-  'onboarding.review.recommendedCalories':
-    'Estimated calorie target: {value} kcal/day',
-  'onboarding.review.dailyAdjustment': 'Daily adjustment: {value} kcal',
+  'onboarding.review.frequency': 'Training frequency',
+  'onboarding.review.oneSession': '1 session per week',
+  'onboarding.review.sessionsPerWeek': '{count} sessions per week',
+  'onboarding.review.energyTitle': 'Estimated calorie target',
+  'onboarding.review.energyFormula': 'Using the Mifflin-St Jeor equation',
+  'onboarding.review.bmr': 'Basal metabolic rate',
+  'onboarding.review.tdee': 'Daily expenditure',
+  'onboarding.review.recommendedCalories': '{value} kcal/day',
+  'onboarding.review.dailyAdjustment': 'Daily adjustment of {value} kcal',
   'onboarding.review.floorNotice':
     'Safety floor applied (1,200 kcal/day minimum).',
   'onboarding.review.nonMedicalDisclaimer':
@@ -297,6 +382,11 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
     'Body metrics were skipped: no calorie estimate computed. You can configure this anytime later.',
 
   // Validation & error messages
+  'onboarding.error.required': 'This field is required.',
+  'onboarding.error.checkAnswers':
+    'Check the highlighted fields before continuing.',
+  'onboarding.error.birthDateLocal':
+    'Enter a valid date in MM/DD/YYYY format (age 10–120).',
   'onboarding.error.INVALID_DISPLAY_NAME':
     'Display name must be between 1 and 80 characters.',
   'onboarding.error.INVALID_USERNAME':

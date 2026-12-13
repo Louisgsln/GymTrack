@@ -6,7 +6,7 @@ appId: app.gymtrack.mobile
     id: profile-preferences
 - tapOn:
     id: preference-theme
-- tapOn: '^Ardoise$'
+- tapOn: '^Minuit$'
 - tapOn:
     id: preferences-back
 - tapOn:

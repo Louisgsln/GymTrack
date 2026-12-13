@@ -13,6 +13,15 @@ export function useRoutines() {
     folders: query.data?.folders,
   };
 }
+export function useRoutineSummaries(ids: string[]) {
+  const { routineFolders } = useServices();
+  return useQuery({
+    queryKey: ['routines', 'summaries', ids],
+    queryFn: () => routineFolders.summaries(ids),
+    enabled: ids.length > 0,
+    refetchOnMount: 'always',
+  });
+}
 export function useRoutine(id: string) {
   const { routines } = useServices();
   return {

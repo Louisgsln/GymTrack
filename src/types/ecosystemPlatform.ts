@@ -63,6 +63,16 @@ export const HOME_CARD_IDS = [
 export const homeCardIdSchema = z.enum(HOME_CARD_IDS);
 export type HomeCardId = (typeof HOME_CARD_IDS)[number];
 
+// Keep STREAKS readable in saved and synced preferences from older versions.
+export type ActiveHomeCardId = Exclude<HomeCardId, 'STREAKS'>;
+export function activeHomeCardOrder(
+  order: readonly HomeCardId[] = [],
+): ActiveHomeCardId[] {
+  return [...new Set([...order, ...HOME_CARD_IDS])].filter(
+    (id) => id !== 'STREAKS',
+  );
+}
+
 export const subscriptionTiers = ['FREE', 'PRO', 'PRO_PLUS'] as const;
 export const subscriptionTierSchema = z.enum(subscriptionTiers);
 export type SubscriptionTier = (typeof subscriptionTiers)[number];

@@ -1,3 +1,4 @@
+import { FAVICON_LINK } from '../browser-assets';
 import { mineralCss, desktopLayout } from '../mineralCss';
 import { createRequire } from 'node:module';
 import React from 'react';
@@ -397,6 +398,7 @@ export function renderWebCompanionDocument(
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="${theme === 'light' ? 'light dark' : 'dark light'}" />
   <title>${escapeHtml(documentTitle)}</title>
+  ${FAVICON_LINK}
   <style>
 ${COMPANION_CSS}
   </style>

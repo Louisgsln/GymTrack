@@ -61,25 +61,25 @@ extension GymWidget {
 
 private struct EnergyWidget: GymWidget {
     static let kind = "energy"
-    static let title = String(localized: "widget.calories.title", defaultValue: "GymTrack · Calories")
+    static let title = String(localized: "widget.calories.title", defaultValue: "Orbit · Calories")
     static let descriptionText = String(localized: "widget.calories.description", defaultValue: "Track your daily calories and remaining energy budget.")
 }
 
 private struct WaterWidget: GymWidget {
     static let kind = "water"
-    static let title = String(localized: "widget.water.title", defaultValue: "GymTrack · Hydration")
+    static let title = String(localized: "widget.water.title", defaultValue: "Orbit · Hydration")
     static let descriptionText = String(localized: "widget.water.description", defaultValue: "Monitor your daily water intake at a glance.")
 }
 
 private struct StreakWidget: GymWidget {
     static let kind = "streak"
-    static let title = String(localized: "widget.streak.title", defaultValue: "GymTrack · Consistency")
+    static let title = String(localized: "widget.streak.title", defaultValue: "Orbit · Consistency")
     static let descriptionText = String(localized: "widget.streak.description", defaultValue: "Keep up your workout streak and weekly training rhythm.")
 }
 
 private struct QuickActionsWidget: GymWidget {
     static let kind = "actions"
-    static let title = String(localized: "widget.actions.title", defaultValue: "GymTrack · Quick Actions")
+    static let title = String(localized: "widget.actions.title", defaultValue: "Orbit · Quick Actions")
     static let descriptionText = String(localized: "widget.actions.description", defaultValue: "Log food, scan barcodes, add water, or start a workout in one tap.")
 }
 

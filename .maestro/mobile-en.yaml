@@ -2,7 +2,7 @@ appId: app.gymtrack.mobile
 env:
   LOCALE: en_US
 ---
-# English (en_US) end-to-end smoke flow: welcome, guest entry, main tabs & workout resume
+# Register a device account, complete setup, visit each tab and resume a workout.
 - extendedWaitUntil:
     visible:
       id: welcome-screen
@@ -10,8 +10,7 @@ env:
 - assertVisible:
     id: welcome-login
 - assertVisible:
-    id: welcome-guest
-- assertVisible: 'Continue without an account'
+    id: welcome-register
 - takeScreenshot: welcome-en
 - waitForAnimationToEnd:
     timeout: 5000
@@ -23,25 +22,21 @@ env:
       id: auth-login
     timeout: 30000
 - takeScreenshot: login-en
-- tapOn:
+- assertNotVisible:
     id: auth-forgot
-- assertVisible:
-    id: auth-forgot-screen
-- takeScreenshot: recovery-en
 - tapOn:
     id: auth-submit
 - assertVisible: 'Enter a valid email address.'
-- tapOn: '^Sign in$'
-- tapOn: '^Create an account$'
+- scrollUntilVisible:
+    element:
+      id: auth-switch-mode
+    direction: DOWN
+- tapOn:
+    id: auth-switch-mode
 - assertVisible:
     id: auth-register
 - takeScreenshot: register-en
-- tapOn:
-    id: auth-guest
-- extendedWaitUntil:
-    visible:
-      id: today-screen
-    timeout: 45000
+- runFlow: setup-profile.yaml
 - extendedWaitUntil:
     visible:
       id: tab-index
@@ -56,7 +51,7 @@ env:
 - takeScreenshot: diary-en
 - scrollUntilVisible:
     element:
-      text: '^Breakfast$'
+      id: meal-options-BREAKFAST
     direction: DOWN
     timeout: 15000
 - tapOn:
@@ -83,7 +78,7 @@ env:
     id: profile-preferences
 - tapOn:
     id: preference-theme
-- tapOn: '^Slate$'
+- tapOn: '^Midnight$'
 - tapOn:
     id: preferences-back
 - tapOn:

@@ -5,6 +5,7 @@ coverage/
 .env
 .env.*
 !.env.example
+supabase/.temp/
 *.db
 *.db-shm
 *.db-wal
@@ -17,3 +18,11 @@ web/dist/
 *.log
 artifacts/
 Maquettes/
+# Authoring references and unused prototypes are not needed by native builds.
+/assets/exercises/
+/assets/movekit/
+/src/data/moveKitAssets.native.ts
+/assets/orbit-training/*.png
+/assets/orbit-training/catalog/*_pose.jpg
+.ruff_cache/
+__pycache__/

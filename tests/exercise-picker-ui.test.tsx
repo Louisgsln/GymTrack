@@ -31,10 +31,12 @@ vi.mock('react-native', () => ({
   View: 'View',
   ScrollView: 'ScrollView',
   FlatList: ({
+    ListFooterComponent,
     data,
     renderItem,
     keyExtractor,
   }: {
+    ListFooterComponent?: React.ReactNode;
     data: unknown[];
     renderItem: (info: { item: unknown; index: number }) => React.ReactNode;
     keyExtractor?: (item: unknown, index: number) => string;
@@ -49,6 +51,7 @@ vi.mock('react-native', () => ({
           renderItem({ item, index }),
         ),
       ),
+      ListFooterComponent,
     ),
   TextInput: 'TextInput',
   Pressable: 'Pressable',

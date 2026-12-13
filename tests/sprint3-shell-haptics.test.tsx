@@ -98,6 +98,7 @@ vi.mock('react-native-safe-area-context', () => ({
 vi.mock('react-native-svg', () => ({
   SvgXml: 'SvgXml',
 }));
+vi.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
 
 vi.mock('expo-router', () => {
   const TabsComponent = ({ children }: { children?: React.ReactNode }) =>
@@ -124,6 +125,7 @@ vi.mock('../src/providers/AppProvider', () => ({
   useServices: () => ({
     authSync: {
       ownerId: 'owner-1',
+      isCloudConfigured: () => false,
       getUserProfile: mockState.getUserProfile,
       inspectLocalMigrationCandidates: vi.fn(async () => ({})),
       auth: {
@@ -168,6 +170,10 @@ vi.mock('../src/hooks/useTraining', () => ({
   }),
 }));
 
+vi.mock('../src/features/training/RestNotificationPreference', () => ({
+  RestNotificationPreference: () => null,
+}));
+
 vi.mock('../src/hooks/useAction', () => ({
   useAction: () => ({
     run: async (fn: () => Promise<void>) => {
@@ -181,6 +187,7 @@ vi.mock('../src/hooks/useAction', () => ({
 }));
 
 vi.mock('../src/components/WorkoutHero', () => ({
+  BrandWordmark: 'BrandWordmark',
   TrainingPhoto: 'TrainingPhoto',
   WorkoutHero: 'WorkoutHero',
 }));
@@ -198,9 +205,6 @@ vi.mock('../src/features/social/ConnectedSocialView', () => ({
 }));
 vi.mock('../src/features/platform/ConnectedEcosystemView', () => ({
   ConnectedEcosystemView: 'ConnectedEcosystemView',
-}));
-vi.mock('../src/features/calculators/PlateCalculator', () => ({
-  PlateCalculator: 'PlateCalculator',
 }));
 
 function relativeLuminance(hex: string): number {
@@ -421,6 +425,21 @@ describe('Skeleton components (Minéral)', () => {
 });
 
 describe('Haptics preference & PreferencesScreen', () => {
+  it('omits the plate calculator and safely handles links to the retired screen', async () => {
+    mockState.searchParams = { section: 'tools' };
+    await mount(<PreferencesScreen />);
+    const labels = root!.root
+      .findAll((n) => String(n.type) === 'Pressable')
+      .map((n) => n.props.accessibilityLabel);
+    expect(labels).not.toContain('Calculateur de disques');
+    expect(labels).toContain('Intégrations');
+    mockState.searchParams = { section: 'plates' };
+    await mount(<PreferencesScreen />);
+    expect(
+      root!.root.findByProps({ testID: 'preference-haptics' }),
+    ).toBeDefined();
+  });
+
   it('defaults hapticsEnabled to true, supports setHapticsEnabled, and toggles in PreferencesScreen', async () => {
     expect(usePreferences.getState().hapticsEnabled).toBe(true);
     expect(
@@ -495,12 +514,20 @@ describe('Tab Bar 375 px & Floating Active Workout Banner', () => {
     mockState.pathname = '/train';
     await mount(<TabNavigation />);
     expect(
+      root!.root.find((n) => String(n.type) === 'StatusBar').props.style,
+    ).toBe('light');
+    expect(
       root!.root.findAll(
         (n) => n.props.testID === 'active-workout-floating-banner',
       ),
     ).toHaveLength(0);
 
     // Hidden when no active workout
+    mockState.activeWorkout = null;
+    await mount(<TabNavigation />);
+    expect(
+      root!.root.findAll((n) => String(n.type) === 'StatusBar'),
+    ).toHaveLength(0);
     mockState.pathname = '/';
     mockState.activeWorkout = null;
     await mount(<TabNavigation />);
@@ -513,7 +540,7 @@ describe('Tab Bar 375 px & Floating Active Workout Banner', () => {
 });
 
 describe('Welcome & Account polish', () => {
-  it('renders FR/EN switcher on Welcome and pressed/disabled accessibility states on welcome-guest', async () => {
+  it('renders FR/EN switcher on Welcome and accessible sign-in and registration without guest access', async () => {
     await mount(<Welcome />);
 
     const frBtn = root!.root.find(
@@ -538,13 +565,17 @@ describe('Welcome & Account polish', () => {
       expect.objectContaining({ locale: 'en' }),
     );
 
-    const guestBtn = root!.root.find((n) => n.props.testID === 'welcome-guest');
-    expect(guestBtn.props.accessibilityState).toEqual({ disabled: false });
-    expect(typeof guestBtn.props.style).toBe('function');
-    const pressedGuestStyle = flattenStyle(
-      guestBtn.props.style({ pressed: true }),
+    expect(root!.root.findAllByProps({ testID: 'welcome-guest' })).toHaveLength(
+      0,
     );
-    expect(pressedGuestStyle.opacity).toBeLessThan(1);
+    expect(root!.root.findByProps({ testID: 'welcome-login' })).toBeTruthy();
+    const registerBtn = root!.root.findByProps({ testID: 'welcome-register' });
+    expect(registerBtn.props.accessibilityState).toEqual({ disabled: false });
+    expect(typeof registerBtn.props.style).toBe('function');
+    const pressedRegisterStyle = flattenStyle(
+      registerBtn.props.style({ pressed: true }),
+    );
+    expect(pressedRegisterStyle.opacity).toBeLessThan(1);
   });
 
   it('harmonizes password field height (48px), focus border, toggle accessibility, TextAction states & keyboard insets', async () => {
@@ -596,13 +627,19 @@ describe('Welcome & Account polish', () => {
       selected: true,
     });
 
-    const guestAction = root!.root.find(
-      (n) => String(n.type) === 'Pressable' && n.props.testID === 'auth-guest',
+    expect(root!.root.findAllByProps({ testID: 'auth-guest' })).toHaveLength(0);
+    expect(root!.root.findAllByProps({ testID: 'auth-forgot' })).toHaveLength(
+      0,
     );
-    expect(guestAction.props.accessibilityState).toEqual({ disabled: false });
-    expect(typeof guestAction.props.style).toBe('function');
+    expect(root!.root.findByProps({ testID: 'auth-device-note' })).toBeTruthy();
+    const switchAction = root!.root.find(
+      (n) =>
+        String(n.type) === 'Pressable' && n.props.testID === 'auth-switch-mode',
+    );
+    expect(switchAction.props.accessibilityState).toEqual({ disabled: false });
+    expect(typeof switchAction.props.style).toBe('function');
     expect(
-      flattenStyle(guestAction.props.style({ pressed: true })).opacity,
+      flattenStyle(switchAction.props.style({ pressed: true })).opacity,
     ).toBeLessThan(1);
   });
 

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { APP_NAME } from '../../src/constants/brand';
 import {
   CONTENT_ACTION_CAPABILITY_MAP,
   CONTENT_CATALOG_ACTIONS,
@@ -189,7 +190,7 @@ interface AdminCopy {
 
 const ADMIN_COPY: Readonly<Record<AdminWebLocale, AdminCopy>> = {
   en: {
-    appTitle: 'GymTrack Admin Console',
+    appTitle: `${APP_NAME} Admin Console`,
     signedInAs: 'Signed in as',
     defaultActor: 'Admin',
     roleLabel: 'Role',
@@ -197,8 +198,7 @@ const ADMIN_COPY: Readonly<Record<AdminWebLocale, AdminCopy>> = {
     navLabel: 'Admin sections',
     tablistLabel: 'Admin navigation tabs',
     accessDeniedHeading: 'Access Denied — Admin Role Required',
-    accessDeniedBody:
-      'An active administrative role (SUPPORT, MODERATOR, CONTENT_ADMIN, or SUPER_ADMIN) is required to access the GymTrack Admin Console.',
+    accessDeniedBody: `An active administrative role (SUPPORT, MODERATOR, CONTENT_ADMIN, or SUPER_ADMIN) is required to access the ${APP_NAME} Admin Console.`,
     actionFailed: 'Admin action failed',
     tabs: {
       FOOD: 'Food Moderation',
@@ -359,7 +359,7 @@ const ADMIN_COPY: Readonly<Record<AdminWebLocale, AdminCopy>> = {
     },
   },
   fr: {
-    appTitle: 'Console Admin GymTrack',
+    appTitle: `Console Admin ${APP_NAME}`,
     signedInAs: 'Connecté en tant que',
     defaultActor: 'Administrateur',
     roleLabel: 'Rôle',
@@ -367,8 +367,7 @@ const ADMIN_COPY: Readonly<Record<AdminWebLocale, AdminCopy>> = {
     navLabel: 'Sections d’administration',
     tablistLabel: 'Onglets de navigation admin',
     accessDeniedHeading: 'Accès refusé — Rôle administrateur requis',
-    accessDeniedBody:
-      'Un rôle administrateur actif (SUPPORT, MODERATOR, CONTENT_ADMIN ou SUPER_ADMIN) est requis pour accéder à la console d’administration GymTrack.',
+    accessDeniedBody: `Un rôle administrateur actif (SUPPORT, MODERATOR, CONTENT_ADMIN ou SUPER_ADMIN) est requis pour accéder à la console d’administration ${APP_NAME}.`,
     actionFailed: 'Échec de l’action administrateur',
     tabs: {
       FOOD: 'Modération aliments',

@@ -1,7 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BackHandler,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { AppText as Text } from '../../components/AppText';
-import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { Sheet } from '../../components/mobile';
+import { SportsProfile } from './SportsProfile';
+import { Button, Label, Row } from '../../components/ui';
+import { Icon } from '../../components/Icon';
+import { EntryInput, EntryButton } from '../../components/EntryDesign';
+import {
+  ProfileHeading,
+  EnergyDetails,
+  Choice,
+  Setting,
+  ReviewGroup,
+  SummaryRow,
+  SessionCounter,
+} from './ProfileControls';
 import { tMineral } from '../../i18n/mineralCopy';
 import { tOnboarding, type OnboardingMessageKey } from '../../i18n/onboarding';
 import { usePreferences } from '../../store/preferences';
@@ -30,8 +49,10 @@ import {
   buildEnergyGoalPreviewFromProfile,
   clampOnboardingStepIndex,
   DIETARY_PREFERENCE_PRESETS,
+  localizedMeasurement,
   ONBOARDING_STEP_COUNT,
   ONBOARDING_STEPS,
+  resumeFirstRunStep,
   validateOnboardingStep,
   validateProfilePatch,
   type AllergenPreset,
@@ -41,42 +62,28 @@ import {
   type OnboardingProfilePatch,
   type OnboardingStepId,
   type OnboardingStepIndex,
+  type WizardDraftState,
 } from './model';
 
 export interface OnboardingFlowProps {
   initialProfile?: Partial<UserProfile> | null;
   initialStep?: OnboardingStepIndex;
+  firstRun?: boolean;
+  cloudProfile?: boolean;
+  onStepChange?: (step: OnboardingStepIndex) => void;
   locale?: 'fr' | 'en';
   nowDate?: string;
   onSaveStep?: (
     step: OnboardingStepIndex,
     patch: OnboardingProfilePatch,
   ) => Promise<void> | void;
-  onComplete?: (draft: OnboardingProfilePatch) => Promise<void> | void;
+  onComplete?: (
+    draft: OnboardingProfilePatch,
+    applyEnergyGoal?: boolean,
+  ) => Promise<void> | void;
   onSkipAll?: () => Promise<void> | void;
   onLocaleChange?: (locale: 'fr' | 'en') => void;
   onWeightUnitChange?: (unit: (typeof weightUnitValues)[number]) => void;
-}
-
-interface WizardDraftState {
-  displayName: string;
-  username: string;
-  locale: 'fr' | 'en';
-  weightUnit: (typeof weightUnitValues)[number];
-  distanceUnit: (typeof distanceUnitValues)[number];
-  measurementUnit: (typeof bodyMeasurementUnitValues)[number];
-  birthDate: string;
-  biologicalSex?: ProfileBiologicalSex;
-  heightCmText: string;
-  weightKgText: string;
-  targetWeightKgText: string;
-  fitnessGoal?: FitnessGoal;
-  activityLevel?: ActivityLevel;
-  liftingExperience?: LiftingExperience;
-  weeklySessionsText: string;
-  availableEquipment: string[];
-  dietaryPreferences: string[];
-  allergens: string[];
 }
 
 const STEP_TITLE_KEYS: Record<OnboardingStepId, OnboardingMessageKey> = {
@@ -345,48 +352,49 @@ function buildFullPatch(state: WizardDraftState): OnboardingProfilePatch {
   };
 }
 
-function Chip({
-  label,
-  selected,
-  disabled,
-  testID,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  disabled?: boolean;
-  testID?: string;
-  onPress: () => void;
-}) {
-  const c = useTheme();
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ selected, disabled: Boolean(disabled) }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.chip,
-        {
-          backgroundColor: selected ? c.accent : c.raised,
-          borderColor: selected ? c.accent : c.border,
-          opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
-        },
-      ]}
-    >
-      <Text
-        style={{
-          color: selected ? c.accentText : c.text,
-          fontSize: typography.caption,
-          fontWeight: selected ? '700' : '500',
-        }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
+/** A blank field normally means "unchanged". Send null for answers explicitly erased on a revisit. */
+function includeRemovedAnswers(
+  step: OnboardingStepIndex,
+  patch: OnboardingProfilePatch,
+  saved: OnboardingProfilePatch,
+): OnboardingProfilePatch {
+  const result = { ...patch };
+  for (const field of ONBOARDING_STEPS[step]!.fields) {
+    if (
+      field !== 'avatarUrl' &&
+      saved[field] != null &&
+      patch[field] === undefined
+    ) {
+      result[field] = null;
+    }
+  }
+  return result;
+}
+
+function birthDateText(iso: string, locale: 'fr' | 'en'): string {
+  const match = ISO_DATE_RE.exec(iso);
+  if (!match) return iso;
+  const [, year, month, day] = match;
+  return locale === 'fr'
+    ? `${day}/${month}/${year}`
+    : `${month}/${day}/${year}`;
+}
+
+function readBirthDate(value: string, locale: 'fr' | 'en'): string {
+  if (ISO_DATE_RE.test(value.trim())) return value.trim();
+  const digits = value.replace(/\D/g, '').slice(0, 8);
+  if (digits.length !== 8)
+    return digits
+      .match(/^(\d{0,2})(\d{0,2})(\d*)$/)!
+      .slice(1)
+      .filter(Boolean)
+      .join('/');
+  const first = digits.slice(0, 2);
+  const second = digits.slice(2, 4);
+  const year = digits.slice(4);
+  return locale === 'fr'
+    ? `${year}-${second}-${first}`
+    : `${year}-${first}-${second}`;
 }
 
 function InlineError({ message }: { message?: string }) {
@@ -402,26 +410,6 @@ function InlineError({ message }: { message?: string }) {
   );
 }
 
-function SummaryRow({ label, value }: { label: string; value: string }) {
-  const c = useTheme();
-  return (
-    <View style={styles.summaryRow}>
-      <Text style={{ color: c.muted, fontSize: typography.caption }}>
-        {label}
-      </Text>
-      <Text
-        style={{
-          color: c.text,
-          fontSize: typography.body,
-          fontWeight: '600',
-        }}
-      >
-        {value}
-      </Text>
-    </View>
-  );
-}
-
 /**
  * Prop-driven 6-step progressive onboarding wizard (§11).
  * Every optional step can be skipped, inline validation guides fixes,
@@ -430,6 +418,9 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 export function OnboardingFlow({
   initialProfile,
   initialStep,
+  firstRun = false,
+  cloudProfile = false,
+  onStepChange,
   locale = 'fr',
   nowDate,
   onSaveStep,
@@ -439,11 +430,26 @@ export function OnboardingFlow({
   onWeightUnitChange,
 }: OnboardingFlowProps) {
   const c = useTheme();
+  const profileMode = !firstRun && !!initialProfile?.onboardingCompleted;
   const [step, setStep] = useState<OnboardingStepIndex>(() =>
-    initialStep !== undefined
-      ? clampOnboardingStepIndex(initialStep)
-      : clampOnboardingStepIndex(initialProfile?.onboardingStep),
+    profileMode
+      ? 5
+      : initialStep !== undefined
+        ? clampOnboardingStepIndex(initialStep)
+        : firstRun
+          ? resumeFirstRunStep(initialProfile, nowDate)
+          : clampOnboardingStepIndex(initialProfile?.onboardingStep),
   );
+  const [savedAnswers, setSavedAnswers] = useState<OnboardingProfilePatch>(
+    initialProfile ?? {},
+  );
+  const [applyEnergyGoal, setApplyEnergyGoal] = useState(false);
+  const previousStep = useRef(step);
+  useEffect(() => {
+    if (profileMode || previousStep.current === step) return;
+    previousStep.current = step;
+    onStepChange?.(step);
+  }, [step, onStepChange, profileMode]);
   const [draft, setDraft] = useState<WizardDraftState>(() => {
     const initialWeightUnit =
       initialProfile?.weightUnit ?? usePreferences.getState().weightUnit;
@@ -451,7 +457,7 @@ export function OnboardingFlow({
     return {
       displayName: initialProfile?.displayName ?? '',
       username: initialProfile?.username ?? '',
-      locale: initialProfile?.locale ?? locale,
+      locale: profileMode ? locale : (initialProfile?.locale ?? locale),
       weightUnit: initialWeightUnit,
       distanceUnit: initialProfile?.distanceUnit ?? 'km',
       measurementUnit: initialMeasurementUnit,
@@ -491,25 +497,53 @@ export function OnboardingFlow({
       allergens: initialProfile?.allergens ? [...initialProfile.allergens] : [],
     };
   });
+  const [reviewSnapshot, setReviewSnapshot] = useState<WizardDraftState | null>(
+    null,
+  );
   const [fieldErrors, setFieldErrors] = useState<OnboardingFieldErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
 
   const activeLocale = draft.locale;
+  const localBirthDate = firstRun || profileMode;
+  const metricValue = (value: string) =>
+    profileMode ? localizedMeasurement(value, activeLocale) : value;
   const stepDef = ONBOARDING_STEPS[step]!;
 
   const fullPatch = useMemo(() => buildFullPatch(draft), [draft]);
-  const energyPreview = useMemo(
-    () => buildEnergyGoalPreviewFromProfile(fullPatch, nowDate),
-    [fullPatch, nowDate],
-  );
+  const energySource = profileMode
+    ? savedAnswers
+    : step === 5
+      ? fullPatch
+      : null;
+  const energyPreview = useMemo(() => {
+    const preview = buildEnergyGoalPreviewFromProfile(energySource, nowDate);
+    return (firstRun || profileMode) && preview && preview.ageYears < 18
+      ? null
+      : preview;
+  }, [energySource, nowDate, firstRun, profileMode]);
+  const optionalStep = step === 1 || step === 4;
+  const canSkipStep =
+    !firstRun ||
+    (optionalStep &&
+      !stepDef.fields.some((field) => savedAnswers[field] != null));
+  const activeErrors =
+    Object.keys(fieldErrors).length > 0
+      ? validateOnboardingStep(step, fullPatch, { nowDate, firstRun }).errors
+      : fieldErrors;
 
   const errorText = (
     field: keyof OnboardingFieldErrors,
   ): string | undefined => {
-    const code = fieldErrors[field];
+    const code = activeErrors[field];
     if (!code) return undefined;
+    if (firstRun && fullPatch[field] == null) {
+      return tOnboarding(activeLocale, 'onboarding.error.required');
+    }
+    if (localBirthDate && code === 'INVALID_BIRTH_DATE') {
+      return tOnboarding(activeLocale, 'onboarding.error.birthDateLocal');
+    }
     if (code === 'INVALID_HEIGHT' && draft.measurementUnit === 'in') {
       return tOnboarding(activeLocale, 'onboarding.error.INVALID_HEIGHT_IN');
     }
@@ -540,31 +574,64 @@ export function OnboardingFlow({
     }
   };
 
-  const handleBack = () => {
-    if (busyRef.current || step === 0) return;
+  const editStep = (index: OnboardingStepIndex) => {
+    if (busyRef.current) return;
+    setReviewSnapshot(draft);
+    setSubmitError(null);
+    setFieldErrors({});
+    setStep(index);
+  };
+  const handleBack = useCallback(() => {
+    if (busyRef.current) return;
     setFieldErrors({});
     setSubmitError(null);
-    setStep((prev) => clampOnboardingStepIndex(prev - 1));
-  };
-
-  useEffect(() => {
-    if (step === 0 || typeof BackHandler?.addEventListener !== 'function') {
+    if (reviewSnapshot) {
+      if (!profileMode && activeLocale !== reviewSnapshot.locale)
+        onLocaleChange?.(reviewSnapshot.locale);
+      if (!profileMode && draft.weightUnit !== reviewSnapshot.weightUnit) {
+        usePreferences.setState({ weightUnit: reviewSnapshot.weightUnit });
+        onWeightUnitChange?.(reviewSnapshot.weightUnit);
+      }
+      setDraft(reviewSnapshot);
+      setReviewSnapshot(null);
+      setStep(5);
       return;
     }
+    setApplyEnergyGoal(false);
+    setStep((prev) => clampOnboardingStepIndex(prev - 1));
+  }, [
+    activeLocale,
+    draft.weightUnit,
+    onLocaleChange,
+    onWeightUnitChange,
+    reviewSnapshot,
+    profileMode,
+  ]);
+  useEffect(() => {
+    if (
+      profileMode ||
+      (!reviewSnapshot && step === 0) ||
+      typeof BackHandler?.addEventListener !== 'function'
+    )
+      return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (busyRef.current) return true;
-      setFieldErrors({});
-      setSubmitError(null);
-      setStep((prev) => clampOnboardingStepIndex(prev - 1));
+      handleBack();
       return true;
     });
     return () => sub.remove();
-  }, [step]);
+  }, [step, handleBack, reviewSnapshot, profileMode]);
 
   const handleNext = () => {
     if (busyRef.current || step >= ONBOARDING_STEP_COUNT - 1) return;
-    const patch = buildStepPatch(step, draft);
-    const validation = validateOnboardingStep(step, patch, { nowDate });
+    const answers = buildStepPatch(step, draft);
+    const patch =
+      firstRun || reviewSnapshot
+        ? includeRemovedAnswers(step, answers, savedAnswers)
+        : answers;
+    const validation = validateOnboardingStep(step, patch, {
+      nowDate,
+      firstRun,
+    });
     if (!validation.valid) {
       setFieldErrors(validation.errors);
       return;
@@ -572,21 +639,49 @@ export function OnboardingFlow({
     setFieldErrors({});
     void runGuarded(async () => {
       await onSaveStep?.(step, patch);
-      setStep((prev) => clampOnboardingStepIndex(prev + 1));
+      if (profileMode && step === 0 && reviewSnapshot) {
+        if (activeLocale !== reviewSnapshot.locale)
+          onLocaleChange?.(activeLocale);
+        if (draft.weightUnit !== reviewSnapshot.weightUnit) {
+          usePreferences.setState({ weightUnit: draft.weightUnit });
+          onWeightUnitChange?.(draft.weightUnit);
+        }
+      }
+      setSavedAnswers((prev) => ({ ...prev, ...patch }));
+      if (reviewSnapshot) {
+        setApplyEnergyGoal(false);
+        setReviewSnapshot(null);
+        setStep(5);
+      } else setStep((prev) => clampOnboardingStepIndex(prev + 1));
     });
   };
 
   const handleSkipStep = () => {
-    if (busyRef.current || step >= ONBOARDING_STEP_COUNT - 1) return;
+    if (busyRef.current || step >= ONBOARDING_STEP_COUNT - 1 || !canSkipStep)
+      return;
     setFieldErrors({});
     void runGuarded(async () => {
       await onSaveStep?.(step, {});
+      if (firstRun) {
+        setDraft((prev) =>
+          step === 1
+            ? {
+                ...prev,
+                birthDate: '',
+                biologicalSex: undefined,
+                heightCmText: '',
+                weightKgText: '',
+                targetWeightKgText: '',
+              }
+            : { ...prev, dietaryPreferences: [], allergens: [] },
+        );
+      }
       setStep((prev) => clampOnboardingStepIndex(prev + 1));
     });
   };
 
   const handleSkipAll = () => {
-    if (busyRef.current) return;
+    if (busyRef.current || firstRun) return;
     setFieldErrors({});
     void runGuarded(async () => {
       await onSkipAll?.();
@@ -596,14 +691,20 @@ export function OnboardingFlow({
   const handleFinish = () => {
     if (busyRef.current) return;
     const patch = buildFullPatch(draft);
-    const validation = validateProfilePatch(patch, { nowDate });
+    const validation = validateProfilePatch(patch, { nowDate, firstRun });
     if (!validation.valid) {
+      const invalid = ONBOARDING_STEPS.find(({ fields }) =>
+        fields.some((field) => validation.errors[field]),
+      );
+      if (invalid) setStep(invalid.index);
       setFieldErrors(validation.errors);
       return;
     }
     setFieldErrors({});
     void runGuarded(async () => {
-      await onComplete?.(patch);
+      if (firstRun)
+        await onComplete?.(patch, Boolean(energyPreview && applyEnergyGoal));
+      else await onComplete?.(patch);
     });
   };
 
@@ -612,138 +713,70 @@ export function OnboardingFlow({
     'onboarding.review.notProvided',
   );
 
-  return (
-    <View style={styles.container}>
-      {/* Header & Step Progress Indicator */}
-      <Card>
-        <View style={styles.headerRow}>
-          <View style={styles.headerText}>
-            <Label large>{tOnboarding(activeLocale, 'onboarding.title')}</Label>
-            <Text style={{ color: c.muted, fontSize: typography.caption }}>
-              {tOnboarding(activeLocale, 'onboarding.stepProgress', {
-                current: step + 1,
-                total: ONBOARDING_STEP_COUNT,
-              })}
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.stepBadge,
-              { backgroundColor: c.raised, borderColor: c.border },
-            ]}
-          >
-            <Text
-              style={{
-                color: c.text,
-                fontSize: typography.caption,
-                fontWeight: '700',
-              }}
-            >
-              {tOnboarding(activeLocale, 'onboarding.stepBadge', {
-                current: step + 1,
-                total: ONBOARDING_STEP_COUNT,
-              })}
-            </Text>
-          </View>
-        </View>
-
-        <View
-          style={[styles.progressTrack, { backgroundColor: c.raised }]}
-          accessibilityLabel={tOnboarding(
-            activeLocale,
-            'onboarding.stepProgress',
-            {
-              current: step + 1,
-              total: ONBOARDING_STEP_COUNT,
-            },
-          )}
-        >
-          <View
-            style={[
-              styles.progressFill,
-              {
-                backgroundColor: c.accent,
-                width: `${((step + 1) / ONBOARDING_STEP_COUNT) * 100}%`,
-              },
-            ]}
-          />
-        </View>
-
-        <Row>
-          <Text
-            style={{
-              color: c.muted,
-              fontSize: typography.caption,
-              flex: 1,
-            }}
-          >
-            {tOnboarding(activeLocale, 'onboarding.subtitle')}
-          </Text>
-          <Button
-            title={tOnboarding(activeLocale, 'onboarding.skipAll')}
-            secondary
-            disabled={busy}
-            onPress={handleSkipAll}
-          />
-        </Row>
-      </Card>
-
-      {/* Active Step Card */}
-      <Card>
-        <Text
-          style={{
-            color: c.text,
-            fontSize: typography.heading,
-            fontWeight: '700',
-          }}
-        >
-          {tOnboarding(activeLocale, STEP_TITLE_KEYS[stepDef.id])}
-        </Text>
-        <Label muted>
-          {tOnboarding(activeLocale, STEP_SUBTITLE_KEYS[stepDef.id])}
-        </Label>
-
+  function renderFields() {
+    return (
+      <>
         {/* Step 0: IDENTITY & UNITS */}
         {step === 0 && (
-          <View style={styles.section}>
-            <Field
-              label={tOnboarding(activeLocale, 'onboarding.field.displayName')}
-              placeholder={tOnboarding(
-                activeLocale,
-                'onboarding.field.displayNamePlaceholder',
-              )}
-              value={draft.displayName}
-              onChangeText={(text) =>
-                setDraft((prev) => ({ ...prev, displayName: text }))
-              }
-            />
-            <InlineError message={errorText('displayName')} />
+          <>
+            <View style={styles.section}>
+              <EntryInput
+                inputID="onboarding-display-name"
+                icon="circle-user-round"
+                maxLength={80}
+                editable={!busy}
+                label={tOnboarding(
+                  activeLocale,
+                  'onboarding.field.displayName',
+                )}
+                placeholder={tOnboarding(
+                  activeLocale,
+                  'onboarding.field.displayNamePlaceholder',
+                )}
+                value={draft.displayName}
+                onChangeText={(text) =>
+                  setDraft((prev) => ({ ...prev, displayName: text }))
+                }
+              />
+              <InlineError message={errorText('displayName')} />
 
-            <Field
-              label={tOnboarding(activeLocale, 'onboarding.field.username')}
-              placeholder={tOnboarding(
-                activeLocale,
-                'onboarding.field.usernamePlaceholder',
+              <EntryInput
+                label={tOnboarding(
+                  activeLocale,
+                  firstRun
+                    ? 'onboarding.field.optionalUsername'
+                    : 'onboarding.field.username',
+                )}
+                inputID="onboarding-username"
+                icon="at"
+                editable={!busy}
+                maxLength={32}
+                placeholder={tOnboarding(
+                  activeLocale,
+                  'onboarding.field.usernamePlaceholder',
+                )}
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={draft.username}
+                onChangeText={(text) =>
+                  setDraft((prev) => ({ ...prev, username: text }))
+                }
+              />
+              {draft.username.length > 0 && !errorText('username') && (
+                <Text style={{ color: c.muted, fontSize: 13 }}>
+                  {tOnboarding(activeLocale, 'onboarding.field.usernameHelp')}
+                </Text>
               )}
-              autoCapitalize="none"
-              autoCorrect={false}
-              value={draft.username}
-              onChangeText={(text) =>
-                setDraft((prev) => ({ ...prev, username: text }))
-              }
-            />
-            <Text style={{ color: c.muted, fontSize: typography.caption }}>
-              {tOnboarding(activeLocale, 'onboarding.field.usernameHelp')}
-            </Text>
-            <InlineError message={errorText('username')} />
-
-            <View style={styles.group}>
-              <Label muted>
-                {tOnboarding(activeLocale, 'onboarding.field.locale')}
-              </Label>
-              <Row>
+              <InlineError message={errorText('username')} />
+            </View>
+            <View style={[styles.settings, { borderColor: c.border }]}>
+              <Setting
+                icon="globe"
+                title={tOnboarding(activeLocale, 'onboarding.field.locale')}
+              >
                 {profileLocaleValues.map((loc) => (
-                  <Chip
+                  <Choice
+                    segmented
                     key={loc}
                     label={tOnboarding(
                       activeLocale,
@@ -755,20 +788,19 @@ export function OnboardingFlow({
                     disabled={busy}
                     onPress={() => {
                       setDraft((prev) => ({ ...prev, locale: loc }));
-                      onLocaleChange?.(loc);
+                      if (!profileMode) onLocaleChange?.(loc);
                     }}
                   />
                 ))}
-              </Row>
-            </View>
+              </Setting>
 
-            <View style={styles.group}>
-              <Label muted>
-                {tOnboarding(activeLocale, 'onboarding.field.weightUnit')}
-              </Label>
-              <Row>
+              <Setting
+                icon="scale"
+                title={tOnboarding(activeLocale, 'onboarding.field.weightUnit')}
+              >
                 {weightUnitValues.map((unit) => (
-                  <Chip
+                  <Choice
+                    segmented
                     key={unit}
                     label={unit}
                     selected={draft.weightUnit === unit}
@@ -791,6 +823,7 @@ export function OnboardingFlow({
                           ),
                         };
                       });
+                      if (profileMode) return;
                       const currentPrefs = usePreferences.getState();
                       if (currentPrefs.weightUnit !== unit) {
                         usePreferences.setState({
@@ -802,16 +835,18 @@ export function OnboardingFlow({
                     }}
                   />
                 ))}
-              </Row>
-            </View>
+              </Setting>
 
-            <View style={styles.group}>
-              <Label muted>
-                {tOnboarding(activeLocale, 'onboarding.field.distanceUnit')}
-              </Label>
-              <Row>
+              <Setting
+                icon="footprints"
+                title={tOnboarding(
+                  activeLocale,
+                  'onboarding.field.distanceUnit',
+                )}
+              >
                 {distanceUnitValues.map((unit) => (
-                  <Chip
+                  <Choice
+                    segmented
                     key={unit}
                     label={unit}
                     selected={draft.distanceUnit === unit}
@@ -821,16 +856,18 @@ export function OnboardingFlow({
                     }
                   />
                 ))}
-              </Row>
-            </View>
+              </Setting>
 
-            <View style={styles.group}>
-              <Label muted>
-                {tOnboarding(activeLocale, 'onboarding.field.measurementUnit')}
-              </Label>
-              <Row>
+              <Setting
+                icon="ruler"
+                title={tOnboarding(
+                  activeLocale,
+                  'onboarding.field.measurementUnit',
+                )}
+              >
                 {bodyMeasurementUnitValues.map((unit) => (
-                  <Chip
+                  <Choice
+                    segmented
                     key={unit}
                     label={unit}
                     selected={draft.measurementUnit === unit}
@@ -852,106 +889,131 @@ export function OnboardingFlow({
                     }
                   />
                 ))}
-              </Row>
+              </Setting>
             </View>
-          </View>
+          </>
         )}
 
         {/* Step 1: BODY METRICS */}
         {step === 1 && (
           <View style={styles.section}>
-            <Text style={{ color: c.muted, fontSize: typography.caption }}>
-              {tOnboarding(activeLocale, 'onboarding.optionalHint')}
-            </Text>
+            {!localBirthDate && (
+              <Text style={{ color: c.muted, fontSize: typography.caption }}>
+                {tOnboarding(activeLocale, 'onboarding.optionalHint')}
+              </Text>
+            )}
 
-            <Field
-              label={tOnboarding(activeLocale, 'onboarding.field.birthDate')}
+            <EntryInput
+              inputID="onboarding-birth-date"
+              icon="calendar-days"
+              label={tOnboarding(
+                activeLocale,
+                localBirthDate
+                  ? 'onboarding.field.birthDateLocal'
+                  : 'onboarding.field.birthDate',
+              )}
               placeholder={tOnboarding(
                 activeLocale,
-                'onboarding.field.birthDatePlaceholder',
+                localBirthDate
+                  ? 'onboarding.field.birthDateLocalPlaceholder'
+                  : 'onboarding.field.birthDatePlaceholder',
               )}
-              value={draft.birthDate}
+              editable={!busy}
+              keyboardType={localBirthDate ? 'number-pad' : 'default'}
+              maxLength={localBirthDate ? 10 : undefined}
+              value={
+                localBirthDate
+                  ? birthDateText(draft.birthDate, activeLocale)
+                  : draft.birthDate
+              }
               onChangeText={(text) =>
-                setDraft((prev) => ({ ...prev, birthDate: text }))
+                setDraft((prev) => ({
+                  ...prev,
+                  birthDate: localBirthDate
+                    ? readBirthDate(text, activeLocale)
+                    : text,
+                }))
               }
             />
-            <View style={styles.group}>
-              <Label muted>
-                {tMineral(activeLocale, 'mineral.onboarding.birthShortcuts')}
-              </Label>
-              <Row>
-                {BIRTH_YEAR_PRESETS.map((year) => {
-                  const maxYear = resolveMaxBirthYear(nowDate);
-                  const isSelected = draft.birthDate
-                    .trim()
-                    .startsWith(`${year}-`);
-                  return (
-                    <Chip
-                      key={year}
-                      testID={`onboarding-birth-preset-${year}`}
-                      label={String(year)}
-                      selected={isSelected}
-                      disabled={busy}
-                      onPress={() => {
-                        setFieldErrors((prev) => ({
-                          ...prev,
-                          birthDate: undefined,
-                        }));
-                        setDraft((prev) => ({
-                          ...prev,
-                          birthDate: applyBirthYear(
-                            prev.birthDate,
-                            year,
-                            maxYear,
-                          ),
-                        }));
-                      }}
-                    />
-                  );
-                })}
-              </Row>
-              <Row>
-                {(
-                  [
-                    [-5, 'mineral.onboarding.yearMinus5', 'minus5'],
-                    [-1, 'mineral.onboarding.yearMinus1', 'minus1'],
-                    [1, 'mineral.onboarding.yearPlus1', 'plus1'],
-                    [5, 'mineral.onboarding.yearPlus5', 'plus5'],
-                  ] as const
-                ).map(([delta, labelKey, slug]) => {
-                  const maxYear = resolveMaxBirthYear(nowDate);
-                  return (
-                    <Chip
-                      key={slug}
-                      testID={`onboarding-birth-step-${slug}`}
-                      label={tMineral(activeLocale, labelKey)}
-                      selected={false}
-                      disabled={busy}
-                      onPress={() => {
-                        setFieldErrors((prev) => ({
-                          ...prev,
-                          birthDate: undefined,
-                        }));
-                        setDraft((prev) => ({
-                          ...prev,
-                          birthDate: stepBirthYear(
-                            prev.birthDate,
-                            delta,
-                            maxYear,
-                          ),
-                        }));
-                      }}
-                    />
-                  );
-                })}
-              </Row>
-            </View>
+            {!localBirthDate && (
+              <View style={styles.group}>
+                <Text style={[styles.groupTitle, { color: c.text }]}>
+                  {tMineral(activeLocale, 'mineral.onboarding.birthShortcuts')}
+                </Text>
+                <Row>
+                  {BIRTH_YEAR_PRESETS.map((year) => {
+                    const maxYear = resolveMaxBirthYear(nowDate);
+                    const isSelected = draft.birthDate
+                      .trim()
+                      .startsWith(`${year}-`);
+                    return (
+                      <Choice
+                        key={year}
+                        testID={`onboarding-birth-preset-${year}`}
+                        label={String(year)}
+                        selected={isSelected}
+                        disabled={busy}
+                        onPress={() => {
+                          setFieldErrors((prev) => ({
+                            ...prev,
+                            birthDate: undefined,
+                          }));
+                          setDraft((prev) => ({
+                            ...prev,
+                            birthDate: applyBirthYear(
+                              prev.birthDate,
+                              year,
+                              maxYear,
+                            ),
+                          }));
+                        }}
+                      />
+                    );
+                  })}
+                </Row>
+                <Row>
+                  {(
+                    [
+                      [-5, 'mineral.onboarding.yearMinus5', 'minus5'],
+                      [-1, 'mineral.onboarding.yearMinus1', 'minus1'],
+                      [1, 'mineral.onboarding.yearPlus1', 'plus1'],
+                      [5, 'mineral.onboarding.yearPlus5', 'plus5'],
+                    ] as const
+                  ).map(([delta, labelKey, slug]) => {
+                    const maxYear = resolveMaxBirthYear(nowDate);
+                    return (
+                      <Choice
+                        key={slug}
+                        testID={`onboarding-birth-step-${slug}`}
+                        label={tMineral(activeLocale, labelKey)}
+                        selected={false}
+                        disabled={busy}
+                        onPress={() => {
+                          setFieldErrors((prev) => ({
+                            ...prev,
+                            birthDate: undefined,
+                          }));
+                          setDraft((prev) => ({
+                            ...prev,
+                            birthDate: stepBirthYear(
+                              prev.birthDate,
+                              delta,
+                              maxYear,
+                            ),
+                          }));
+                        }}
+                      />
+                    );
+                  })}
+                </Row>
+              </View>
+            )}
             <InlineError message={errorText('birthDate')} />
 
             <View style={styles.group}>
-              <Label muted>
+              <Text style={[styles.groupTitle, { color: c.text }]}>
                 {tOnboarding(activeLocale, 'onboarding.field.biologicalSex')}
-              </Label>
+              </Text>
               <Text style={{ color: c.muted, fontSize: typography.caption }}>
                 {tOnboarding(
                   activeLocale,
@@ -960,7 +1022,7 @@ export function OnboardingFlow({
               </Text>
               <Row>
                 {profileBiologicalSexValues.map((sex) => (
-                  <Chip
+                  <Choice
                     key={sex}
                     label={tOnboarding(activeLocale, SEX_LABEL_KEYS[sex])}
                     selected={draft.biologicalSex === sex}
@@ -977,50 +1039,64 @@ export function OnboardingFlow({
               </Row>
             </View>
 
-            <Field
+            <EntryInput
               label={tOnboarding(
                 activeLocale,
                 draft.measurementUnit === 'in'
                   ? 'onboarding.field.heightIn'
                   : 'onboarding.field.heightCm',
               )}
-              keyboardType="numeric"
-              value={draft.heightCmText}
+              inputID="onboarding-height"
+              icon="ruler"
+              editable={!busy}
+              keyboardType="decimal-pad"
+              value={metricValue(draft.heightCmText)}
               onChangeText={(text) =>
                 setDraft((prev) => ({ ...prev, heightCmText: text }))
               }
             />
             <InlineError message={errorText('heightCm')} />
 
-            <Field
-              label={tOnboarding(
-                activeLocale,
-                draft.weightUnit === 'lb'
-                  ? 'onboarding.field.weightLb'
-                  : 'onboarding.field.weightKg',
-              )}
-              keyboardType="numeric"
-              value={draft.weightKgText}
-              onChangeText={(text) =>
-                setDraft((prev) => ({ ...prev, weightKgText: text }))
-              }
-            />
-            <InlineError message={errorText('weightKg')} />
-
-            <Field
-              label={tOnboarding(
-                activeLocale,
-                draft.weightUnit === 'lb'
-                  ? 'onboarding.field.targetWeightLb'
-                  : 'onboarding.field.targetWeightKg',
-              )}
-              keyboardType="numeric"
-              value={draft.targetWeightKgText}
-              onChangeText={(text) =>
-                setDraft((prev) => ({ ...prev, targetWeightKgText: text }))
-              }
-            />
-            <InlineError message={errorText('targetWeightKg')} />
+            <View style={styles.metrics}>
+              <View style={styles.measurement}>
+                <EntryInput
+                  label={tOnboarding(
+                    activeLocale,
+                    draft.weightUnit === 'lb'
+                      ? 'onboarding.field.weightLb'
+                      : 'onboarding.field.weightKg',
+                  )}
+                  inputID="onboarding-weight"
+                  icon="scale"
+                  editable={!busy}
+                  keyboardType="decimal-pad"
+                  value={metricValue(draft.weightKgText)}
+                  onChangeText={(text) =>
+                    setDraft((prev) => ({ ...prev, weightKgText: text }))
+                  }
+                />
+                <InlineError message={errorText('weightKg')} />
+              </View>
+              <View style={styles.measurement}>
+                <EntryInput
+                  label={tOnboarding(
+                    activeLocale,
+                    draft.weightUnit === 'lb'
+                      ? 'onboarding.field.targetWeightLb'
+                      : 'onboarding.field.targetWeightKg',
+                  )}
+                  inputID="onboarding-target-weight"
+                  icon="target"
+                  editable={!busy}
+                  keyboardType="decimal-pad"
+                  value={metricValue(draft.targetWeightKgText)}
+                  onChangeText={(text) =>
+                    setDraft((prev) => ({ ...prev, targetWeightKgText: text }))
+                  }
+                />
+                <InlineError message={errorText('targetWeightKg')} />
+              </View>
+            </View>
           </View>
         )}
 
@@ -1028,13 +1104,15 @@ export function OnboardingFlow({
         {step === 2 && (
           <View style={styles.section}>
             <View style={styles.group}>
-              <Label muted>
+              <Text style={[styles.groupTitle, { color: c.text }]}>
                 {tOnboarding(activeLocale, 'onboarding.field.fitnessGoal')}
-              </Label>
-              <Row>
+              </Text>
+              <View style={styles.goals}>
                 {fitnessGoalValues.map((goal) => (
-                  <Chip
+                  <Choice
                     key={goal}
+                    goal={goal}
+                    testID={`onboarding-goal-${goal}`}
                     label={tOnboarding(activeLocale, GOAL_LABEL_KEYS[goal])}
                     selected={draft.fitnessGoal === goal}
                     disabled={busy}
@@ -1047,18 +1125,19 @@ export function OnboardingFlow({
                     }
                   />
                 ))}
-              </Row>
+              </View>
               <InlineError message={errorText('fitnessGoal')} />
             </View>
 
             <View style={styles.group}>
-              <Label muted>
+              <Text style={[styles.groupTitle, { color: c.text }]}>
                 {tOnboarding(activeLocale, 'onboarding.field.activityLevel')}
-              </Label>
+              </Text>
               <Row>
                 {activityLevelValues.map((level) => (
-                  <Chip
+                  <Choice
                     key={level}
+                    testID={`onboarding-activity-${level}`}
                     label={tOnboarding(
                       activeLocale,
                       ACTIVITY_LABEL_KEYS[level],
@@ -1084,16 +1163,17 @@ export function OnboardingFlow({
         {step === 3 && (
           <View style={styles.section}>
             <View style={styles.group}>
-              <Label muted>
+              <Text style={[styles.groupTitle, { color: c.text }]}>
                 {tOnboarding(
                   activeLocale,
                   'onboarding.field.liftingExperience',
                 )}
-              </Label>
+              </Text>
               <Row>
                 {liftingExperienceValues.map((exp) => (
-                  <Chip
+                  <Choice
                     key={exp}
+                    testID={`onboarding-experience-${exp}`}
                     label={tOnboarding(
                       activeLocale,
                       EXPERIENCE_LABEL_KEYS[exp],
@@ -1113,12 +1193,25 @@ export function OnboardingFlow({
               <InlineError message={errorText('liftingExperience')} />
             </View>
 
-            <Field
+            <EntryInput
               label={tOnboarding(
                 activeLocale,
                 'onboarding.field.weeklySessions',
               )}
-              keyboardType="numeric"
+              inputID="onboarding-weekly-sessions"
+              icon="calendar-days"
+              trailing={
+                <SessionCounter
+                  locale={activeLocale}
+                  disabled={busy}
+                  text={draft.weeklySessionsText}
+                  onChange={(weeklySessionsText) =>
+                    setDraft((prev) => ({ ...prev, weeklySessionsText }))
+                  }
+                />
+              }
+              editable={!busy}
+              keyboardType="number-pad"
               value={draft.weeklySessionsText}
               onChangeText={(text) =>
                 setDraft((prev) => ({ ...prev, weeklySessionsText: text }))
@@ -1127,15 +1220,18 @@ export function OnboardingFlow({
             <InlineError message={errorText('weeklySessions')} />
 
             <View style={styles.group}>
-              <Label muted>
+              <Text style={[styles.groupTitle, { color: c.text }]}>
                 {tOnboarding(
                   activeLocale,
-                  'onboarding.field.availableEquipment',
+                  firstRun
+                    ? 'onboarding.field.optionalEquipment'
+                    : 'onboarding.field.availableEquipment',
                 )}
-              </Label>
+              </Text>
               <Row>
                 {equipment.map((entry) => (
-                  <Chip
+                  <Choice
+                    multiple
                     key={entry.id}
                     label={taxonomyLabel(equipment, entry.id, activeLocale)}
                     selected={draft.availableEquipment.includes(entry.id)}
@@ -1161,15 +1257,16 @@ export function OnboardingFlow({
         {step === 4 && (
           <View style={styles.section}>
             <View style={styles.group}>
-              <Label muted>
+              <Text style={[styles.groupTitle, { color: c.text }]}>
                 {tOnboarding(
                   activeLocale,
                   'onboarding.field.dietaryPreferences',
                 )}
-              </Label>
+              </Text>
               <Row>
                 {DIETARY_PREFERENCE_PRESETS.map((diet) => (
-                  <Chip
+                  <Choice
+                    multiple
                     key={diet}
                     label={tOnboarding(activeLocale, DIET_LABEL_KEYS[diet])}
                     selected={draft.dietaryPreferences.includes(diet)}
@@ -1190,12 +1287,13 @@ export function OnboardingFlow({
             </View>
 
             <View style={styles.group}>
-              <Label muted>
+              <Text style={[styles.groupTitle, { color: c.text }]}>
                 {tOnboarding(activeLocale, 'onboarding.field.allergens')}
-              </Label>
+              </Text>
               <Row>
                 {ALLERGEN_PRESETS.map((allergen) => (
-                  <Chip
+                  <Choice
+                    multiple
                     key={allergen}
                     label={tOnboarding(
                       activeLocale,
@@ -1216,139 +1314,319 @@ export function OnboardingFlow({
             </View>
           </View>
         )}
+      </>
+    );
+  }
 
+  if (profileMode) {
+    return (
+      <>
+        <SportsProfile
+          draft={reviewSnapshot ?? draft}
+          energy={energyPreview}
+          onEdit={editStep}
+        />
+        {reviewSnapshot && (
+          <Sheet
+            visible
+            keyboardAware
+            fixedBody="fit"
+            title={tOnboarding(
+              activeLocale,
+              step === 1
+                ? 'onboarding.sport.measures'
+                : step === 3
+                  ? 'onboarding.sport.training'
+                  : STEP_TITLE_KEYS[stepDef.id],
+            )}
+            onClose={handleBack}
+          >
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.section}
+            >
+              {renderFields()}
+            </ScrollView>
+            <InlineError message={submitError ?? undefined} />
+            <EntryButton
+              testID="onboarding-next"
+              title={tOnboarding(
+                activeLocale,
+                busy ? 'onboarding.saving' : 'onboarding.applyChanges',
+              )}
+              disabled={busy}
+              onPress={handleNext}
+              icon="check"
+            />
+          </Sheet>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <View style={styles.container} testID={`onboarding-step-${step + 1}`}>
+      <ProfileHeading
+        step={step}
+        firstRun={firstRun}
+        optional={optionalStep}
+        locale={activeLocale}
+        title={tOnboarding(activeLocale, STEP_TITLE_KEYS[stepDef.id])}
+        subtitle={tOnboarding(activeLocale, STEP_SUBTITLE_KEYS[stepDef.id])}
+      />
+      <View
+        style={[
+          styles.form,
+          { backgroundColor: c.surface + 'E8', borderColor: c.surface },
+        ]}
+      >
+        {renderFields()}
         {/* Step 5: REVIEW & ENERGY PREVIEW */}
         {step === 5 && (
-          <View style={styles.section}>
-            <Text
-              style={{
-                color: c.text,
-                fontSize: typography.body,
-                fontWeight: '700',
-              }}
+          <View style={styles.review}>
+            <ReviewGroup
+              index={0}
+              locale={activeLocale}
+              title={tOnboarding(
+                activeLocale,
+                STEP_TITLE_KEYS[ONBOARDING_STEPS[0]!.id],
+              )}
+              disabled={busy}
+              onEdit={() => editStep(0)}
             >
-              {tOnboarding(activeLocale, 'onboarding.review.summaryTitle')}
-            </Text>
-
-            <SummaryRow
-              label={tOnboarding(activeLocale, 'onboarding.field.displayName')}
-              value={fullPatch.displayName ?? notProvided}
-            />
-            <SummaryRow
-              label={tOnboarding(activeLocale, 'onboarding.field.username')}
-              value={fullPatch.username ?? notProvided}
-            />
-            <SummaryRow
-              label={tOnboarding(activeLocale, 'onboarding.field.weightUnit')}
-              value={`${draft.weightUnit} · ${draft.distanceUnit} · ${draft.measurementUnit}`}
-            />
-            <SummaryRow
-              label={tOnboarding(activeLocale, 'onboarding.field.fitnessGoal')}
-              value={
-                draft.fitnessGoal
-                  ? tOnboarding(
+              <SummaryRow
+                label={tOnboarding(
+                  activeLocale,
+                  'onboarding.field.displayName',
+                )}
+                value={fullPatch.displayName ?? notProvided}
+              />
+              {(!firstRun || Boolean(fullPatch.username)) && (
+                <SummaryRow
+                  label={tOnboarding(activeLocale, 'onboarding.field.username')}
+                  value={fullPatch.username ?? notProvided}
+                />
+              )}
+              <SummaryRow
+                label={tOnboarding(activeLocale, 'onboarding.review.units')}
+                value={`${draft.weightUnit} · ${draft.distanceUnit} · ${draft.measurementUnit}`}
+              />
+            </ReviewGroup>
+            <ReviewGroup
+              index={1}
+              locale={activeLocale}
+              title={tOnboarding(
+                activeLocale,
+                STEP_TITLE_KEYS[ONBOARDING_STEPS[1]!.id],
+              )}
+              disabled={busy}
+              onEdit={() => editStep(1)}
+            >
+              {!draft.birthDate &&
+                !draft.biologicalSex &&
+                !draft.heightCmText &&
+                !draft.weightKgText &&
+                !draft.targetWeightKgText && <Label muted>{notProvided}</Label>}
+              {Boolean(draft.birthDate) && (
+                <SummaryRow
+                  label={tOnboarding(
+                    activeLocale,
+                    'onboarding.review.birthDate',
+                  )}
+                  value={birthDateText(draft.birthDate, activeLocale)}
+                />
+              )}
+              {draft.biologicalSex && (
+                <SummaryRow
+                  label={tOnboarding(
+                    activeLocale,
+                    'onboarding.field.biologicalSex',
+                  )}
+                  value={tOnboarding(
+                    activeLocale,
+                    SEX_LABEL_KEYS[draft.biologicalSex],
+                  )}
+                />
+              )}
+              {draft.heightCmText.trim() !== '' && (
+                <SummaryRow
+                  label={tOnboarding(activeLocale, 'onboarding.review.height')}
+                  value={`${draft.heightCmText} ${draft.measurementUnit}`}
+                />
+              )}
+              {draft.weightKgText.trim() !== '' && (
+                <View style={styles.group}>
+                  <SummaryRow
+                    label={tOnboarding(
                       activeLocale,
-                      GOAL_LABEL_KEYS[draft.fitnessGoal],
-                    )
-                  : notProvided
-              }
-            />
-            <SummaryRow
-              label={tOnboarding(
-                activeLocale,
-                'onboarding.field.activityLevel',
+                      'onboarding.review.weight',
+                    )}
+                    value={`${draft.weightKgText} ${draft.weightUnit}`}
+                  />
+                  {firstRun && (
+                    <Label muted>
+                      {tOnboarding(
+                        activeLocale,
+                        'onboarding.review.startingWeight',
+                      )}
+                    </Label>
+                  )}
+                </View>
               )}
-              value={
-                draft.activityLevel
-                  ? tOnboarding(
-                      activeLocale,
-                      ACTIVITY_LABEL_KEYS[draft.activityLevel],
-                    )
-                  : notProvided
-              }
-            />
-            <SummaryRow
-              label={tOnboarding(
-                activeLocale,
-                'onboarding.field.liftingExperience',
+              {draft.targetWeightKgText.trim() !== '' && (
+                <SummaryRow
+                  label={tOnboarding(
+                    activeLocale,
+                    'onboarding.review.targetWeight',
+                  )}
+                  value={`${draft.targetWeightKgText} ${draft.weightUnit}`}
+                />
               )}
-              value={
-                draft.liftingExperience
-                  ? tOnboarding(
-                      activeLocale,
-                      EXPERIENCE_LABEL_KEYS[draft.liftingExperience],
-                    )
-                  : notProvided
-              }
-            />
-            <SummaryRow
-              label={tOnboarding(
+            </ReviewGroup>
+            <ReviewGroup
+              index={2}
+              locale={activeLocale}
+              title={tOnboarding(
                 activeLocale,
-                'onboarding.field.weeklySessions',
+                STEP_TITLE_KEYS[ONBOARDING_STEPS[2]!.id],
               )}
-              value={
-                fullPatch.weeklySessions !== undefined &&
-                fullPatch.weeklySessions !== null &&
-                Number.isInteger(fullPatch.weeklySessions)
-                  ? tOnboarding(
-                      activeLocale,
-                      'onboarding.review.sessionsPerWeek',
-                      { count: fullPatch.weeklySessions },
-                    )
-                  : notProvided
-              }
-            />
-            <SummaryRow
-              label={tOnboarding(
-                activeLocale,
-                'onboarding.field.availableEquipment',
-              )}
-              value={
-                draft.availableEquipment.length > 0
-                  ? draft.availableEquipment
-                      .map((id) => taxonomyLabel(equipment, id, activeLocale))
-                      .join(', ')
-                  : notProvided
-              }
-            />
-            <SummaryRow
-              label={tOnboarding(
-                activeLocale,
-                'onboarding.field.dietaryPreferences',
-              )}
-              value={
-                draft.dietaryPreferences.length > 0
-                  ? draft.dietaryPreferences
-                      .map((item) =>
-                        item in DIET_LABEL_KEYS
-                          ? tOnboarding(
-                              activeLocale,
-                              DIET_LABEL_KEYS[item as DietaryPreferencePreset],
-                            )
-                          : item,
+              disabled={busy}
+              onEdit={() => editStep(2)}
+            >
+              <SummaryRow
+                label={tOnboarding(
+                  activeLocale,
+                  'onboarding.field.fitnessGoal',
+                )}
+                value={
+                  draft.fitnessGoal
+                    ? tOnboarding(
+                        activeLocale,
+                        GOAL_LABEL_KEYS[draft.fitnessGoal],
                       )
-                      .join(', ')
-                  : notProvided
-              }
-            />
-            <SummaryRow
-              label={tOnboarding(activeLocale, 'onboarding.field.allergens')}
-              value={
-                draft.allergens.length > 0
-                  ? draft.allergens
-                      .map((item) =>
-                        item in ALLERGEN_LABEL_KEYS
-                          ? tOnboarding(
-                              activeLocale,
-                              ALLERGEN_LABEL_KEYS[item as AllergenPreset],
-                            )
-                          : item,
+                    : notProvided
+                }
+              />
+              <SummaryRow
+                label={tOnboarding(
+                  activeLocale,
+                  'onboarding.field.activityLevel',
+                )}
+                value={
+                  draft.activityLevel
+                    ? tOnboarding(
+                        activeLocale,
+                        ACTIVITY_LABEL_KEYS[draft.activityLevel],
                       )
-                      .join(', ')
-                  : notProvided
-              }
-            />
-
+                    : notProvided
+                }
+              />
+            </ReviewGroup>
+            <ReviewGroup
+              index={3}
+              locale={activeLocale}
+              title={tOnboarding(
+                activeLocale,
+                STEP_TITLE_KEYS[ONBOARDING_STEPS[3]!.id],
+              )}
+              disabled={busy}
+              onEdit={() => editStep(3)}
+            >
+              <SummaryRow
+                label={tOnboarding(
+                  activeLocale,
+                  'onboarding.field.liftingExperience',
+                )}
+                value={
+                  draft.liftingExperience
+                    ? tOnboarding(
+                        activeLocale,
+                        EXPERIENCE_LABEL_KEYS[draft.liftingExperience],
+                      )
+                    : notProvided
+                }
+              />
+              <SummaryRow
+                label={tOnboarding(activeLocale, 'onboarding.review.frequency')}
+                value={
+                  fullPatch.weeklySessions !== undefined &&
+                  fullPatch.weeklySessions !== null &&
+                  Number.isInteger(fullPatch.weeklySessions)
+                    ? tOnboarding(
+                        activeLocale,
+                        fullPatch.weeklySessions === 1
+                          ? 'onboarding.review.oneSession'
+                          : 'onboarding.review.sessionsPerWeek',
+                        { count: fullPatch.weeklySessions },
+                      )
+                    : notProvided
+                }
+              />
+              <SummaryRow
+                label={tOnboarding(
+                  activeLocale,
+                  'onboarding.field.availableEquipment',
+                )}
+                value={
+                  draft.availableEquipment.length > 0
+                    ? draft.availableEquipment
+                        .map((id) => taxonomyLabel(equipment, id, activeLocale))
+                        .join(', ')
+                    : notProvided
+                }
+              />
+            </ReviewGroup>
+            <ReviewGroup
+              index={4}
+              locale={activeLocale}
+              title={tOnboarding(
+                activeLocale,
+                STEP_TITLE_KEYS[ONBOARDING_STEPS[4]!.id],
+              )}
+              disabled={busy}
+              onEdit={() => editStep(4)}
+            >
+              <SummaryRow
+                label={tOnboarding(
+                  activeLocale,
+                  'onboarding.field.dietaryPreferences',
+                )}
+                value={
+                  draft.dietaryPreferences.length > 0
+                    ? draft.dietaryPreferences
+                        .map((item) =>
+                          item in DIET_LABEL_KEYS
+                            ? tOnboarding(
+                                activeLocale,
+                                DIET_LABEL_KEYS[
+                                  item as DietaryPreferencePreset
+                                ],
+                              )
+                            : item,
+                        )
+                        .join(', ')
+                    : notProvided
+                }
+              />
+              <SummaryRow
+                label={tOnboarding(activeLocale, 'onboarding.field.allergens')}
+                value={
+                  draft.allergens.length > 0
+                    ? draft.allergens
+                        .map((item) =>
+                          item in ALLERGEN_LABEL_KEYS
+                            ? tOnboarding(
+                                activeLocale,
+                                ALLERGEN_LABEL_KEYS[item as AllergenPreset],
+                              )
+                            : item,
+                        )
+                        .join(', ')
+                    : notProvided
+                }
+              />
+            </ReviewGroup>
             {/* Live Mifflin-St Jeor Preview Card */}
             <View
               style={[
@@ -1369,28 +1647,12 @@ export function OnboardingFlow({
               {energyPreview ? (
                 <View style={styles.group}>
                   <Text
-                    style={{ color: c.muted, fontSize: typography.caption }}
-                  >
-                    {tOnboarding(
-                      activeLocale,
-                      'onboarding.review.energyFormula',
-                    )}
-                  </Text>
-                  <Text style={{ color: c.text, fontSize: typography.body }}>
-                    {tOnboarding(activeLocale, 'onboarding.review.bmr', {
-                      value: Math.round(energyPreview.bmr),
-                    })}
-                  </Text>
-                  <Text style={{ color: c.text, fontSize: typography.body }}>
-                    {tOnboarding(activeLocale, 'onboarding.review.tdee', {
-                      value: Math.round(energyPreview.tdee),
-                    })}
-                  </Text>
-                  <Text
                     style={{
-                      color: c.text,
-                      fontSize: typography.body,
-                      fontWeight: '700',
+                      color: c.accent,
+                      fontSize: 29,
+                      lineHeight: 35,
+                      letterSpacing: -1.1,
+                      fontWeight: '800',
                     }}
                   >
                     {tOnboarding(
@@ -1399,41 +1661,77 @@ export function OnboardingFlow({
                       { value: Math.round(energyPreview.recommendedCalories) },
                     )}
                   </Text>
-                  {energyPreview.dailyAdjustmentKcal !== 0 && (
-                    <Text
-                      style={{ color: c.muted, fontSize: typography.caption }}
-                    >
-                      {tOnboarding(
-                        activeLocale,
-                        'onboarding.review.dailyAdjustment',
-                        {
-                          value: `${energyPreview.dailyAdjustmentKcal > 0 ? '+' : ''}${Math.round(energyPreview.dailyAdjustmentKcal)}`,
-                        },
-                      )}
-                    </Text>
+                  <EnergyDetails
+                    locale={activeLocale}
+                    preview={energyPreview}
+                  />
+                  {firstRun && (
+                    <>
+                      <Pressable
+                        testID="onboarding-apply-energy"
+                        accessibilityRole="checkbox"
+                        accessibilityLabel={tOnboarding(
+                          activeLocale,
+                          'onboarding.review.applyEnergy',
+                        )}
+                        accessibilityState={{
+                          checked: applyEnergyGoal,
+                          disabled: busy,
+                        }}
+                        disabled={busy}
+                        onPress={() => setApplyEnergyGoal((value) => !value)}
+                        style={styles.consent}
+                      >
+                        <View
+                          style={[
+                            styles.checkbox,
+                            {
+                              borderColor: applyEnergyGoal ? c.accent : c.muted,
+                              backgroundColor: applyEnergyGoal
+                                ? c.accent
+                                : c.surface,
+                            },
+                          ]}
+                        >
+                          {applyEnergyGoal && (
+                            <Text
+                              style={{ color: c.accentText, fontWeight: '800' }}
+                            >
+                              ✓
+                            </Text>
+                          )}
+                        </View>
+                        <Text
+                          style={{
+                            flex: 1,
+                            color: c.text,
+                            fontSize: typography.body,
+                            fontWeight: '700',
+                          }}
+                        >
+                          {tOnboarding(
+                            activeLocale,
+                            'onboarding.review.applyEnergy',
+                          )}
+                        </Text>
+                      </Pressable>
+                      <Label muted>
+                        {tOnboarding(
+                          activeLocale,
+                          'onboarding.review.energyDetails',
+                        )}
+                      </Label>
+                    </>
                   )}
-                  {energyPreview.clampedToFloor && (
-                    <Text
-                      style={{ color: c.muted, fontSize: typography.caption }}
-                    >
-                      {tOnboarding(
-                        activeLocale,
-                        'onboarding.review.floorNotice',
-                      )}
-                    </Text>
-                  )}
-                  <Text
-                    style={{ color: c.muted, fontSize: typography.caption }}
-                  >
-                    {tOnboarding(
-                      activeLocale,
-                      'onboarding.review.nonMedicalDisclaimer',
-                    )}
-                  </Text>
                 </View>
               ) : (
                 <Text style={{ color: c.muted, fontSize: typography.caption }}>
-                  {tOnboarding(activeLocale, 'onboarding.review.energySkipped')}
+                  {tOnboarding(
+                    activeLocale,
+                    firstRun
+                      ? 'onboarding.review.energyUnavailable'
+                      : 'onboarding.review.energySkipped',
+                  )}
                 </Text>
               )}
             </View>
@@ -1441,101 +1739,162 @@ export function OnboardingFlow({
         )}
 
         <InlineError message={submitError ?? undefined} />
-      </Card>
+        {firstRun && Object.keys(activeErrors).length > 0 && (
+          <InlineError
+            message={tOnboarding(activeLocale, 'onboarding.error.checkAnswers')}
+          />
+        )}
+      </View>
 
-      {/* Navigation Footer */}
-      <Row>
-        {step > 0 && (
+      {firstRun && cloudProfile && (step === 0 || step === 5) && (
+        <View style={styles.notice}>
+          <Icon name="lock" size={15} color={c.muted} />
+          <Text
+            style={{ flex: 1, color: c.muted, fontSize: 13, lineHeight: 18 }}
+          >
+            {tOnboarding(activeLocale, 'onboarding.cloudProfile')}
+          </Text>
+        </View>
+      )}
+      <View style={styles.footer}>
+        {(step > 0 || reviewSnapshot) && (
           <Button
+            testID="onboarding-back"
             title={tOnboarding(activeLocale, 'onboarding.back')}
             secondary
             disabled={busy}
             onPress={handleBack}
           />
         )}
-        {step < ONBOARDING_STEP_COUNT - 1 ? (
-          <>
-            <Button
-              title={tOnboarding(activeLocale, 'onboarding.skipStep')}
-              secondary
-              disabled={busy}
-              onPress={handleSkipStep}
-            />
-            <Button
-              title={
+        <View style={{ flexGrow: 1, flexBasis: 154 }}>
+          {step < ONBOARDING_STEP_COUNT - 1 ? (
+            <EntryButton
+              testID="onboarding-next"
+              title={tOnboarding(
+                activeLocale,
                 busy
-                  ? tOnboarding(activeLocale, 'onboarding.saving')
-                  : tOnboarding(activeLocale, 'onboarding.next')
-              }
+                  ? 'onboarding.saving'
+                  : reviewSnapshot
+                    ? 'onboarding.applyChanges'
+                    : 'onboarding.next',
+              )}
               disabled={busy}
               onPress={handleNext}
+              icon={reviewSnapshot ? 'check' : 'arrow-right'}
             />
-          </>
-        ) : (
-          <Button
-            title={
-              busy
-                ? tOnboarding(activeLocale, 'onboarding.saving')
-                : tOnboarding(activeLocale, 'onboarding.finish')
-            }
-            disabled={busy}
-            onPress={handleFinish}
-          />
+          ) : (
+            <EntryButton
+              testID="onboarding-finish"
+              title={tOnboarding(
+                activeLocale,
+                busy
+                  ? 'onboarding.saving'
+                  : firstRun
+                    ? 'onboarding.start'
+                    : 'onboarding.finish',
+              )}
+              disabled={busy}
+              onPress={handleFinish}
+              icon="check"
+            />
+          )}
+        </View>
+      </View>
+      {!reviewSnapshot &&
+        ((canSkipStep && step < 5) ||
+          (!firstRun && !initialProfile?.onboardingCompleted)) && (
+          <View style={styles.skip}>
+            {canSkipStep && step < 5 && (
+              <Button
+                testID="onboarding-skip-step"
+                title={tOnboarding(activeLocale, 'onboarding.skipStep')}
+                secondary
+                disabled={busy}
+                onPress={handleSkipStep}
+              />
+            )}
+            {!firstRun && !initialProfile?.onboardingCompleted && (
+              <Button
+                title={tOnboarding(activeLocale, 'onboarding.skipAll')}
+                secondary
+                disabled={busy}
+                onPress={handleSkipAll}
+              />
+            )}
+          </View>
         )}
-      </Row>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  form: {
+    gap: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 15,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    boxShadow: '0 6px 22px rgba(13, 57, 141, 0.06)',
+  },
+  notice: {
+    flexDirection: 'row',
+    gap: 7,
+    paddingHorizontal: 5,
+    alignItems: 'flex-start',
+  },
+  footer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 10,
+  },
+  skip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  goals: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    alignItems: 'stretch',
+  },
+  metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  measurement: { flexGrow: 1, flexBasis: 134, gap: 5 },
+  settings: { gap: 5, paddingTop: 10, borderTopWidth: 1 },
+  review: { gap: 6 },
+  groupTitle: {
+    fontSize: 16,
+    lineHeight: 21,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+    marginBottom: 2,
+  },
+  consent: {
+    flexDirection: 'row',
+    minHeight: 48,
+    gap: spacing.sm,
+    alignItems: 'center',
+    marginTop: spacing.sm,
+  },
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderWidth: 2,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   container: {
     gap: spacing.md,
   },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  headerText: {
-    flex: 1,
-    gap: spacing.xs,
-  },
-  stepBadge: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-  },
-  progressTrack: {
-    height: 8,
-    borderRadius: radius.pill,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: radius.pill,
-  },
-  section: {
-    gap: spacing.md,
-  },
-  group: {
-    gap: spacing.xs,
-  },
-  chip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    minHeight: 44,
-    justifyContent: 'center',
-  },
-  summaryRow: {
-    gap: 2,
-  },
+  section: { gap: 14 },
+  group: { gap: 8 },
   energyCard: {
     padding: spacing.md,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     borderWidth: 1,
     gap: spacing.xs,
   },

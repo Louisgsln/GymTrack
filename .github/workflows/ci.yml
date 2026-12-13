@@ -17,7 +17,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npx expo install --check
-      - run: npx expo export --platform android --platform ios
+      - run: npm run size:mobile
 
   account:
     runs-on: ubuntu-latest

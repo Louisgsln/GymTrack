@@ -13,6 +13,7 @@ export interface ProviderResult<T> {
   status: ProviderStatus;
   data: T;
   fromCache?: boolean;
+  hasMore?: boolean;
   message?: string;
 }
 

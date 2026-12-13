@@ -26,7 +26,7 @@ export interface SkeletonLineProps {
 }
 
 /**
- * Minéral shimmer-free placeholder bar using `c.soft` or `c.raised` surface tokens.
+ * Orbit shimmer-free placeholder bar using `c.soft` or `c.raised` surface tokens.
  */
 export function SkeletonLine({
   width = '100%',
@@ -63,7 +63,7 @@ export interface SkeletonCardProps {
 }
 
 /**
- * Minéral card loading placeholder (`c.surface` container with `c.soft`/`c.raised` bars).
+ * Orbit card loading placeholder (`c.surface` container with `c.soft`/`c.raised` bars).
  */
 export function SkeletonCard({
   lines = 3,
@@ -109,7 +109,7 @@ export interface SkeletonDashboardProps {
 }
 
 /**
- * Full Minéral dashboard loading skeleton mirroring Today's header, hero, nutrition ring,
+ * Full Orbit dashboard loading skeleton mirroring Today's header, hero, nutrition ring,
  * and secondary cards.
  */
 export function SkeletonDashboard({
@@ -197,7 +197,7 @@ export function SkeletonDashboard({
             <SkeletonLine width="72%" height={13} tone="raised" />
             <SkeletonLine width="64%" height={13} tone="raised" />
           </View>
-          <SkeletonLine width={76} height={76} borderRadius={38} tone="soft" />
+          <SkeletonLine width={92} height={92} borderRadius={46} tone="soft" />
         </View>
         <View style={styles.macroRow}>
           <SkeletonLine width="30%" height={10} tone="raised" />
@@ -235,7 +235,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   heroCard: {
-    borderRadius: 22,
+    borderRadius: radius.lg,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 16,
     gap: 12,
@@ -245,7 +245,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   card: {
-    borderRadius: 18,
+    borderRadius: radius.lg,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 16,
     gap: 10,

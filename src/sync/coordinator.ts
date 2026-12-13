@@ -10,7 +10,6 @@ import {
   SyncEngine,
   type RemoteRepository,
   type SyncEngineOptions,
-  type SyncOperation,
 } from './engine';
 import {
   pullRemoteChanges,
@@ -69,6 +68,7 @@ interface SharedAccountSyncState {
   activeRemote: RemoteRepository | null;
   activeNow: () => string;
   inFlight: Promise<BidirectionalSyncSummary> | null;
+  profileInFlight: Promise<void> | null;
 }
 
 const LAST_SYNCED_KEY_PREFIX = 'sync-last-at:';
@@ -99,6 +99,7 @@ function getOrCreateSharedSyncState(
       activeRemote: null,
       activeNow: () => new Date().toISOString(),
       inFlight: null,
+      profileInFlight: null,
     };
     const delegatingRemote: RemoteRepository = {
       push: (operation) => {
@@ -320,65 +321,32 @@ async function recordPushConflict(
   });
 }
 
-async function runSyncBidirectionalCycle(
+async function pushOutbox(
   db: Database,
   ownerId: string,
   transport: BidirectionalSyncTransport,
   sharedState: SharedAccountSyncState,
-  options?: SyncBidirectionalOptions,
-): Promise<BidirectionalSyncSummary> {
-  const now = options?.now ?? (() => new Date().toISOString());
-
-  let pushedApplied = 0;
-  let pushedDuplicate = 0;
-  let pushedConflicts = 0;
-  let pushedPermanentErrors = 0;
-  const captured = {
-    conflict: null as SyncOperation | null,
+  now: () => string,
+  scope: 'all' | 'profile',
+) {
+  sharedState.activeRemote = {
+    push: (operation) => transport.applyOperation(operation),
   };
-
-  const remoteAdapter: RemoteRepository = {
-    push: async (operation) => {
-      const result = await transport.applyOperation(operation);
-      if (result === 'APPLIED') {
-        pushedApplied++;
-        return 'APPLIED';
-      }
-      if (result === 'DUPLICATE') {
-        pushedDuplicate++;
-        return 'DUPLICATE';
-      }
-      if (result === 'CONFLICT') {
-        pushedConflicts++;
-        captured.conflict = operation;
-        return 'CONFLICT';
-      }
-      pushedPermanentErrors++;
-      return 'PERMANENT_ERROR';
-    },
-  };
-
-  sharedState.activeRemote = remoteAdapter;
   sharedState.activeNow = now;
-
-  // 1. Push pending local outbox operations using the shared per-account SyncEngine.
-  const flushReport = await sharedState.engine.flushWithReport();
+  const flushReport = await sharedState.engine.flushWithReport(scope);
 
   if (flushReport.authExpired) {
     throw new DomainError('AUTH_SESSION_EXPIRED');
   }
 
-  if (captured.conflict) {
-    await recordPushConflict(db, ownerId, captured.conflict, transport, now());
-  }
-
-  // Ensure any pre-existing CONFLICT queue items also have an explicit sync_conflicts row.
+  // Recover both newly detected and previously unrecorded conflicts.
   const unrecordedConflicts = await db.all<UnrecordedConflictOpRow>(
     `SELECT q.operation_id, q.owner_id, q.entity_type, q.entity_id, q.payload, q.base_revision
      FROM sync_queue q
      LEFT JOIN sync_conflicts c
        ON c.operation_id = q.operation_id AND c.resolved_at IS NULL
      WHERE q.owner_id = ?
+       ${scope === 'profile' ? "AND q.entity_type = 'user_profiles'" : ''}
        AND q.status = 'ERROR'
        AND q.error_code = 'CONFLICT'
        AND c.operation_id IS NULL`,
@@ -400,6 +368,50 @@ async function runSyncBidirectionalCycle(
       now(),
     );
   }
+
+  return flushReport;
+}
+
+/** Back up the independent profile stream without pulling or marking a full sync. */
+export async function pushProfileChanges(
+  db: Database,
+  ownerId: string,
+  transport: BidirectionalSyncTransport,
+  now: () => string,
+): Promise<void> {
+  const state = getOrCreateSharedSyncState(db, ownerId);
+  if (state.profileInFlight) return state.profileInFlight;
+  const run = async () => {
+    // Let a manual cycle finish before changing the shared engine's transport.
+    if (state.inFlight) await state.inFlight.catch(() => undefined);
+    await pushOutbox(db, ownerId, transport, state, now, 'profile');
+  };
+  state.profileInFlight = run().finally(() => {
+    state.profileInFlight = null;
+    state.activeRemote = null;
+  });
+  return state.profileInFlight;
+}
+
+async function runSyncBidirectionalCycle(
+  db: Database,
+  ownerId: string,
+  transport: BidirectionalSyncTransport,
+  sharedState: SharedAccountSyncState,
+  options?: SyncBidirectionalOptions,
+): Promise<BidirectionalSyncSummary> {
+  // A manual sync must still run in full when a profile backup is in progress.
+  if (sharedState.profileInFlight)
+    await sharedState.profileInFlight.catch(() => undefined);
+  const now = options?.now ?? (() => new Date().toISOString());
+  const flushReport = await pushOutbox(
+    db,
+    ownerId,
+    transport,
+    sharedState,
+    now,
+    'all',
+  );
 
   // 2. Pull remote changes in FK-safe parent-before-child order without silent overwrite.
   const pull = await pullRemoteChanges(db, ownerId, transport, {
@@ -458,10 +470,10 @@ async function runSyncBidirectionalCycle(
   const statusSummary = await getSyncStatusSummary(db, ownerId);
 
   return {
-    pushedApplied,
-    pushedDuplicate,
-    pushedConflicts,
-    pushedPermanentErrors,
+    pushedApplied: flushReport.applied,
+    pushedDuplicate: flushReport.duplicates,
+    pushedConflicts: flushReport.conflicts,
+    pushedPermanentErrors: flushReport.permanentErrors,
     pull,
     compactedSyncedOps,
     pendingCount: statusSummary.pending + statusSummary.syncing,

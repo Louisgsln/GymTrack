@@ -1,12 +1,20 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useIsFocused, useLocalSearchParams } from 'expo-router';
+import { useCallback, useRef, type ComponentRef } from 'react';
+import type { ScrollView } from 'react-native';
 import { isValidDiaryDate } from '../../src/features/nutrition/diaryOperations';
 import { Page } from '../../src/components/ui';
 import { ConnectedDiaryView } from '../../src/features/nutrition/ConnectedDiaryView';
 
 export default function Diary() {
-  const { section, action, date } = useLocalSearchParams<{
+  const isFocused = useIsFocused();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const resetScroll = useCallback(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, []);
+  const { section, action, date, scanRequest } = useLocalSearchParams<{
     section?: string;
     action?: string;
+    scanRequest?: string;
     date?: string;
   }>();
   const initialAction =
@@ -16,11 +24,17 @@ export default function Diary() {
   const initialDate = date && isValidDiaryDate(date) ? date : undefined;
   const initialSection = section === 'analytics' ? 'ANALYTICS' : 'DIARY';
   return (
-    <Page>
+    <Page scrollRef={scrollRef}>
       <ConnectedDiaryView
-        key={[initialSection, initialDate, initialAction].join(':')}
-        onOpenPlan={() => router.navigate('/meal-plan')}
+        isFocused={isFocused}
+        key={[
+          initialSection,
+          initialDate,
+          initialAction,
+          initialAction === 'barcode' ? scanRequest : '',
+        ].join(':')}
         includeRemoteSearch={true}
+        onOpenFoodPage={resetScroll}
         {...{ initialSection, initialDate, initialAction }}
       />
     </Page>

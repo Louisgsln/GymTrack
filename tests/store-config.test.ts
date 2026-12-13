@@ -6,6 +6,37 @@ import appConfig, { createAppConfig } from '../app.config';
 const REPO_ROOT = resolve(process.cwd());
 
 describe('App Store & Google Play / Wear OS store compliance configuration', () => {
+  it('displays Orbit across the app, watches and widgets while keeping the existing installation identity', () => {
+    expect(appConfig.name).toBe('Orbit');
+    expect(appConfig.ios?.bundleIdentifier).toBe('app.gymtrack.mobile');
+    expect(appConfig.android?.package).toBe('app.gymtrack.mobile');
+    expect(appConfig.scheme).toBe('gymtrack');
+    const read = (file: string) =>
+      readFileSync(resolve(REPO_ROOT, file), 'utf8');
+    const workflow = read('.github/workflows/native-build.yml');
+    expect(workflow).toContain(
+      `ios/${appConfig.name}.xcworkspace -scheme ${appConfig.name} `,
+    );
+    expect(workflow).toContain(`Release-iphonesimulator/${appConfig.name}.app`);
+    for (const target of ['GymTrackWatch', 'GymTrackWidgets']) {
+      const config = JSON.parse(
+        read(`targets/${target}/expo-target.config.json`),
+      );
+      expect(config.displayName).toBe(appConfig.name);
+    }
+    expect(read('wear/src/main/AndroidManifest.xml')).toContain(
+      `android:label="${appConfig.name}"`,
+    );
+    for (const values of ['values', 'values-fr']) {
+      const strings = read(
+        `modules/gymtrack-companions/android/src/main/res/${values}/strings.xml`,
+      );
+      for (const widget of ['energy', 'water', 'streak', 'actions']) {
+        expect(strings).toContain(`name="gym_${widget}">${appConfig.name} · `);
+      }
+    }
+  });
+
   it('declares iOS Privacy Manifest for UserDefaults App Group (CA92.1) and export compliance', () => {
     expect(appConfig.ios?.infoPlist?.ITSAppUsesNonExemptEncryption).toBe(false);
     expect(
@@ -151,14 +182,46 @@ describe('App Store & Google Play / Wear OS store compliance configuration', () 
       expect(swift).toContain(`String(localized: "${key}"`);
       expect(enStrings).toContain(`"${key}" =`);
       expect(frStrings).toContain(`"${key}" =`);
+      if (key.endsWith('.title')) {
+        expect(enStrings).toContain(`"${key}" = "${appConfig.name} · `);
+        expect(frStrings).toContain(`"${key}" = "${appConfig.name} · `);
+      }
     }
 
     // No hardcoded French display names in GymTrackWidgets.swift
-    expect(swift).not.toContain('"GymTrack · Hydratation"');
-    expect(swift).not.toContain('"GymTrack · Régularité"');
+    expect(swift).not.toContain('"Orbit · Hydratation"');
+    expect(swift).not.toContain('"Orbit · Régularité"');
   });
 
-  it('provides an English (en_US) Maestro E2E smoke flow covering welcome, guest entry, and tabs', () => {
+  it('uses the same device registration and resumable setup on the French and English Maestro paths', () => {
+    const readFlow = (name: string) =>
+      readFileSync(resolve(REPO_ROOT, '.maestro', name), 'utf8');
+    for (const name of ['welcome.yaml', 'mobile-en.yaml']) {
+      const flow = readFlow(name);
+      expect(flow).toContain('welcome-register');
+      expect(flow).toContain('welcome-login');
+      expect(flow).toContain('auth-login');
+      expect(flow).toContain('auth-submit');
+      expect(flow).toContain('auth-register');
+      expect(flow).toContain('runFlow: setup-profile.yaml');
+      expect(flow).not.toMatch(/(?:welcome|auth)-guest/);
+    }
+    const setup = readFlow('setup-profile.yaml');
+    expect(setup).toContain('auth-device-note');
+    expect(setup).toContain('auth-email');
+    expect(setup).toContain('auth-password');
+    expect(setup).toContain('onboarding-display-name');
+    expect(setup).toContain('onboarding-goal-STRENGTH');
+    expect(setup).toContain('onboarding-activity-ACTIVE');
+    expect(setup).toMatch(
+      /onboarding-experience-BEGINNER[\s\S]*stopApp[\s\S]*launchApp[\s\S]*onboarding-experience-BEGINNER/,
+    );
+    expect(setup).toContain('onboarding-weekly-sessions');
+    expect(setup).toContain('onboarding-finish');
+    expect(setup).toContain('today-screen');
+  });
+
+  it('provides an English (en_US) Maestro E2E flow covering welcome, tabs and session restoration', () => {
     const maestroEnPath = resolve(REPO_ROOT, '.maestro', 'mobile-en.yaml');
     expect(existsSync(maestroEnPath)).toBe(true);
 
@@ -166,7 +229,6 @@ describe('App Store & Google Play / Wear OS store compliance configuration', () 
     expect(flow).toContain('appId: app.gymtrack.mobile');
     expect(flow).toContain('en_US');
     expect(flow).toContain('welcome-screen');
-    expect(flow).toContain('auth-guest');
     expect(flow).toContain('tab-index');
     expect(flow).toContain('tab-diary');
     expect(flow).toContain('tab-train');

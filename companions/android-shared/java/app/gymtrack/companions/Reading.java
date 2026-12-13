@@ -71,7 +71,7 @@ public final class Reading {
         title = fr ? "Séance" : "Workout";
     }
     String value = "—",
-      detail = fr ? "Ouvrir GymTrack" : "Open GymTrack";
+      detail = fr ? "Ouvrir Orbit" : "Open Orbit";
     double p = -1;
     String today = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(
       new Date()

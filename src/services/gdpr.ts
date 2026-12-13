@@ -360,15 +360,21 @@ export async function requestAccountDeletion(
       totalLocalRowsDeleted += count;
     }
 
-    // Clear owner-scoped local_settings keys and record local deletion receipt
+    // Keys are namespace:owner[:operation]. A request ID can equal a different
+    // owner's ID, so only consider the owner segment, plus migration targets.
+    const ownedSetting = `
+      instr(substr(key, instr(key, ':')) || ':', ?) = 1
+      OR (key GLOB 'account-migration:*' AND substr(key, -length(?)) = ?)`;
+    const settingParams = [`:${ownerId}:`, `:${ownerId}`, `:${ownerId}`];
     const settingsCountRow = await tx.first<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM local_settings WHERE key LIKE ?`,
-      [`%:${ownerId}`],
+      `SELECT COUNT(*) AS count FROM local_settings WHERE ${ownedSetting}`,
+      settingParams,
     );
     const settingsCount = Number(settingsCountRow?.count ?? 0);
-    await tx.run(`DELETE FROM local_settings WHERE key LIKE ?`, [
-      `%:${ownerId}`,
-    ]);
+    await tx.run(
+      `DELETE FROM local_settings WHERE ${ownedSetting}`,
+      settingParams,
+    );
     tablesCleared.local_settings = settingsCount;
     totalLocalRowsDeleted += settingsCount;
 

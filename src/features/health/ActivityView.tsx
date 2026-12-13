@@ -1,18 +1,26 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
-import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { Button, Card } from '../../components/ui';
+import { Icon } from '../../components/Icon';
+import { Sheet } from '../../components/mobile';
+import type { IconName } from '../../theme/icons';
+import { tIntegrations } from '../../i18n/integrations';
+import { ActivitySummary, formatActivitySource } from './ActivitySummary';
+import {
+  HealthInput,
+  HealthError,
+  LogEntry,
+  LogSection,
+  healthStyles as h,
+} from './HealthUI';
 import {
   tHealthActivity,
   type HealthActivityKey,
 } from '../../i18n/healthActivity';
 import type { LogActivityInput } from '../../services/activity';
-import { radius } from '../../theme/radius';
-import { spacing } from '../../theme/spacing';
-import { typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
 import { activityTypes, type ActivityType } from '../../types/healthProgress';
-import type { ActivitySource } from '../../types/nutritionAdvanced';
 import {
   estimateCardioCalories,
   MAX_ACTIVITY_CALORIES,
@@ -34,38 +42,16 @@ export interface ActivityViewProps {
   onDeleteStepEntry?: (stepEntryId: string) => Promise<void> | void;
 }
 
-const ACTIVITY_SOURCE_LABELS: Record<
-  'fr' | 'en',
-  Record<ActivitySource, string>
-> = {
-  fr: {
-    WORKOUT_LOG: 'Séance enregistrée',
-    MANUAL_CARDIO: 'Saisie manuelle',
-    APPLE_HEALTH: 'Apple Santé',
-    HEALTH_CONNECT: 'Health Connect',
-    STRAVA: 'Strava',
-    GARMIN: 'Garmin',
-    FITBIT: 'Fitbit',
-    WATCH: 'Montre connectée',
-  },
-  en: {
-    WORKOUT_LOG: 'Workout log',
-    MANUAL_CARDIO: 'Manual entry',
-    APPLE_HEALTH: 'Apple Health',
-    HEALTH_CONNECT: 'Health Connect',
-    STRAVA: 'Strava',
-    GARMIN: 'Garmin',
-    FITBIT: 'Fitbit',
-    WATCH: 'Smartwatch',
-  },
+const typeIcons: Record<ActivityType, IconName> = {
+  CARDIO: 'activity',
+  WALKING: 'footprints',
+  RUNNING: 'runner',
+  CYCLING: 'bike',
+  SWIMMING: 'swim',
+  HIIT: 'zap',
+  SPORTS: 'ball',
+  OTHER: 'ellipsis',
 };
-
-function formatActivitySource(
-  source: ActivitySource,
-  locale: 'fr' | 'en',
-): string {
-  return ACTIVITY_SOURCE_LABELS[locale][source] ?? source;
-}
 
 function parseNonNegativeNumber(raw: string): number | null {
   const trimmed = raw.trim();
@@ -99,10 +85,12 @@ export function ActivityView({
   ) => tHealthActivity(locale, key, params);
 
   const [activityType, setActivityType] = useState<ActivityType>('RUNNING');
+  const [form, setForm] = useState<'activity' | 'steps' | null>(null);
   const [label, setLabel] = useState('');
   const [durationText, setDurationText] = useState('30');
   const [distanceText, setDistanceText] = useState('');
-  const [caloriesText, setCaloriesText] = useState('');
+  // A requested estimate follows duration changes. Typed overrides always win.
+  const [caloriesText, setCaloriesText] = useState<string | null>('');
   const [activityError, setActivityError] = useState<string | null>(null);
 
   const [stepsText, setStepsText] = useState('');
@@ -126,19 +114,27 @@ export function ActivityView({
     }
   }, [activityType, durationText, defaultWeightKg]);
 
-  const modeLabel =
-    summary.exerciseCalorieMode === 'PERCENTAGE'
-      ? t('healthActivity.activity.mode.PERCENTAGE', {
-          percent: summary.appliedExerciseCaloriePercent,
-        })
-      : t(`healthActivity.activity.mode.${summary.exerciseCalorieMode}`);
+  const openActivity = (type: ActivityType) => {
+    setActivityType(type);
+    setLabel(t(`healthActivity.activity.type.${type}`));
+    setDurationText('30');
+    setDistanceText('');
+    setCaloriesText('');
+    setActivityError(null);
+    setForm('activity');
+  };
+  const openSteps = () => {
+    setStepsText('');
+    setStepsError(null);
+    setForm('steps');
+  };
 
   const handleApplyEstimate = () => {
     if (!metPreview) {
       setActivityError(t('healthActivity.activity.invalidActivity'));
       return;
     }
-    setCaloriesText(String(metPreview.caloriesEstimated));
+    setCaloriesText(null);
     setActivityError(null);
   };
 
@@ -146,10 +142,9 @@ export function ActivityView({
     if (busy) return;
     const trimmedLabel = label.trim();
     const duration = parseNonNegativeNumber(durationText);
-    const calories =
-      caloriesText.trim().length > 0
-        ? parseNonNegativeNumber(caloriesText)
-        : (metPreview?.caloriesEstimated ?? 0);
+    const calories = caloriesText?.trim()
+      ? parseNonNegativeNumber(caloriesText)
+      : (metPreview?.caloriesEstimated ?? 0);
     const distance =
       distanceText.trim().length > 0
         ? parseNonNegativeNumber(distanceText)
@@ -181,9 +176,7 @@ export function ActivityView({
         caloriesEstimated: calories,
         source: 'MANUAL_CARDIO',
       });
-      setLabel('');
-      setDistanceText('');
-      setCaloriesText('');
+      setForm(null);
     } catch {
       setActivityError(t('healthActivity.activity.actionError'));
     } finally {
@@ -202,7 +195,7 @@ export function ActivityView({
     setBusy(true);
     try {
       await onLogSteps(parsedSteps);
-      setStepsText('');
+      setForm(null);
     } catch {
       setStepsError(t('healthActivity.activity.actionError'));
     } finally {
@@ -212,12 +205,12 @@ export function ActivityView({
 
   const handleDeleteStepEntry = async (stepEntryId: string) => {
     if (!onDeleteStepEntry || busy) return;
-    setStepsError(null);
+    setDeleteError(null);
     setBusy(true);
     try {
       await onDeleteStepEntry(stepEntryId);
     } catch {
-      setStepsError(t('healthActivity.activity.actionError'));
+      setDeleteError(t('healthActivity.activity.actionError'));
     } finally {
       setBusy(false);
     }
@@ -236,334 +229,323 @@ export function ActivityView({
     }
   };
 
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+  const time = new Intl.DateTimeFormat(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const entries = [
+    ...summary.activities.map((activity) => ({
+      at: activity.startedAt ?? activity.createdAt,
+      activity,
+    })),
+    ...summary.stepsEntries.map((steps) => ({ at: steps.createdAt, steps })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  const isSteps = form === 'steps';
+  const importedId = summary.phoneStepsId ?? summary.garminStepsId;
   return (
-    <View style={styles.container}>
+    <View style={h.stack}>
+      <ActivitySummary
+        locale={locale}
+        summary={summary}
+        onAddSteps={openSteps}
+        disabled={busy}
+      />
       <Card>
-        <Label large>{t('healthActivity.activity.summaryTitle')}</Label>
-        <View style={styles.metricsList}>
-          <Label>
-            {t('healthActivity.activity.summarySteps', {
-              steps: summary.totalSteps,
-            })}
-          </Label>
-          <Label>
-            {t('healthActivity.activity.summaryMinutes', {
-              minutes: summary.activeMinutes,
-            })}
-          </Label>
-          <Label muted>
-            {t('healthActivity.activity.summaryRawCalories', {
-              kcal: summary.totalRawCalories,
-            })}
-          </Label>
-          <Label>
-            {t('healthActivity.activity.summaryDeduplicatedCalories', {
-              kcal: summary.deduplicatedExerciseCalories,
-            })}
-          </Label>
-          <Label>
-            {t('healthActivity.activity.summaryAdjustmentBonus', {
-              mode: modeLabel,
-              bonus: summary.calorieAdjustmentBonus,
-            })}
-          </Label>
-        </View>
-
-        {summary.deduplicatedEntries.length > 0 ? (
-          <View
-            style={[
-              styles.noticeBox,
-              { backgroundColor: c.raised, borderColor: c.border },
-            ]}
-          >
-            <Label>
-              {t('healthActivity.activity.deduplicatedNotice', {
-                count: summary.deduplicatedEntries.length,
-              })}
-            </Label>
-            {summary.deduplicatedEntries.map((entry) => (
-              <Label key={`${entry.id}-${entry.keptEntryId}`} muted>
-                {`${entry.label ?? formatActivitySource(entry.source, locale)} (${entry.calories} kcal) · ${t(
-                  `healthActivity.activity.dedupReason.${entry.reason}`,
-                )}`}
-              </Label>
-            ))}
-          </View>
-        ) : null}
-      </Card>
-
-      <Card>
-        <Label large>{t('healthActivity.activity.logSectionTitle')}</Label>
-
-        <View style={styles.section}>
-          <Label muted>{t('healthActivity.activity.typeLabel')}</Label>
-          <Row>
-            {activityTypes.map((type) => (
-              <Button
-                key={type}
-                title={t(`healthActivity.activity.type.${type}`)}
-                secondary={activityType !== type}
-                selected={activityType === type}
-                onPress={() => setActivityType(type)}
-              />
-            ))}
-          </Row>
-        </View>
-
-        <Field
-          label={t('healthActivity.activity.labelField')}
-          placeholder={t('healthActivity.activity.labelPlaceholder')}
-          value={label}
-          onChangeText={(text) => {
-            setLabel(text);
-            if (activityError) setActivityError(null);
-          }}
-        />
-
-        <Row>
-          <Field
-            label={t('healthActivity.activity.durationField')}
-            keyboardType="decimal-pad"
-            value={durationText}
-            onChangeText={(text) => {
-              setDurationText(text);
-              if (activityError) setActivityError(null);
-            }}
-          />
-          <Field
-            label={t('healthActivity.activity.distanceField')}
-            keyboardType="decimal-pad"
-            value={distanceText}
-            onChangeText={(text) => {
-              setDistanceText(text);
-              if (activityError) setActivityError(null);
-            }}
-          />
-        </Row>
-
-        <Row>
-          <Field
-            label={t('healthActivity.activity.caloriesField')}
-            keyboardType="decimal-pad"
-            value={caloriesText}
-            onChangeText={(text) => {
-              setCaloriesText(text);
-              if (activityError) setActivityError(null);
-            }}
-          />
-          <Button
-            title={t('healthActivity.activity.estimateButton')}
-            secondary
-            disabled={busy || metPreview === null}
-            onPress={handleApplyEstimate}
-          />
-        </Row>
-
-        {metPreview ? (
-          <Label muted>
-            {t('healthActivity.activity.estimateHint', {
-              met: metPreview.met,
-              weight: metPreview.weightKg,
-              kcal: metPreview.caloriesEstimated,
-            })}
-          </Label>
-        ) : null}
-
-        {activityError ? (
-          <Text
-            accessibilityRole="alert"
-            style={[styles.errorText, { color: c.danger }]}
-          >
-            {activityError}
-          </Text>
-        ) : null}
-
-        <Button
-          title={t('healthActivity.activity.saveActivity')}
-          disabled={busy}
-          onPress={() => {
-            void handleSaveActivity();
-          }}
-        />
-      </Card>
-
-      <Card>
-        <Label large>{t('healthActivity.activity.stepsSectionTitle')}</Label>
-        <Label muted>{t('healthActivity.activity.stepsManualNotice')}</Label>
-        <Row>
-          <Field
-            label={t('healthActivity.activity.stepsField')}
-            placeholder={t('healthActivity.activity.stepsPlaceholder')}
-            keyboardType="number-pad"
-            value={stepsText}
-            onChangeText={(text) => {
-              setStepsText(text);
-              if (stepsError) setStepsError(null);
-            }}
-          />
-          <Button
-            title={t('healthActivity.activity.saveSteps')}
-            disabled={busy}
-            onPress={() => {
-              void handleSaveSteps();
-            }}
-          />
-        </Row>
-        {stepsError ? (
-          <Text
-            accessibilityRole="alert"
-            style={[styles.errorText, { color: c.danger }]}
-          >
-            {stepsError}
-          </Text>
-        ) : null}
-
-        {summary.stepsEntries.map((entry) => (
-          <View
-            key={entry.id}
-            style={[
-              styles.entryRow,
-              { backgroundColor: c.background, borderColor: c.border },
-            ]}
-          >
-            <View style={styles.entryMeta}>
-              <Label>{`${entry.steps} · ${formatActivitySource(entry.source, locale)}`}</Label>
-            </View>
-            {onDeleteStepEntry ? (
-              <Pressable
-                testID={`steps-delete-${entry.id}`}
-                accessibilityRole="button"
-                accessibilityLabel={t('healthActivity.activity.deleteSteps', {
-                  steps: entry.steps,
-                })}
-                accessibilityState={{ disabled: busy }}
-                disabled={busy}
-                onPress={() => {
-                  void handleDeleteStepEntry(entry.id);
-                }}
-                style={({ pressed }) => [
-                  styles.deleteBtn,
-                  {
-                    backgroundColor: c.raised,
-                    opacity: busy ? 0.45 : pressed ? 0.7 : 1,
-                  },
-                ]}
-              >
-                <Text style={[styles.deleteBtnText, { color: c.danger }]}>
-                  {t('healthActivity.common.delete')}
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ))}
-      </Card>
-
-      <Card>
-        <Label large>{t('healthActivity.activity.entriesTitle')}</Label>
-        {deleteError ? (
-          <Text
-            accessibilityRole="alert"
-            style={[styles.errorText, { color: c.danger }]}
-          >
-            {deleteError}
-          </Text>
-        ) : null}
-        {summary.activities.length === 0 ? (
-          <Label muted>{t('healthActivity.activity.emptyEntries')}</Label>
-        ) : (
-          summary.activities.map((entry) => (
-            <View
-              key={entry.id}
-              style={[
-                styles.entryRow,
-                { backgroundColor: c.background, borderColor: c.border },
+        <Text style={[h.title, { color: c.text }]}>
+          {t('healthActivity.activity.add')}
+        </Text>
+        <View style={styles.grid}>
+          {activityTypes.map((type) => (
+            <Pressable
+              key={type}
+              accessibilityRole="button"
+              accessibilityLabel={t(`healthActivity.activity.type.${type}`)}
+              disabled={busy}
+              accessibilityState={{ disabled: busy }}
+              onPress={() => openActivity(type)}
+              style={({ pressed }) => [
+                styles.tile,
+                {
+                  backgroundColor: pressed ? c.border : c.soft,
+                  opacity: busy ? 0.65 : 1,
+                },
               ]}
             >
-              <View style={styles.entryMeta}>
-                <Label>{entry.label}</Label>
-                <Label muted>
-                  {`${t(`healthActivity.activity.type.${entry.activityType}`)} · ${entry.durationMinutes} min · ${entry.caloriesEstimated} kcal · ${formatActivitySource(entry.source, locale)}`}
-                </Label>
+              <Icon name={typeIcons[type]} color={c.accent} size={25} />
+              <Text
+                adjustsFontSizeToFit
+                numberOfLines={1}
+                style={[styles.tileText, { color: c.text }]}
+              >
+                {t(`healthActivity.activity.type.${type}`)}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </Card>
+
+      <LogSection
+        locale={locale}
+        count={entries.length}
+        empty={t('healthActivity.activity.empty')}
+      >
+        <HealthError message={deleteError} />
+        {importedId && onDeleteStepEntry && (
+          <Text style={{ color: c.muted, fontSize: 13, lineHeight: 19 }}>
+            {tIntegrations(
+              locale,
+              summary.phoneStepsId
+                ? 'integrations.phone.deleted'
+                : 'integrations.garmin.deleted',
+            )}
+          </Text>
+        )}
+        {entries.map((item) => {
+          const at = time.format(new Date(item.at));
+          if ('steps' in item) {
+            const entry = item.steps;
+            return (
+              <LogEntry
+                key={'steps-' + entry.id}
+                icon="footprints"
+                title={
+                  number.format(entry.steps) +
+                  ' ' +
+                  t('healthActivity.activity.stepUnit')
+                }
+                detail={
+                  importedId && importedId !== entry.id
+                    ? formatActivitySource(entry.source, locale) +
+                      ' · ' +
+                      tIntegrations(locale, 'integrations.garmin.excluded')
+                    : formatActivitySource(entry.source, locale)
+                }
+                amount={at}
+                onDelete={
+                  onDeleteStepEntry
+                    ? () => handleDeleteStepEntry(entry.id)
+                    : undefined
+                }
+                testID={`steps-delete-${entry.id}`}
+                disabled={busy}
+                deleteLabel={t('healthActivity.activity.deleteSteps', {
+                  steps: entry.steps,
+                })}
+              />
+            );
+          }
+          const entry = item.activity;
+          const name = t(`healthActivity.activity.type.${entry.activityType}`);
+          const detail = [
+            entry.label !== name && name,
+            number.format(entry.durationMinutes) + ' min',
+            entry.distanceMeters !== undefined &&
+              number.format(entry.distanceMeters) + ' m',
+            formatActivitySource(entry.source, locale),
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          return (
+            <LogEntry
+              key={'activity-' + entry.id}
+              icon={typeIcons[entry.activityType]}
+              title={entry.label}
+              detail={detail}
+              amount={number.format(entry.caloriesEstimated) + ' kcal'}
+              onDelete={
+                onDeleteActivity
+                  ? () => handleDeleteActivity(entry.id)
+                  : undefined
+              }
+              testID={`activity-delete-${entry.id}`}
+              disabled={busy}
+              deleteLabel={t('healthActivity.activity.deleteActivity', {
+                label: entry.label,
+              })}
+            />
+          );
+        })}
+      </LogSection>
+      {form && (
+        <Sheet
+          visible
+          keyboardAware
+          title={
+            isSteps
+              ? t('healthActivity.activity.addSteps')
+              : t(`healthActivity.activity.type.${activityType}`)
+          }
+          onClose={() => {
+            if (!busy) setForm(null);
+          }}
+        >
+          {isSteps ? (
+            <>
+              <View style={h.row}>
+                <HealthInput
+                  autoFocus
+                  editable={!busy}
+                  title={t('healthActivity.activity.stepsField')}
+                  accessibilityLabel={t('healthActivity.activity.stepsField')}
+                  placeholder={t('healthActivity.activity.stepsPlaceholder')}
+                  keyboardType="number-pad"
+                  unit={t('healthActivity.activity.stepUnit')}
+                  value={stepsText}
+                  onChangeText={(text) => {
+                    setStepsText(text);
+                    setStepsError(null);
+                  }}
+                />
               </View>
-              {onDeleteActivity ? (
+              <Text style={[styles.hint, { color: c.muted }]}>
+                {t('healthActivity.activity.stepsManualNotice')}
+              </Text>
+              <HealthError message={stepsError} />
+              <Button
+                title={t('healthActivity.activity.saveSteps')}
+                disabled={busy}
+                onPress={handleSaveSteps}
+              />
+            </>
+          ) : (
+            <>
+              <View style={h.row}>
+                <HealthInput
+                  title={t('healthActivity.activity.labelField')}
+                  accessibilityLabel={t('healthActivity.activity.labelField')}
+                  placeholder={t('healthActivity.activity.labelPlaceholder')}
+                  editable={!busy}
+                  maxLength={160}
+                  value={label}
+                  onChangeText={(text) => {
+                    setLabel(text);
+                    setActivityError(null);
+                  }}
+                />
+              </View>
+              <View style={h.row}>
+                <HealthInput
+                  title={t('healthActivity.activity.duration')}
+                  accessibilityLabel={t(
+                    'healthActivity.activity.durationField',
+                  )}
+                  editable={!busy}
+                  keyboardType="decimal-pad"
+                  unit="min"
+                  value={durationText}
+                  onChangeText={(text) => {
+                    setDurationText(text);
+                    setActivityError(null);
+                  }}
+                />
+                <HealthInput
+                  title={t('healthActivity.activity.distance')}
+                  accessibilityLabel={t(
+                    'healthActivity.activity.distanceField',
+                  )}
+                  placeholder={t('healthActivity.activity.optional')}
+                  editable={!busy}
+                  keyboardType="decimal-pad"
+                  unit="m"
+                  value={distanceText}
+                  onChangeText={(text) => {
+                    setDistanceText(text);
+                    setActivityError(null);
+                  }}
+                />
+              </View>
+              <View style={[h.row, { alignItems: 'flex-end' }]}>
+                <HealthInput
+                  title={t('healthActivity.activity.calories')}
+                  accessibilityLabel={t(
+                    'healthActivity.activity.caloriesField',
+                  )}
+                  editable={!busy}
+                  keyboardType="decimal-pad"
+                  unit="kcal"
+                  value={
+                    caloriesText ??
+                    metPreview?.caloriesEstimated.toLocaleString(locale, {
+                      useGrouping: false,
+                    }) ??
+                    ''
+                  }
+                  placeholder={
+                    metPreview
+                      ? '≈ ' + number.format(metPreview.caloriesEstimated)
+                      : '—'
+                  }
+                  onChangeText={(text) => {
+                    setCaloriesText(text);
+                    setActivityError(null);
+                  }}
+                />
                 <Pressable
-                  testID={`activity-delete-${entry.id}`}
                   accessibilityRole="button"
                   accessibilityLabel={t(
-                    'healthActivity.activity.deleteActivity',
-                    {
-                      label: entry.label,
-                    },
+                    'healthActivity.activity.estimateButton',
                   )}
-                  accessibilityState={{ disabled: busy }}
-                  disabled={busy}
-                  onPress={() => {
-                    void handleDeleteActivity(entry.id);
-                  }}
+                  disabled={busy || !metPreview}
+                  accessibilityState={{ disabled: busy || !metPreview }}
+                  onPress={handleApplyEstimate}
                   style={({ pressed }) => [
-                    styles.deleteBtn,
+                    h.row,
+                    styles.estimate,
                     {
-                      backgroundColor: c.raised,
-                      opacity: busy ? 0.45 : pressed ? 0.7 : 1,
+                      backgroundColor: c.soft,
+                      opacity: pressed || busy || !metPreview ? 0.55 : 1,
                     },
                   ]}
                 >
-                  <Text style={[styles.deleteBtnText, { color: c.danger }]}>
-                    {t('healthActivity.common.delete')}
+                  <Icon name="zap" size={16} color={c.accent} />
+                  <Text style={[h.caption, { color: c.accent }]}>
+                    {t('healthActivity.activity.estimate')}
                   </Text>
                 </Pressable>
-              ) : null}
-            </View>
-          ))
-        )}
-      </Card>
+              </View>
+              {metPreview && (
+                <Text style={[styles.hint, { color: c.muted }]}>
+                  {t('healthActivity.activity.estimateHint', {
+                    met: number.format(metPreview.met),
+                    weight: number.format(metPreview.weightKg),
+                    kcal: number.format(metPreview.caloriesEstimated),
+                  })}
+                </Text>
+              )}
+              <HealthError message={activityError} />
+              <Button
+                title={t('healthActivity.activity.saveActivity')}
+                disabled={busy}
+                onPress={handleSaveActivity}
+              />
+            </>
+          )}
+        </Sheet>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    gap: spacing.md,
-  },
-  section: {
-    gap: spacing.xs,
-  },
-  metricsList: {
-    gap: spacing.xs,
-  },
-  noticeBox: {
-    padding: spacing.sm,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    gap: spacing.xs,
-  },
-  errorText: {
-    fontSize: typography.caption,
-    fontWeight: '600',
-  },
-  entryRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
+  tile: {
+    flexBasis: '21%',
+    flexGrow: 1,
     alignItems: 'center',
-    padding: spacing.sm,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    gap: spacing.sm,
-  },
-  entryMeta: {
-    flex: 1,
-    gap: 2,
-  },
-  deleteBtn: {
-    minHeight: 44,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: 14,
     justifyContent: 'center',
+    borderRadius: 17,
+    minHeight: 77,
+    paddingVertical: 9,
+    paddingHorizontal: 1,
+    gap: 7,
   },
-  deleteBtnText: {
-    fontSize: 15,
-    fontWeight: '600',
+  tileText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: -0.2,
     textAlign: 'center',
   },
+  hint: { fontSize: 13, lineHeight: 19, fontWeight: '500' },
+  estimate: { gap: 5, paddingHorizontal: 16, borderRadius: 16, minHeight: 50 },
 });

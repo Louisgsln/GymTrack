@@ -7,7 +7,9 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
+import { router } from 'expo-router';
 import Train from '../app/(tabs)/train';
+import { palettes } from '../src/theme/colors';
 import { setup, startWithSet } from './helpers/database';
 import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import { usePreferences } from '../src/store/preferences';
@@ -47,6 +49,12 @@ vi.mock('react-native', () => ({
   Modal: 'Modal',
   StyleSheet: { create: (v: unknown) => v },
   useColorScheme: () => 'dark',
+  useWindowDimensions: () => ({
+    width: 393,
+    height: 852,
+    scale: 3,
+    fontScale: 1,
+  }),
   Alert: { alert: vi.fn() },
 }));
 vi.mock('react-native-safe-area-context', () => ({
@@ -86,14 +94,23 @@ async function settle() {
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
 }
-async function mount(element = <Train />) {
+async function mount() {
   await act(async () => {
     root = create(
-      <QueryClientProvider client={client}>{element}</QueryClientProvider>,
+      <QueryClientProvider client={client}>
+        <Train />
+      </QueryClientProvider>,
     );
   });
-  await settle();
-  await tap('Réglages du repos');
+  for (let attempt = 0; attempt < 30; attempt++) {
+    await settle();
+    if (
+      button(fr.startRest)?.props.disabled === false ||
+      button(fr.retryRestSettings)
+    )
+      return;
+  }
+  throw new Error('Rest controls did not finish loading');
 }
 const nodes = (type: string) =>
   root!.root.findAll((n) => String(n.type) === type);
@@ -101,6 +118,9 @@ const button = (label: string) =>
   nodes('Pressable').find((n) => n.props.accessibilityLabel === label)!;
 const field = (label: string) =>
   nodes('TextInput').find((n) => n.props.accessibilityLabel === label)!;
+const countdown = () => root!.root.findByProps({ testID: 'rest-countdown' });
+const expectTime = (time: string) =>
+  expect(renderedText(countdown())).toContain(time);
 const text = () =>
   nodes('Text')
     .map((n) => renderedText(n))
@@ -121,28 +141,118 @@ async function type(label: string, value: string) {
   await settle();
 }
 
-it('uses presets, custom duration, +/-15 and skip without disturbing workout sets', async () => {
+it('shows a read-only countdown and only the direct timer controls during a workout', async () => {
   const { set } = await startWithSet(services);
   await mount();
-  for (const seconds of [30, 45, 60, 90, 120, 180, 300])
-    expect(button(`${seconds} ${fr.restSecondsShort}`)).toBeDefined();
-  await tap(`45 ${fr.restSecondsShort}`);
+  const expectReadOnly = () => {
+    expect(countdown().props.accessibilityRole).toBe('timer');
+    expect(countdown().props.onPress).toBeUndefined();
+    expect(button('Réglages du repos')).toBeUndefined();
+    expect(button(fr.enableRestNotifications)).toBeUndefined();
+    expect(button(fr.disableRestNotifications)).toBeUndefined();
+  };
+  expectReadOnly();
+  expectTime('01:30');
+  expect(button(fr.plus15)).toBeUndefined();
+  expect(button(fr.minus15)).toBeUndefined();
   await tap(fr.startRest);
-  expect(text()).toContain(`${fr.rest} · 0:45`);
+  expectReadOnly();
+  expect(button(fr.startRest)).toBeUndefined();
   await tap(fr.plus15);
-  expect(text()).toContain(`${fr.rest} · 1:00`);
+  expectTime('01:45');
   await tap(fr.minus15);
-  expect(text()).toContain(`${fr.rest} · 0:45`);
-  await type(fr.customRestSeconds, '3601');
-  expect(button(fr.startRest).props.disabled).toBe(true);
-  await type(fr.customRestSeconds, '0');
-  expect(button(fr.startRest).props.disabled).toBe(true);
-  await type(fr.customRestSeconds, '37');
-  await tap(fr.startRest);
-  expect(text()).toContain(`${fr.rest} · 0:37`);
+  expectTime('01:30');
   await tap(fr.skip);
   expect((await services.training.state()).active!.restEndsAt).toBeNull();
   expect((await services.training.state()).sets[0]).toEqual(set);
+});
+it('can retry loading the default duration directly from the workout', async () => {
+  await startWithSet(services);
+  await services.training.saveDefaultRestSeconds(60);
+  vi.spyOn(services.restTimer, 'settings').mockRejectedValueOnce(
+    new Error('LOAD_FAILED'),
+  );
+  await mount();
+  expect(button(fr.startRest).props.disabled).toBe(true);
+  await tap(fr.retryRestSettings);
+  expectTime('01:00');
+  await tap(fr.startRest);
+  expectTime('01:00');
+  expect(button(fr.retryRestSettings)).toBeUndefined();
+});
+it('keeps the blue footer stable and interactive before, during and after rest', async () => {
+  await startWithSet(services);
+  await mount();
+  const bar = () => root!.root.findByProps({ testID: 'rest-timer-bar' });
+  const idleHeight = bar().props.style.height;
+  const expectStableBar = () => {
+    const footer = bar();
+    expect(footer.props.style).toMatchObject({
+      height: idleHeight,
+      backgroundColor: palettes.dark.primary,
+    });
+    const glass = footer.findByProps({ testID: 'rest-bar-glass' });
+    expect(glass.props.pointerEvents).toBe('none');
+  };
+  expect(idleHeight).toBeGreaterThanOrEqual(44);
+  expectStableBar();
+  await tap(fr.startRest);
+  expectTime('01:30');
+  expectStableBar();
+  await act(async () => {
+    services.clock.value = '2026-09-05T12:02:00.000Z';
+    vi.setSystemTime(new Date(services.clock.value));
+    foreground!('active');
+  });
+  expect(text()).toContain(fr.restComplete);
+  expectStableBar();
+  await tap(fr.skip);
+  expect(button(fr.startRest)).toBeDefined();
+  expectStableBar();
+});
+it('drains the ring between ticks, catches up after a pause and stops requesting frames on skip', async () => {
+  await startWithSet(services);
+  await mount();
+  const frames = new Map<number, FrameRequestCallback>();
+  let id = 0;
+  const start = Date.now();
+  const drawAt = async (ms: number) => {
+    services.clock.value = new Date(start + ms).toISOString();
+    vi.setSystemTime(start + ms);
+    const callbacks = Array.from(frames.values());
+    frames.clear();
+    await act(async () => callbacks.forEach((draw) => draw(ms)));
+  };
+  const elapsed = () => {
+    const arc = root!.root.findByProps({ testID: 'rest-progress-arc' });
+    return arc.props.strokeDashoffset / arc.props.strokeDasharray[0];
+  };
+  vi.stubGlobal('requestAnimationFrame', (draw: FrameRequestCallback) => {
+    frames.set(++id, draw);
+    return id;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (key: number) => frames.delete(key));
+  try {
+    await tap(fr.startRest);
+    for (const ms of [16, 32, 500, 875]) {
+      await drawAt(ms);
+      expectTime('01:30');
+      expect(elapsed()).toBeCloseTo(ms / 90000, 7);
+    }
+    await drawAt(40250);
+    expect(elapsed()).toBeCloseTo(40250 / 90000, 7);
+    expect(frames.size).toBe(1);
+    await tap(fr.plus15);
+    await drawAt(41000);
+    expect(elapsed()).toBeCloseTo(41000 / 105000, 7);
+    await tap(fr.minus15);
+    await drawAt(41250);
+    expect(elapsed()).toBeCloseTo(41250 / 90000, 7);
+    await tap(fr.skip);
+    expect(frames.size).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 it('recomputes remaining time immediately on foreground without restarting an expired timer', async () => {
   await startWithSet(services);
@@ -154,32 +264,23 @@ it('recomputes remaining time immediately on foreground without restarting an ex
     vi.setSystemTime(new Date(services.clock.value));
     foreground!('active');
   });
-  expect(text()).toContain(`${fr.rest} · 0:50`);
+  expectTime('00:50');
+  const arc = root!.root.findByProps({ testID: 'rest-progress-arc' });
+  expect(arc.props.strokeDashoffset / arc.props.strokeDasharray[0]).toBeCloseTo(
+    40 / 90,
+  );
   await act(async () => {
     services.clock.value = '2026-09-05T12:10:00.000Z';
     vi.setSystemTime(new Date(services.clock.value));
     foreground!('active');
   });
   expect(text()).toContain(fr.restComplete);
-  expect(text()).toContain(`${fr.rest} · 0:00`);
+  expectTime('00:00');
+  expect(
+    root!.root.findAllByProps({ testID: 'rest-progress-arc' }),
+  ).toHaveLength(0);
   expect((await services.training.state()).active!.restEndsAt).toBe(deadline);
   expect(button(fr.minus15).props.disabled).toBe(true);
-});
-it('handles denied notifications, later permission and disabling while keeping timer usable', async () => {
-  await startWithSet(services);
-  await mount();
-  services.notificationPermission.granted = false;
-  await tap(fr.enableRestNotifications);
-  expect(text()).toContain(fr.restNotificationsDenied);
-  await tap(fr.startRest);
-  expect((await services.training.state()).active!.restEndsAt).not.toBeNull();
-  services.notificationPermission.granted = true;
-  await tap(fr.retryRestNotifications);
-  expect(text()).toContain(fr.restNotificationsScheduled);
-  expect(services.scheduledRest.size).toBe(1);
-  await tap(fr.disableRestNotifications);
-  expect(text()).toContain(fr.restNotificationsOff);
-  expect(services.scheduledRest.size).toBe(0);
 });
 it('retries a lost command acknowledgement without adding another 15 seconds', async () => {
   await startWithSet(services);
@@ -198,12 +299,60 @@ it('retries a lost command acknowledgement without adding another 15 seconds', a
   await tap(fr.retry);
   expect((await services.training.state()).active!.restEndsAt).toBe(deadline);
   expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
-  expect(text()).toContain(`${fr.rest} · 1:45`);
+  expectTime('01:45');
 });
 
-it('blocks duplicate taps and editing during a delayed timer command', async () => {
+it('adjusts rest from the footer without reloading or disabling the focused set grid', async () => {
   await startWithSet(services);
   await mount();
+  await tap(fr.startRest);
+  const reps = field(fr.reps);
+  await act(async () => reps.props.onFocus());
+  // Keep the draft distinguishable from the persisted number after autosave.
+  await type(fr.reps, '012');
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  });
+  await settle();
+  const state = vi.spyOn(services.training, 'state');
+  const command = services.restTimer.command.bind(services.restTimer);
+  const adjust = vi.spyOn(services.restTimer, 'command');
+  const expectStableGrid = () => {
+    expect(field(fr.reps)).toBe(reps);
+    expect(reps.props.value).toBe('012');
+    expect(reps.props.style.borderColor).toBe(palettes.dark.accent);
+    expect(reps.props.editable).not.toBe(false);
+    for (const label of [fr.complete, fr.addSet, fr.addExercise, fr.finish]) {
+      expect(button(label).props.disabled, label).toBe(false);
+    }
+    expect(state).not.toHaveBeenCalled();
+  };
+  expectStableGrid();
+  for (const [label, expected] of [
+    [fr.plus15, '01:45'],
+    [fr.minus15, '01:30'],
+  ] as const) {
+    const gate = Promise.withResolvers<void>();
+    adjust.mockImplementationOnce(async (request) => {
+      await gate.promise;
+      return command(request);
+    });
+    try {
+      await tap(label);
+      expectStableGrid();
+    } finally {
+      await act(async () => gate.resolve());
+      await settle();
+    }
+    expectTime(expected);
+    expectStableGrid();
+  }
+});
+
+it('blocks duplicate taps during a delayed timer adjustment', async () => {
+  await startWithSet(services);
+  await mount();
+  await tap(fr.startRest);
   let release!: () => void;
   const delay = new Promise<void>((resolve) => {
     release = resolve;
@@ -221,11 +370,11 @@ it('blocks duplicate taps and editing during a delayed timer command', async () 
     press();
   });
   expect(spy).toHaveBeenCalledTimes(1);
-  expect(field(fr.customRestSeconds).props.editable).toBe(false);
-  expect(button(fr.startRest).props.disabled).toBe(true);
+  for (const label of [fr.plus15, fr.minus15, fr.skip])
+    expect(button(label).props.disabled).toBe(true);
   await act(async () => release());
   await settle();
-  expect(text()).toContain(`${fr.rest} · 0:15`);
+  expectTime('01:45');
 });
 
 it('does not deadlock timer controls when a command fails (P0 #3)', async () => {
@@ -236,43 +385,32 @@ it('does not deadlock timer controls when a command fails (P0 #3)', async () => 
   );
   await tap(fr.startRest);
   expect(button(fr.startRest).props.disabled).toBe(false);
-  expect(button(fr.plus15).props.disabled).toBe(false);
   await tap(fr.startRest);
+  expect(button(fr.plus15).props.disabled).toBe(false);
   expect((await services.training.state()).active!.restEndsAt).not.toBeNull();
 });
 
-it('persists default rest duration immediately in settings without clicking Play and renders a 1-line compact footer', async () => {
+it('uses the saved duration with accessible touch targets and keeps adjustments local to the current rest', async () => {
   await startWithSet(services);
+  await services.training.saveDefaultRestSeconds(75);
   await mount();
-
-  // Preset tap immediately persists default duration without starting rest
-  await tap(`120 ${fr.restSecondsShort}`);
-  expect((await services.restTimer.settings()).seconds).toBe(120);
+  expectTime('01:15');
   expect((await services.training.state()).active!.restEndsAt).toBeNull();
-
-  // Custom seconds + blur persists immediately without starting rest
-  await type(fr.customRestSeconds, '75');
-  await act(async () => field(fr.customRestSeconds).props.onBlur?.());
-  await settle();
-  expect((await services.restTimer.settings()).seconds).toBe(75);
-  expect((await services.training.state()).active!.restEndsAt).toBeNull();
-
-  // Start rest and close settings sheet to verify compact 1-line footer
+  const expectTouchTarget = (label: string) =>
+    expect(
+      button(label).props.style({ pressed: false }).minHeight,
+    ).toBeGreaterThanOrEqual(44);
+  expectTouchTarget(fr.startRest);
   await tap(fr.startRest);
-  await tap('Fermer');
-  expect(text()).toContain(`${fr.rest} · 1:15`);
-  const minusBtn = button(fr.minus15);
-  const plusBtn = button(fr.plus15);
-  const skipBtn = button(fr.skip);
-  expect(
-    minusBtn.props.style({ pressed: false }).minHeight,
-  ).toBeGreaterThanOrEqual(44);
-  expect(
-    plusBtn.props.style({ pressed: false }).minHeight,
-  ).toBeGreaterThanOrEqual(44);
-  expect(
-    skipBtn.props.style({ pressed: false }).minHeight,
-  ).toBeGreaterThanOrEqual(44);
+  expectTime('01:15');
+  expect(countdown().props.accessibilityValue.text).toBe(`${fr.rest} · 01:15`);
+  for (const label of [fr.minus15, fr.plus15, fr.skip])
+    expectTouchTarget(label);
+  await tap(fr.plus15);
+  expectTime('01:30');
+  await tap(fr.skip);
+  expectTime('01:15');
+  expect((await services.restTimer.settings()).seconds).toBe(75);
 });
 
 it('triggers light haptic on ±15s adjustments and success haptic once when rest finishes', async () => {
@@ -305,4 +443,27 @@ it('triggers light haptic on ±15s adjustments and success haptic once when rest
     foreground!('active');
   });
   expect(vibrateMock).toHaveBeenCalledTimes(1);
+});
+
+it('scopes the night palette to the active workout and minimizes it without ending the session', async () => {
+  usePreferences.setState({ theme: 'light' });
+  const { workout } = await startWithSet(services);
+  await mount();
+  expect(nodes('SafeAreaView')[0]?.props.style.backgroundColor).toBe(
+    palettes.dark.background,
+  );
+  expect(usePreferences.getState().theme).toBe('light');
+  const progress = nodes('View').find(
+    (n) =>
+      n.props.accessibilityRole === 'progressbar' &&
+      n.props.accessibilityLabel === fr.completedSets,
+  );
+  expect(progress?.props.accessibilityValue).toEqual({
+    min: 0,
+    max: 1,
+    now: 0,
+  });
+  await tap('Réduire la séance');
+  expect(router.navigate).toHaveBeenCalledWith('/');
+  expect((await services.training.state()).active?.id).toBe(workout.id);
 });

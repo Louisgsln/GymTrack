@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Orbit · Exercices en mouvement</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: #08132e;
+        color: #f5f8ff;
+        margin: 0 auto;
+        padding: clamp(16px, 4vw, 48px);
+        max-width: 1220px;
+        font:
+          16px/1.45 system-ui,
+          sans-serif;
+      }
+      header,
+      nav,
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      header {
+        margin-bottom: 26px;
+      }
+      header b {
+        font-size: 30px;
+        letter-spacing: -1.6px;
+      }
+      small,
+      #count,
+      p {
+        color: #abc0e4;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(0, 1.9fr) minmax(310px, 1fr);
+        gap: 22px;
+        align-items: start;
+      }
+      article,
+      aside {
+        padding: 18px;
+        border-radius: 26px;
+        background: #142648;
+      }
+      img {
+        background: #e4ecff;
+        display: block;
+        width: 100%;
+        aspect-ratio: 16/9;
+        border-radius: 15px;
+        object-fit: contain;
+      }
+      h1 {
+        font-size: clamp(20px, 2.4vw, 29px);
+        line-height: 1.15;
+        letter-spacing: -0.7px;
+        margin: 20px 0 6px;
+      }
+      p {
+        margin: 0 0 24px;
+      }
+      button,
+      input,
+      a {
+        border-radius: 14px;
+        padding: 12px 16px;
+        font: inherit;
+        color: inherit;
+        background: #20355a;
+        cursor: pointer;
+        border: none;
+      }
+      button:hover {
+        background: #2b4676;
+      }
+      button[aria-current='true'] {
+        background: #315dec;
+        color: white;
+      }
+      a {
+        background: #244bf4;
+        text-decoration: none;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      input {
+        border: 1px solid #536a97;
+        padding: 12px 14px;
+        cursor: text;
+        width: 100%;
+        background: #0d1a35;
+      }
+      input::placeholder {
+        color: #abc0e4;
+      }
+      .top {
+        margin: 14px 0;
+        padding-inline: 5px;
+        font-weight: 600;
+      }
+      #list {
+        height: min(58vh, 600px);
+        overflow: auto;
+        scrollbar-color: #506d9f transparent;
+      }
+      #list button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        background-color: transparent;
+        padding: 12px;
+      }
+      #list button:hover {
+        background: #20355a;
+      }
+      #list button[aria-current='true'] {
+        background: #29447a;
+        color: #c5d8ff;
+      }
+      nav button {
+        min-width: 50px;
+      }
+      @media (max-width: 760px) {
+        header {
+          margin-bottom: 14px;
+        }
+        main {
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+        }
+        article,
+        aside {
+          width: 100%;
+          padding: 13px;
+          border-radius: 20px;
+        }
+        #list {
+          height: 39vh;
+        }
+        nav {
+          gap: 6px;
+        }
+        p {
+          margin-bottom: 15px;
+        }
+        a {
+          font-size: 14px;
+          padding: 13px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header><b>Orbit</b><small>Exercices en mouvement</small></header>
+    <main>
+      <article>
+        <img id="animation" alt="" />
+        <h1 id="name"></h1>
+        <p id="en"></p>
+        <nav aria-label="Parcourir les exercices">
+          <button id="prev" aria-label="Exercice précédent">←</button>
+          <a id="download" target="_blank" rel="noopener">Ouvrir le GIF</a>
+          <button id="next" aria-label="Exercice suivant">→</button>
+        </nav>
+      </article>
+      <aside>
+        <input
+          id="query"
+          type="search"
+          autocomplete="off"
+          placeholder="Rechercher en français ou en anglais"
+          aria-label="Rechercher un exercice"
+        />
+        <div class="top">
+          <span>Bibliothèque</span><span id="count" aria-live="polite"></span>
+        </div>
+        <div id="list"></div>
+      </aside>
+    </main>
+    <script>
+      const catalog = ORBIT_ROWS;
+      const get = (id) => document.getElementById(id);
+      const normalize = (s) =>
+        s
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim();
+      let matches = catalog,
+        current = 0;
+      function openExercise(position) {
+        if (!matches.length) return;
+        get('list').children[current]?.removeAttribute('aria-current');
+        current = (position + matches.length) % matches.length;
+        const [fr, en, url] = matches[current];
+        const selected = get('list').children[current];
+        selected.setAttribute('aria-current', 'true');
+        const list = get('list');
+        if (
+          selected.offsetTop - list.offsetTop < list.scrollTop ||
+          selected.offsetTop - list.offsetTop + selected.offsetHeight >
+            list.scrollTop + list.clientHeight
+        ) {
+          list.scrollTop =
+            selected.offsetTop - list.offsetTop - list.clientHeight / 2;
+        }
+        get('animation').src = url;
+        get('animation').alt = fr;
+        get('name').textContent = fr;
+        get('en').textContent = en;
+        get('download').href = url;
+      }
+      function search() {
+        const words = normalize(get('query').value).split(' ');
+        matches = catalog.filter(([fr, en]) =>
+          words.every((w) => normalize(fr + ' ' + en).includes(w)),
+        );
+        get('list').replaceChildren(
+          ...matches.map(([fr], i) => {
+            const btn = document.createElement('button');
+            btn.textContent = fr;
+            btn.onclick = () => openExercise(i);
+            return btn;
+          }),
+        );
+        get('count').textContent = matches.length || 'Aucun résultat';
+        get('next').disabled = get('prev').disabled = matches.length < 2;
+        get('list').scrollTop = 0;
+        openExercise(0);
+      }
+      get('prev').onclick = () => openExercise(current - 1);
+      get('next').onclick = () => openExercise(current + 1);
+      get('query').oninput = search;
+      search();
+    </script>
+  </body>
+</html>

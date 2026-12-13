@@ -30,9 +30,9 @@ SQLite v3 ajoute `superset_groups` et les références de groupes des exercices 
 
 `workout_media_files` est un journal local non répliqué : identité, propriétaire, extension autorisée et état STAGED/READY/DELETE_PENDING. Il précède la copie, donc ne possède pas de FK imposant l’existence préalable des métadonnées. Le marqueur de sélection Android reste dans `local_settings`. Aucun chemin absolu ou binaire n’est écrit dans les payloads ; voir [WORKOUT_MEDIA.md](WORKOUT_MEDIA.md).
 
-## Configuration du calculateur de disques — lot 12
+## Anciennes configurations du calculateur de disques
 
-`local_settings` reçoit des documents `{ version: 1, configuration }` validés par Zod, sous `plate-calculator:<owner UUID>:kg` ou `:lb`. Les champs sont unité, cible, barre et inventaire. Les lectures des deux unités sont cohérentes et les sauvegardes transactionnelles. Une corruption, version inconnue ou unité incohérente n’efface pas le document existant. Cette configuration reste locale, sans nouvelle table, migration de schéma ou outbox.
+Les anciennes configurations `plate-calculator:<owner UUID>:kg` ou `:lb` restent dans `local_settings` sur les appareils concernés. Depuis le retrait du calculateur, Orbit ne les lit ni ne les modifie.
 
 ## Échauffements — lot 13
 

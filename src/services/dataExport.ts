@@ -660,7 +660,7 @@ export async function generatePrintableReportHtml(
   <title>${escapeHtml(labels.title)}</title>
   <style>
     ${webFontFaces(true)}
-    body { font-family: "Instrument Sans", sans-serif; color: ${palettes.light.text}; background:${palettes.light.background};margin:24px; line-height: 1.5; }
+    body { font-family: "Manrope", sans-serif; color: ${palettes.light.text}; background:${palettes.light.background};margin:24px; line-height: 1.5; }
     header { border-bottom: 2px solid ${palettes.light.text}; padding-bottom: 12px; margin-bottom: 20px; }
     h1 { margin: 0 0 6px 0; font-size: 22px; }
     h2 { margin: 20px 0 8px 0; font-size: 16px; border-bottom: 1px solid ${palettes.light.border}; padding-bottom: 4px; }
@@ -669,7 +669,7 @@ export async function generatePrintableReportHtml(
     .grid { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0; }
     .stat { border: 1px solid ${palettes.light.border}; border-radius: 6px; padding: 10px 14px; min-width: 150px; }
     .stat span { display: block; font-size: 12px; color: ${palettes.light.muted}; }
-    .stat strong {font-family:"IBM Plex Mono",monospace;font-size:16px;}
+    .stat strong {font-family:"Manrope",sans-serif;font-size:16px;}
     table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
     th, td { border: 1px solid ${palettes.light.border}; padding: 6px 8px; text-align: left; }
     th { background: ${palettes.light.raised}; }

@@ -1,18 +1,17 @@
 import { useCallback, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { z } from 'zod';
 import { Button, Card, Label, Row } from '../../components/ui';
-import type { Database } from '../../database/connection';
+import {
+  withNativeLocalGuestDb,
+  type LocalMigrationSource,
+} from './guestDatabase';
 import { tAuth } from '../../i18n/auth';
 import { useTranslation } from '../../i18n/useTranslation';
-import { useServices } from '../../providers/AppProvider';
+import { useAppSession, useServices } from '../../providers/AppProvider';
 import type { OAuthProviderKind } from '../../providers/supabaseAuth';
 import type { LocalMigrationCandidates } from '../../services/accountMigration';
-import {
-  hasUserCreatedLocalData,
-  LOCAL_DATABASE_NAME,
-} from '../../services/auth';
+import { hasUserCreatedLocalData } from '../../services/auth';
 import type { AuthSyncServices } from '../../services/authSync';
 import { usePreferences } from '../../store/preferences';
 import type { ResolveSyncConflictInput } from '../../sync/conflicts';
@@ -30,12 +29,8 @@ import { SyncStatusCard } from '../sync/SyncStatusCard';
 import { AuthScreen } from './AuthScreen';
 import { LocalMigrationPrompt } from './LocalMigrationPrompt';
 
+export type { LocalMigrationSource } from './guestDatabase';
 export type AccountViewSection = 'account' | 'onboarding' | 'sync';
-
-export interface LocalMigrationSource {
-  db: Database;
-  ownerId: string;
-}
 
 export interface BoundAccountViewProps {
   authSync: AuthSyncServices;
@@ -51,8 +46,10 @@ export interface BoundAccountViewProps {
   onLocaleChange?: (locale: 'fr' | 'en') => void;
   onWeightUnitChange?: (unit: 'kg' | 'lb') => void;
   onMigrateLocalData?: () => Promise<void> | void;
+  onStepChange?: (step: OnboardingStepIndex) => void;
   onOnboardingFinished?: () => void;
   onMigrationFinished?: () => void;
+  onAccountChanged?: () => Promise<void>;
 }
 
 export type ConnectedAccountViewProps = Omit<
@@ -75,46 +72,9 @@ function emptyMigrationCandidates(
   };
 }
 
-async function withNativeLocalGuestDb<T>(
-  work: (source: LocalMigrationSource) => Promise<T>,
-): Promise<T | null> {
-  let reader: { closeAsync(): Promise<void> } | null = null;
-  let writer: { closeAsync(): Promise<void> } | null = null;
-  try {
-    const sqliteMod = await import('expo-sqlite');
-    if (typeof sqliteMod.openDatabaseAsync !== 'function') {
-      return null;
-    }
-    const { expoDatabase } = await import('../../database/expo');
-    const { migrate } = await import('../../database/migrations');
-    const r = await sqliteMod.openDatabaseAsync(LOCAL_DATABASE_NAME, {
-      useNewConnection: true,
-    });
-    reader = r;
-    const w = await sqliteMod.openDatabaseAsync(LOCAL_DATABASE_NAME, {
-      useNewConnection: true,
-    });
-    writer = w;
-    const localDb = expoDatabase(r, w);
-    await migrate(localDb);
-    const stored = await localDb.first<{ value: string }>(
-      "SELECT value FROM local_settings WHERE key='local_owner_id'",
-    );
-    const parsedOwner = stored ? z.uuid().safeParse(stored.value) : null;
-    if (!parsedOwner || !parsedOwner.success) {
-      return null;
-    }
-    return await work({ db: localDb, ownerId: parsedOwner.data });
-  } catch {
-    return null;
-  } finally {
-    await writer?.closeAsync().catch(() => {});
-    await reader?.closeAsync().catch(() => {});
-  }
-}
-
 export function ConnectedAccountView(props: ConnectedAccountViewProps) {
   const { authSync, settings } = useServices();
+  const { reloadAccount } = useAppSession();
   const handleLocaleChange = useCallback(
     (nextLocale: 'fr' | 'en') => {
       const next = { ...usePreferences.getState(), locale: nextLocale };
@@ -139,6 +99,7 @@ export function ConnectedAccountView(props: ConnectedAccountViewProps) {
     <BoundAccountView
       {...props}
       authSync={authSync}
+      onAccountChanged={reloadAccount}
       onLocaleChange={handleLocaleChange}
       onWeightUnitChange={handleWeightUnitChange}
     />
@@ -163,8 +124,10 @@ export function BoundAccountView({
   onLocaleChange,
   onWeightUnitChange,
   onMigrateLocalData,
+  onStepChange,
   onOnboardingFinished,
   onMigrationFinished,
+  onAccountChanged,
 }: BoundAccountViewProps) {
   const t = useTranslation();
   const storeLocale = usePreferences((state) => state.locale);
@@ -195,7 +158,9 @@ export function BoundAccountView({
     queryKey,
     queryFn: async () => {
       const [authState, profile, syncSummary, conflicts] = await Promise.all([
-        authSync.auth.initialize(),
+        onAccountChanged
+          ? authSync.auth.getState()
+          : authSync.auth.initialize(),
         authSync.getUserProfile(),
         authSync.getSyncStatusSummary(),
         authSync.listOpenSyncConflicts(),
@@ -270,10 +235,30 @@ export function BoundAccountView({
     },
   });
 
-  const refresh = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey });
-    await overviewQuery.refetch();
-  }, [overviewQuery, queryClient, queryKey]);
+  const refresh = useCallback(
+    async (patch?: OnboardingProfilePatch) => {
+      const updates = [queryClient.invalidateQueries({ queryKey })];
+      // These tabs can still be mounted below the profile editor. A cleared
+      // value also matters, so check the keys, not the values.
+      if (patch && 'allergens' in patch) {
+        updates.push(
+          queryClient.invalidateQueries({
+            queryKey: ['nutrition', 'userAllergens', authSync.ownerId],
+          }),
+        );
+      }
+      if (patch && ('weightKg' in patch || 'targetWeightKg' in patch)) {
+        updates.push(
+          queryClient.invalidateQueries({
+            queryKey: ['today', authSync.ownerId],
+            predicate: (query) => query.queryKey[3] === 'weight',
+          }),
+        );
+      }
+      await Promise.all(updates);
+    },
+    [authSync.ownerId, queryClient, queryKey],
+  );
 
   const runAuthAction = useCallback(
     async (action: () => Promise<void>, successMessage?: string) => {
@@ -281,11 +266,17 @@ export function BoundAccountView({
       setAuthErrorCode(null);
       setAuthInfo(null);
       try {
+        const previousOwner = authSync.auth.getState().session?.accountId;
         await action();
         if (successMessage) {
           setAuthInfo(successMessage);
         }
-        await refresh();
+        if (
+          onAccountChanged &&
+          previousOwner !== authSync.auth.getState().session?.accountId
+        )
+          await onAccountChanged();
+        else await refresh();
       } catch (error) {
         reportError('account.auth', error);
         setAuthErrorCode(extractErrorCode(error));
@@ -294,7 +285,7 @@ export function BoundAccountView({
         setAuthBusy(false);
       }
     },
-    [refresh],
+    [authSync.auth, onAccountChanged, refresh],
   );
 
   const handleSignInWithEmail = useCallback(
@@ -374,7 +365,6 @@ export function BoundAccountView({
       setMigrationChoice('dismissed');
       setAuthInfo(t('profileMigrationSuccess'));
       await queryClient.invalidateQueries();
-      await refresh();
       onMigrationFinished?.();
     } catch (error) {
       reportError('account.migration', error);
@@ -393,14 +383,13 @@ export function BoundAccountView({
     onMigrateLocalData,
     onMigrationFinished,
     queryClient,
-    refresh,
     t,
   ]);
 
   const handleSaveStep = useCallback(
     async (step: OnboardingStepIndex, patch: OnboardingProfilePatch) => {
       await authSync.saveOnboardingStep({ step, patch });
-      await refresh();
+      await refresh(patch);
     },
     [authSync, refresh],
   );
@@ -408,7 +397,7 @@ export function BoundAccountView({
   const handleCompleteOnboarding = useCallback(
     async (draft: OnboardingProfilePatch) => {
       await authSync.completeOnboarding(draft);
-      await refresh();
+      await refresh(draft);
       onOnboardingFinished?.();
     },
     [authSync, onOnboardingFinished, refresh],
@@ -524,15 +513,18 @@ export function BoundAccountView({
 
       {data && section === 'onboarding' ? (
         <>
-          <Card>
-            <Label>
-              {data.profile?.onboardingCompleted
-                ? t('profileOnboardingDone')
-                : t('profileOnboardingInProgress')}
-            </Label>
-          </Card>
+          {!sectionOnly && (
+            <Card>
+              <Label>
+                {data.profile?.onboardingCompleted
+                  ? t('profileOnboardingDone')
+                  : t('profileOnboardingInProgress')}
+              </Label>
+            </Card>
+          )}
           <OnboardingFlow
             initialProfile={data.profile}
+            onStepChange={onStepChange}
             locale={locale}
             nowDate={nowDate ?? authSync.repo.runtime.now().slice(0, 10)}
             onSaveStep={handleSaveStep}

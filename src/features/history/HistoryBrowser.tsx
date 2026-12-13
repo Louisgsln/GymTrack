@@ -1,308 +1,216 @@
-import { EmptyArtwork } from '../../components/EmptyArtwork';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
-import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { Icon } from '../../components/Icon';
+import { CircleAction } from '../../components/mobile';
 import { useTranslation } from '../../i18n/useTranslation';
-import type { MessageKey } from '../../i18n/messages';
 import { usePreferences } from '../../store/preferences';
 import { useTheme } from '../../theme/useTheme';
 import { HistoryCalendar } from './HistoryCalendar';
+import { HistoryEmpty } from './HistoryEmpty';
+import { HistoryPeriodSheet } from './HistoryPeriodSheet';
 import { HistoryWorkout, type HistoryData } from './HistoryWorkout';
 import {
-  customRange,
   dayCounts,
   displayDay,
   filterHistory,
   localDay,
-  parseDay,
   periodRange,
+  sessionCount,
   shiftPeriod,
+  type DateRange,
   type Period,
 } from './dates';
 
-function shiftDays(day: string, delta: number): string {
-  const date = parseDay(day);
-  if (!date) return day;
-  date.setUTCDate(date.getUTCDate() + delta);
-  return date.getUTCFullYear() < 1
-    ? '0001-01-01'
-    : date.toISOString().slice(0, 10);
+const pageSize = 20;
+const modes = [
+  ['LIST', 'historyList', 'grip-lines'],
+  ['CALENDAR', 'historyCalendar', 'calendar-days'],
+] as const;
+type Filter = Exclude<Period, 'CUSTOM'> | DateRange;
+
+function periodTitle(range: DateRange, period: Period, locale: 'fr' | 'en') {
+  if (period === 'YEAR') return range.start.slice(0, 4);
+  if (period === 'MONTH') return monthTitle(range.start, locale);
+  const end = displayDay(range.end, locale, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  if (range.start === range.end) return end;
+  const start = displayDay(range.start, locale, {
+    day: 'numeric',
+    month: 'short',
+    year:
+      range.start.slice(0, 4) === range.end.slice(0, 4) ? undefined : 'numeric',
+  });
+  return start + ' – ' + end;
+}
+function monthTitle(day: string, locale: 'fr' | 'en') {
+  const title = displayDay(day, locale, { month: 'long', year: 'numeric' });
+  return title.charAt(0).toUpperCase() + title.slice(1);
 }
 
-const QUICK_RANGES = [
-  { id: 'today', daysBack: 0, labelKey: 'historyQuickToday' },
-  { id: '7d', daysBack: 6, labelKey: 'historyQuick7d' },
-  { id: '30d', daysBack: 29, labelKey: 'historyQuick30d' },
-] as const;
-
-const periodLabels: Record<Period, MessageKey> = {
-  ALL: 'historyAll',
-  WEEK: 'historyWeek',
-  MONTH: 'historyMonth',
-  YEAR: 'historyYear',
-  CUSTOM: 'historyCustom',
-};
-export function HistoryBrowser({ data }: { data: HistoryData }) {
+export function HistoryBrowser({
+  data,
+  onPageChange,
+}: {
+  data: HistoryData;
+  onPageChange(): void;
+}) {
   const t = useTranslation();
   const c = useTheme();
   const locale = usePreferences((s) => s.locale);
   const [view, setView] = useState<'LIST' | 'CALENDAR'>('LIST');
-  const [period, setPeriod] = useState<Period>('ALL');
+  const [showPeriods, setShowPeriods] = useState(false);
+  const [filter, setFilter] = useState<Filter>('ALL');
   const [anchor, setAnchor] = useState(() => localDay(new Date()));
-  const [month, setMonth] = useState(
-    () => periodRange('MONTH', localDay(new Date()))!.start,
-  );
-  const [custom, setCustom] = useState(() =>
-    periodRange('MONTH', localDay(new Date()))!,
-  );
-  const [start, setStart] = useState(custom.start);
-  const [end, setEnd] = useState(custom.end);
+  const [month, setMonth] = useState(anchor);
   const [day, setDay] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [page, setPage] = useState(0);
-  const range = period === 'CUSTOM' ? custom : periodRange(period, anchor);
-  const draft = customRange(start, end);
+  const period = typeof filter === 'string' ? filter : 'CUSTOM';
+  const range =
+    typeof filter === 'string' ? periodRange(filter, anchor) : filter;
   const filtered = filterHistory(data.history, range);
-  const workouts = day ? filterHistory(filtered, range, day) : filtered;
-  const pageSize = 20;
+  const workouts = day
+    ? filtered.filter((w) => localDay(w.startedAt) === day)
+    : filtered;
   const pages = Math.max(1, Math.ceil(workouts.length / pageSize));
   const currentPage = Math.min(page, pages - 1);
-  const reset = () => {
-    setPage(0);
+  const visible = workouts.slice(
+    currentPage * pageSize,
+    (currentPage + 1) * pageSize,
+  );
+  const reset = (nextDay: string | null = null) => {
     setSelected(null);
-    setDay(null);
+    setPage(0);
+    setDay(nextDay);
   };
-  const choosePeriod = (next: Period) => {
-    const today = localDay(new Date());
-    setPeriod(next);
-    setAnchor(today);
-    setMonth(
-      (next === 'CUSTOM' ? custom.start : periodRange(next, today)?.start) ??
-        periodRange('MONTH', today)!.start,
-    );
+  const choose = (next: Filter, date = localDay(new Date())) => {
+    setFilter(next);
+    setAnchor(date);
+    setMonth(date);
+    setShowPeriods(false);
     reset();
   };
-  const applyQuickRange = (daysBack: number) => {
-    const today = localDay(new Date());
-    const from = daysBack === 0 ? today : shiftDays(today, -daysBack);
-    const nextRange = { start: from, end: today };
-    setPeriod('CUSTOM');
-    setAnchor(today);
-    setCustom(nextRange);
-    setStart(from);
-    setEnd(today);
-    setMonth(periodRange('MONTH', today)!.start);
-    reset();
-  };
-  const todayStr = localDay(new Date());
-  const movePeriod = (direction: number) => {
-    if (period === 'ALL' || period === 'CUSTOM') return;
-    const next = shiftPeriod(period, anchor, direction);
-    if (!next) return;
-    setAnchor(next);
-    setMonth(periodRange(period, next)!.start);
-    reset();
-  };
+  const movable = period === 'WEEK' || period === 'MONTH' || period === 'YEAR';
+  const prev = movable ? shiftPeriod(period, anchor, -1) : null;
+  const next = movable ? shiftPeriod(period, anchor, 1) : null;
+  const title = range ? periodTitle(range, period, locale) : t('historyAll');
+  const calendar = view === 'CALENDAR';
+
   return (
     <>
-      <View style={[styles.segmented, { backgroundColor: c.soft }]}>
-        {(
-          [
-            ['LIST', 'historyList'],
-            ['CALENDAR', 'historyCalendar'],
-          ] as const
-        ).map(([mode, key]) => {
-          const active = view === mode;
-          return (
+      <View style={s.controls}>
+        <View style={[s.segmented, { backgroundColor: c.surface }]}>
+          {modes.map(([mode, key, icon]) => {
+            const active = mode === view;
+            const color = active ? c.onPrimary : c.muted;
+            return (
+              <Pressable
+                key={mode}
+                accessibilityRole="button"
+                accessibilityLabel={t(key)}
+                accessibilityState={{ selected: active }}
+                onPress={() => setView(mode)}
+                style={({ pressed }) => [
+                  s.segment,
+                  mode === 'CALENDAR' && { flex: 1.18 },
+                  {
+                    backgroundColor: active ? c.primary : 'transparent',
+                    opacity: pressed ? 0.76 : 1,
+                  },
+                ]}
+              >
+                <Icon name={icon} color={color} size={17} />
+                <AppText
+                  style={[s.mode, { color }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
+                  {t(key)}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Pressable
+          testID="history-period"
+          accessibilityRole="button"
+          accessibilityLabel={t('historyPeriod')}
+          accessibilityValue={{ text: title }}
+          accessibilityState={{ expanded: showPeriods, selected: !!range }}
+          onPress={() => setShowPeriods(true)}
+          style={({ pressed }) => [
+            s.filter,
+            {
+              backgroundColor: range ? c.primary : c.surface,
+              opacity: pressed ? 0.7 : 1,
+            },
+          ]}
+        >
+          <Icon
+            name="sliders-horizontal"
+            color={range ? c.onPrimary : c.accent}
+            size={21}
+          />
+        </Pressable>
+      </View>
+      {showPeriods && (
+        <HistoryPeriodSheet
+          period={period}
+          range={range}
+          onSelect={choose}
+          onClose={() => setShowPeriods(false)}
+        />
+      )}
+      {range && (
+        <View style={[s.period, { backgroundColor: c.surface }]}>
+          {movable && (
+            <CircleAction
+              icon="arrow-left"
+              label={t('previousPeriod')}
+              disabled={!prev}
+              onPress={() => prev && choose(filter, prev)}
+            />
+          )}
+          {movable ? (
             <Pressable
-              key={mode}
               accessibilityRole="button"
-              accessibilityLabel={t(key)}
-              accessibilityState={{ selected: active }}
-              onPress={() => setView(mode)}
+              accessibilityLabel={t('currentPeriod')}
+              accessibilityValue={{ text: title }}
+              onPress={() => choose(filter)}
               style={({ pressed }) => [
-                styles.segment,
-                {
-                  backgroundColor: active ? c.surface : 'transparent',
-                  opacity: pressed ? 0.75 : 1,
-                },
+                s.center,
+                { opacity: pressed ? 0.7 : 1 },
               ]}
             >
-              <AppText
-                style={{
-                  color: active ? c.text : c.muted,
-                  fontSize: 14,
-                  fontWeight: '600',
-                  textAlign: 'center',
-                }}
-              >
-                {t(key)}
-              </AppText>
+              <AppText style={[s.caption, { color: c.text }]}>{title}</AppText>
             </Pressable>
-          );
-        })}
-      </View>
-      <Card>
-        <Label muted>{t('historyPeriod')}</Label>
-        <Row>
-          {(Object.keys(periodLabels) as Period[]).map((key) => {
-            const active = key === period;
-            return (
-              <Pressable
-                key={key}
-                accessibilityRole="button"
-                accessibilityLabel={t(periodLabels[key])}
-                accessibilityState={{ selected: active }}
-                onPress={() => choosePeriod(key)}
-                style={({ pressed }) => [
-                  styles.pill,
-                  {
-                    backgroundColor: active ? c.accent : c.soft,
-                    opacity: pressed ? 0.75 : 1,
-                  },
-                ]}
-              >
-                <AppText
-                  style={{
-                    color: active ? c.accentText : c.text,
-                    fontSize: 14,
-                    fontWeight: '600',
-                  }}
-                >
-                  {t(periodLabels[key])}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </Row>
-        <Label muted>{t('historyQuickRanges')}</Label>
-        <Row>
-          {QUICK_RANGES.map((shortcut) => {
-            const expectedStart =
-              shortcut.daysBack === 0
-                ? todayStr
-                : shiftDays(todayStr, -shortcut.daysBack);
-            const active =
-              period === 'CUSTOM' &&
-              range?.start === expectedStart &&
-              range?.end === todayStr;
-            const title = t(shortcut.labelKey);
-            return (
-              <Pressable
-                key={shortcut.id}
-                testID={`history-quick-${shortcut.id}`}
-                accessibilityRole="button"
-                accessibilityLabel={title}
-                accessibilityState={{ selected: active }}
-                onPress={() => applyQuickRange(shortcut.daysBack)}
-                style={({ pressed }) => [
-                  styles.pill,
-                  {
-                    backgroundColor: active ? c.accent : c.soft,
-                    opacity: pressed ? 0.75 : 1,
-                  },
-                ]}
-              >
-                <AppText
-                  style={{
-                    color: active ? c.accentText : c.text,
-                    fontSize: 13,
-                    fontWeight: '600',
-                  }}
-                >
-                  {title}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </Row>
-        {period !== 'ALL' && period !== 'CUSTOM' && (
-          <View style={styles.navBar}>
-            {(
-              [
-                [
-                  t('previousPeriod'),
-                  !shiftPeriod(period, anchor, -1),
-                  () => movePeriod(-1),
-                ],
-                [t('currentPeriod'), false, () => choosePeriod(period)],
-                [
-                  t('nextPeriod'),
-                  !shiftPeriod(period, anchor, 1),
-                  () => movePeriod(1),
-                ],
-              ] as const
-            ).map(([title, disabled, onPress]) => (
-              <Pressable
-                key={title}
-                accessibilityRole="button"
-                accessibilityLabel={title}
-                accessibilityState={{ disabled }}
-                disabled={disabled}
-                onPress={onPress}
-                style={({ pressed }) => [
-                  styles.navButton,
-                  {
-                    backgroundColor: c.soft,
-                    opacity: disabled ? 0.4 : pressed ? 0.75 : 1,
-                  },
-                ]}
-              >
-                <AppText
-                  numberOfLines={1}
-                  style={{
-                    color: c.text,
-                    fontSize: 13,
-                    fontWeight: '600',
-                    textAlign: 'center',
-                  }}
-                >
-                  {title}
-                </AppText>
-              </Pressable>
-            ))}
-          </View>
-        )}
-        {period === 'CUSTOM' && (
-          <>
-            <Field
-              label={t('historyFrom')}
-              value={start}
-              placeholder="YYYY-MM-DD"
-              autoCapitalize="none"
-              autoCorrect={false}
-              onChangeText={setStart}
+          ) : (
+            <>
+              <AppText style={[s.caption, { flex: 1, color: c.accent }]}>
+                {title}
+              </AppText>
+              <CircleAction
+                icon="x"
+                label={t('historyAll')}
+                onPress={() => choose('ALL')}
+              />
+            </>
+          )}
+          {movable && (
+            <CircleAction
+              icon="arrow-right"
+              label={t('nextPeriod')}
+              disabled={!next}
+              onPress={() => next && choose(filter, next)}
             />
-            <Field
-              label={t('historyTo')}
-              value={end}
-              placeholder="YYYY-MM-DD"
-              autoCapitalize="none"
-              autoCorrect={false}
-              onChangeText={setEnd}
-            />
-            {!draft && <Label>{t('invalidDateRange')}</Label>}
-            <Button
-              title={t('applyDateRange')}
-              disabled={!draft}
-              onPress={() => {
-                if (!draft) return;
-                setCustom(draft);
-                setMonth(draft.start);
-                reset();
-              }}
-            />
-          </>
-        )}
-        <Label>
-          {range
-            ? `${t('appliedPeriod')} · ${displayDay(range.start, locale)} → ${displayDay(range.end, locale)}`
-            : t('historyAll')}
-        </Label>
-        <Label muted>{t('historyDateHelp')}</Label>
-      </Card>
-      {view === 'CALENDAR' && (
+          )}
+        </View>
+      )}
+      {calendar && (
         <HistoryCalendar
           month={month}
           range={range}
@@ -312,113 +220,175 @@ export function HistoryBrowser({ data }: { data: HistoryData }) {
             setMonth(value);
             reset();
           }}
-          onDay={(value) => {
-            setDay(day === value ? null : value);
-            setPage(0);
-            setSelected(null);
-          }}
+          onDay={(value) => reset(value === day ? null : value)}
         />
       )}
       {day && (
-        <View style={[styles.dayBanner, { backgroundColor: c.soft }]}>
-          <View style={styles.grow}>
-            <Label>{`${t('selectedDay')} · ${displayDay(day, locale, { dateStyle: 'full' })}`}</Label>
-          </View>
-          <Button title={t('clearHistoryDay')} secondary onPress={reset} />
+        <View style={[s.period, { backgroundColor: c.surface }]}>
+          <AppText style={[s.caption, { flex: 1, color: c.accent }]}>
+            {displayDay(day, locale, { dateStyle: 'full' })}
+          </AppText>
+          <CircleAction
+            icon="x"
+            label={t('clearHistoryDay')}
+            onPress={() => reset()}
+          />
         </View>
       )}
-      <Label muted>{`${workouts.length} ${t('historySessions')}`}</Label>
-      {workouts.length === 0 && (
-        <EmptyArtwork kind="history">
-          <Label muted>
-            {data.history.length === 0
-              ? t('emptyHistory')
-              : t('noHistoryResults')}
-          </Label>
-        </EmptyArtwork>
+      {workouts.length === 0 ? (
+        <HistoryEmpty
+          compact={calendar || !!data.history.length}
+          active={!!data.active}
+          hasHistory={!!data.history.length}
+          onReset={() => choose('ALL')}
+        />
+      ) : (
+        <View style={s.results}>
+          <View style={s.total}>
+            <AppText style={[s.count, { color: c.text }]}>
+              {sessionCount(workouts.length, locale)}
+            </AppText>
+            {!range && !day && (
+              <AppText style={[s.scope, { color: c.muted }]}>
+                {t('historyAll')}
+              </AppText>
+            )}
+          </View>
+          {visible.map((workout, index) => {
+            const date = localDay(workout.startedAt);
+            const prior = visible[index - 1];
+            const heading =
+              !day &&
+              period !== 'MONTH' &&
+              (!prior ||
+                localDay(prior.startedAt).slice(0, 7) !== date.slice(0, 7));
+            return (
+              <Fragment key={workout.id}>
+                {heading && (
+                  <View style={s.month}>
+                    <AppText
+                      accessibilityRole="header"
+                      style={[s.monthLabel, { color: c.accent }]}
+                    >
+                      {monthTitle(date, locale)}
+                    </AppText>
+                    <View
+                      style={{ flex: 1, height: 1, backgroundColor: c.border }}
+                    />
+                  </View>
+                )}
+                <HistoryWorkout
+                  workout={workout}
+                  data={data}
+                  expanded={selected === workout.id}
+                  onToggle={() =>
+                    setSelected(selected === workout.id ? null : workout.id)
+                  }
+                />
+              </Fragment>
+            );
+          })}
+        </View>
       )}
-      {workouts
-        .slice(currentPage * pageSize, (currentPage + 1) * pageSize)
-        .map((workout) => (
-          <HistoryWorkout
-            key={workout.id}
-            workout={workout}
-            data={data}
-            expanded={selected === workout.id}
-            onToggle={() =>
-              setSelected(selected === workout.id ? null : workout.id)
-            }
-          />
-        ))}
       {pages > 1 && (
-        <View style={styles.pagination}>
-          <Label
-            muted
-          >{`${t('historyPage')} ${currentPage + 1} / ${pages}`}</Label>
-          <Row>
-            <Button
-              title={t('previous')}
-              secondary
-              disabled={currentPage === 0}
-              onPress={() => {
-                setPage(currentPage - 1);
-                setSelected(null);
-              }}
-            />
-            <Button
-              title={t('next')}
-              secondary
-              disabled={currentPage + 1 >= pages}
-              onPress={() => {
-                setPage(currentPage + 1);
-                setSelected(null);
-              }}
-            />
-          </Row>
+        <View style={s.pagination}>
+          <CircleAction
+            label={t('previous')}
+            icon="arrow-left"
+            disabled={!currentPage}
+            onPress={() => {
+              setPage(currentPage - 1);
+              setSelected(null);
+              onPageChange();
+            }}
+          />
+          <AppText
+            style={[s.caption, { color: c.muted }]}
+          >{`${t('historyPage')} ${currentPage + 1} / ${pages}`}</AppText>
+          <CircleAction
+            label={t('next')}
+            icon="arrow-right"
+            disabled={currentPage + 1 >= pages}
+            onPress={() => {
+              setPage(currentPage + 1);
+              setSelected(null);
+              onPageChange();
+            }}
+          />
         </View>
       )}
     </>
   );
 }
-const styles = StyleSheet.create({
+const s = StyleSheet.create({
+  controls: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   segmented: {
+    flex: 1,
     flexDirection: 'row',
-    borderRadius: 14,
     padding: 4,
-    gap: 4,
+    borderRadius: 26,
+    gap: 3,
   },
   segment: {
     flex: 1,
-    minHeight: 44,
-    borderRadius: 10,
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-  },
-  pill: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 999,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  navBar: {
     flexDirection: 'row',
-    gap: 8,
-  },
-  navButton: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    justifyContent: 'center',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    minHeight: 44,
+    borderRadius: 22,
+    paddingHorizontal: 5,
   },
-  dayBanner: {
-    borderRadius: 14,
-    padding: 12,
+  mode: { flexShrink: 1, fontSize: 15, fontWeight: '700', letterSpacing: -0.3 },
+  filter: {
+    height: 52,
+    width: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 26,
+  },
+  period: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
+    borderRadius: 28,
+    padding: 4,
   },
-  grow: { flex: 1, minWidth: 0 },
-  pagination: { gap: 8 },
+  center: { flex: 1, minHeight: 44, justifyContent: 'center' },
+  caption: {
+    fontSize: 15,
+    letterSpacing: -0.2,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  results: { gap: 10 },
+  total: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 2,
+    paddingTop: 6,
+  },
+  count: {
+    fontSize: 24,
+    letterSpacing: -0.9,
+    fontWeight: '800',
+    flexShrink: 1,
+  },
+  scope: { fontSize: 14, fontWeight: '500', flexShrink: 1 },
+  month: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 8,
+    marginBottom: 2,
+    paddingHorizontal: 2,
+  },
+  monthLabel: { fontSize: 15, fontWeight: '700', letterSpacing: -0.2 },
+  pagination: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
 });

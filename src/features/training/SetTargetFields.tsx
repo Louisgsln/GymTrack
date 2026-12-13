@@ -12,7 +12,13 @@ import {
 import * as RN from 'react-native';
 import { Pressable, TextInput, View } from 'react-native';
 import { AppText } from '../../components/AppText';
-import { Field, Label, Row, Button } from '../../components/ui';
+import {
+  Field,
+  Label,
+  Row,
+  Button,
+  inputBorderColor,
+} from '../../components/ui';
 import { useTheme } from '../../theme/useTheme';
 import { fontFace } from '../../theme/typography';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -32,8 +38,6 @@ export type SetTargetFieldsHandle = {
   takePending(): Partial<SetTargets> | null;
   /** Cancels pending timers and clears local drafts (e.g. after tap-to-copy). */
   resetDrafts(): void;
-  /** Adjusts the weight field by a delta in the active display unit (kg/lb), clamped to [0, 2000 kg]. */
-  adjustWeight(deltaDisplay: number): void;
 };
 
 type Draft = {
@@ -46,12 +50,12 @@ type Draft = {
 function isDraftActive(
   draft: Draft | undefined,
   targetValue: number | null,
+  saving = false,
 ): draft is Draft {
   if (!draft) return false;
-  if (draft.value === undefined) return true;
-  if (draft.editing) {
-    return targetValue === draft.base || targetValue === draft.value;
-  }
+  // A previous keystroke can reach SQLite after the next one has been typed.
+  // Only release the exact input text after blur and the last pending write.
+  if (draft.value === undefined || draft.editing || saving) return true;
   return targetValue === draft.base && targetValue !== draft.value;
 }
 
@@ -68,8 +72,10 @@ const typeLabels: Record<SetTargets['type'], MessageKey> = {
 
 export function SetGridHeader({
   trackingType,
+  showPrevious,
 }: {
   trackingType: Exercise['trackingType'];
+  showPrevious: boolean;
 }) {
   const t = useTranslation();
   const c = useTheme();
@@ -81,12 +87,12 @@ export function SetGridHeader({
     return list;
   }, [trackingType, effort]);
   const shortLabels: Record<TargetNumber, string> = {
-    weightKg: unit.toUpperCase(),
-    reps: t('setGridReps').toUpperCase(),
+    weightKg: unit,
+    reps: t('setGridReps'),
     rpe: 'RPE',
     rir: 'RIR',
-    durationSeconds: t('setGridDuration').toUpperCase(),
-    distanceMeters: t('setGridDistance').toUpperCase(),
+    durationSeconds: t('setGridDuration'),
+    distanceMeters: t('setGridDistance'),
   };
   return (
     <View
@@ -94,23 +100,37 @@ export function SetGridHeader({
         flexDirection: 'row',
         flexWrap: 'nowrap',
         alignItems: 'center',
-        gap: 6,
-        paddingHorizontal: 2,
-        paddingBottom: 2,
+        gap: 4,
+        minHeight: 32,
       }}
     >
       <AppText
         style={{
           width: 44,
           textAlign: 'center',
-          fontSize: 11,
+          fontSize: 12,
           fontWeight: '600',
           color: c.muted,
-          letterSpacing: 0.4,
+          letterSpacing: -0.2,
         }}
       >
-        #
+        {t('set')}
       </AppText>
+      {showPrevious && (
+        <AppText
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={{
+            width: 68,
+            textAlign: 'center',
+            fontSize: 12,
+            fontWeight: '600',
+            color: c.muted,
+          }}
+        >
+          {t('previous')}
+        </AppText>
+      )}
       {fields.map((field) => (
         <AppText
           key={field}
@@ -119,10 +139,10 @@ export function SetGridHeader({
             flex: 1,
             minWidth: 0,
             textAlign: 'center',
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: '600',
             color: c.muted,
-            letterSpacing: 0.4,
+            letterSpacing: -0.2,
           }}
         >
           {shortLabels[field]}
@@ -132,7 +152,7 @@ export function SetGridHeader({
         style={{
           width: 44,
           textAlign: 'center',
-          fontSize: 11,
+          fontSize: 12,
           fontWeight: '600',
           color: c.muted,
         }}
@@ -146,11 +166,15 @@ export function SetGridHeader({
 export function SetTargetFields({
   targets,
   leadingControl,
+  completed = false,
   inlineControl,
   compact = false,
   showOptions = true,
+  showWeightSteps = true,
+  fieldHint,
   trackingType,
   disabled,
+  saving = false,
   debounceMs = 300,
   handleRef,
   onEdit,
@@ -159,11 +183,15 @@ export function SetTargetFields({
 }: {
   targets: SetTargets;
   leadingControl?: ReactNode;
+  completed?: boolean;
   inlineControl?: ReactNode;
   compact?: boolean;
   showOptions?: boolean;
+  showWeightSteps?: boolean;
+  fieldHint?: { field: TargetNumber; text: string };
   trackingType: Exercise['trackingType'];
   disabled: boolean;
+  saving?: boolean;
   debounceMs?: number;
   handleRef?: MutableRefObject<SetTargetFieldsHandle | null>;
   onEdit?(): void;
@@ -179,6 +207,7 @@ export function SetTargetFields({
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const current = useRef(drafts);
   const [quickEffort, setQuickEffort] = useState(false);
+  const [focusedField, setFocusedField] = useState<TargetNumber | null>(null);
 
   const fields = useMemo(() => {
     const list = trackingFields(trackingType);
@@ -229,7 +258,7 @@ export function SetTargetFields({
 
   // Flush pending debounced edits when unit/effort/trackingType changes so values convert cleanly.
   const prevPrefs = useRef({ unit, effort, trackingType });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (
       prevPrefs.current.unit !== unit ||
       prevPrefs.current.effort !== effort ||
@@ -237,6 +266,15 @@ export function SetTargetFields({
     ) {
       prevPrefs.current = { unit, effort, trackingType };
       flushAll();
+      // Valid drafts are in the old display units. Keep invalid text by key
+      // so returning to that unit or effort mode lets the user correct it.
+      const invalid = Object.fromEntries(
+        Object.entries(current.current).filter(
+          ([, draft]) => draft.value === undefined,
+        ),
+      );
+      current.current = invalid;
+      setDrafts(invalid);
     }
   }, [unit, effort, trackingType, flushAll]);
 
@@ -311,17 +349,34 @@ export function SetTargetFields({
         current.current = {};
         setDrafts({});
       },
-      adjustWeight,
     };
     return () => {
       handleRef.current = null;
     };
-  }, [adjustWeight, handleRef]);
+  }, [handleRef]);
 
   const activeDraftFor = (field: TargetNumber): Draft | undefined => {
     const draft = drafts[keyOf(field)];
-    return isDraftActive(draft, targets[field]) ? draft : undefined;
+    return isDraftActive(draft, targets[field], saving) ? draft : undefined;
   };
+
+  // Retire acknowledged drafts so later edits to a sibling field cannot revive them.
+  useLayoutEffect(() => {
+    if (saving) return;
+    const next = { ...current.current };
+    let changed = false;
+    for (const field of fields) {
+      const key = keyOf(field);
+      if (next[key] && !isDraftActive(next[key], targets[field])) {
+        delete next[key];
+        changed = true;
+      }
+    }
+    if (changed) {
+      current.current = next;
+      setDrafts(next);
+    }
+  }, [fields, keyOf, saving, targets]);
 
   const valid = fields.every((field) => {
     const draft = activeDraftFor(field);
@@ -404,7 +459,11 @@ export function SetTargetFields({
     setDrafts((previous) => {
       const draft = previous[key];
       if (!draft) return previous;
-      if (draft.value !== undefined && draft.value === targets[field]) {
+      if (
+        !saving &&
+        draft.value !== undefined &&
+        draft.value === targets[field]
+      ) {
         const next = { ...previous };
         delete next[key];
         current.current = next;
@@ -412,7 +471,7 @@ export function SetTargetFields({
       }
       const next = {
         ...previous,
-        [key]: { ...draft, editing: false },
+        [key]: { ...draft, base: targets[field], editing: false },
       };
       current.current = next;
       return next;
@@ -433,6 +492,7 @@ export function SetTargetFields({
   const InputAccessory =
     isIos && 'InputAccessoryView' in RN ? RN.InputAccessoryView : undefined;
   const iosAccessoryId = InputAccessory ? accessoryId : undefined;
+  const keyboardSteps = showWeightSteps && fields.includes('weightKg');
 
   return (
     <>
@@ -442,17 +502,22 @@ export function SetTargetFields({
             flexDirection: 'row',
             flexWrap: 'nowrap',
             alignItems: 'center',
-            gap: 6,
+            gap: 4,
           }}
         >
           {leadingControl}
           {fields.map((field) => {
             const draft = activeDraftFor(field);
-            const fieldInvalid = Boolean(draft && draft.value === undefined);
+            const hint =
+              fieldHint?.field === field ? fieldHint.text : undefined;
+            const fieldInvalid = hint || (draft && draft.value === undefined);
             return (
               <TextInput
                 key={`${field}-${unit}`}
                 accessibilityLabel={labels[field]}
+                accessibilityHint={
+                  hint ?? (fieldInvalid ? t('validation') : undefined)
+                }
                 value={draft?.text ?? display(field)}
                 placeholderTextColor={c.muted}
                 selectTextOnFocus
@@ -463,7 +528,11 @@ export function SetTargetFields({
                     ? 'number-pad'
                     : 'decimal-pad'
                 }
-                onBlur={() => handleBlur(field)}
+                onFocus={() => setFocusedField(field)}
+                onBlur={() => {
+                  setFocusedField(null);
+                  handleBlur(field);
+                }}
                 onSubmitEditing={() => {
                   flushField(field);
                   dismissKeyboard();
@@ -472,16 +541,24 @@ export function SetTargetFields({
                 style={{
                   flex: 1,
                   minWidth: 0,
-                  height: 44,
-                  borderWidth: 1,
+                  minHeight: 44,
+                  borderWidth: hint ? 2 : 1,
                   borderRadius: 10,
-                  paddingHorizontal: 6,
+                  padding: 2,
                   textAlign: 'center',
-                  fontSize: 15,
+                  fontSize: fields.length > 2 ? 15 : 17,
                   color: c.text,
-                  backgroundColor: c.surface,
-                  borderColor: fieldInvalid ? c.danger : c.border,
-                  fontFamily: fontFace('500', true),
+                  backgroundColor:
+                    completed && focusedField !== field
+                      ? 'transparent'
+                      : c.soft,
+                  borderColor: fieldInvalid
+                    ? c.danger
+                    : completed && focusedField !== field
+                      ? 'transparent'
+                      : inputBorderColor(c, focusedField === field),
+                  fontFamily: fontFace('700', true),
+                  fontVariant: ['tabular-nums'],
                 }}
               />
             );
@@ -521,9 +598,7 @@ export function SetTargetFields({
             style={{
               flexDirection: 'row',
               alignItems: 'center',
-              justifyContent: fields.includes('weightKg')
-                ? 'space-between'
-                : 'flex-end',
+              justifyContent: keyboardSteps ? 'space-between' : 'flex-end',
               paddingHorizontal: 12,
               paddingVertical: 4,
               backgroundColor: c.surface,
@@ -532,7 +607,7 @@ export function SetTargetFields({
               gap: 8,
             }}
           >
-            {fields.includes('weightKg') && (
+            {keyboardSteps && (
               <View style={{ flexDirection: 'row', gap: 6 }}>
                 {(
                   [
@@ -615,7 +690,7 @@ export function SetTargetFields({
           </View>
         </InputAccessory>
       )}
-      {!valid && <Label>{t('validation')}</Label>}
+      {!valid && !compact && <Label>{t('validation')}</Label>}
       {showOptions && effort !== 'OFF' && (
         <>
           <Button

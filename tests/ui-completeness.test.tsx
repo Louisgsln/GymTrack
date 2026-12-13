@@ -27,7 +27,6 @@ import type { MealPlanDetails } from '../src/services/mealPlanner';
 import {
   ALLERGEN_DISCLAIMER_EN,
   ALLERGEN_DISCLAIMER_FR,
-  getPendingFeatureDiscoveryTips,
 } from '../src/services/personalization';
 import type { FeedItem } from '../src/services/socialFeed';
 import { usePreferences } from '../src/store/preferences';
@@ -167,8 +166,8 @@ describe('uiPolish i18n parity & messages.ts integration', () => {
   });
 });
 
-describe('TodayDashboard personalization & discovery tips', () => {
-  it('reorders cards, omits hiddenCards, applies compactMode, and dismisses top FeatureDiscoveryTip', async () => {
+describe('TodayDashboard personalization', () => {
+  it('reorders cards, omits hidden cards and applies compact mode', async () => {
     const summary = buildTodayDashboardSummary({
       diaryDate: '2026-09-15',
       dailyAggregate: {
@@ -188,11 +187,6 @@ describe('TodayDashboard personalization & discovery tips', () => {
         entryCount: 3,
       },
     });
-    const tips = getPendingFeatureDiscoveryTips(
-      { dismissedDiscoveryTips: [] },
-      'en',
-    );
-    const onDismiss = vi.fn();
 
     await mount(
       <TodayDashboard
@@ -211,8 +205,6 @@ describe('TodayDashboard personalization & discovery tips', () => {
           hiddenCards: ['NUTRITION', 'ACTIVITY'],
           compactMode: true,
         }}
-        discoveryTips={tips}
-        onDismissDiscoveryTip={onDismiss}
       />,
     );
 
@@ -238,25 +230,17 @@ describe('TodayDashboard personalization & discovery tips', () => {
     expect(rootView.props.style).toEqual(
       expect.arrayContaining([expect.objectContaining({ gap: 8 })]),
     );
-
-    // Discovery tip banner shows top pending tip and dispatches dismiss
-    expect(allText()).not.toContain(tips[0]!.title);
-    await tap('GymTrack tips');
-    expect(allText()).toContain(tips[0]!.title);
-    expect(allText()).toContain(tips[0]!.description);
-    await tap(uiPolishEn['uiPolish.today.discovery.dismiss']);
-    expect(onDismiss).toHaveBeenCalledWith(tips[0]!.id);
   });
 
-  it('wires ecosystemPlatform.personalization in BoundTodayView and persists discovery tip dismissal', async () => {
+  it('keeps saved card preferences in BoundTodayView without showing tips or marking them dismissed', async () => {
     const s = await setup(':memory:', randomUUID());
     try {
       await s.ecosystemPlatform.personalization.saveHomePreferences({
         cardOrder: [
           'STREAKS',
+          'HYDRATION',
           'TRAINING',
           'NUTRITION',
-          'HYDRATION',
           'ACTIVITY',
           'FASTING',
           'PROGRESS',
@@ -280,13 +264,10 @@ describe('TodayDashboard personalization & discovery tips', () => {
       );
 
       await waitFor(
-        () => Boolean(findPressable('GymTrack tips')),
-        'Discovery menu ready',
-      );
-      await tap('GymTrack tips');
-      await waitFor(
-        () => allText().includes('Find anything fast'),
-        'BoundTodayView loaded discovery tip',
+        () =>
+          root!.root.findAllByProps({ testID: 'today-dashboard-root' }).length >
+          0,
+        'BoundTodayView loaded saved cards',
       );
 
       const cardNodes = root!.root.findAll(
@@ -294,23 +275,17 @@ describe('TodayDashboard personalization & discovery tips', () => {
           typeof n.props.testID === 'string' &&
           n.props.testID.startsWith('today-card-'),
       );
-      expect(cardNodes[0]?.props.testID).toBe('today-card-TRAINING');
+      expect(cardNodes[0]?.props.testID).toBe('today-card-HYDRATION');
       expect(cardNodes.map((n) => n.props.testID)).not.toContain(
         'today-card-ACTIVITY',
       );
 
-      await tap(uiPolishEn['uiPolish.today.discovery.dismiss']);
-      await tap('GymTrack tips');
-      await waitFor(
-        () =>
-          !allText().includes('Find anything fast') &&
-          allText().includes('Customize your Today dashboard'),
-        'Next discovery tip shown after dismissing first',
-      );
+      expect(findPressable('Orbit tips')).toBeUndefined();
+      expect(allText()).not.toContain('Find anything fast');
 
       const savedPrefs =
         await s.ecosystemPlatform.personalization.getHomePreferences();
-      expect(savedPrefs.dismissedDiscoveryTips).toContain('global_search');
+      expect(savedPrefs.dismissedDiscoveryTips).toEqual([]);
     } finally {
       s.close();
     }
@@ -579,6 +554,11 @@ describe('BoundProgressView scrollable sub-tabs & real reminderStatus', () => {
         </QueryClientProvider>,
       );
 
+      await waitFor(
+        () => Boolean(findPressable('More tracking options')),
+        'Tracking shortcuts available',
+      );
+      await tap('More tracking options');
       await waitFor(
         () => Boolean(findPressable(progressEn['progress.reminders.title'])),
         'Reminders available',

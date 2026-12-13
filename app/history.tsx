@@ -1,9 +1,13 @@
-import { PageInsetProvider } from '../src/components/ui';
+import { router } from 'expo-router';
 import { HistoryScreen } from '../src/features/history/HistoryScreen';
 export default function History() {
   return (
-    <PageInsetProvider insetTop={false}>
-      <HistoryScreen initialView="HISTORY" />
-    </PageInsetProvider>
+    <HistoryScreen
+      initialView="HISTORY"
+      onBack={() => {
+        if (router.canGoBack()) router.back();
+        else router.replace('/train');
+      }}
+    />
   );
 }

@@ -34,6 +34,7 @@ export const progressFr = {
   'progress.body.minMax': 'Min / Max',
   'progress.body.weightEmpty': 'Aucune pesée enregistrée sur cette période.',
   'progress.body.weightHistory': 'Historique du poids',
+  'progress.body.olderWeights': 'Afficher les pesées précédentes',
   'progress.body.deleteWeightLabel': 'Supprimer la pesée du {date}',
   'progress.body.deleteWeightConfirmPrompt':
     'Confirmer la suppression de la pesée du {date} ?',
@@ -205,6 +206,7 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.body.minMax': 'Min / Max',
   'progress.body.weightEmpty': 'No weigh-ins logged in this period.',
   'progress.body.weightHistory': 'Weight history',
+  'progress.body.olderWeights': 'Show older weigh-ins',
   'progress.body.deleteWeightLabel': 'Delete weight entry from {date}',
   'progress.body.deleteWeightConfirmPrompt':
     'Confirm deleting weight entry from {date}?',

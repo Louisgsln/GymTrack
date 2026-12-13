@@ -1,0 +1,177 @@
+import { Pressable, StyleSheet, View } from 'react-native';
+import { SvgXml } from 'react-native-svg';
+import { AppText as Text } from '../../components/AppText';
+import { Icon } from '../../components/Icon';
+import { tMineral } from '../../i18n/mineralCopy';
+import { useTranslation } from '../../i18n/useTranslation';
+import { usePreferences } from '../../store/preferences';
+import type { IconName } from '../../theme/icons';
+import { useTheme } from '../../theme/useTheme';
+import { PlannerArt } from './PlannerArt';
+
+export function RoutineAction({
+  label,
+  title,
+  icon,
+  secondary = false,
+  stacked = false,
+  plain = false,
+  disabled,
+  onPress,
+  testID,
+}: {
+  label: string;
+  title?: string;
+  icon?: IconName;
+  secondary?: boolean;
+  stacked?: boolean;
+  plain?: boolean;
+  disabled: boolean;
+  onPress: () => void;
+  testID?: string;
+}) {
+  const c = useTheme();
+  const color = secondary ? c.accent : c.onPrimary;
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      disabled={disabled}
+      accessibilityState={{ disabled }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        s.action,
+        !stacked && s.split,
+        {
+          backgroundColor: plain
+            ? 'transparent'
+            : secondary
+              ? c.soft
+              : c.primary,
+          opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
+        },
+      ]}
+    >
+      {icon && <Icon name={icon} color={color} size={19} />}
+      <Text style={[s.actionTitle, { color }]}>{title ?? label}</Text>
+    </Pressable>
+  );
+}
+
+const glow = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 236" preserveAspectRatio="none">
+ <defs><radialGradient id="glow"><stop stop-color="#478aff" stop-opacity=".46"/><stop offset="1" stop-color="#478aff" stop-opacity="0"/></radialGradient></defs>
+ <ellipse cx="180" cy="85" rx="196" ry="132" fill="url(#glow)"/>
+</svg>`;
+
+export function RoutineActions({
+  empty,
+  compact,
+  inFolder,
+  disabled,
+  onCreate,
+  onImport,
+}: {
+  empty: boolean;
+  compact: boolean;
+  inFolder: boolean;
+  disabled: boolean;
+  onCreate: () => void;
+  onImport: () => void;
+}) {
+  const c = useTheme();
+  const locale = usePreferences((s) => s.locale);
+  const t = useTranslation();
+  const actions = (
+    <View style={empty ? s.stack : s.row}>
+      <RoutineAction
+        stacked={empty}
+        testID="routine-create-open"
+        label={t('createRoutine')}
+        title={
+          !empty && compact
+            ? tMineral(locale, 'mineral.train.create')
+            : undefined
+        }
+        icon="plus"
+        onPress={onCreate}
+        disabled={disabled}
+      />
+      <RoutineAction
+        stacked={empty}
+        secondary
+        plain={empty}
+        label={t('importRoutine')}
+        title={empty ? undefined : tMineral(locale, 'mineral.train.import')}
+        icon="download"
+        onPress={onImport}
+        disabled={disabled}
+      />
+    </View>
+  );
+  if (!empty) return actions;
+  return (
+    <View style={[s.empty, { backgroundColor: c.surface }]}>
+      <View style={s.glow} pointerEvents="none">
+        <SvgXml xml={glow} width="100%" height="100%" accessible={false} />
+      </View>
+      <View style={s.intro}>
+        <PlannerArt size={164} />
+        <Text style={[s.heading, { color: c.text }]}>
+          {tMineral(
+            locale,
+            inFolder ? 'mineral.train.emptyFolder' : 'mineral.train.emptyTitle',
+          )}
+        </Text>
+        <Text style={[s.copy, { color: c.muted }]}>
+          {tMineral(
+            locale,
+            inFolder
+              ? 'mineral.train.emptyFolderCopy'
+              : 'mineral.train.emptyCopy',
+          )}
+        </Text>
+      </View>
+      {actions}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  split: { flexGrow: 1, flexShrink: 1 },
+  action: {
+    minHeight: 48,
+    gap: 7,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderRadius: 25,
+  },
+  actionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'center',
+  },
+  empty: {
+    borderRadius: 26,
+    overflow: 'hidden',
+    paddingHorizontal: 19,
+    paddingTop: 20,
+    paddingBottom: 12,
+    gap: 24,
+  },
+  glow: { position: 'absolute', height: 236, left: 0, right: 0, top: 0 },
+  intro: { alignItems: 'center', gap: 9 },
+  heading: {
+    fontSize: 24,
+    letterSpacing: -0.8,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  copy: { fontSize: 15, lineHeight: 21, textAlign: 'center', maxWidth: 290 },
+  row: { flexDirection: 'row', gap: 10 },
+  stack: { gap: 6 },
+});

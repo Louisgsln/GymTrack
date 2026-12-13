@@ -1,3 +1,4 @@
+import { APP_NAME } from '../../src/constants/brand';
 import { summarizeSets } from '../../src/features/training/calculations';
 import type { PersonalRecord } from '../../src/features/training/performance';
 import type { DayWaterSummary } from '../../src/features/health/water';
@@ -44,6 +45,13 @@ import { DomainError } from '../../src/utils/errors';
 export type WebCompanionLocale = 'fr' | 'en';
 
 export const DEFAULT_COMPANION_ROUTE: WebCompanionRoute = 'diary';
+
+export type CompanionExport = 'json' | 'diary.csv' | 'workouts.csv';
+
+export function companionExportFilename(name: CompanionExport): string {
+  const file = name === 'json' ? 'export.json' : name;
+  return `${APP_NAME.toLowerCase()}-${file}`;
+}
 
 export const CLEAN_COMPANION_ROUTE_PATHS: Readonly<
   Record<string, WebCompanionRoute>

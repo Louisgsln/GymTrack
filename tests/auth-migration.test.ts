@@ -132,6 +132,9 @@ describe('Supabase Auth Transport (§10)', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe(
       'https://demo.supabase.co/auth/v1/signup?redirect_to=gymtrack%3A%2F%2Faccount%2Flogin',
     );
+    const publicHeaders = new Headers(fetchMock.mock.calls[0]![1]?.headers);
+    expect(publicHeaders.get('apikey')).toBe('anon-key-123');
+    expect(publicHeaders.has('authorization')).toBe(false);
 
     // 2. Sign in with password
     fetchMock.mockResolvedValueOnce(
@@ -204,6 +207,9 @@ describe('Supabase Auth Transport (§10)', () => {
     expect(fetchMock.mock.calls[5]![0]).toBe(
       'https://demo.supabase.co/auth/v1/logout',
     );
+    expect(
+      new Headers(fetchMock.mock.calls[5]![1]?.headers).get('authorization'),
+    ).toBe('Bearer acc-refreshed');
 
     // 7. Error mappings
     fetchMock.mockResolvedValueOnce(
@@ -233,6 +239,18 @@ describe('Supabase Auth Transport (§10)', () => {
       }),
     );
     await expect(transport.refreshSession('expired-ref')).rejects.toMatchObject(
+      { code: 'AUTH_SESSION_EXPIRED' },
+    );
+    fetchMock.mockResolvedValueOnce(
+      makeJsonResponse(401, { message: 'Invalid API key' }),
+    );
+    await expect(transport.refreshSession('valid-ref')).rejects.toMatchObject({
+      code: 'AUTH_UNAVAILABLE',
+    });
+    fetchMock.mockResolvedValueOnce(
+      makeJsonResponse(400, { error_code: 'refresh_token_already_used' }),
+    );
+    await expect(transport.refreshSession('revoked-ref')).rejects.toMatchObject(
       { code: 'AUTH_SESSION_EXPIRED' },
     );
 
@@ -438,6 +456,61 @@ describe('AuthService & Per-Account Database Isolation (§10, §167)', () => {
     expect(authedB.activeOwnerId).toBe(accountB);
     expect(authedB.databaseName).toBe(`gymtrack-${accountB}.db`);
     expect(authedB.databaseName).not.toBe(authedA.databaseName);
+  });
+
+  it('preserves the account through unreadable refreshes until renewal or explicit revocation', async () => {
+    const accountId = randomUUID();
+    const saved = JSON.stringify({
+      accountId,
+      email: 'member@example.org',
+      provider: 'EMAIL',
+      accessToken: 'expired',
+      refreshToken: 'original',
+      expiresAt: '2026-09-14T10:00:00.000Z',
+    });
+    const sessionStore = createMemorySessionStore({
+      [AUTH_SESSION_STORAGE_KEY]: saved,
+    });
+    const partial = { access_token: 'next', user: { id: accountId } };
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response('{"access_token":'))
+      .mockResolvedValueOnce(makeJsonResponse(200, partial))
+      .mockResolvedValueOnce(
+        makeJsonResponse(200, { ...partial, refresh_token: 'rotated' }),
+      )
+      .mockResolvedValueOnce(
+        makeJsonResponse(400, { error_code: 'refresh_token_not_found' }),
+      );
+    const auth = new AuthService({
+      localOwnerId: randomUUID(),
+      sessionStore,
+      transport: createSupabaseAuthTransport({
+        url: 'https://auth.example.org',
+        anonKey: 'fixture',
+        fetchFn,
+      }),
+      now: () => '2026-09-15T10:00:00.000Z',
+    });
+    const expired = vi.fn();
+    auth.onSessionExpired(expired);
+    expect((await auth.initialize()).activeOwnerId).toBe(accountId);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(auth.refreshSession()).rejects.toMatchObject({
+        code: 'AUTH_UNAVAILABLE',
+      });
+      expect(auth.getState().session?.refreshToken).toBe('original');
+      expect(await sessionStore.getItem(AUTH_SESSION_STORAGE_KEY)).toBe(saved);
+    }
+    expect(expired).not.toHaveBeenCalled();
+    expect((await auth.refreshSession()).session?.refreshToken).toBe('rotated');
+    await expect(auth.refreshSession()).rejects.toMatchObject({
+      code: 'AUTH_SESSION_EXPIRED',
+    });
+    expect(expired).toHaveBeenCalledOnce();
+    expect(auth.getState().session).toBeNull();
+    expect(await sessionStore.getItem(AUTH_SESSION_STORAGE_KEY)).toBeNull();
   });
 
   it('clears persisted session if expired refresh returns AUTH_SESSION_EXPIRED', async () => {

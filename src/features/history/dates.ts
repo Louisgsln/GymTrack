@@ -3,6 +3,20 @@ import type { Workout } from '../../types/entities';
 export type Period = 'ALL' | 'WEEK' | 'MONTH' | 'YEAR' | 'CUSTOM';
 export type DateRange = { start: string; end: string };
 
+export function sessionCount(n: number, locale: 'fr' | 'en') {
+  const singular = n === 1 || (locale === 'fr' && n === 0);
+  return `${n} ${locale === 'fr' ? (singular ? 'séance' : 'séances') : singular ? 'workout' : 'workouts'}`;
+}
+
+export function lastDays(today: string, days: number): DateRange {
+  const date = parseDay(today)!;
+  date.setUTCDate(date.getUTCDate() - days + 1);
+  return {
+    start: date.getUTCFullYear() < 1 ? '0001-01-01' : civilDay(date),
+    end: today,
+  };
+}
+
 // Civil days use UTC only for arithmetic. Workout instants are first converted
 // to the device's local day, so DST never becomes an assumed 24-hour interval.
 export function parseDay(value: string): Date | null {

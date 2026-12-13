@@ -1,3 +1,4 @@
+import { APP_NAME } from '../constants/brand';
 import { webFontFaces } from '../theme/webTypography';
 import { palettes } from '../theme/colors';
 import { z } from 'zod';
@@ -524,7 +525,7 @@ export function buildShareCard(input: BuildShareCardInput): ShareCardData {
     stats,
     includedWeightKg,
     includedCaloriesKcal,
-    footer: 'GymTrack',
+    footer: APP_NAME,
   };
 }
 
@@ -547,8 +548,8 @@ export function renderShareCardSvg(card: ShareCardData): string {
       const y = 165 + row * 78;
       return [
         `<rect x="${x}" y="${y}" width="164" height="64" rx="10" fill="${palettes.light.surface}" />`,
-        `<text x="${x + 14}" y="${y + 24}" fill="${palettes.light.muted}" font-family="Instrument Sans, sans-serif" font-size="12">${escapeXml(stat.label)}</text>`,
-        `<text x="${x + 14}" y="${y + 48}" fill="${palettes.light.text}" font-family="IBM Plex Mono, monospace" font-size="18" font-weight="700">${escapeXml(stat.value)}</text>`,
+        `<text x="${x + 14}" y="${y + 24}" fill="${palettes.light.muted}" font-family="Manrope, sans-serif" font-size="12">${escapeXml(stat.label)}</text>`,
+        `<text x="${x + 14}" y="${y + 48}" fill="${palettes.light.text}" font-family="Manrope, sans-serif" font-size="18" font-weight="700">${escapeXml(stat.value)}</text>`,
       ].join('');
     })
     .join('');
@@ -558,16 +559,16 @@ export function renderShareCardSvg(card: ShareCardData): string {
     '<defs><style>' + webFontFaces(true) + '</style></defs>',
     `<rect width="600" height="360" rx="20" fill="${palettes.light.background}" />`,
     `<rect x="36" y="30" width="150" height="28" rx="14" fill="${palettes.light.accent}" />`,
-    `<text x="50" y="49" fill="${palettes.light.accentText}" font-family="Instrument Sans, sans-serif" font-size="12" font-weight="700">${safeBadge}</text>`,
+    `<text x="50" y="49" fill="${palettes.light.accentText}" font-family="Manrope, sans-serif" font-size="12" font-weight="700">${safeBadge}</text>`,
     safeDate
-      ? `<text x="564" y="49" text-anchor="end" fill="${palettes.light.muted}" font-family="Instrument Sans, sans-serif" font-size="13">${safeDate}</text>`
+      ? `<text x="564" y="49" text-anchor="end" fill="${palettes.light.muted}" font-family="Manrope, sans-serif" font-size="13">${safeDate}</text>`
       : '',
-    `<text x="36" y="100" fill="${palettes.light.text}" font-family="Instrument Sans, sans-serif" font-size="28" font-weight="700">${safeTitle}</text>`,
+    `<text x="36" y="100" fill="${palettes.light.text}" font-family="Manrope, sans-serif" font-size="28" font-weight="700">${safeTitle}</text>`,
     safeSubtitle
-      ? `<text x="36" y="130" fill="${palettes.light.muted}" font-family="Instrument Sans, sans-serif" font-size="15">${safeSubtitle}</text>`
+      ? `<text x="36" y="130" fill="${palettes.light.muted}" font-family="Manrope, sans-serif" font-size="15">${safeSubtitle}</text>`
       : '',
     statBlocks,
-    `<text x="36" y="334" fill="${palettes.light.muted}" font-family="Instrument Sans, sans-serif" font-size="13" font-weight="600">${safeFooter}</text>`,
+    `<text x="36" y="334" fill="${palettes.light.muted}" font-family="Manrope, sans-serif" font-size="13" font-weight="600">${safeFooter}</text>`,
     `</svg>`,
   ]
     .filter(Boolean)

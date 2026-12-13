@@ -13,39 +13,56 @@ import {
   type Nutrients,
   type NutrientUnit,
 } from '../../../types/nutrition';
+import { kjToKcal } from '../nutrients';
 import { computeFoodQuality } from '../quality';
-import type {
-  FetchLike,
-  FoodProvider,
-  ProviderLookupOptions,
-  ProviderResult,
-  ProviderSearchOptions,
+import {
+  normalizeFoodSearchText,
+  type FetchLike,
+  type FoodProvider,
+  type ProviderLookupOptions,
+  type ProviderResult,
+  type ProviderSearchOptions,
 } from './types';
 
 export const OPEN_FOOD_FACTS_BASE_URL = 'https://world.openfoodfacts.org';
 export const OPEN_FOOD_FACTS_FR_BASE_URL = 'https://fr.openfoodfacts.org';
+export const OPEN_FOOD_FACTS_SEARCH_URL =
+  'https://search.openfoodfacts.org/search';
 export const DEFAULT_OFF_TIMEOUT_MS = 5000;
 export const DEFAULT_OFF_USER_AGENT =
-  'GymTrack/1.0 (https://gymtrack.app; offline-first-nutrition-client)';
+  'Orbit/1.0 (GymTrack/1.0; offline-first-nutrition-client)';
 
-const OFF_REQUEST_FIELDS = [
+const OFF_COMMON_FIELDS = [
   'code',
   'product_name',
   'product_name_fr',
   'product_name_en',
   'brands',
   'generic_name',
+  'generic_name_fr',
   'categories',
-  'countries_tags',
   'lang',
   'serving_size',
   'serving_quantity',
   'serving_quantity_unit',
   'nutrition_data_per',
   'nutriments',
+];
+const OFF_REQUEST_FIELDS = [
+  ...OFF_COMMON_FIELDS,
+  'countries_tags',
   'allergens_tags',
   'labels_tags',
 ].join(',');
+const OFF_SEARCH_FIELDS = [
+  ...OFF_COMMON_FIELDS,
+  'countries',
+  'allergens',
+  'labels',
+  'obsolete',
+].join(',');
+const OFF_SEARCH_LIMIT = 10;
+const OFF_SEARCH_WINDOW_MS = 60_000;
 
 export interface OpenFoodFactsNutriments {
   [key: string]: number | string | null | undefined;
@@ -56,9 +73,14 @@ export interface OpenFoodFactsProduct {
   product_name?: string;
   product_name_fr?: string;
   product_name_en?: string;
-  brands?: string;
+  brands?: string | string[];
   generic_name?: string;
-  categories?: string;
+  generic_name_fr?: string;
+  categories?: string | string[];
+  countries?: string[];
+  allergens?: string[];
+  labels?: string[];
+  obsolete?: boolean;
   countries_tags?: string[];
   lang?: string;
   serving_size?: string;
@@ -73,6 +95,7 @@ export interface OpenFoodFactsProduct {
 export interface OpenFoodFactsProviderConfig {
   baseUrl?: string;
   frBaseUrl?: string;
+  searchUrl?: string;
   userAgent?: string;
   timeoutMs?: number;
   fetchFn?: FetchLike;
@@ -87,7 +110,9 @@ function readFiniteNonNegative(
   key: string,
 ): number | undefined {
   const raw = nutriments[key];
-  if (raw === null || raw === undefined || raw === '') return undefined;
+  if (typeof raw !== 'number' && (typeof raw !== 'string' || !raw.trim())) {
+    return undefined;
+  }
   const num = typeof raw === 'number' ? raw : Number(raw);
   if (!Number.isFinite(num) || num < 0) return undefined;
   return num;
@@ -134,25 +159,44 @@ const OFF_NUTRIENT_MAPPINGS: readonly (readonly [
   ['vitamin-k_100g', 'vitamin_k', 'µg', 1_000_000],
 ];
 
-function stripOffTagPrefix(tag: string): string {
-  const idx = tag.indexOf(':');
-  return (idx >= 0 ? tag.slice(idx + 1) : tag).trim();
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+// Search-a-licious exposes taxonomy IDs ("xx:danone", "en:france"),
+// while the v2 barcode endpoint still sends comma-separated display names.
+function values(value: string | string[] | undefined): string[] {
+  if (!Array.isArray(value))
+    return text(value).split(',').map(text).filter(Boolean);
+  return value
+    .map((tag) =>
+      text(tag)
+        .replace(/^[a-z]{2}:/i, '')
+        .trim(),
+    )
+    .filter(Boolean);
+}
+
+function brandDisplayName(brand: string): string {
+  if (brand !== brand.toLowerCase()) return brand;
+  return brand.charAt(0).toUpperCase() + brand.slice(1).replace(/-/g, ' ');
 }
 
 /**
- * Map an Open Food Facts API v2 product payload to a `CanonicalFoodItem`.
- * Preserves unknown nutrients as absent and always assigns honest `COMMUNITY` quality label.
+ * Map a search hit or v2 barcode payload. A search query prioritizes the
+ * requested brand and filters out incomplete or inconsistent nutrition data.
+ * Exact barcode lookups can still show partial data without filling gaps.
  */
 export function mapOpenFoodFactsProduct(
   raw: OpenFoodFactsProduct,
   now = new Date().toISOString(),
+  query = '',
 ): CanonicalFoodItem | null {
-  const code = raw.code?.trim();
-  const name =
-    raw.product_name?.trim() ||
-    raw.product_name_fr?.trim() ||
-    raw.product_name_en?.trim();
-  if (!code || !name) return null;
+  const code = text(raw?.code);
+  if (!code || raw.obsolete) return null;
+  const frName = text(raw.product_name_fr);
+  const name = frName || text(raw.product_name) || text(raw.product_name_en);
+  if (!name) return null;
 
   const nutriments = raw.nutriments ?? {};
   const nutrients: Nutrients = {};
@@ -163,16 +207,24 @@ export function mapOpenFoodFactsProduct(
     multiplier,
   ] of OFF_NUTRIENT_MAPPINGS) {
     const val = readFiniteNonNegative(nutriments, offKey);
-    if (val !== undefined) {
+    if (val !== undefined && Number.isFinite(val * multiplier)) {
       nutrients[canonicalKey] = { value: val * multiplier, unit };
     }
   }
 
-  const baseUnit: FoodBaseUnit = raw.nutrition_data_per
-    ?.toLowerCase()
-    .includes('ml')
-    ? 'ml'
-    : 'g';
+  if (!nutrients.energy_kcal && nutrients.energy_kj) {
+    nutrients.energy_kcal = {
+      value: kjToKcal(nutrients.energy_kj.value),
+      unit: 'kcal',
+    };
+  }
+
+  const unitHint = text(raw.serving_quantity_unit).toLowerCase();
+  const baseUnit: FoodBaseUnit =
+    text(raw.nutrition_data_per).toLowerCase().includes('ml') ||
+    unitHint === 'ml'
+      ? 'ml'
+      : 'g';
 
   const servings: FoodServingOption[] = [
     baseUnit === 'ml'
@@ -199,34 +251,45 @@ export function mapOpenFoodFactsProduct(
       ? Number(raw.serving_quantity)
       : Number.NaN;
   if (Number.isFinite(servingQty) && servingQty > 0) {
-    const unitHint = raw.serving_quantity_unit?.toLowerCase();
-    const isMl = unitHint === 'ml' || baseUnit === 'ml';
     servings.unshift({
       id: 'off-serving',
       label:
-        raw.serving_size?.trim().slice(0, 120) ||
-        `1 serving (${servingQty} ${isMl ? 'ml' : 'g'})`,
+        text(raw.serving_size).slice(0, 120) ||
+        `1 portion (${servingQty} ${baseUnit})`,
       unit: 'serving',
       amount: 1,
-      ...(isMl ? { mlVolume: servingQty } : { gramWeight: servingQty }),
+      ...(baseUnit === 'ml'
+        ? { mlVolume: servingQty }
+        : { gramWeight: servingQty }),
       isDefault: true,
     });
     if (servings[1]) servings[1].isDefault = false;
   }
 
-  const brand = raw.brands?.split(',')[0]?.trim().slice(0, 120) || undefined;
-  const category =
-    raw.categories?.split(',')[0]?.trim().slice(0, 100) || undefined;
-  const countryTag = raw.countries_tags?.[0]
-    ? stripOffTagPrefix(raw.countries_tags[0]).slice(0, 10)
-    : undefined;
-  const language = raw.lang?.trim().slice(0, 10) || undefined;
-  const allergens = raw.allergens_tags
-    ?.map(stripOffTagPrefix)
+  const brands = values(raw.brands).map(brandDisplayName);
+  const normalizedQuery = ` ${normalizeFoodSearchText(query)} `;
+  const matchedBrand = brands.find((b) =>
+    normalizedQuery.includes(` ${normalizeFoodSearchText(b)} `),
+  );
+  const brand = (matchedBrand ?? brands[0])?.slice(0, 120);
+  const aliases = [
+    ...new Set([...brands, text(raw.product_name), text(raw.product_name_en)]),
+  ]
+    .filter(
+      (alias) =>
+        alias && alias !== name && alias !== brand && alias.length <= 120,
+    )
+    .slice(0, 20);
+  const category = values(raw.categories)[0]?.slice(0, 100);
+  const countries = values(raw.countries ?? raw.countries_tags);
+  const countryTag = countries.includes('france')
+    ? 'france'
+    : countries[0]?.slice(0, 10);
+  const language = frName ? 'fr' : text(raw.lang).slice(0, 10);
+  const allergens = values(raw.allergens ?? raw.allergens_tags)
     .filter((tag) => tag.length > 0 && tag.length <= 80)
     .slice(0, 40);
-  const dietaryTags = raw.labels_tags
-    ?.map(stripOffTagPrefix)
+  const dietaryTags = values(raw.labels ?? raw.labels_tags)
     .filter((tag) => tag.length > 0 && tag.length <= 80)
     .slice(0, 40);
 
@@ -241,6 +304,18 @@ export function mapOpenFoodFactsProduct(
     category,
     barcode: code,
   });
+  if (
+    query &&
+    quality.warnings.some(
+      (warning) =>
+        warning === 'MISSING_ENERGY' ||
+        warning === 'MISSING_MACROS' ||
+        warning === 'MACROS_EXCEED_BASE_QUANTITY' ||
+        warning === 'ATWATER_ENERGY_MISMATCH',
+    )
+  ) {
+    return null;
+  }
 
   const candidate = {
     id: `off:${code}`,
@@ -248,8 +323,11 @@ export function mapOpenFoodFactsProduct(
     provider: 'OPEN_FOOD_FACTS' as const,
     barcode: code.length >= 4 && code.length <= 32 ? code : undefined,
     name: name.slice(0, 160),
+    aliases: aliases.length ? aliases : undefined,
     brand,
-    description: raw.generic_name?.trim().slice(0, 2000) || undefined,
+    description:
+      (text(raw.generic_name_fr) || text(raw.generic_name)).slice(0, 2000) ||
+      undefined,
     category,
     country: countryTag && countryTag.length >= 2 ? countryTag : undefined,
     language: language && language.length >= 2 ? language : undefined,
@@ -260,9 +338,8 @@ export function mapOpenFoodFactsProduct(
     qualityScore: quality.score,
     qualityLabel: quality.label,
     verifiedSource: false,
-    allergens: allergens && allergens.length > 0 ? allergens : undefined,
-    dietaryTags:
-      dietaryTags && dietaryTags.length > 0 ? dietaryTags : undefined,
+    allergens: allergens.length > 0 ? allergens : undefined,
+    dietaryTags: dietaryTags.length > 0 ? dietaryTags : undefined,
     createdAt: now,
     updatedAt: now,
   };
@@ -271,12 +348,68 @@ export function mapOpenFoodFactsProduct(
   return parsed.success ? parsed.data : null;
 }
 
+// OFF stores both slug IDs (xx:la-laitiere) and case-sensitive display
+// names (xx:La Laitière). Bare text terms don't search these brand IDs.
+function brandClause(words: string[]): string {
+  const slug = normalizeFoodSearchText(words.join(' ')).replace(/ /g, '-');
+  const title = words.map(brandDisplayName).join(' ');
+  return `(brands:"xx:${slug}" OR brands:"xx:${title}")`;
+}
+
+function searchQuery(query: string, country?: string): string | null {
+  // Only letters and digits enter Lucene expressions. Operators, quotes and
+  // field names supplied by a user must never change the request structure.
+  const words = query
+    .normalize('NFC')
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu)
+    ?.slice(0, 8);
+  if (!words?.length || words.join('').length < 2) return null;
+  // The French text analyzer drops articles, so requiring a standalone
+  // "de" or "d" with AND gives no hits for "flocons d'avoine". Keep
+  // articles in brand IDs such as "La Laitière".
+  const isTerm = (word: string) =>
+    !/^(?:a|à|au|aux|d|de|des|du|et|l|la|le|les)$/.test(word);
+  const terms = words.filter(isTerm);
+  if (!terms.length) return null;
+  const clauses = [
+    terms.map((word) => `(${word} OR ${brandClause([word])})`).join(' AND '),
+  ];
+  // Also recognize multi-word brands before or after the food name.
+  for (let size = 2; size <= Math.min(words.length, 3); size++) {
+    for (const start of new Set([0, words.length - size])) {
+      const remainder = [...words];
+      const brand = remainder.splice(start, size);
+      clauses.push(
+        [brandClause(brand), ...remainder.filter(isTerm)].join(' AND '),
+      );
+    }
+  }
+  const filters = [
+    `((${clauses.join(') OR (')}))`,
+    'NOT obsolete:true',
+    '(nutriments.energy-kcal_100g:* OR nutriments.energy-kj_100g:*)',
+    'nutriments.proteins_100g:*',
+    'nutriments.carbohydrates_100g:*',
+    'nutriments.fat_100g:*',
+  ];
+  const region = normalizeFoodSearchText(country ?? '').replace(/ /g, '-');
+  if (region) {
+    const tag = region === 'fr' ? 'france' : region;
+    filters.push(`countries:"en:${tag}"`);
+  }
+  return filters.join(' AND ');
+}
+
 export class OpenFoodFactsProvider implements FoodProvider {
   readonly id = 'OPEN_FOOD_FACTS' as const;
   readonly supportsBarcode = true;
 
   private readonly baseUrl: string;
   private readonly frBaseUrl: string;
+  private readonly searchUrl: string;
+  private searchTimes: number[] = [];
+  private searchBlockedUntil = 0;
   private readonly hasExplicitBaseUrl: boolean;
   private readonly userAgent: string;
   private readonly timeoutMs: number;
@@ -296,6 +429,11 @@ export class OpenFoodFactsProvider implements FoodProvider {
       /\/+$/,
       '',
     );
+    this.searchUrl =
+      config.searchUrl ??
+      (this.hasExplicitBaseUrl
+        ? `${this.baseUrl}/search`
+        : OPEN_FOOD_FACTS_SEARCH_URL);
     this.userAgent = config.userAgent ?? DEFAULT_OFF_USER_AGENT;
     this.timeoutMs = config.timeoutMs ?? DEFAULT_OFF_TIMEOUT_MS;
     this.fetchFn =
@@ -322,6 +460,7 @@ export class OpenFoodFactsProvider implements FoodProvider {
   private async requestJson<T>(
     url: string,
     externalSignal?: AbortSignal,
+    isSearch = false,
   ): Promise<
     | { ok: true; status: number; json: T }
     | {
@@ -336,6 +475,26 @@ export class OpenFoodFactsProvider implements FoodProvider {
         status: 'OFFLINE',
         message: 'Device is offline',
       };
+    }
+    if (externalSignal?.aborted) {
+      return { ok: false, status: 'UNAVAILABLE', message: 'Request cancelled' };
+    }
+    if (isSearch) {
+      const now = Date.parse(this.now());
+      this.searchTimes = this.searchTimes.filter(
+        (t) => t > now - OFF_SEARCH_WINDOW_MS,
+      );
+      if (
+        this.searchTimes.length >= OFF_SEARCH_LIMIT ||
+        this.searchBlockedUntil > now
+      ) {
+        return {
+          ok: false,
+          status: 'RATE_LIMITED',
+          message: 'Open Food Facts rate limit exceeded',
+        };
+      }
+      this.searchTimes.push(now);
     }
 
     const controller = new AbortController();
@@ -354,6 +513,14 @@ export class OpenFoodFactsProvider implements FoodProvider {
       });
 
       if (response.status === 429) {
+        if (isSearch) {
+          const retrySeconds = Number(response.headers.get('Retry-After'));
+          this.searchBlockedUntil =
+            Date.parse(this.now()) +
+            (Number.isFinite(retrySeconds) && retrySeconds > 0
+              ? retrySeconds * 1000
+              : OFF_SEARCH_WINDOW_MS);
+        }
         return {
           ok: false,
           status: 'RATE_LIMITED',
@@ -372,6 +539,13 @@ export class OpenFoodFactsProvider implements FoodProvider {
       }
 
       const json = (await response.json()) as T;
+      if (controller.signal.aborted || json == null) {
+        return {
+          ok: false,
+          status: 'UNAVAILABLE',
+          message: 'No Open Food Facts response',
+        };
+      }
       return { ok: true, status: response.status, json };
     } catch {
       return {
@@ -389,8 +563,9 @@ export class OpenFoodFactsProvider implements FoodProvider {
     query: string,
     options?: ProviderSearchOptions,
   ): Promise<ProviderResult<CanonicalFoodItem[]>> {
-    const trimmed = query.trim();
-    if (!trimmed) {
+    const trimmed = query.trim().slice(0, 100);
+    const q = searchQuery(trimmed, options?.country);
+    if (!q) {
       return { provider: this.id, status: 'OK', data: [] };
     }
     const pageSize = Math.min(50, Math.max(1, options?.limit ?? 20));
@@ -399,33 +574,23 @@ export class OpenFoodFactsProvider implements FoodProvider {
         ? Math.floor(Math.max(0, options.offset) / pageSize) + 1
         : 1;
     const params = new URLSearchParams({
-      search_terms: trimmed,
+      q,
+      langs: options?.language?.toLowerCase().split('-')[0] || 'fr',
+      sort_by: '-popularity_key',
       page_size: String(pageSize),
       page: String(page),
-      fields: OFF_REQUEST_FIELDS,
+      fields: OFF_SEARCH_FIELDS,
     });
-    if (options?.country) {
-      params.set('countries_tags_en', options.country.toLowerCase());
-    }
-
-    const targetBaseUrl = this.resolveBaseUrl(options);
-    const url = `${targetBaseUrl}/api/v2/search?${params.toString()}`;
-    let res = await this.requestJson<{ products?: OpenFoodFactsProduct[] }>(
-      url,
+    // Product Opener v2 only handles structured searches, not full text.
+    const res = await this.requestJson<{ hits?: OpenFoodFactsProduct[] }>(
+      `${this.searchUrl}?${params.toString()}`,
       options?.signal,
+      true,
     );
-    if (
-      !res.ok &&
-      res.status === 'UNAVAILABLE' &&
-      targetBaseUrl !== this.baseUrl
-    ) {
-      res = await this.requestJson<{ products?: OpenFoodFactsProduct[] }>(
-        `${this.baseUrl}/api/v2/search?${params.toString()}`,
-        options?.signal,
-      );
-    }
-    if (!res.ok) {
-      if (this.cacheDb) {
+    if (!res.ok || !Array.isArray(res.json?.hits)) {
+      const status = res.ok ? 'UNAVAILABLE' : res.status;
+      const message = res.ok ? 'Invalid Open Food Facts response' : res.message;
+      if (this.cacheDb && !options?.signal?.aborted) {
         const cached = await searchFoodCache(this.cacheDb, trimmed, pageSize, {
           now: this.now(),
           allowStale: true,
@@ -436,23 +601,25 @@ export class OpenFoodFactsProvider implements FoodProvider {
         if (offCached.length > 0) {
           return {
             provider: this.id,
-            status: res.status,
+            status,
             data: offCached,
-            message: res.message,
+            fromCache: true,
+            message,
           };
         }
       }
       return {
         provider: this.id,
-        status: res.status,
+        status,
         data: [],
-        message: res.message,
+        message,
       };
     }
 
     const now = this.now();
-    const mapped = (res.json.products ?? [])
-      .map((product) => mapOpenFoodFactsProduct(product, now))
+    const mapped = res.json.hits
+      .slice(0, pageSize)
+      .map((product) => mapOpenFoodFactsProduct(product, now, trimmed))
       .filter((item): item is CanonicalFoodItem => item !== null);
 
     if (this.cacheDb && mapped.length > 0) {
@@ -468,6 +635,7 @@ export class OpenFoodFactsProvider implements FoodProvider {
       provider: this.id,
       status: 'OK',
       data: mapped,
+      hasMore: res.json.hits.length >= pageSize,
     };
   }
 

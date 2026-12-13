@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { APP_NAME } from '../../constants/brand';
 import { tPrivacy, type PrivacyMessageKey } from '../../i18n/privacy';
 import type { ImportRowError } from '../../services/dataImport';
 import { radius } from '../../theme/radius';
@@ -33,7 +34,8 @@ export interface MobileExportDeliveryResult {
 
 function sanitizeExportFilename(raw: string): string {
   return (
-    raw.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 120) || 'gymtrack-export.txt'
+    raw.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 120) ||
+    `${APP_NAME}-export.txt`
   );
 }
 
@@ -296,7 +298,7 @@ export function ExportImportView({
   };
 
   const shareReportHtml = async (html: string) => {
-    const filename = `gymtrack-report-${startDate.trim()}-${endDate.trim()}.html`;
+    const filename = `${APP_NAME}-report-${startDate.trim()}-${endDate.trim()}.html`;
     const delivery = await shareFile({
       filename,
       content: html,
@@ -450,7 +452,7 @@ export function ExportImportView({
               runExport(
                 {
                   formatLabel: 'JSON',
-                  filename: `gymtrack-export-${endDate.trim() || 'data'}.json`,
+                  filename: `${APP_NAME}-export-${endDate.trim() || 'data'}.json`,
                   mimeType: 'application/json',
                   uti: 'public.json',
                 },
@@ -470,7 +472,7 @@ export function ExportImportView({
               runExport(
                 {
                   formatLabel: 'Diary CSV',
-                  filename: `gymtrack-diary-${endDate.trim() || 'data'}.csv`,
+                  filename: `${APP_NAME}-diary-${endDate.trim() || 'data'}.csv`,
                   mimeType: 'text/csv',
                   uti: 'public.comma-separated-values-text',
                 },
@@ -486,7 +488,7 @@ export function ExportImportView({
               runExport(
                 {
                   formatLabel: 'Workouts CSV',
-                  filename: `gymtrack-workouts-${endDate.trim() || 'data'}.csv`,
+                  filename: `${APP_NAME}-workouts-${endDate.trim() || 'data'}.csv`,
                   mimeType: 'text/csv',
                   uti: 'public.comma-separated-values-text',
                 },

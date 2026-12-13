@@ -42,16 +42,32 @@ jobs:
       - run: npx expo prebuild --platform android --no-install
       - name: Assemble phone and Wear OS
         working-directory: android
-        run: ./gradlew :app:assembleRelease :gymtrackWear:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --max-workers=2 --stacktrace
+        run: ./gradlew :app:assembleRelease :app:bundleRelease :gymtrackWear:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --max-workers=2 --stacktrace
+      - name: Verify offline demos after Android resource shrinking
+        run: python3 scripts/check-packaged-media.py android/app/build/outputs/bundle/release/app-release.aab
       - uses: actions/upload-artifact@v4
         with:
-          name: GymTrack-Android
+          name: Orbit-Android
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: GymTrack-Wear-OS
+          name: Orbit-Wear-OS
           path: wear/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+      # Only the smoke-test copy uses device accounts when the release has a backend.
+      - name: Rebundle the Android emulator APK without cloud credentials
+        if: env.EXPO_PUBLIC_SUPABASE_URL != '' || env.EXPO_PUBLIC_SUPABASE_ANON_KEY != ''
+        working-directory: android
+        run: |
+          unset EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY
+          EXPO_NO_DOTENV=1 ./gradlew :app:createBundleReleaseJsAndAssets --rerun :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --max-workers=2 --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: env.EXPO_PUBLIC_SUPABASE_URL != '' || env.EXPO_PUBLIC_SUPABASE_ANON_KEY != ''
+        with:
+          name: Orbit-Android-UI
+          path: android/app/build/outputs/apk/release/*.apk
+          retention-days: 1
           if-no-files-found: error
   android-ui:
     needs: android
@@ -65,7 +81,7 @@ jobs:
           java-version: '17'
       - uses: actions/download-artifact@v4
         with:
-          name: GymTrack-Android
+          name: ${{ (env.EXPO_PUBLIC_SUPABASE_URL || env.EXPO_PUBLIC_SUPABASE_ANON_KEY) && 'Orbit-Android-UI' || 'Orbit-Android' }}
           path: apk
       - name: Prepare Maestro and hardware acceleration
         run: |
@@ -81,7 +97,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: GymTrack-Android-apercus
+          name: Orbit-Android-apercus
           path: screenshots/
           if-no-files-found: error
   ios:
@@ -97,7 +113,7 @@ jobs:
       - uses: actions/download-artifact@v4
         if: inputs.simulator_build != ''
         with:
-          name: GymTrack-iOS-Simulator
+          name: Orbit-iOS-Simulator
           run-id: ${{ inputs.simulator_build }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/previous
@@ -110,13 +126,13 @@ jobs:
           [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
           revision=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .head_sha)
           git fetch --depth 1 origin "$revision"
-          git diff --exit-code "$revision" HEAD -- app.config.ts brand.json package.json package-lock.json modules plugins targets companions wear ios assets/images/app-icon.png 'assets/images/brand-mark*.png'
+          git diff --exit-code "$revision" HEAD -- app.config.ts brand.json package.json package-lock.json modules plugins targets companions wear ios assets/images/orbit-icon.png assets/images/orbit-mark.png
           products="$RUNNER_TEMP/Build/Build/Products/Release-iphonesimulator"
           mkdir -p "$products"
-          ditto -x -k "$RUNNER_TEMP/previous/GymTrack-Simulator.zip" "$products"
-          npx expo export:embed --platform ios --entry-file node_modules/expo-router/entry.js --bundle-output "$products/GYMTRACK.app/main.jsbundle" --assets-dest "$products/GYMTRACK.app" --dev false --minify true --bytecode
-          python3 -c 'import pathlib, sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("c61fbc03c103191f")), "Expected release Hermes bytecode"' "$products/GYMTRACK.app/main.jsbundle"
-          codesign --force --sign - --timestamp=none --preserve-metadata=identifier,entitlements,flags "$products/GYMTRACK.app"
+          ditto -x -k "$RUNNER_TEMP/previous/Orbit-Simulator.zip" "$products"
+          npx expo export:embed --platform ios --entry-file node_modules/expo-router/entry.js --bundle-output "$products/Orbit.app/main.jsbundle" --assets-dest "$products/Orbit.app" --dev false --minify true --bytecode
+          python3 -c 'import pathlib, sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("c61fbc03c103191f")), "Expected release Hermes bytecode"' "$products/Orbit.app/main.jsbundle"
+          codesign --force --sign - --timestamp=none --preserve-metadata=identifier,entitlements,flags "$products/Orbit.app"
       - run: npx expo prebuild --platform ios --no-install
         if: inputs.simulator_build == ''
       - run: pod install --project-directory=ios
@@ -126,25 +142,33 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          xcodebuild -workspace ios/GYMTRACK.xcworkspace -scheme GYMTRACK -configuration Release \
+          xcodebuild -workspace ios/Orbit.xcworkspace -scheme Orbit -configuration Release \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Build" \
             ARCHS="$(uname -m)" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=SIMULATOR0 build | tee "$RUNNER_TEMP/xcode.log" | xcbeautify
       - name: Package the simulator application
         run: |
-          app="$RUNNER_TEMP/Build/Build/Products/Release-iphonesimulator/GYMTRACK.app"
+          app="$RUNNER_TEMP/Build/Build/Products/Release-iphonesimulator/Orbit.app"
           test -d "$app/PlugIns/GymTrackWidgets.appex"
           test -d "$app/Watch/GymTrackWatch.app"
-          ditto -c -k --keepParent "$app" GymTrack-Simulator.zip
+          python3 scripts/check-packaged-media.py "$app"
+          ditto -c -k --keepParent "$app" Orbit-Simulator.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: GymTrack-iOS-Simulator
-          path: GymTrack-Simulator.zip
+          name: Orbit-iOS-Simulator
+          path: Orbit-Simulator.zip
           if-no-files-found: error
+      - name: Rebundle the installed simulator copy without cloud credentials
+        if: env.EXPO_PUBLIC_SUPABASE_URL != '' || env.EXPO_PUBLIC_SUPABASE_ANON_KEY != ''
+        run: |
+          unset EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY
+          app="$RUNNER_TEMP/Build/Build/Products/Release-iphonesimulator/Orbit.app"
+          EXPO_NO_DOTENV=1 npx expo export:embed --platform ios --entry-file node_modules/expo-router/entry.js --bundle-output "$app/main.jsbundle" --assets-dest "$app" --dev false --minify true --bytecode --reset-cache
+          codesign --force --sign - --timestamp=none --preserve-metadata=identifier,entitlements,flags "$app"
       - name: Launch and verify all five tabs
-        run: bash scripts/verify-ios.sh "$RUNNER_TEMP/Build/Build/Products/Release-iphonesimulator/GYMTRACK.app"
+        run: bash scripts/verify-ios.sh "$RUNNER_TEMP/Build/Build/Products/Release-iphonesimulator/Orbit.app"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: GymTrack-iPhone-apercus
+          name: Orbit-iPhone-apercus
           path: screenshots/
           if-no-files-found: error

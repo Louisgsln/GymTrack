@@ -25,8 +25,10 @@ const allDiaryEntries = (diary: DayDiaryView) => [
   ...diary.unassignedEntries,
 ];
 
-vi.mock('react-native', () => ({
+vi.mock('react-native', async () => ({
+  ...(await import('../helpers/nativeSwipe')),
   Text: 'Text',
+  ActivityIndicator: 'ActivityIndicator',
   Image: 'Image',
   View: 'View',
   ScrollView: 'ScrollView',

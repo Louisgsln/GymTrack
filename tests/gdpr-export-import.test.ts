@@ -838,6 +838,19 @@ describe('Account Deletion (§181)', () => {
            VALUES (?, 'DATA_EXPORT', 1, 'DEFAULT', '2026-09-05T12:00:00.000Z')`,
           [system.ownerId],
         );
+        for (const key of [
+          `exercise_catalog:${system.ownerId}:v1`,
+          `workout-finalized:${system.ownerId}:${randomUUID()}`,
+          `account-migration:${randomUUID()}:${system.ownerId}`,
+          `food-favorites:${system.ownerId}`,
+          `nutrition-op:${otherOwnerId}:${system.ownerId}`,
+          `water-prefs:${otherOwnerId}`,
+        ]) {
+          await tx.run(
+            'INSERT OR REPLACE INTO local_settings(key, value) VALUES (?, ?)',
+            [key, 'deletion-scope-test'],
+          );
+        }
         // Seed another owner's row to verify strict owner isolation
         await tx.run(
           `INSERT INTO search_history(id, owner_id, scope, query, normalized_query, searched_at)
@@ -912,6 +925,14 @@ describe('Account Deletion (§181)', () => {
         [otherOwnerId],
       );
       expect(otherRemaining?.count).toBe(1);
+      expect(
+        await system.db.all(
+          "SELECT key FROM local_settings WHERE value = 'deletion-scope-test' ORDER BY key",
+        ),
+      ).toEqual([
+        { key: `nutrition-op:${otherOwnerId}:${system.ownerId}` },
+        { key: `water-prefs:${otherOwnerId}` },
+      ]);
 
       // Local deletion receipt recorded
       const receiptRow = await system.db.first<{ value: string }>(

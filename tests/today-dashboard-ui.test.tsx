@@ -2,6 +2,7 @@ import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import accord from '../assets/images/orbit-accord.png';
 import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
 import { todayEn, todayFr, tToday } from '../src/i18n/today';
 import {
@@ -22,6 +23,8 @@ import type {
 import type { ComputedDailyGoal } from '../src/types/nutritionAdvanced';
 
 vi.mock('react-native', () => ({
+  Platform: { OS: 'ios' },
+  KeyboardAvoidingView: 'KeyboardAvoidingView',
   Modal: 'Modal',
   Text: 'Text',
   Image: 'Image',
@@ -357,6 +360,19 @@ describe('Today dashboard model & contextual quick actions', () => {
 });
 
 describe('TodayDashboard UI (§12)', () => {
+  it('pairs the Accord symbol with the full Orbit name and a single accessible label', async () => {
+    await mount(
+      <TodayDashboard
+        summary={buildTodayDashboardSummary({ diaryDate: '2026-09-15' })}
+        locale="fr"
+      />,
+    );
+    const brand = root!.root.findByProps({ accessibilityLabel: 'Orbit' });
+    expect(brand.props.accessible).toBe(true);
+    expect(renderedText(brand)).toBe('Orbit');
+    expect(brand.findByProps({ source: accord }).props.accessible).toBe(false);
+  });
+
   it('renders populated dashboard, dispatches quick water taps, navigation callbacks, and opens QuickActionSheet', async () => {
     const summary = buildTodayDashboardSummary({
       diaryDate: '2026-09-15',
@@ -384,10 +400,8 @@ describe('TodayDashboard UI (§12)', () => {
       onResumeWorkout: vi.fn(),
       onOpenDiary: vi.fn(),
       onLogFood: vi.fn(),
-      onOpenGoalsAnalytics: vi.fn(),
       onQuickAddWater: vi.fn(),
       onLogActivity: vi.fn(),
-      onCompleteDay: vi.fn(),
       onViewProgress: vi.fn(),
     };
 
@@ -400,6 +414,9 @@ describe('TodayDashboard UI (§12)', () => {
     expect(text).not.toContain('In progress');
     expect(text).toContain(todayEn['today.offlineBanner']);
     expect(text).toContain('Upper Body A');
+    expect(renderedText(findButton(todayEn['today.training.resumeCta'])!)).toBe(
+      todayEn['today.training.resumeShort'],
+    );
     expect(text).toContain('5 exercises · 11 completed sets');
     expect(text).toContain('1650 / 2400 kcal');
     expect(text).toContain('750 kcal remaining');
@@ -414,10 +431,9 @@ describe('TodayDashboard UI (§12)', () => {
     expect(text).toContain('Elapsed: 12h 00m');
     expect(text).toContain('Remaining: 4h 00m');
     expect(text).toContain('75%');
-    expect(text).toContain('7d');
-    expect(text).toContain('3d');
-    expect(text).toContain('5d');
-    expect(text).toContain('4d');
+    expect(text).not.toContain('Streaks & Daily Check-in');
+    expect(text).not.toContain('Completed days');
+    expect(findButton('Orbit tips')).toBeUndefined();
 
     // Quick water 1-tap buttons
     await tap(todayEn['today.hydration.add250']);
@@ -433,20 +449,15 @@ describe('TodayDashboard UI (§12)', () => {
     expect(callbacks.onOpenDiary).toHaveBeenCalledTimes(1);
 
     await tap('Nutrition options');
+    expect(findButton('Goals & Analytics')).toBeUndefined();
     await tap(todayEn['today.nutrition.logFood']);
     expect(callbacks.onLogFood).toHaveBeenCalledTimes(1);
-
-    await tap('Nutrition options');
-    await tap(todayEn['today.nutrition.goalsAnalytics']);
-    expect(callbacks.onOpenGoalsAnalytics).toHaveBeenCalledTimes(1);
+    expect(findButton(todayEn['today.nutrition.logFood'])).toBeUndefined();
 
     await tap(todayEn['today.activity.logActivity']);
     expect(callbacks.onLogActivity).toHaveBeenCalledTimes(1);
 
-    await tap(todayEn['today.streaks.completeDayCta']);
-    expect(callbacks.onCompleteDay).toHaveBeenCalledTimes(1);
-
-    await tap(todayEn['today.streaks.viewProgressCta']);
+    await tap(todayEn['today.progress.viewProgressCta']);
     expect(callbacks.onViewProgress).toHaveBeenCalledTimes(1);
 
     // Open contextual '+' quick action sheet and dispatch action
@@ -493,6 +504,10 @@ describe('TodayDashboard UI (§12)', () => {
     expect(text).not.toContain(todayEn['today.activity.emptyState']);
     expect(text).not.toContain(todayEn['today.fasting.title']);
     expect(text).not.toContain(todayEn['today.offlineBanner']);
+    expect(renderedText(findButton(todayEn['today.training.startCta'])!)).toBe(
+      todayEn['today.training.startShort'],
+    );
+    expect(findButton(todayEn['today.nutrition.title'])).toBeDefined();
 
     await tap(todayEn['today.training.startCta']);
     expect(onStartWorkout).toHaveBeenCalledTimes(1);
@@ -500,21 +515,77 @@ describe('TodayDashboard UI (§12)', () => {
     await tap(todayEn['today.training.routinesCta']);
     expect(onOpenRoutines).toHaveBeenCalledTimes(1);
 
-    await tap(todayEn['today.streaks.reopenDayCta']);
-    expect(onReopenDay).toHaveBeenCalledTimes(1);
+    expect(findButton('Reopen Day')).toBeUndefined();
 
     // Fallback dispatch from QuickActionSheet when onQuickAction is omitted
     await tap(todayEn['today.quickAddButton']);
     await tap(todayEn['today.quickAction.REOPEN_DAY.label']);
-    expect(onReopenDay).toHaveBeenCalledTimes(2);
+    expect(onReopenDay).toHaveBeenCalledTimes(1);
   });
 
-  it('uses compact 18px streak headline in compactMode and renders visible unread notification badge in header', async () => {
+  it.each([
+    ['APPLE_HEALTH', 'Apple Santé'],
+    ['HEALTH_CONNECT', 'Santé Connect'],
+  ] as const)(
+    'shows a real zero and its %s source',
+    async (phoneSource, label) => {
+      const summary = buildTodayDashboardSummary({
+        diaryDate: '2026-12-12',
+        activity: { steps: 0, phoneSource },
+      });
+      await mount(<TodayDashboard summary={summary} locale="fr" />);
+      expect(allText()).toContain(label);
+      expect(allText().replace(/\s/g, '')).toContain('0pas');
+      expect(allText()).not.toContain('Garmin');
+    },
+  );
+
+  it.each([0, 598])(
+    'displays the Garmin source even if the latest daily total is %i',
+    async (steps) => {
+      const summary = buildTodayDashboardSummary({
+        diaryDate: '2026-12-12',
+        activity: { steps, usesGarmin: true },
+      });
+      await mount(<TodayDashboard summary={summary} locale="fr" />);
+      expect(allText()).toContain('Garmin');
+      expect(allText().replace(/\s/g, '')).toContain(steps + 'pas');
+      expect(allText()).not.toContain('kcal actives');
+    },
+  );
+
+  it('keeps reversed hydration and activity tiles together without moving a separate card', async () => {
+    const summary = buildTodayDashboardSummary({ diaryDate: '2026-12-12' });
+    await mount(
+      <TodayDashboard
+        summary={summary}
+        locale="fr"
+        homePreferences={{
+          cardOrder: ['ACTIVITY', 'HYDRATION', 'TRAINING'],
+          hiddenCards: ['NUTRITION'],
+          compactMode: false,
+        }}
+      />,
+    );
+    const activity = root!.root.find(
+      (n) => n.props.testID === 'today-card-ACTIVITY',
+    );
+    const water = root!.root.find(
+      (n) => n.props.testID === 'today-card-HYDRATION',
+    );
+    expect(activity.parent).toBe(water.parent);
+    expect(activity.parent!.children).toEqual([activity, water]);
+    expect(allText()).toContain('Sam. 12 déc.');
+    expect(allText()).not.toContain(todayFr['today.nutrition.title']);
+  });
+
+  it('keeps progress and notifications in compact mode even with a legacy streaks preference', async () => {
     const summary = buildTodayDashboardSummary({
       diaryDate: '2026-09-15',
       dailyAggregate: SAMPLE_AGGREGATE,
       computedGoal: SAMPLE_GOAL,
       streaks: SAMPLE_STREAKS,
+      dayCompleted: true,
     });
     const onOpenNotifications = vi.fn();
 
@@ -525,7 +596,7 @@ describe('TodayDashboard UI (§12)', () => {
         unreadCount={7}
         onOpenNotifications={onOpenNotifications}
         homePreferences={{
-          cardOrder: ['STREAKS', 'TRAINING'],
+          cardOrder: ['STREAKS', 'PROGRESS', 'TRAINING'],
           hiddenCards: [],
           compactMode: true,
         }}
@@ -540,21 +611,11 @@ describe('TodayDashboard UI (§12)', () => {
     await tap(tToday('en', 'today.header.notificationsUnread', { count: 7 }));
     expect(onOpenNotifications).toHaveBeenCalledTimes(1);
 
-    const streakTextNode = nodes('Text').find((n) => renderedText(n) === '7d');
-    expect(streakTextNode).toBeDefined();
-    const flattenStyle = (input: unknown): Record<string, unknown> => {
-      if (!input) return {};
-      if (Array.isArray(input)) {
-        return input.reduce<Record<string, unknown>>(
-          (acc, entry) => ({ ...acc, ...flattenStyle(entry) }),
-          {},
-        );
-      }
-      return typeof input === 'object'
-        ? (input as Record<string, unknown>)
-        : {};
-    };
-    expect(flattenStyle(streakTextNode!.props.style).fontSize).toBe(18);
+    expect(
+      root!.root.findAllByProps({ testID: 'today-card-STREAKS' }),
+    ).toHaveLength(0);
+    expect(findButton(todayEn['today.progress.viewProgressCta'])).toBeDefined();
+    expect(allText()).toContain('Day completed');
   });
 
   it('renders SkeletonDashboard when loading and inline skeleton when startingWorkout', async () => {
@@ -572,6 +633,158 @@ describe('TodayDashboard UI (§12)', () => {
         (n) => n.props.testID === 'today-workout-starting-skeleton',
       ),
     ).toBeDefined();
+  });
+});
+
+describe('Today weight card', () => {
+  const summary = buildTodayDashboardSummary({ diaryDate: '2026-09-15' });
+  const card = () => root!.root.findByProps({ testID: 'today-card-PROGRESS' });
+  const cardText = () => renderedText(card()).replace(/\s/g, '');
+
+  it('lets a first-time user open and cancel a weigh-in without navigating or inventing a trend', async () => {
+    const onViewProgress = vi.fn();
+    const onSaveWeight = vi.fn();
+    await mount(
+      <TodayDashboard
+        summary={summary}
+        locale="fr"
+        weightUnit="kg"
+        onViewProgress={onViewProgress}
+        onSaveWeight={onSaveWeight}
+      />,
+    );
+
+    expect(cardText()).not.toMatch(/\d(?:kg|lb)/);
+    expect(
+      card().findAllByProps({ testID: 'today-weight-chart' }),
+    ).toHaveLength(0);
+    expect(card().findAllByProps({ testID: 'today-weight-goal' })).toHaveLength(
+      0,
+    );
+    await tap('Ajouter une pesée');
+    expect(
+      nodes('TextInput').some(
+        (node) => node.props.accessibilityLabel === 'Poids (kg)',
+      ),
+    ).toBe(true);
+    expect(onViewProgress).not.toHaveBeenCalled();
+    const close = nodes('Pressable').find(
+      (node) => node.props.testID === 'sheet-close',
+    );
+    await act(async () => close!.props.onPress());
+    expect(nodes('Modal')).toHaveLength(0);
+    expect(onSaveWeight).not.toHaveBeenCalled();
+    await tap(todayFr['today.progress.viewProgressCta']);
+    expect(onViewProgress).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the typed weight while picking a past date across years and resets on reopen', async () => {
+    const onSaveWeight = vi.fn(async () => {});
+    const byId = (id: string) =>
+      nodes('Pressable').find((node) => node.props.testID === id)!;
+    const input = () =>
+      nodes('TextInput').find(
+        (node) => node.props.accessibilityLabel === 'Poids (kg)',
+      )!;
+    await mount(
+      <TodayDashboard
+        summary={{ ...summary, diaryDate: '2026-01-03' }}
+        locale="fr"
+        onSaveWeight={onSaveWeight}
+      />,
+    );
+    await tap(todayFr['today.progress.add']);
+    await act(async () => input().props.onChangeText('86,4'));
+    await tap(todayFr['today.progress.chooseDate']);
+    expect(byId('calendar-day-2026-01-04').props.disabled).toBe(true);
+    expect(findButton(baseFr.nextMonth)?.props.disabled).toBe(true);
+    await tap(baseFr.previousMonth);
+    await act(async () => byId('calendar-day-2025-12-10').props.onPress());
+    expect(input().props.value).toBe('86,4');
+    expect(renderedText(byId('weight-date-calendar'))).toContain('2025');
+    await tap(todayFr['today.progress.save']);
+    expect(onSaveWeight).toHaveBeenCalledWith(86.4, '2025-12-10');
+    await tap(todayFr['today.progress.add']);
+    expect(byId('weight-date-today').props.accessibilityState.selected).toBe(
+      true,
+    );
+    expect(input().props.value).toBe('');
+  });
+
+  it('shows a single known weight in French without fabricating a weekly change or target', async () => {
+    await mount(
+      <TodayDashboard
+        summary={{ ...summary, latestWeightKg: 86.9 }}
+        locale="fr"
+        weightUnit="kg"
+      />,
+    );
+    expect(cardText()).toContain('86,9kg');
+    expect(cardText()).not.toMatch(/[+−-]0(?:,0)?kg/);
+    expect(
+      card().findAllByProps({ testID: 'today-weight-chart' }),
+    ).toHaveLength(0);
+    expect(card().findAllByProps({ testID: 'today-weight-goal' })).toHaveLength(
+      0,
+    );
+  });
+
+  it('renders the weekly curve and goal in pounds in compact mode and saves only one converted reading', async () => {
+    const onSaveWeight = vi.fn(async (_kg: number) => {});
+    await mount(
+      <TodayDashboard
+        summary={summary}
+        locale="fr"
+        weightUnit="lb"
+        homePreferences={{
+          cardOrder: ['PROGRESS'],
+          hiddenCards: [],
+          compactMode: true,
+        }}
+        weightProgress={{
+          latestKg: 80.5,
+          latestDate: '2026-09-15',
+          points: [
+            { day: 0, kg: 81 },
+            { day: 7, kg: 80.5 },
+          ],
+          deltaKg: -0.5,
+          spanDays: 7,
+          startKg: 86,
+          targetKg: 75,
+          fraction: 0.5,
+        }}
+        onSaveWeight={onSaveWeight}
+      />,
+    );
+    expect(
+      card().findAllByProps({ testID: 'today-weight-chart' }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      card().findAllByProps({ testID: 'today-weight-goal' }).length,
+    ).toBeGreaterThan(0);
+    expect(cardText()).toContain('177,5lb');
+    expect(cardText()).toContain('1,1lb');
+    expect(cardText()).toContain('165,3lb');
+    expect(cardText()).not.toContain('kg');
+
+    await tap('Ajouter une pesée');
+    const input = nodes('TextInput').find(
+      (node) => node.props.accessibilityLabel === 'Poids (lb)',
+    );
+    const save = 'Enregistrer la pesée';
+    await act(async () => input!.props.onChangeText('0'));
+    if (!findButton(save)!.props.disabled) await tap(save);
+    expect(onSaveWeight).not.toHaveBeenCalled();
+    await act(async () => input!.props.onChangeText('176,5'));
+    const button = findButton(save)!;
+    expect(button.props.disabled).not.toBe(true);
+    await act(async () => {
+      await Promise.all([button.props.onPress(), button.props.onPress()]);
+    });
+    expect(onSaveWeight).toHaveBeenCalledOnce();
+    expect(onSaveWeight.mock.calls[0]![0]).toBeCloseTo(176.5 * 0.45359237, 5);
+    expect(nodes('Modal')).toHaveLength(0);
   });
 });
 
@@ -655,9 +868,35 @@ describe('QuickActionSheet UI (§9)', () => {
     );
     expect(allText()).toContain('Scanner un code-barres');
     await tap('Scanner un code-barres');
+    expect(onScanBarcode).not.toHaveBeenCalled();
+    await act(async () => {
+      root!.update(
+        <QuickActionSheet
+          visible={false}
+          actions={actions}
+          locale="fr"
+          onSelectAction={onSelectAction}
+          onScanBarcode={onScanBarcode}
+          onClose={onClose}
+        />,
+      );
+    });
+    const closingModal = nodes('Modal')[0]!;
+    expect(closingModal.props.visible).toBe(false);
+    await act(async () => closingModal.props.onDismiss());
     expect(onScanBarcode).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
-
+    expect(nodes('Modal')).toHaveLength(0);
+    await mount(
+      <QuickActionSheet
+        visible
+        actions={actions}
+        locale="fr"
+        onSelectAction={onSelectAction}
+        onScanBarcode={onScanBarcode}
+        onClose={onClose}
+      />,
+    );
     await tap(todayFr['today.quickSheet.close']);
     expect(onClose).toHaveBeenCalledTimes(2);
   });

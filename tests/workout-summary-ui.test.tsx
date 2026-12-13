@@ -26,6 +26,7 @@ vi.mock('../src/features/media/MediaViewer', () => ({
 }));
 vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
 vi.mock('react-native', () => ({
+  Platform: { OS: 'android' },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
   BackHandler: { addEventListener: () => ({ remove: () => {} }) },
   Text: 'Text',
@@ -82,6 +83,12 @@ const text = () =>
   nodes('Text')
     .map((n) => renderedText(n))
     .join('\n');
+const summaryText = (part: string) =>
+  renderedText(root!.root.findByProps({ testID: `summary-${part}` }));
+async function toggleSummaryInfo() {
+  const info = root!.root.findByProps({ testID: 'summary-info' });
+  await act(async () => info.props.onPress());
+}
 async function tap(label: string) {
   expect(button(label)?.props.disabled).toBe(false);
   await act(async () => button(label).props.onPress());
@@ -102,9 +109,15 @@ it('reviews and edits a real workout offline, attaches a photo before finishing 
   const { workout } = await working();
   await mount();
   await tap(fr.finish);
-  expect(text()).toContain(`${fr.elapsed} · 30:45`);
-  expect(text()).toContain(`${fr.summaryExercises} · 1`);
-  expect(text()).toContain('Pectoraux, Triceps');
+  expect(summaryText('duration')).toBe('30:45');
+  expect(summaryText('exercises')).toBe('1');
+  expect(summaryText('sets')).toBe('1');
+  expect(summaryText('volume')).toBe('800 kg');
+  expect(
+    root!.root.findAllByProps({ testID: 'summary-unfinished' }),
+  ).toHaveLength(0);
+  expect(text()).toContain('Pectoraux');
+  expect(text()).toContain('Triceps');
   expect(text()).toContain(fr.MAX_WEIGHT);
   await type(fr.summaryWorkoutTitle, 'Séance finale');
   await type(fr.summaryNotes, 'Technique');
@@ -132,6 +145,31 @@ it('reviews and edits a real workout offline, attaches a photo before finishing 
   expect(text()).toContain('123,5 kcal');
   expect(text()).toContain(`${fr.summaryPrivacy} · ${fr.FRIENDS}`);
   expect(text()).toContain(fr.mediaPhoto);
+});
+it('formats long sessions in hours and keeps unfinished sets out of the totals while toggling the summary details', async () => {
+  const { item } = await startWithSet(services);
+  for (let i = 1; i < 15; i++) await services.training.addSet(item.id);
+  services.clock.value = '2026-09-05T19:58:14.000Z';
+  await mount();
+  await tap(fr.finish);
+  expect(summaryText('duration')).toBe('07:58:14');
+  expect(summaryText('exercises')).toBe('0');
+  expect(summaryText('sets')).toBe('0');
+  expect(summaryText('unfinished')).toContain('15');
+  expect(text()).not.toContain(fr.summaryHelp);
+  expect(text()).not.toContain(fr.summaryCounting);
+  await type(fr.summaryNotes, 'À reprendre demain');
+  await toggleSummaryInfo();
+  expect(text()).toContain(fr.summaryHelp);
+  expect(text()).toContain(fr.summaryCounting);
+  services.clock.value = '2026-09-05T20:01:00.000Z';
+  await toggleSummaryInfo();
+  expect(text()).not.toContain(fr.summaryHelp);
+  expect(text()).not.toContain(fr.summaryCounting);
+  expect(field(fr.summaryNotes).props.value).toBe('À reprendre demain');
+  expect(summaryText('duration')).toBe('07:58:14');
+  await tap(fr.summaryBack);
+  expect((await services.training.state()).sets).toHaveLength(15);
 });
 it('cancels metadata drafts without remounting or changing the active workout and validates required/optional inputs', async () => {
   await working();
@@ -162,8 +200,10 @@ it('handles empty workouts with no calories estimate and translates the summary 
   await tap(en.finish);
   // P0 #2: Opening WorkoutSummary from Options Sheet closes Sheet so at most 1 Modal is open
   expect(nodes('Modal')).toHaveLength(1);
-  expect(text()).toContain(en.summaryNoRecords);
-  expect(text()).toContain(`${en.summaryExercises} · 0`);
+  expect(text()).toContain(en.summaryTitle);
+  expect(text()).not.toContain('No new records for this workout.');
+  expect(text()).not.toContain(en.provisionalRecords);
+  expect(summaryText('exercises')).toBe('0');
   expect(field(en.summaryCalories).props.value).toBe('');
   await tap(en.summarySave);
   expect((await services.training.state()).history[0]?.caloriesKcal).toBeNull();
@@ -171,7 +211,10 @@ it('handles empty workouts with no calories estimate and translates the summary 
   await act(async () => client.invalidateQueries());
   await settle();
   await tap(en.finish);
-  expect(text()).toContain('1,763.7 lb');
+  const pounds = new Intl.NumberFormat('en', {
+    maximumFractionDigits: 2,
+  }).format(800 / 0.45359237);
+  expect(summaryText('volume')).toBe(`${pounds} lb`);
   await type(en.summaryCalories, '0');
   await tap(en.summarySave);
   expect(
@@ -222,7 +265,7 @@ it('blocks duplicate finalization and navigation during saving, then requires fr
   expect(button(fr.summarySave).props.disabled).toBe(true);
   await tap(fr.summaryRefresh);
   expect(field(fr.summaryNotes).props.value).toBe('Keep this draft');
-  expect(text()).toContain('880 kg');
+  expect(summaryText('volume')).toBe('880 kg');
   const realFinalize = services.workoutSummary.finalize.bind(
     services.workoutSummary,
   );
@@ -274,15 +317,22 @@ it('waits for an in-flight native media selection before permitting finalization
   await tap(fr.summarySave);
 });
 
-it('opens PlateCalculator from Workout options without nesting two Modals (P0 #2)', async () => {
+it('keeps the active workout mounted and carries edits from options into the review', async () => {
   await working();
   await mount();
+  const active = root!.root.findByType(ActiveWorkout);
   await tap('Options de la séance');
   expect(nodes('Modal')).toHaveLength(1);
-  await tap(fr.plateCalculator);
+  expect(text()).not.toContain('Calculateur de disques');
+  expect(button(fr.discard)).toBeDefined();
+  await type(fr.workoutTitle, 'Dos et épaules');
+  await type(fr.notes, 'Bonne séance');
+  await tap(fr.close);
+  expect(nodes('Modal')).toHaveLength(0);
+  await tap(fr.finish);
   expect(nodes('Modal')).toHaveLength(1);
-  expect(text()).toContain(fr.plateCalculator);
-  expect(button(fr.plateClose)).toBeDefined();
-  await tap(fr.plateClose);
-  expect(nodes('Modal')).toHaveLength(1);
+  expect(field(fr.summaryWorkoutTitle).props.value).toBe('Dos et épaules');
+  expect(field(fr.summaryNotes).props.value).toBe('Bonne séance');
+  expect(button(fr.summarySave)).toBeDefined();
+  expect(root!.root.findByType(ActiveWorkout)).toBe(active);
 });

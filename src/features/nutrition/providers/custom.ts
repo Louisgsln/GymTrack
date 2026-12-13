@@ -16,6 +16,7 @@ import {
 } from '../../../types/nutrition';
 import { DomainError } from '../../../utils/errors';
 import { computeFoodQuality } from '../quality';
+import { buildFoodQuery, foodMatchScore, indexFoodText } from './matching';
 import {
   normalizeBarcode,
   normalizeFoodSearchText,
@@ -434,25 +435,20 @@ export class CustomFoodService implements FoodProvider {
     const items = await this.listUserFoods({
       includeArchived: options?.includeArchived,
     });
-    const normalizedQuery = normalizeFoodSearchText(query);
+    const search = buildFoodQuery(query);
     const limit = Math.max(1, options?.limit ?? 25);
-    if (!normalizedQuery) {
+    if (!search.text) {
       return items.slice(0, limit);
     }
-    const tokens = normalizedQuery.split(' ').filter(Boolean);
     return items
-      .filter((item) => {
-        const fields = [
-          normalizeFoodSearchText(item.name),
-          item.brand ? normalizeFoodSearchText(item.brand) : '',
-          ...(item.aliases ?? []).map(normalizeFoodSearchText),
-          item.barcode ?? '',
-        ].filter(Boolean);
-        return tokens.every((token) =>
-          fields.some((field) => field.includes(token)),
-        );
-      })
-      .slice(0, limit);
+      .map((item) => ({
+        item,
+        score: foodMatchScore(indexFoodText(item), search),
+      }))
+      .filter(({ score }) => score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit)
+      .map(({ item }) => item);
   }
 
   async findUserFoodByBarcode(barcode: string): Promise<UserFood | null> {

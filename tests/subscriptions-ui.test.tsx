@@ -209,7 +209,7 @@ describe('SubscriptionView UI (§158–§160)', () => {
     expect(text).toContain('Voice & Free-Text Logging');
     expect(text).toContain('Meal Planner');
     expect(text).toContain('Advanced Analytics');
-    expect(text).toContain('Unlimited Routines');
+    expect(text).toContain('Unlimited workout templates');
     expect(text).toContain('Data Export (GDPR)');
     expect(text).toContain('Community Leaderboards');
     expect(text).toContain('Health & Wearable Sync');

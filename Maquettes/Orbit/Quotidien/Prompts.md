@@ -1,0 +1,79 @@
+# Orbit au quotidien
+
+[Sur fond clair](Quotidien-Clair.png) · [Sur fond sombre](Quotidien-Sombre.png) · [Aperçus téléphone et montre](Quotidien-Formats.png)
+
+Les six propositions explorent le quotidien d’Orbit, entre journal alimentaire, musculation et progrès personnels. Chaque dossier contient le symbole seul et deux versions du nom complet en PNG transparent. Le suffixe « clair » indique un lettrage pour fond clair et « sombre » un lettrage pour fond sombre.
+
+Les symboles ont été réalisés avec l’outil intégré ImageGen, avec le symbole Cadence de la collection Mouvement comme référence pour le bleu et les reflets. Les planches et le lettrage inspiré de Manrope ont été composés séparément.
+
+## 01 · Accord
+
+Trois formes se répondent dans un même cycle. Chacune peut représenter un volet d’Orbit, de l’alimentation à l’entraînement et au suivi des progrès.
+
+[Symbole](01-Accord/Symbole-01-Accord.png) · [Pour fond clair](01-Accord/Orbit-01-Accord-clair.png) · [Pour fond sombre](01-Accord/Orbit-01-Accord-sombre.png)
+
+```text
+Use case: logo-brand. Design a SINGLE distinctive standalone SYMBOL for Orbit, a premium everyday lifestyle app for nourishment, movement and personal growth. Image 1 is ONLY a finish and light reference. Use its vivid electric blue and luminous cyan and white light reflections. Develop an entirely new silhouette. An aspirational, approachable, calm and sophisticated visual identity. A symbol that would fit on an elegant watch face or a beautifully designed lifestyle journal.
+Concept "Accord". An original, soft, three-lobed abstract emblem, a continuous daily cycle uniting three complementary elements. Arrange exactly THREE broad, gracefully rounded seed-shaped folds nesting snugly together in a smooth 120-degree rotational rhythm. Like a gently interwoven triangular knot made of three convex petals, each one flows into the next. The outer contour is a very softly scalloped rounded triangle. A small, pristine, three-sided negative space shaped like a soft triangular star at its center, NOT a round hole. One lobe is deep cobalt, one is electric royal blue and one is luminous sky blue, all from the reference. Beautifully sculpted interlocking edges, quietly joyful and seamless. No sharp blades, no propeller, no recycling symbol, no arrows, no literal flowers, no leaves, no atom or planet.
+Art direction: immaculately simple flat 2D graphic design with refined sculpted light, the most beautiful contemporary brand design. A confident bold compact silhouette that reads at 24px, a few precise flowing Bézier curves, softly rounded ends and generous intentional cuts of negative space. Maintain rich royal blue body color, ultramarine depths and soft sky-blue facets with just a few flowing, brilliant cyan-to-white light glints as in the reference. All highlights inside the silhouette. No harsh outlines, no fussy texture, no metallic gray, no literal 3D mockup. No gym or running imagery, no animal, no speed lines, no athletic swoosh, no aggressive spikes, no medical cross. No letters, no words, no numbers. No enclosing badge, icon tile, background, cast shadow, glow or ground. One complete perfectly centered symbol alone on genuine alpha transparent square canvas, clear interior cutouts. Approximately 14 percent margin on each side.
+```
+
+## 02 · Aube
+
+Le bord d’un bol dessine une ligne d’horizon au lever du soleil. Une évocation des repas qui rythment la journée.
+
+[Symbole](02-Aube/Symbole-02-Aube.png) · [Pour fond clair](02-Aube/Orbit-02-Aube-clair.png) · [Pour fond sombre](02-Aube/Orbit-02-Aube-sombre.png)
+
+```text
+Use case: logo-brand. Design a SINGLE distinctive standalone SYMBOL for Orbit, a premium everyday lifestyle app for nourishment, movement and personal growth. Image 1 is ONLY a finish and light reference. Use its vivid electric blue and luminous cyan and white light reflections. Develop an entirely new silhouette. An aspirational, approachable, calm and sophisticated visual identity. A symbol that would fit on an elegant watch face or a beautifully designed lifestyle journal.
+Concept "Aube". A minimalist sunrise above a bowl. Use a single broad, half-disk of sunlight rising behind two gently ascending curves. At bottom a deep blue rounded crescent with rounded ends reads BOTH as a nourishing ceramic bowl and a small hill. An airy clear narrow gap above it separates a second short, softer blue wave gently rising to the right. A luminous, perfectly smooth sky-blue sun dome nestles above this, its straight baseline follows the curve. The whole composition has an almost round outline, like a small world. Just three bold blue shapes with intentional transparent channels between them, dignified, highly reduced, evoking the daily ritual of feeding oneself and starting fresh. No rays, literal food, utensils, steam, water droplets, palm trees or scenery.
+Art direction: immaculately simple flat 2D graphic design with refined sculpted light, the most beautiful contemporary brand design. A confident bold compact silhouette that reads at 24px, a few precise flowing Bézier curves, softly rounded ends and generous intentional cuts of negative space. Maintain rich royal blue body color, ultramarine depths and soft sky-blue facets with just a few flowing, brilliant cyan-to-white light glints as in the reference. All highlights inside the silhouette. No harsh outlines, no fussy texture, no metallic gray, no literal 3D mockup. No gym or running imagery, no animal, no speed lines, no athletic swoosh, no aggressive spikes, no medical cross. No letters, no words, no numbers. No enclosing badge, icon tile, background, cast shadow, glow or ground. One complete perfectly centered symbol alone on genuine alpha transparent square canvas, clear interior cutouts. Approximately 14 percent margin on each side.
+```
+
+## 03 · Essor
+
+Deux feuilles dessinent une silhouette qui ouvre les bras. La courbe ascendante évoque le mouvement et les progrès personnels.
+
+[Symbole](03-Essor/Symbole-03-Essor.png) · [Pour fond clair](03-Essor/Orbit-03-Essor-clair.png) · [Pour fond sombre](03-Essor/Orbit-03-Essor-sombre.png)
+
+```text
+Use case: logo-brand. Design a SINGLE distinctive standalone SYMBOL for Orbit, a premium everyday lifestyle app for nourishment, movement and personal growth. Image 1 is ONLY a finish and light reference. Use its vivid electric blue and luminous cyan and white light reflections. Develop an entirely new silhouette. An aspirational, approachable, calm and sophisticated visual identity. A symbol that would fit on an elegant watch face or a beautifully designed lifestyle journal.
+Concept "Essor". An iconic abstract human blossoming upward, built from TWO lush overlapping leaf forms with rounded ends opening outwards, with a single detached blue circular dot above the center. A serene abstract person with arms joyfully open, and also a sprouting plant. Both leaves curl around a tapered central fold like two cupped hands cradling the dot. Left leaf smaller and very softly curved, right leaf slightly taller and unfolding upwards, balanced asymmetry, one broad stable rounded base. The soft upward gesture implies personal growth and vitality without being an athlete. Extremely simple, compact and friendly. Only two main shapes and a perfectly circular head, no limbs, no human details, no veins, no stems, no lotus, no sharp V.
+Art direction: immaculately simple flat 2D graphic design with refined sculpted light, the most beautiful contemporary brand design. A confident bold compact silhouette that reads at 24px, a few precise flowing Bézier curves, softly rounded ends and generous intentional cuts of negative space. Maintain rich royal blue body color, ultramarine depths and soft sky-blue facets with just a few flowing, brilliant cyan-to-white light glints as in the reference. All highlights inside the silhouette. No harsh outlines, no fussy texture, no metallic gray, no literal 3D mockup. No gym or running imagery, no animal, no speed lines, no athletic swoosh, no aggressive spikes, no medical cross. No letters, no words, no numbers. No enclosing badge, icon tile, background, cast shadow, glow or ground. One complete perfectly centered symbol alone on genuine alpha transparent square canvas, clear interior cutouts. Approximately 14 percent margin on each side.
+```
+
+## 04 · Paliers
+
+Trois galets forment un équilibre. On peut aussi y voir des habitudes qui se construisent, une à une.
+
+[Symbole](04-Paliers/Symbole-04-Paliers.png) · [Pour fond clair](04-Paliers/Orbit-04-Paliers-clair.png) · [Pour fond sombre](04-Paliers/Orbit-04-Paliers-sombre.png)
+
+```text
+Use case: logo-brand. Design a SINGLE distinctive standalone SYMBOL for Orbit, a premium everyday lifestyle app for nourishment, movement and personal growth. Image 1 is ONLY a finish and light reference. Use its vivid electric blue and luminous cyan and white light reflections. Develop an entirely new silhouette. An aspirational, approachable, calm and sophisticated visual identity. A symbol that would fit on an elegant watch face or a beautifully designed lifestyle journal.
+Concept "Paliers". Create an iconic abstract cairn of EXACTLY THREE superelliptical sculpted blue pebbles, balanced one above the other. The base is a wide gently flattened, beautifully smooth dark ultramarine lozenge with rounded edges, above it a slightly narrower bright blue one tilts subtly up to the right, with a small plump softly rounded sky-blue pebble on top offset to the right. A slight asymmetry to feel human. Deliberate, even slivers of true transparent air separate all three. Create the sensation of healthy habits building up day by day and the quiet equilibrium of balancing stones. Tight, elegant, graphic, a very pure distinct silhouette with no surrounding shape. No rocks or real stone texture, no literal objects, no bars or charts, no triangular pointed pinnacle. The upper stone is an oval distinctly smaller than the middle.
+Art direction: immaculately simple flat 2D graphic design with refined sculpted light, the most beautiful contemporary brand design. A confident bold compact silhouette that reads at 24px, a few precise flowing Bézier curves, softly rounded ends and generous intentional cuts of negative space. Maintain rich royal blue body color, ultramarine depths and soft sky-blue facets with just a few flowing, brilliant cyan-to-white light glints as in the reference. All highlights inside the silhouette. No harsh outlines, no fussy texture, no metallic gray, no literal 3D mockup. No gym or running imagery, no animal, no speed lines, no athletic swoosh, no aggressive spikes, no medical cross. No letters, no words, no numbers. No enclosing badge, icon tile, background, cast shadow, glow or ground. One complete perfectly centered symbol alone on genuine alpha transparent square canvas, clear interior cutouts. Approximately 14 percent margin on each side.
+```
+
+## 05 · Noyau
+
+Une graine se dessine en creux au centre du fruit. La nutrition et la croissance sont au premier plan.
+
+[Symbole](05-Noyau/Symbole-05-Noyau.png) · [Pour fond clair](05-Noyau/Orbit-05-Noyau-clair.png) · [Pour fond sombre](05-Noyau/Orbit-05-Noyau-sombre.png)
+
+```text
+Use case: logo-brand. Design a SINGLE distinctive standalone SYMBOL for Orbit, a premium everyday lifestyle app for nourishment, movement and personal growth. Image 1 is ONLY a finish and light reference. Use its vivid electric blue and luminous cyan and white light reflections. Develop an entirely new silhouette. An aspirational, approachable, calm and sophisticated visual identity. A symbol that would fit on an elegant watch face or a beautifully designed lifestyle journal.
+Concept "Noyau". A sculpted abstract fruit and energy seed. A single smooth rounded, gently pear-shaped blue fruit silhouette with a small detached bold oval leaf tilted over it to the upper right. Use a very deliberate, beautiful, large NEGATIVE SPACE shape of a single sprouting seed, like a slim teardrop growing from the bottom center of the fruit, with light carving along the edge. Two full curved blue cheeks framing the seed meet like the two halves of a ripe plum. Strong, soft, wholesome, an edible shape and a promise of change at once. Intentional simple form, no bite, no stem, no apple, no banana, no heart, no generic computer brand resemblance, no fruit details, no face. The seed shape must be conspicuous, see-through, an empty cutout.
+Art direction: immaculately simple flat 2D graphic design with refined sculpted light, the most beautiful contemporary brand design. A confident bold compact silhouette that reads at 24px, a few precise flowing Bézier curves, softly rounded ends and generous intentional cuts of negative space. Maintain rich royal blue body color, ultramarine depths and soft sky-blue facets with just a few flowing, brilliant cyan-to-white light glints as in the reference. All highlights inside the silhouette. No harsh outlines, no fussy texture, no metallic gray, no literal 3D mockup. No gym or running imagery, no animal, no speed lines, no athletic swoosh, no aggressive spikes, no medical cross. No letters, no words, no numbers. No enclosing badge, icon tile, background, cast shadow, glow or ground. One complete perfectly centered symbol alone on genuine alpha transparent square canvas, clear interior cutouts. Approximately 14 percent margin on each side.
+```
+
+## 06 · Lien
+
+Une courbe forme un cœur et remonte comme une coche. Elle évoque le plaisir de tenir ses engagements envers soi-même.
+
+[Symbole](06-Lien/Symbole-06-Lien.png) · [Pour fond clair](06-Lien/Orbit-06-Lien-clair.png) · [Pour fond sombre](06-Lien/Orbit-06-Lien-sombre.png)
+
+```text
+Use case: logo-brand. Design a SINGLE distinctive standalone SYMBOL for Orbit, a premium everyday lifestyle app for nourishment, movement and personal growth. Image 1 is ONLY a finish and light reference. Use its vivid electric blue and luminous cyan and white light reflections. Develop an entirely new silhouette. An aspirational, approachable, calm and sophisticated visual identity. A symbol that would fit on an elegant watch face or a beautifully designed lifestyle journal.
+Concept "Lien". A bespoke, highly reduced open heart and checkmark fused into a single drawn symbol. One substantial blue folded ribbon forms a gentle, softly asymmetric heart contour. Its shorter left lobe sweeps down and then rises on a confident long diagonal to the upper right like a satisfying daily checkmark, curling softly back over to form the right lobe. The check is implied by the contour, NEVER superimpose a separate tick. A single crisp slit near the crossing, a generous transparent heart-shaped opening, two generous round lobes. Rounded comfortable shapes, one clever fold of reflected light, fluid and quiet. Contemporary lifestyle graphic identity about doing little things for yourself. No ECG line, no clinical imagery, no dots, no infinity loop, no extra pieces.
+Art direction: immaculately simple flat 2D graphic design with refined sculpted light, the most beautiful contemporary brand design. A confident bold compact silhouette that reads at 24px, a few precise flowing Bézier curves, softly rounded ends and generous intentional cuts of negative space. Maintain rich royal blue body color, ultramarine depths and soft sky-blue facets with just a few flowing, brilliant cyan-to-white light glints as in the reference. All highlights inside the silhouette. No harsh outlines, no fussy texture, no metallic gray, no literal 3D mockup. No gym or running imagery, no animal, no speed lines, no athletic swoosh, no aggressive spikes, no medical cross. No letters, no words, no numbers. No enclosing badge, icon tile, background, cast shadow, glow or ground. One complete perfectly centered symbol alone on genuine alpha transparent square canvas, clear interior cutouts. Approximately 14 percent margin on each side.
+```

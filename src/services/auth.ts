@@ -11,6 +11,7 @@ import type {
 import type { LocalMigrationCandidates } from './accountMigration';
 import type { EntityType } from '../types/entities';
 import { DomainError } from '../utils/errors';
+import { WriteQueue } from '../database/connection';
 
 const SEEDED_DEFAULT_TABLES: ReadonlySet<EntityType> = new Set([
   'exercises',
@@ -82,6 +83,8 @@ export function validatePasswordStrength(password: string): string {
 
 export interface AuthServiceOptions {
   transport: AuthTransport;
+  deviceSignIn?: AuthTransport;
+  sessionTransport?: (session: AuthSession) => AuthTransport;
   sessionStore: SecureSessionStore;
   localOwnerId: string;
   checkUnmigratedLocalData?: (accountId: string) => Promise<boolean>;
@@ -91,7 +94,11 @@ export interface AuthServiceOptions {
 
 export class AuthService {
   private readonly transport: AuthTransport;
+  private readonly deviceSignIn?: AuthTransport;
+  private readonly sessionTransport: (session: AuthSession) => AuthTransport;
+  private readonly expirationListeners = new Set<() => void>();
   private readonly sessionStore: SecureSessionStore;
+  private readonly sessionWrites = new WriteQueue();
   private readonly localOwnerId: string;
   private readonly checkUnmigratedLocalData?: (
     accountId: string,
@@ -106,11 +113,20 @@ export class AuthService {
 
   constructor(options: AuthServiceOptions) {
     this.transport = options.transport;
+    this.deviceSignIn = options.deviceSignIn;
+    this.sessionTransport = options.sessionTransport ?? (() => this.transport);
     this.sessionStore = options.sessionStore;
     this.localOwnerId = options.localOwnerId;
     this.checkUnmigratedLocalData = options.checkUnmigratedLocalData;
     this.now = options.now ?? (() => new Date().toISOString());
     this.storageKey = options.storageKey ?? AUTH_SESSION_STORAGE_KEY;
+  }
+
+  onSessionExpired(listener: () => void) {
+    this.expirationListeners.add(listener);
+    return () => {
+      this.expirationListeners.delete(listener);
+    };
   }
 
   getState(): AuthState {
@@ -170,7 +186,23 @@ export class AuthService {
     const expiresMs = Date.parse(parsedSession.expiresAt);
     const isExpired = Number.isFinite(expiresMs) && expiresMs <= nowMs;
 
-    if (isExpired && this.transport.isConfigured()) {
+    const transport = this.sessionTransport(parsedSession);
+    if (transport.validateStoredSession) {
+      try {
+        await transport.validateStoredSession(parsedSession);
+      } catch (error) {
+        if (
+          !(error instanceof DomainError) ||
+          error.code !== 'AUTH_SESSION_EXPIRED'
+        )
+          throw error;
+        await this.sessionStore.deleteItem(this.storageKey);
+        this.session = null;
+        this.hasUnmigratedLocalData = false;
+        return this.getState();
+      }
+    }
+    if (isExpired && transport.isConfigured()) {
       if (!parsedSession.refreshToken) {
         await this.sessionStore.deleteItem(this.storageKey);
         this.session = null;
@@ -178,10 +210,13 @@ export class AuthService {
         return this.getState();
       }
       try {
-        const refreshed = await this.transport.refreshSession(
+        const refreshed = await transport.refreshSession(
           parsedSession.refreshToken,
         );
-        parsedSession = authSessionSchema.parse(refreshed);
+        const renewed = authSessionSchema.parse(refreshed);
+        if (renewed.accountId !== parsedSession.accountId)
+          throw new DomainError('AUTH_UNAVAILABLE');
+        parsedSession = renewed;
         await this.persistSession(parsedSession);
       } catch (error) {
         if (
@@ -206,43 +241,47 @@ export class AuthService {
   async signUpWithEmail(email: string, password: string): Promise<AuthState> {
     const normalizedEmail = validateEmail(email);
     validatePasswordStrength(password);
-    const created = authSessionSchema.parse(
-      await this.transport.signUpWithEmail(normalizedEmail, password),
+    return this.acceptSession(
+      this.transport.signUpWithEmail(normalizedEmail, password),
     );
-    await this.persistSession(created);
-    this.sessionGeneration += 1;
-    this.refreshingPromise = null;
-    this.session = created;
-    await this.refreshMigrationCandidateFlag();
-    return this.getState();
   }
 
-  async signInWithEmail(email: string, password: string): Promise<AuthState> {
+  async signInWithEmail(
+    email: string,
+    password: string,
+    deviceOnly = false,
+  ): Promise<AuthState> {
     const normalizedEmail = validateEmail(email);
     if (typeof password !== 'string' || password.length === 0) {
       throw new DomainError('AUTH_INVALID_CREDENTIALS');
     }
-    const authenticated = authSessionSchema.parse(
-      await this.transport.signInWithEmail(normalizedEmail, password),
+    // An explicitly local login must never send a legacy password to Supabase.
+    const transport = deviceOnly ? this.deviceSignIn : this.transport;
+    if (!transport) throw new DomainError('CONFIG_REQUIRED');
+    return this.acceptSession(
+      transport.signInWithEmail(normalizedEmail, password),
     );
-    await this.persistSession(authenticated);
-    this.sessionGeneration += 1;
-    this.refreshingPromise = null;
-    this.session = authenticated;
-    await this.refreshMigrationCandidateFlag();
-    return this.getState();
   }
 
   async signInWithOAuth(
     provider: OAuthProviderKind,
     idToken?: string,
   ): Promise<AuthState> {
-    const authenticated = authSessionSchema.parse(
-      await this.transport.signInWithOAuth(provider, idToken),
+    return this.acceptSession(
+      this.transport.signInWithOAuth(provider, idToken),
     );
-    await this.persistSession(authenticated);
-    this.sessionGeneration += 1;
+  }
+
+  private async acceptSession(
+    request: Promise<AuthSession>,
+  ): Promise<AuthState> {
+    const started = this.sessionGeneration;
+    const authenticated = authSessionSchema.parse(await request);
+    if (started !== this.sessionGeneration) return this.getState();
+    const generation = ++this.sessionGeneration;
     this.refreshingPromise = null;
+    await this.persistSession(authenticated);
+    if (generation !== this.sessionGeneration) return this.getState();
     this.session = authenticated;
     await this.refreshMigrationCandidateFlag();
     return this.getState();
@@ -256,11 +295,12 @@ export class AuthService {
   async deleteRemoteAccount(ownerId: string): Promise<void> {
     if (!this.session || this.session.accountId !== ownerId)
       throw new DomainError('AUTH_SESSION_EXPIRED');
-    if (!this.transport.deleteAccount) throw new DomainError('CONFIG_REQUIRED');
+    const transport = this.sessionTransport(this.session);
+    if (!transport.deleteAccount) throw new DomainError('CONFIG_REQUIRED');
     const state = await this.refreshSession();
     if (!state.session || state.session.accountId !== ownerId)
       throw new DomainError('AUTH_SESSION_EXPIRED');
-    await this.transport.deleteAccount(state.session);
+    await transport.deleteAccount(state.session);
   }
 
   async refreshSession(): Promise<AuthState> {
@@ -271,17 +311,22 @@ export class AuthService {
       throw new DomainError('AUTH_SESSION_EXPIRED');
     }
     const refreshToken = this.session.refreshToken;
+    const accountId = this.session.accountId;
+    const transport = this.sessionTransport(this.session);
     const generation = this.sessionGeneration;
     let inflight: Promise<AuthState> | null = null;
     inflight = (async (): Promise<AuthState> => {
       try {
         const refreshed = authSessionSchema.parse(
-          await this.transport.refreshSession(refreshToken),
+          await transport.refreshSession(refreshToken),
         );
         if (this.sessionGeneration !== generation) {
           return this.getState();
         }
+        if (refreshed.accountId !== accountId)
+          throw new DomainError('AUTH_UNAVAILABLE');
         await this.persistSession(refreshed);
+        if (this.sessionGeneration !== generation) return this.getState();
         this.session = refreshed;
         await this.refreshMigrationCandidateFlag();
         return this.getState();
@@ -291,9 +336,11 @@ export class AuthService {
           error instanceof DomainError &&
           error.code === 'AUTH_SESSION_EXPIRED'
         ) {
-          await this.sessionStore.deleteItem(this.storageKey);
+          await this.clearStoredSession();
+          if (this.sessionGeneration !== generation) return this.getState();
           this.session = null;
           this.hasUnmigratedLocalData = false;
+          for (const listener of this.expirationListeners) listener();
         }
         throw error;
       } finally {
@@ -315,16 +362,18 @@ export class AuthService {
     const current = this.session;
     this.sessionGeneration += 1;
     this.refreshingPromise = null;
-    if (current && this.transport.isConfigured()) {
+    // A foreground event can arrive while the remote sign-out is pending.
+    // Clear the active session before yielding so no new refresh can start.
+    this.session = null;
+    this.hasUnmigratedLocalData = false;
+    await this.clearStoredSession();
+    if (current && this.sessionTransport(current).isConfigured()) {
       try {
-        await this.transport.signOut(current.accessToken);
+        await this.sessionTransport(current).signOut(current.accessToken);
       } catch {
         // Offline or already revoked remotely: still clear local session cleanly.
       }
     }
-    await this.sessionStore.deleteItem(this.storageKey);
-    this.session = null;
-    this.hasUnmigratedLocalData = false;
     return this.getState();
   }
 
@@ -333,8 +382,18 @@ export class AuthService {
     return this.getState();
   }
 
-  private async persistSession(session: AuthSession): Promise<void> {
-    await this.sessionStore.setItem(this.storageKey, JSON.stringify(session));
+  // SecureStore writes can be asynchronous and chunked. A logout waits for a
+  // pending rotation write, then removes it, without waiting on the network.
+  private persistSession(session: AuthSession): Promise<void> {
+    return this.sessionWrites.run(() =>
+      this.sessionStore.setItem(this.storageKey, JSON.stringify(session)),
+    );
+  }
+
+  private clearStoredSession(): Promise<void> {
+    return this.sessionWrites.run(() =>
+      this.sessionStore.deleteItem(this.storageKey),
+    );
   }
 
   private async refreshMigrationCandidateFlag(): Promise<void> {

@@ -1,0 +1,92 @@
+appId: app.gymtrack.mobile
+---
+# Only run against the device-account build. Never register test users online.
+- assertVisible:
+    id: auth-device-note
+- tapOn:
+    id: auth-email
+- inputText: 'gymtrack${Date.now()}@example.com'
+- tapOn:
+    id: auth-password
+- inputText: 'GymTrackTest2026'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: auth-submit
+    direction: DOWN
+- tapOn:
+    id: auth-submit
+- extendedWaitUntil:
+    visible:
+      id: onboarding-display-name
+    timeout: 45000
+- takeScreenshot: onboarding
+- tapOn:
+    id: onboarding-display-name
+- inputText: 'Camille'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: onboarding-next
+    direction: DOWN
+- tapOn:
+    id: onboarding-next
+- scrollUntilVisible:
+    element:
+      id: onboarding-skip-step
+    direction: DOWN
+- tapOn:
+    id: onboarding-skip-step
+- tapOn:
+    id: onboarding-goal-STRENGTH
+- scrollUntilVisible:
+    element:
+      id: onboarding-activity-ACTIVE
+    direction: DOWN
+- tapOn:
+    id: onboarding-activity-ACTIVE
+- scrollUntilVisible:
+    element:
+      id: onboarding-next
+    direction: DOWN
+- tapOn:
+    id: onboarding-next
+- assertVisible:
+    id: onboarding-experience-BEGINNER
+# An interrupted setup reopens on the first unanswered step.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: onboarding-experience-BEGINNER
+    timeout: 45000
+- tapOn:
+    id: onboarding-experience-BEGINNER
+- tapOn:
+    id: onboarding-weekly-sessions
+- inputText: '3'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: onboarding-next
+    direction: DOWN
+- tapOn:
+    id: onboarding-next
+- scrollUntilVisible:
+    element:
+      id: onboarding-skip-step
+    direction: DOWN
+- tapOn:
+    id: onboarding-skip-step
+- assertVisible: '^Camille$'
+- takeScreenshot: onboarding-review
+- scrollUntilVisible:
+    element:
+      id: onboarding-finish
+    direction: DOWN
+- tapOn:
+    id: onboarding-finish
+- extendedWaitUntil:
+    visible:
+      id: today-screen
+    timeout: 45000

@@ -18,6 +18,8 @@ export const muscles: readonly TaxonomyEntry[] = [
   { id: 'hamstrings', fr: 'Ischio-jambiers', en: 'Hamstrings' },
   { id: 'calves', fr: 'Mollets', en: 'Calves' },
   { id: 'adductors', fr: 'Adducteurs', en: 'Adductors' },
+  { id: 'abductors', fr: 'Abducteurs', en: 'Abductors' },
+  { id: 'neck', fr: 'Cou', en: 'Neck' },
   { id: 'lower_back', fr: 'Lombaires', en: 'Lower back' },
 ];
 export const equipment: readonly TaxonomyEntry[] = [
@@ -33,6 +35,11 @@ export const equipment: readonly TaxonomyEntry[] = [
   { id: 'ez_bar', fr: 'Barre EZ', en: 'EZ Bar' },
   { id: 'trap_bar', fr: 'Trap bar', en: 'Trap Bar' },
   { id: 'plate', fr: 'Disque', en: 'Plate' },
+  { id: 'foam_roller', fr: 'Rouleau de massage', en: 'Foam roller' },
+  { id: 'medicine_ball', fr: 'Médecine-ball', en: 'Medicine ball' },
+  { id: 'exercise_ball', fr: 'Ballon de gym', en: 'Exercise ball' },
+  { id: 'sled', fr: 'Traîneau', en: 'Sled' },
+  { id: 'suspension', fr: 'Sangles de suspension', en: 'Suspension straps' },
   { id: 'other', fr: 'Autre', en: 'Other' },
 ];
 export const normalizeTaxonomy = (value: string) =>

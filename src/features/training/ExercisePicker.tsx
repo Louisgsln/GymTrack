@@ -8,7 +8,7 @@ import {
 } from './taxonomy';
 import { usePreferences } from '../../store/preferences';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { exerciseTypes, type Exercise } from '../../types/entities';
@@ -17,9 +17,7 @@ import { ExerciseDetails } from './ExerciseDetails';
 import { ExerciseLibrary, type ExerciseLibraryProps } from './ExerciseLibrary';
 import { emptyExerciseFilters, type ExerciseFilters } from './exerciseSearch';
 
-export function ExercisePicker(
-  props: ExerciseLibraryProps & { inModal?: boolean },
-) {
+export function ExercisePicker(props: ExerciseLibraryProps) {
   const { training, run, pending, inModal = false } = props;
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
@@ -37,57 +35,53 @@ export function ExercisePicker(
     useState<Exercise['trackingType']>('WEIGHT_REPS');
   const [instructions, setInstructions] = useState('');
   const [created, setCreated] = useState<Exercise | null>(null);
-  const [inspected, setInspected] = useState<Exercise | null>(null);
   const creating = useRef(false);
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const [submitted, setSubmitted] = useState(false);
   const requestId = useRef<string | null>(null);
   const locked = pending || submitted;
-  const activeDetails = created ?? inspected;
+  const activeDetails = created;
   const closeDetails = () => {
     setCreated(null);
-    setInspected(null);
   };
   if (inModal && activeDetails) {
     return (
-      <View testID="exercise-picker-modal-content" style={{ gap: 10 }}>
+      <ScrollView
+        testID="exercise-picker-modal-content"
+        contentContainerStyle={{ paddingBottom: 22 }}
+        keyboardShouldPersistTaps="handled"
+      >
         <ExerciseDetails
           inline
           exercise={activeDetails}
           onClose={closeDetails}
         />
-      </View>
+      </ScrollView>
     );
   }
   const content = (
     <>
-      <Button
-        secondary
-        title={
-          createOpen
-            ? t('library')
-            : locale === 'fr'
-              ? 'Nouvel exercice'
-              : 'New exercise'
-        }
-        disabled={locked}
-        onPress={() => setCreateOpen(!createOpen)}
-      />
       {!createOpen ? (
         <ExerciseLibrary
           {...props}
+          onCreate={() => setCreateOpen(true)}
           filters={filters}
           onFiltersChange={setFilters}
-          onOpenDetails={(exercise) => setInspected(exercise)}
         />
       ) : (
         <>
+          <Button
+            secondary
+            title={t('library')}
+            disabled={locked}
+            onPress={() => setCreateOpen(false)}
+          />
           <Label muted>{t('exerciseHelp')}</Label>
           <Field
             label={t('exerciseName')}
@@ -194,7 +188,6 @@ export function ExercisePicker(
             multiline
             maxLength={5000}
           />
-          <Label muted>{t('exerciseMediaAfterCreate')}</Label>
           <Button
             title={t('createExercise')}
             disabled={
@@ -258,8 +251,19 @@ export function ExercisePicker(
     </>
   );
   if (inModal) {
+    if (createOpen)
+      return (
+        <ScrollView
+          testID="exercise-picker-modal-content"
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={{ gap: 10, paddingBottom: 24 }}
+        >
+          {content}
+        </ScrollView>
+      );
     return (
-      <View testID="exercise-picker-modal-content" style={{ gap: 10 }}>
+      <View testID="exercise-picker-modal-content" style={{ flex: 1 }}>
         {content}
       </View>
     );

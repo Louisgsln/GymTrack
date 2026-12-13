@@ -4,6 +4,7 @@ import { ScrollView, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
+import { reportError } from '../../utils/errors';
 import { useServices } from '../../providers/AppProvider';
 import { usePreferences } from '../../store/preferences';
 import type { ProgressPhotoSource } from '../../services/progressPhotos';
@@ -12,19 +13,14 @@ import type { PlanningPhotosServices } from '../../services/planningPhotos';
 import type { AiSmartHealthServices } from '../../services/aiSmartHealth';
 import type { MedicationPrefsPatch } from '../../services/medicationTracking';
 import type { LogActivityInput } from '../../services/activity';
-import type {
-  SaveFastingPlanInput,
-  StartFastInput,
-} from '../../services/fasting';
 import type { ReminderSyncStatus } from '../../services/loggingReminders';
 import type {
   LoggingReminderPrefs,
   MeasurementUnit,
   WaterDisplayUnit,
 } from '../../types/healthProgress';
-import { localDiaryDate } from '../nutrition/calculations';
+import { useDiaryDates } from '../nutrition/useDiaryDates';
 import { ActivityView } from '../health/ActivityView';
-import { FastingCard } from '../health/FastingCard';
 import {
   MedicationTrackingView,
   type MedicationDoseFormPayload,
@@ -45,18 +41,12 @@ import {
 } from './ProgressOverview';
 
 export type ProgressSubTab =
-  | 'OVERVIEW'
-  | 'BODY'
-  | 'WATER'
-  | 'ACTIVITY'
-  | 'FASTING'
-  | 'PHOTOS'
-  | 'MEDICATION';
+  'OVERVIEW' | 'BODY' | 'WATER' | 'ACTIVITY' | 'PHOTOS';
 
 export interface BoundProgressViewProps {
   onSelectTab?: (tab: ProgressSubTab) => void;
   referenceDate?: string;
-  initialTab?: ProgressSubTab;
+  initialTab?: ProgressSubTab | 'MEDICATION';
   healthProgress: HealthProgressServices;
   planningPhotos?: PlanningPhotosServices;
   aiSmartHealth?: AiSmartHealthServices;
@@ -65,8 +55,12 @@ export interface BoundProgressViewProps {
 
 export type ConnectedProgressViewProps = Omit<
   BoundProgressViewProps,
-  'healthProgress' | 'planningPhotos' | 'aiSmartHealth' | 'captureProgressPhoto'
->;
+  | 'healthProgress'
+  | 'planningPhotos'
+  | 'aiSmartHealth'
+  | 'captureProgressPhoto'
+  | 'initialTab'
+> & { initialTab?: ProgressSubTab };
 
 const PERIOD_DAYS: Record<OverviewPeriodOption, number> = {
   '7D': 7,
@@ -75,13 +69,12 @@ const PERIOD_DAYS: Record<OverviewPeriodOption, number> = {
 };
 
 export function ConnectedProgressView(props: ConnectedProgressViewProps) {
-  const { healthProgress, planningPhotos, aiSmartHealth } = useServices();
+  const { healthProgress, planningPhotos } = useServices();
   return (
     <BoundProgressView
       {...props}
       healthProgress={healthProgress}
       planningPhotos={planningPhotos}
-      aiSmartHealth={aiSmartHealth}
     />
   );
 }
@@ -100,8 +93,9 @@ export function BoundProgressView({
   const weightUnit = usePreferences((state) => state.weightUnit);
   const queryClient = useQueryClient();
 
-  const diaryDate = referenceDate ?? localDiaryDate(new Date());
-  const [subTab, setSubTab] = useState<ProgressSubTab>(initialTab);
+  const { resolvedToday: diaryDate } = useDiaryDates(undefined, referenceDate);
+  const [localTab, setSubTab] = useState(initialTab);
+  const subTab = onSelectTab ? initialTab : localTab;
   const [medicationSubView, setMedicationSubView] = useState<
     'DOSES' | 'SIDE_EFFECTS'
   >('DOSES');
@@ -113,14 +107,20 @@ export function BoundProgressView({
 
   const progressQuery = useQuery({
     queryKey: ['progress', healthProgress.ownerId, diaryDate, period, locale],
+    placeholderData: (previous, query) => {
+      const key = query?.queryKey;
+      return key &&
+        key[1] === healthProgress.ownerId &&
+        key[2] === diaryDate &&
+        key[4] === locale
+        ? previous
+        : undefined;
+    },
     queryFn: async () => {
       const [
         waterPrefs,
         dayWater,
         dayActivity,
-        fastingPlan,
-        activeFast,
-        fastingHistory,
         weightEntries,
         measurementTypes,
         measurementEntries,
@@ -133,10 +133,7 @@ export function BoundProgressView({
         healthProgress.getWaterPrefs(),
         healthProgress.getDayWater(diaryDate),
         healthProgress.getDayActivitySummary(diaryDate),
-        healthProgress.getFastingPlan(),
-        healthProgress.getActiveFast(),
-        healthProgress.listFastingHistory({ limit: 20 }),
-        healthProgress.listWeightHistory({ limit: 365 }),
+        healthProgress.listWeightHistory(),
         healthProgress.listMeasurementTypes({ includeArchived: false }),
         healthProgress.listMeasurementHistory({ limit: 500 }),
         healthProgress.getLoggingReminderPrefs(),
@@ -158,9 +155,6 @@ export function BoundProgressView({
         waterPrefs,
         dayWater,
         dayActivity,
-        fastingPlan,
-        activeFast,
-        fastingHistory,
         weightEntries,
         measurementTypes,
         measurementEntries,
@@ -175,14 +169,14 @@ export function BoundProgressView({
 
   const photosQuery = useQuery({
     queryKey: ['progress-photos', planningPhotos?.ownerId ?? 'none'],
-    enabled: Boolean(planningPhotos),
+    enabled: subTab === 'PHOTOS' && Boolean(planningPhotos),
     queryFn: async () =>
       planningPhotos ? planningPhotos.progressPhotos.listProgressPhotos() : [],
   });
 
   const medicationQuery = useQuery({
     queryKey: ['medication-tracking', aiSmartHealth?.ownerId ?? 'none', locale],
-    enabled: Boolean(aiSmartHealth),
+    enabled: subTab === 'MEDICATION' && Boolean(aiSmartHealth),
     queryFn: async () => {
       if (!aiSmartHealth) return null;
       const [prefs, logs, sideEffects, reminderSyncResult] = await Promise.all([
@@ -381,38 +375,6 @@ export function BoundProgressView({
     [diaryDate, healthProgress, invalidateAll],
   );
 
-  const handleSaveFastingPlan = useCallback(
-    async (input: SaveFastingPlanInput) => {
-      await healthProgress.saveFastingPlan(input);
-      await invalidateAll();
-    },
-    [healthProgress, invalidateAll],
-  );
-
-  const handleStartFast = useCallback(
-    async (input?: StartFastInput) => {
-      await healthProgress.startFast(input);
-      await invalidateAll();
-    },
-    [healthProgress, invalidateAll],
-  );
-
-  const handleEndFast = useCallback(
-    async (fastId: string) => {
-      await healthProgress.endFast(fastId);
-      await invalidateAll();
-    },
-    [healthProgress, invalidateAll],
-  );
-
-  const handleCancelFast = useCallback(
-    async (fastId: string) => {
-      await healthProgress.cancelFast(fastId);
-      await invalidateAll();
-    },
-    [healthProgress, invalidateAll],
-  );
-
   const handleLogWeight = useCallback(
     async (input: {
       diaryDate: string;
@@ -421,7 +383,10 @@ export function BoundProgressView({
       note?: string;
     }) => {
       await healthProgress.logWeight(input);
-      await healthProgress.recomputeDailyAggregate(input.diaryDate);
+      // The write is durable. A summary refresh failure must not prompt a duplicate log.
+      await healthProgress
+        .recomputeDailyAggregate(input.diaryDate)
+        .catch((error) => reportError('progress.weightAggregate', error));
       await invalidateAll();
     },
     [healthProgress, invalidateAll],
@@ -429,11 +394,11 @@ export function BoundProgressView({
 
   const handleDeleteWeight = useCallback(
     async (id: string) => {
-      await healthProgress.deleteWeight(id);
-      await healthProgress.recomputeDailyAggregate(diaryDate);
+      const deleted = await healthProgress.deleteWeight(id);
+      await healthProgress.recomputeDailyAggregate(deleted.diaryDate);
       await invalidateAll();
     },
-    [diaryDate, healthProgress, invalidateAll],
+    [healthProgress, invalidateAll],
   );
 
   const handleCreateMeasurementType = useCallback(
@@ -503,14 +468,8 @@ export function BoundProgressView({
               { key: 'BODY', label: t('progressSubBody') },
               { key: 'WATER', label: t('progressSubWater') },
               { key: 'ACTIVITY', label: t('progressSubActivity') },
-              { key: 'FASTING', label: t('progressSubFasting') },
               ...(planningPhotos
                 ? ([{ key: 'PHOTOS', label: t('progressSubPhotos') }] as const)
-                : []),
-              ...(aiSmartHealth
-                ? ([
-                    { key: 'MEDICATION', label: t('progressSubMedication') },
-                  ] as const)
                 : []),
             ] as const
           ).map((tab) => (
@@ -527,18 +486,16 @@ export function BoundProgressView({
 
       {subTab === 'OVERVIEW' && (
         <ProgressOverview
+          onSaveWeight={(weightKg, date) =>
+            handleLogWeight({ weightKg, diaryDate: date })
+          }
+          updating={progressQuery.isPlaceholderData}
           onOpenBody={() => (onSelectTab ?? setSubTab)('BODY')}
           onOpenWater={() => (onSelectTab ?? setSubTab)('WATER')}
           onOpenActivity={() => (onSelectTab ?? setSubTab)('ACTIVITY')}
-          onOpenFasting={() => (onSelectTab ?? setSubTab)('FASTING')}
           onOpenPhotos={
             planningPhotos
               ? () => (onSelectTab ?? setSubTab)('PHOTOS')
-              : undefined
-          }
-          onOpenMedication={
-            aiSmartHealth
-              ? () => (onSelectTab ?? setSubTab)('MEDICATION')
               : undefined
           }
           locale={locale}
@@ -594,20 +551,6 @@ export function BoundProgressView({
           onDeleteActivity={handleDeleteActivity}
           onLogSteps={handleLogSteps}
           onDeleteStepEntry={handleDeleteSteps}
-        />
-      )}
-
-      {subTab === 'FASTING' && (
-        <FastingCard
-          plan={data.fastingPlan}
-          activeFast={data.activeFast}
-          history={data.fastingHistory}
-          nowIso={healthProgress.repo.runtime.now()}
-          locale={locale}
-          onSavePlan={handleSaveFastingPlan}
-          onStartFast={handleStartFast}
-          onEndFast={handleEndFast}
-          onCancelFast={handleCancelFast}
         />
       )}
 

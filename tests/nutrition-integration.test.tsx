@@ -10,19 +10,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import {
   BoundDiaryView,
+  type BoundDiaryViewProps,
   computeProposalIngredientDraft,
+  type NutritionSectionTab,
 } from '../src/features/nutrition/ConnectedDiaryView';
 import { fr } from '../src/i18n/messages';
 import { mealsRecipesFr } from '../src/i18n/mealsRecipes';
-import { nutritionCoreFr } from '../src/i18n/nutritionCore';
+import { nutritionCoreFr, tNutrition } from '../src/i18n/nutritionCore';
 import { usePreferences } from '../src/store/preferences';
 import { setup } from './helpers/database';
 
-vi.mock('react-native', () => ({
+vi.mock('react-native', async () => ({
+  ...(await import('./helpers/nativeSwipe')),
   BackHandler: {
-    addEventListener: () => ({ remove: () => undefined }),
+    addEventListener: backListener,
   },
   Text: 'Text',
+  ActivityIndicator: 'ActivityIndicator',
   Image: 'Image',
   View: 'View',
   ScrollView: 'ScrollView',
@@ -44,6 +48,7 @@ vi.mock('../src/providers/AppProvider', () => ({
 }));
 
 let root: ReactTestRenderer | undefined;
+const backListener = vi.hoisted(() => vi.fn(() => ({ remove: vi.fn() })));
 
 beforeEach(() => {
   (
@@ -113,7 +118,437 @@ async function typeText(label: string, value: string) {
   await flush(2);
 }
 
+async function mountSection(
+  {
+    nutritionCore,
+    nutritionAdvanced,
+  }: Pick<BoundDiaryViewProps, 'nutritionCore' | 'nutritionAdvanced'>,
+  initialSection: NutritionSectionTab,
+  pickMealPhoto?: BoundDiaryViewProps['pickMealPhoto'],
+) {
+  const client = createLocalQueryClient();
+  await act(async () => {
+    root?.unmount();
+    root = create(
+      <QueryClientProvider client={client}>
+        <BoundDiaryView
+          nutritionCore={nutritionCore}
+          nutritionAdvanced={nutritionAdvanced}
+          initialSection={initialSection}
+          initialDate="2026-09-05"
+          todayDate="2026-09-05"
+          searchDebounceMs={0}
+          pickMealPhoto={pickMealPhoto}
+        />
+      </QueryClientProvider>,
+    );
+  });
+  await waitFor(
+    () => root!.root.findAllByProps({ testID: 'diary-screen' }).length > 0,
+    `${initialSection} loaded`,
+  );
+}
+
 describe('Nutrition Core end-to-end offline integration', () => {
+  it('only captures the Android back button while the diary tab is visible', async () => {
+    const s = await setup();
+    const client = createLocalQueryClient();
+    const tree = (isFocused: boolean) => (
+      <QueryClientProvider client={client}>
+        <BoundDiaryView
+          nutritionCore={s.nutritionCore}
+          nutritionAdvanced={s.nutritionAdvanced}
+          initialSection="MEALS_RECIPES"
+          isFocused={isFocused}
+        />
+      </QueryClientProvider>
+    );
+    try {
+      backListener.mockClear();
+      await act(async () => {
+        root = create(tree(false));
+      });
+      expect(backListener).not.toHaveBeenCalled();
+      await act(async () => {
+        root!.update(tree(true));
+      });
+      expect(backListener).toHaveBeenCalledOnce();
+      const listener = backListener.mock.results[0]!.value;
+      await act(async () => {
+        root!.update(tree(false));
+      });
+      expect(listener.remove).toHaveBeenCalledOnce();
+    } finally {
+      await act(async () => root?.unmount());
+      root = undefined;
+      client.clear();
+      s.close();
+    }
+  });
+  it('only expands a query deliberately and ignores a late reply after the next keystrokes', async () => {
+    const s = await setup();
+    try {
+      await s.nutritionCore.ensureDefaultMealSlots('fr');
+      const localSearch = s.nutritionCore.searchFoods;
+      const oldPage = await localSearch({
+        query: 'skyr danone',
+        country: 'fr',
+        includeRemote: false,
+      });
+      let finish!: (value: typeof oldPage) => void;
+      const delayed = new Promise<typeof oldPage>((resolve) => {
+        finish = resolve;
+      });
+      const search = vi
+        .spyOn(s.nutritionCore, 'searchFoods')
+        .mockImplementation((params) =>
+          params.includeRemote
+            ? delayed
+            : localSearch({ ...params, isOnline: () => true }),
+        );
+      const client = createLocalQueryClient();
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={client}>
+            <BoundDiaryView
+              nutritionCore={s.nutritionCore}
+              initialAction="search"
+              searchDebounceMs={0}
+              includeRemoteSearch
+            />
+          </QueryClientProvider>,
+        );
+      });
+      const field = nutritionCoreFr['nutrition.search.placeholder'];
+      await waitFor(() => !!findField(field), 'search field');
+      await typeText(field, 'skyr danone');
+      await waitFor(
+        () => allText().includes('Danone'),
+        'local branded results',
+      );
+      expect(search.mock.calls.every(([call]) => !call.includeRemote)).toBe(
+        true,
+      );
+      await tap('Rechercher en ligne');
+      const remote = search.mock.calls.find(
+        ([call]) => call.includeRemote,
+      )?.[0];
+      expect(remote).toMatchObject({
+        query: 'skyr danone',
+        country: 'fr',
+        language: 'fr',
+      });
+      expect(allText()).toContain('Danone');
+      await typeText(field, 'Noisettes');
+      await waitFor(
+        () => allText().toLowerCase().includes('noisette'),
+        'later search',
+      );
+      expect(remote?.signal?.aborted).toBe(true);
+      await act(async () => {
+        finish(oldPage);
+        await delayed;
+      });
+      expect(findField(field)?.props.value).toBe('Noisettes');
+      expect(allText().toLowerCase()).toContain('noisette');
+      expect(allText()).not.toContain('Skyr nature');
+    } finally {
+      s.close();
+    }
+  });
+
+  it('ignores a legacy Compact preference and keeps a branded favorite in Essential after reopening', async () => {
+    const s = await setup();
+    try {
+      await s.db.run(
+        "INSERT INTO local_settings(key,value) VALUES ('food_layout','compact')",
+      );
+      const [meal] = await s.nutritionCore.ensureDefaultMealSlots('fr');
+      const add = `${nutritionCoreFr['nutrition.diary.slotAddFood']} · ${meal!.label}`;
+      await mountSection(s, 'DIARY');
+      await tap(add);
+      expect(findButton('Affichage')).toBeUndefined();
+      await typeText(
+        nutritionCoreFr['nutrition.search.placeholder'],
+        'skyr Danone',
+      );
+      await waitFor(
+        () => allText().includes('Danone'),
+        'branded offline results',
+      );
+      const favorite = nodes('Pressable').find((n) =>
+        String(n.props.accessibilityLabel).startsWith(
+          nutritionCoreFr['nutrition.details.favoriteAdd'],
+        ),
+      );
+      expect(favorite).toBeDefined();
+      await act(async () => {
+        await favorite!.props.onPress();
+      });
+      await flush();
+      await mountSection(s, 'DIARY');
+      await tap(add);
+      await tap(nutritionCoreFr['nutrition.search.tab.FAVORITES']);
+      expect(allText()).toContain('Danone');
+      expect(findButton('Affichage')).toBeUndefined();
+      expect(
+        root!.root.findAllByProps({ testID: 'food-row-list' }),
+      ).toHaveLength(1);
+      expect(
+        (await s.nutritionCore.getDayDiary('2026-09-05')).dayTotals.entryCount,
+      ).toBe(0);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('persists the selected volume for custom milk portions instead of the default glass', async () => {
+    const s = await setup();
+    try {
+      const [meal] = await s.nutritionCore.ensureDefaultMealSlots('fr');
+      await mountSection(s, 'DIARY');
+      await tap(
+        `${nutritionCoreFr['nutrition.diary.slotAddFood']} · ${meal!.label}`,
+      );
+      await typeText(
+        nutritionCoreFr['nutrition.search.placeholder'],
+        'lait entier',
+      );
+      await waitFor(() => Boolean(findButton('Lait entier')), 'whole milk');
+      await tap('Lait entier');
+      await tap(
+        tNutrition('fr', 'nutrition.details.customOption', { unit: 'ml' }),
+      );
+      await typeText(
+        tNutrition('fr', 'nutrition.details.customAmount', { unit: 'ml' }),
+        '150',
+      );
+      await typeText(nutritionCoreFr['nutrition.details.quantity'], '2');
+      expect(allText()).toContain('183 kcal');
+      await tap(nutritionCoreFr['nutrition.details.log']);
+      await waitFor(
+        () => Boolean(findButton(nutritionCoreFr['nutrition.diary.nextDay'])),
+        'custom volume logged',
+      );
+      const day = await s.nutritionCore.getDayDiary('2026-09-05');
+      expect(day.entriesBySlot[meal!.id]).toHaveLength(1);
+      expect(day.entriesBySlot[meal!.id]?.[0]).toMatchObject({
+        grams: null,
+        servingDescription: '300 ml',
+        nutrients: { energy_kcal: { value: 183, unit: 'kcal' } },
+      });
+    } finally {
+      s.close();
+    }
+  });
+
+  it('creates a meal slot in the diary while keeping legacy notes private and intact', async () => {
+    const s = await setup();
+    try {
+      const [breakfast] = await s.nutritionCore.ensureDefaultMealSlots('fr');
+      const diaryDate = '2026-09-05';
+      const dailyNote = await s.nutritionCore.saveFoodNote({
+        diaryDate,
+        content: 'Confidentiel du jour',
+      });
+      const mealNote = await s.nutritionCore.saveFoodNote({
+        diaryDate,
+        mealSlotId: breakfast!.id,
+        content: 'Confidentiel du repas',
+      });
+
+      await mountSection(s, 'DIARY');
+      expect(findButton('Outils du journal')).toBeUndefined();
+      expect(allText()).not.toContain('Note privée du jour');
+      expect(allText()).not.toContain(dailyNote.content);
+      expect(allText()).not.toContain(mealNote.content);
+
+      await tap('Ajouter un repas');
+      await typeText(
+        nutritionCoreFr['nutrition.diary.newSlotLabel'],
+        'Après séance',
+      );
+      await tap(nutritionCoreFr['nutrition.diary.createSlot']);
+      await waitFor(
+        () =>
+          Boolean(
+            findButton(
+              `${nutritionCoreFr['nutrition.diary.slotAddFood']} · Après séance`,
+            ),
+          ),
+        'custom meal is available for logging',
+      );
+      const diary = await s.nutritionCore.getDayDiary(diaryDate);
+      expect(diary.slots.at(-1)?.label).toBe('Après séance');
+      expect(diary.notes).toEqual(
+        expect.arrayContaining([dailyNote, mealNote]),
+      );
+    } finally {
+      s.close();
+    }
+  });
+
+  it('saves an accessible meal move and refreshes the diary across dates', async () => {
+    const s = await setup();
+    try {
+      const [first, second, ...rest] =
+        await s.nutritionCore.ensureDefaultMealSlots('fr');
+      const order = () =>
+        nodes('View')
+          .filter((node) => node.props.testID?.startsWith('diary-meal-'))
+          .map((node) => node.props.testID.slice('diary-meal-'.length));
+      const expected = [second!, first!, ...rest].map((slot) => slot.id);
+      await mountSection(s, 'DIARY');
+      await tap(nutritionCoreFr['nutrition.diary.organizeMeals']);
+      const handle = root!.root.findByProps({
+        testID: 'meal-drag-' + second!.id,
+      });
+      await act(async () =>
+        handle.props.onAccessibilityAction({
+          nativeEvent: { actionName: 'decrement' },
+        }),
+      );
+      expect(order()[0]).toBe(first!.id);
+      await tap(nutritionCoreFr['nutrition.diary.saveOrder']);
+      await waitFor(
+        () => order()[0] === second!.id,
+        'saved order on current day',
+      );
+      expect(order()).toEqual(expected);
+      await tap(nutritionCoreFr['nutrition.diary.prevDay']);
+      await waitFor(
+        () => order().length === expected.length,
+        'previous day loaded',
+      );
+      expect(order()).toEqual(expected);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('deletes a meal on a full left swipe and only removes foods for the selected date, even after restart', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gymtrack-meal-delete-'));
+    const dbPath = join(dir, 'nutrition.db');
+    const ownerId = randomUUID();
+    let s = await setup(dbPath, ownerId);
+    try {
+      const [breakfast, ...others] =
+        await s.nutritionCore.ensureDefaultMealSlots('fr');
+      const today = '2026-09-05';
+      const diaryDate = '2026-09-04';
+      const almonds = {
+        mealSlotId: breakfast!.id,
+        label: 'Amandes nature',
+        calories: 174,
+        protein: 6.4,
+        carbs: 6.5,
+        fat: 15,
+      };
+      const todayFood = await s.nutritionCore.quickAddNutrition({
+        ...almonds,
+        diaryDate: today,
+      });
+      const todayBefore = await s.nutritionCore.getDayDiary(today);
+      await s.nutritionCore.quickAddNutrition({ ...almonds, diaryDate });
+      await s.nutritionCore.quickAddNutrition({
+        diaryDate,
+        mealSlotId: breakfast!.id,
+        label: 'Avocat',
+        calories: 120,
+        protein: 1.5,
+        carbs: 6.4,
+        fat: 11,
+      });
+      const lunch = await s.nutritionCore.quickAddNutrition({
+        diaryDate,
+        mealSlotId: others[0]!.id,
+        label: 'Poulet grillé',
+        calories: 165,
+        protein: 31,
+        carbs: 0,
+        fat: 3.6,
+      });
+      const before = await s.nutritionCore.getDayDiary(diaryDate);
+      expect(before.dayTotals.calories).toBe(459);
+      await mountSection(s, 'DIARY');
+      await tap(nutritionCoreFr['nutrition.diary.prevDay']);
+      await waitFor(() => allText().includes('Avocat'), 'previous day loaded');
+      const meal = root!.root.findByProps({
+        testID: 'meal-toggle-' + breakfast!.id,
+      });
+      expect(meal.props.accessibilityActions).toContainEqual(
+        expect.objectContaining({ name: 'delete' }),
+      );
+      const swipe = async (dx: number) => {
+        const { props } = root!.root.findByProps({
+          testID: 'meal-swipe-' + breakfast!.id,
+        });
+        const gesture = { dx, dy: 0, vx: 0, vy: 0, numberActiveTouches: 1 };
+        expect(props.onMoveShouldSetPanResponderCapture({}, gesture)).toBe(
+          true,
+        );
+        await act(async () => {
+          props.onPanResponderGrant({}, gesture);
+          props.onPanResponderMove({}, gesture);
+        });
+        expect(await s.nutritionCore.getDayDiary(diaryDate)).toEqual(before);
+        await act(async () => {
+          props.onPanResponderRelease({}, gesture);
+        });
+        expect(nodes('Modal')).toHaveLength(0);
+      };
+      const deleteVisible = () =>
+        nodes('Pressable').some(
+          (node) =>
+            node.props.testID === 'meal-delete-' + breakfast!.id &&
+            !node.props.disabled,
+        );
+      await swipe(-75);
+      expect(deleteVisible()).toBe(true);
+      await swipe(75);
+      expect(deleteVisible()).toBe(false);
+      expect(await s.nutritionCore.getDayDiary(diaryDate)).toEqual(before);
+      await swipe(-275);
+      await waitFor(
+        () => !allText().includes('Avocat') && allText().includes(lunch.name),
+        'only lunch remains on the selected day',
+      );
+      expect(
+        root!.root.findAllByProps({ testID: 'diary-meal-' + breakfast!.id }),
+      ).toHaveLength(0);
+      expect(allText()).not.toContain(almonds.label);
+      expect(allText()).not.toContain('Aliments sans repas');
+      expect(findButton('Déjeuner')?.props.accessibilityValue.text).toBe(
+        '165 kcal',
+      );
+      const after = await s.nutritionCore.getDayDiary(diaryDate);
+      expect(after.unassignedEntries).toEqual([]);
+      expect(after.entriesBySlot[others[0]!.id]).toEqual([lunch]);
+      expect(after.dayTotals).toEqual(before.slotTotals[others[0]!.id]);
+
+      await act(async () => root!.unmount());
+      root = undefined;
+      s.close();
+      s = await setup(dbPath, ownerId);
+      expect(await s.nutritionCore.ensureDefaultMealSlots('fr')).toEqual(
+        others,
+      );
+      expect(await s.nutritionCore.getDayDiary(diaryDate)).toEqual(after);
+      const todayAfter = await s.nutritionCore.getDayDiary(today);
+      expect(todayAfter.unassignedEntries).toEqual([todayFood]);
+      expect(todayAfter.dayTotals).toEqual(todayBefore.dayTotals);
+      await mountSection(s, 'DIARY');
+      expect(
+        root!.root.findAllByProps({ testID: 'diary-meal-' + breakfast!.id }),
+      ).toHaveLength(0);
+      expect(allText()).toContain('Aliments sans repas');
+      expect(allText()).toContain(todayFood.name);
+    } finally {
+      s.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('wires DiaryView to real SQLite v9 services offline across search, log, copy yesterday, custom food, and restart', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gymtrack-nutrition-e2e-'));
     const dbPath = join(dir, 'nutrition.db');
@@ -338,30 +773,17 @@ describe('Nutrition Core end-to-end offline integration', () => {
         ],
       });
 
-      const client = createLocalQueryClient();
-      await act(async () => {
-        root = create(
-          <QueryClientProvider client={client}>
-            <BoundDiaryView
-              nutritionCore={s.nutritionCore}
-              nutritionAdvanced={s.nutritionAdvanced}
-              initialDate="2026-09-05"
-              todayDate="2026-09-05"
-              searchDebounceMs={0}
-            />
-          </QueryClientProvider>,
-        );
-      });
-
       // 1. Diary displays training-aware goal (2200 + 300 = 2500 kcal, TRAINING)
+      await mountSection(s, 'DIARY');
       await waitFor(
-        () => allText().includes('Objectif') && allText().includes('2500 kcal'),
+        () =>
+          allText().includes('Énergie du jour') &&
+          /\/ 2\s?500 kcal/.test(allText()),
         'training-aware daily goal displayed on Diary',
       );
 
       // 2. Switch to Meals & Recipes -> log Saved Meal (1× = 200 kcal) and Recipe (0.5× = 100 kcal)
-      await tap('Outils du journal');
-      await tap(fr.nutritionTabMeals);
+      await mountSection(s, 'MEALS_RECIPES');
       await waitFor(
         () =>
           allText().includes('Bol protéiné') &&
@@ -374,8 +796,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
       await tap(`${fr.log} 0.5×`);
 
       // 3. Switch to Analytics -> verify Dashboard (300 kcal consumed / 2500 target) & Macros by Meal
-      await tap('Outils du journal');
-      await tap(fr.nutritionTabAnalytics);
+      await mountSection(s, 'ANALYTICS');
       await waitFor(
         () => allText().includes('300') && allText().includes('2500'),
         'nutrient dashboard shows combined 300 kcal against 2500 kcal goal',
@@ -444,27 +865,8 @@ describe('Nutrition Core end-to-end offline integration', () => {
         mimeType: 'image/jpeg',
         byteSize: 4096,
       }));
-      const client = createLocalQueryClient();
-      await act(async () => {
-        root = create(
-          <QueryClientProvider client={client}>
-            <BoundDiaryView
-              nutritionCore={s.nutritionCore}
-              nutritionAdvanced={s.nutritionAdvanced}
-              initialDate="2026-09-05"
-              todayDate="2026-09-05"
-              searchDebounceMs={0}
-              pickMealPhoto={pickMealPhoto}
-            />
-          </QueryClientProvider>,
-        );
-      });
-
-      await waitFor(() => allText().includes('Petit-déjeuner'), 'diary loaded');
-
       // Open Meals & Recipes -> Import
-      await tap('Outils du journal');
-      await tap(fr.nutritionTabMeals);
+      await mountSection(s, 'MEALS_RECIPES');
       await tap(fr.nutritionImportRecipe);
       await typeText(
         mealsRecipesFr['mealsRecipes.import.bulkInput'],
@@ -499,7 +901,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
       ).toBeCloseTo(66.05, 1);
 
       // 3. Open Smart Logging -> Scan Photo button is wired & enabled, triggers picker & honest CONFIG_REQUIRED
-      await tap('Outils du journal');
+      await mountSection(s, 'SMART_LOG', pickMealPhoto);
       await tap(fr.smartLogScanAction);
       await waitFor(
         () => Boolean(findButton('Scanner une photo de repas')),
@@ -549,21 +951,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
         fat: 3.6,
       });
 
-      const client = createLocalQueryClient();
-      await act(async () => {
-        root = create(
-          <QueryClientProvider client={client}>
-            <BoundDiaryView
-              nutritionCore={s.nutritionCore}
-              nutritionAdvanced={s.nutritionAdvanced}
-              initialDate="2026-09-05"
-              todayDate="2026-09-05"
-              searchDebounceMs={0}
-            />
-          </QueryClientProvider>,
-        );
-      });
-
+      await mountSection(s, 'DIARY');
       await waitFor(
         () => allText().includes('Poulet grillé'),
         'seeded entry visible',
@@ -586,7 +974,8 @@ describe('Nutrition Core end-to-end offline integration', () => {
         dayAfterEdit.entriesBySlot[lunch.id]?.[0]?.nutrients.energy_kcal?.value,
       ).toBeCloseTo(330, 1);
 
-      // 2. P1 #7: Save filled Déjeuner slot directly as a Saved Meal
+      // 2. P1 #7: Save the updated lunch through its meal menu.
+      await tap('Options · Déjeuner');
       await tap(`${nutritionCoreFr['nutrition.diary.saveAsMeal']} · Déjeuner`);
       await typeText(
         nutritionCoreFr['nutrition.diary.saveAsMealName'],
@@ -604,8 +993,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
       );
 
       // 3. P1 #7 & #8: Open Meals & Recipes -> edit saved meal + log to Dîner (not slot 0)
-      await tap('Outils du journal');
-      await tap(fr.nutritionTabMeals);
+      await mountSection(s, 'MEALS_RECIPES');
       await waitFor(
         () => allText().includes('Déjeuner Poulet'),
         'saved meal listed',

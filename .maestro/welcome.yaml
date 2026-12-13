@@ -7,7 +7,7 @@ appId: app.gymtrack.mobile
 - assertVisible:
     id: welcome-login
 - assertVisible:
-    id: welcome-guest
+    id: welcome-register
 - takeScreenshot: welcome
 - waitForAnimationToEnd:
     timeout: 5000
@@ -19,22 +19,18 @@ appId: app.gymtrack.mobile
       id: auth-login
     timeout: 30000
 - takeScreenshot: login
-- tapOn:
+- assertNotVisible:
     id: auth-forgot
-- assertVisible:
-    id: auth-forgot-screen
-- takeScreenshot: recovery
 - tapOn:
     id: auth-submit
 - assertVisible: 'Saisissez une adresse e-mail valide.'
-- tapOn: '^Me connecter$'
-- tapOn: '^Créer un compte$'
+- scrollUntilVisible:
+    element:
+      id: auth-switch-mode
+    direction: DOWN
+- tapOn:
+    id: auth-switch-mode
 - assertVisible:
     id: auth-register
 - takeScreenshot: register
-- tapOn:
-    id: auth-guest
-- extendedWaitUntil:
-    visible:
-      id: today-screen
-    timeout: 45000
+- runFlow: setup-profile.yaml

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { APP_NAME } from '../src/constants/brand';
 import {
   AdminWebApp,
   type AdminWebAppProps,
@@ -7,8 +8,10 @@ import {
 } from './admin/AdminWebApp';
 import {
   DEFAULT_COMPANION_ROUTE,
+  companionExportFilename,
   resolveCompanionPathRoute,
   resolveCompanionQueryRoute,
+  type CompanionExport,
   type WebCompanionLocale,
   type WebCompanionSnapshot,
 } from './companion/model';
@@ -330,7 +333,7 @@ function ConnectedCompanionBrowser({
     return () => window.removeEventListener('popstate', onPopState);
   }, [fetchSnapshot, snapshot.locale]);
 
-  const download = useCallback(async (name: string) => {
+  const download = useCallback(async (name: CompanionExport) => {
     const params = new URLSearchParams(location.search);
     params.set('lang', localeRef.current);
     const query = params.toString();
@@ -347,7 +350,7 @@ function ConnectedCompanionBrowser({
     );
     const a = document.createElement('a');
     a.href = href;
-    a.download = name === 'json' ? 'gymtrack-export.json' : 'gymtrack-' + name;
+    a.download = companionExportFilename(name);
     a.click();
     setTimeout(() => URL.revokeObjectURL(href), 30000);
     return content;
@@ -434,7 +437,7 @@ async function boot() {
 
 void boot().catch((error) =>
   console.error(
-    'GymTrack',
+    APP_NAME,
     error instanceof Error ? error.message : 'Browser unavailable',
   ),
 );
