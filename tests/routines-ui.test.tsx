@@ -918,9 +918,23 @@ it('shows previous performance offline in kg/lb and updates records through comp
   await act(async () => root.unmount());
   await mount(<History />);
   await tap(fr.details);
-  expect(text()).toContain(fr.personalRecords);
+  expect(text()).toContain(fr.historyRecords);
+  expect(text()).not.toContain(fr.MAX_WORKOUT_VOLUME);
+  expect(text()).not.toContain(fr.recordsRule);
+  await tap(fr.personalRecords);
+  expect(text()).toContain(fr.recordWorkoutVolume);
+  expect(text()).not.toContain(fr.recordsRule);
+  await tap(fr.recordDetails);
   expect(text()).toContain(fr.MAX_WORKOUT_VOLUME);
+  expect(text()).toContain(`${fr.previousRecord} 100 kg`);
+  expect(text()).toContain(fr.recordsRule);
   expect(text()).not.toContain(fr.provisionalRecords);
+  await act(async () =>
+    root.root.findByProps({ testID: 'sheet-close' }).props.onPress(),
+  );
+  expect(text()).not.toContain(fr.recordWorkoutVolume);
+  expect(text()).not.toContain(fr.MAX_WORKOUT_VOLUME);
+  expect(text()).not.toContain(fr.recordsRule);
 });
 
 it('keeps missing history quiet on narrow and wide grids and labels the first benchmarks', async () => {

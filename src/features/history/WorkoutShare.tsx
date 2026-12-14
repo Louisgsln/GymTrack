@@ -1,25 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, Share, StyleSheet, View } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
-import { AppText } from '../../components/AppText';
-import { CircleAction } from '../../components/mobile';
-import { Button, Field, Label, Row } from '../../components/ui';
-import { useServices } from '../../providers/AppProvider';
+import { Sheet } from '../../components/mobile';
 import { useTranslation } from '../../i18n/useTranslation';
-import { usePreferences } from '../../store/preferences';
-import { useTheme } from '../../theme/useTheme';
-import { DomainError, reportError } from '../../utils/errors';
+import { reportError } from '../../utils/errors';
+import { WorkoutStoryEditor, type StoryOptions } from './WorkoutStoryEditor';
+import type { WorkoutStoryData } from './WorkoutStoryArt';
+import { exportWorkoutStory } from './workoutStoryFile';
 
-export function WorkoutShare({ id, onClose }: { id: string; onClose(): void }) {
+const storyMessages = {
+  saved: 'storySaved',
+  denied: 'storyDenied',
+  unavailable: 'storyUnavailable',
+  saveFailed: 'storySaveFailed',
+  error: 'workoutShareFailed',
+} as const;
+
+interface Props {
+  story: WorkoutStoryData;
+  onClose(): void;
+}
+
+export function WorkoutShare({ story, onClose }: Props) {
   const t = useTranslation();
-  const c = useTheme();
-  const { workoutSharing } = useServices();
-  const locale = usePreferences((s) => s.locale);
-  const weightUnit = usePreferences((s) => s.weightUnit);
-  const [includeNotes, setIncludeNotes] = useState(false);
-  const [includeLoads, setIncludeLoads] = useState(false);
+  const [options, setOptions] = useState<StoryOptions>({
+    variant: 'essentiel',
+    darkText: false,
+  });
   const [status, setStatus] = useState<
-    'idle' | 'pending' | 'error' | 'dismissed'
+    'idle' | 'pending' | keyof typeof storyMessages
   >('idle');
   const busy = useRef(false);
   const mounted = useRef(true);
@@ -29,176 +36,54 @@ export function WorkoutShare({ id, onClose }: { id: string; onClose(): void }) {
       mounted.current = false;
     };
   }, []);
-  const query = useQuery({
-    queryKey: [
-      'workoutShare',
-      id,
-      locale,
-      weightUnit,
-      includeNotes,
-      includeLoads,
-    ],
-    queryFn: () =>
-      workoutSharing.export(id, {
-        locale,
-        weightUnit,
-        includeNotes,
-        includeLoads,
-      }),
-    staleTime: Infinity,
-    gcTime: 0,
-    retry: false,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
   const pending = status === 'pending';
-  const share = async () => {
-    if (busy.current || !query.data || query.isFetching || query.isError)
-      return;
-    // Send the exact reviewed snapshot; never regenerate it at confirmation time.
-    const content = query.data;
+  const share = async (
+    action: 'save' | 'share',
+    render: () => Promise<string>,
+  ) => {
+    if (busy.current) return;
     busy.current = true;
     setStatus('pending');
     try {
-      const result = await Share.share(content);
-      if (mounted.current)
-        setStatus(
-          result.action === Share.dismissedAction ? 'dismissed' : 'idle',
-        );
+      const png = await render();
+      if (!mounted.current) return;
+      const result = await exportWorkoutStory(png, action, t('shareWorkout'));
+      if (mounted.current) setStatus(result === 'shared' ? 'idle' : result);
     } catch (error) {
       reportError('workout-share', error);
-      if (mounted.current) setStatus('error');
+      if (mounted.current)
+        setStatus(action === 'save' ? 'saveFailed' : 'error');
     } finally {
       busy.current = false;
     }
   };
   return (
-    <View
-      style={[styles.box, { backgroundColor: c.soft, borderColor: c.border }]}
+    <Sheet
+      visible
+      fixedBody="fit"
+      title={t('shareWorkout')}
+      closeLabel={t('closeWorkoutShare')}
+      closeDisabled={pending}
+      onClose={() => {
+        if (!busy.current) onClose();
+      }}
     >
-      <View style={styles.header}>
-        <View style={styles.grow}>
-          <Label large>{t('shareWorkout')}</Label>
-        </View>
-        <CircleAction
-          icon="x"
-          label={t('closeWorkoutShare')}
-          disabled={pending}
-          onPress={onClose}
-        />
-      </View>
-      <Label muted>{t('workoutShareReview')}</Label>
-      <Row>
-        {(
-          [
-            [
-              t('shareIncludeNotes'),
-              includeNotes,
-              () => {
-                setIncludeNotes(!includeNotes);
-                setStatus('idle');
-              },
-            ],
-            [
-              t('shareIncludeLoads'),
-              includeLoads,
-              () => {
-                setIncludeLoads(!includeLoads);
-                setStatus('idle');
-              },
-            ],
-          ] as const
-        ).map(([title, selected, onPress]) => (
-          <Pressable
-            key={title}
-            accessibilityRole="button"
-            accessibilityLabel={title}
-            accessibilityState={{ selected, disabled: pending }}
-            disabled={pending}
-            onPress={onPress}
-            style={({ pressed }) => [
-              styles.chip,
-              {
-                backgroundColor: selected ? c.accent : c.surface,
-                opacity: pending ? 0.45 : pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <AppText
-              style={{
-                color: selected ? c.accentText : c.text,
-                fontSize: 13,
-                fontWeight: '600',
-              }}
-            >
-              {title}
-            </AppText>
-          </Pressable>
-        ))}
-      </Row>
-      {query.isFetching && <Label>{t('loading')}</Label>}
-      {query.isError && (
-        <>
-          <Label>
-            {t(
-              query.error instanceof DomainError &&
-                query.error.code === 'SHARE_TOO_LARGE'
-                ? 'workoutShareTooLarge'
-                : 'error',
-            )}
-          </Label>
-          <Button
-            title={t('retry')}
-            disabled={pending || query.isFetching}
-            onPress={() => {
-              void query.refetch();
-            }}
-          />
-        </>
-      )}
-      {query.data && !query.isError && !query.isFetching && (
-        <>
-          <Field
-            label={t('workoutShareContent')}
-            value={query.data.message}
-            multiline
-            editable={false}
-          />
-          <Button
-            title={t('shareSystem')}
-            disabled={pending}
-            onPress={() => {
-              void share();
-            }}
-          />
-        </>
-      )}
-      {pending && <Label>{t('workoutSharing')}</Label>}
-      {status === 'error' && <Label>{t('workoutShareFailed')}</Label>}
-      {status === 'dismissed' && <Label>{t('workoutShareDismissed')}</Label>}
-    </View>
+      <WorkoutStoryEditor
+        data={story}
+        pending={pending}
+        message={
+          status === 'idle' || status === 'pending'
+            ? undefined
+            : t(storyMessages[status])
+        }
+        saved={status === 'saved'}
+        options={options}
+        onChange={(changes) => {
+          setOptions((previous) => ({ ...previous, ...changes }));
+          setStatus('idle');
+        }}
+        onExport={share}
+      />
+    </Sheet>
   );
 }
-const styles = StyleSheet.create({
-  box: {
-    borderRadius: 14,
-    padding: 12,
-    gap: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  grow: { flex: 1, minWidth: 0 },
-  chip: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 999,
-    justifyContent: 'center',
-  },
-});

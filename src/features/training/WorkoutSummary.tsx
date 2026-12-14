@@ -1,11 +1,11 @@
 import { type ReactNode, useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { useTheme } from '../../theme/useTheme';
-import { fontFace } from '../../theme/typography';
-import { WorkoutFields } from './WorkoutFields';
+import { WorkoutName, WorkoutNotes } from './WorkoutFields';
+import { SummaryCalories } from './SummaryCalories';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAction } from '../../components/mobile';
 import { Button, Label, Page } from '../../components/ui';
@@ -223,16 +223,18 @@ function Editor({
       setPending(false);
     }
   };
-  const parsedCalories =
-    calories.trim() === '' ? null : parseWarmupNumber(calories);
+  const automatic = calories.trim() === '';
+  const parsedCalories = automatic ? null : parseWarmupNumber(calories);
   const metadata = summaryMetadataSchema.safeParse({
     title,
     notes,
     privacy,
     caloriesKcal: parsedCalories,
+    ...(automatic && data.calorieEstimate
+      ? { estimatedCaloriesKcal: data.calorieEstimate.kcal }
+      : {}),
   });
-  const valid =
-    metadata.success && (calories.trim() === '' || parsedCalories !== null);
+  const valid = metadata.success && (automatic || parsedCalories !== null);
   const locked = pending || submission !== null;
   const perform = async (refresh: boolean) => {
     if (
@@ -276,10 +278,16 @@ function Editor({
     }
   };
   const fields = (
-    <View style={{ gap: 12 }}>
+    <View style={{ gap: 10 }}>
       {header}
       <WorkoutSummaryMetrics
         review
+        name={
+          <WorkoutName
+            invalidTitle={!title.trim()}
+            title={{ value: title, editable: !locked, onChangeText: setTitle }}
+          />
+        }
         summary={data.summary}
         filledUnfinishedCount={unfinishedQuery.data?.filledIds.length ?? 0}
         emptyUnfinishedCount={unfinishedQuery.data?.emptyIds.length ?? 0}
@@ -292,12 +300,21 @@ function Editor({
         exercises={data.exercises}
         provisional
       />
-      <WorkoutFields
-        invalidTitle={!title.trim()}
-        title={{ value: title, editable: !locked, onChangeText: setTitle }}
-        notes={{ value: notes, editable: !locked, onChangeText: setNotes }}
-      />
       <View style={[styles.preferences, { backgroundColor: c.surface }]}>
+        <SummaryCalories
+          estimate={data.calorieEstimate}
+          value={calories}
+          onChange={setCalories}
+          locked={locked}
+        />
+        {!valid && !!title.trim() && (
+          <AppText
+            accessibilityRole="alert"
+            style={{ fontSize: 13, color: c.danger }}
+          >
+            {t('summaryCaloriesError')}
+          </AppText>
+        )}
         <AppText style={[styles.label, { color: c.text }]}>
           {t('summaryPrivacy')}
         </AppText>
@@ -345,36 +362,6 @@ function Editor({
             );
           })}
         </View>
-        <View style={[styles.energy, { borderTopColor: c.border }]}>
-          <Icon name="flame" size={19} color={c.accent} />
-          <AppText style={[styles.label, styles.grow, { color: c.text }]}>
-            {t('summaryEnergy')}
-          </AppText>
-          <View style={[styles.amount, { backgroundColor: c.raised }]}>
-            <TextInput
-              accessibilityLabel={t('summaryCalories')}
-              placeholder="—"
-              placeholderTextColor={c.muted}
-              selectionColor={c.accent}
-              value={calories}
-              maxLength={12}
-              keyboardType="decimal-pad"
-              editable={!locked}
-              selectTextOnFocus
-              onChangeText={setCalories}
-              style={[styles.kcal, { color: c.text }]}
-            />
-            <AppText style={[styles.unit, { color: c.muted }]}>kcal</AppText>
-          </View>
-        </View>
-        {!valid && !!title.trim() && (
-          <AppText
-            accessibilityRole="alert"
-            style={{ fontSize: 13, color: c.danger }}
-          >
-            {t('summaryCaloriesError')}
-          </AppText>
-        )}
         {data.workout.routineId && (
           <Pressable
             testID="summary-update-routine"
@@ -414,6 +401,9 @@ function Editor({
             </View>
           </Pressable>
         )}
+        <WorkoutNotes
+          notes={{ value: notes, editable: !locked, onChangeText: setNotes }}
+        />
         <WorkoutMedia
           compact
           workoutId={initial.workout.id}
@@ -524,29 +514,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
   },
   choiceText: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
-  energy: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 9,
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 8,
-  },
-  amount: {
-    paddingHorizontal: 11,
-    borderRadius: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  kcal: {
-    fontFamily: fontFace('700'),
-    minHeight: 44,
-    width: 64,
-    fontSize: 16,
-    textAlign: 'right',
-    paddingHorizontal: 0,
-  },
-  unit: { fontSize: 13, fontWeight: '600' },
   footer: {
     alignSelf: 'center',
     width: '100%',

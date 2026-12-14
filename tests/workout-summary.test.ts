@@ -6,6 +6,8 @@ import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import { setup, startWithSet, nodeDatabase } from './helpers/database';
 import { photoSource, pngHeader, mp4Header } from './helpers/media';
 import { workoutSummary } from '../src/features/training/summary';
+import { localDay } from '../src/features/history/dates';
+import { logWeight } from '../src/services/bodyMetrics';
 import {
   WorkoutSummaryService,
   summaryMetadataSchema,
@@ -34,6 +36,87 @@ async function working() {
   s.clock.value = '2026-09-05T12:30:45.000Z';
   return data;
 }
+it('requires a completed set and elapsed time before estimating energy', async () => {
+  const { workout, set } = await startWithSet(s);
+  const estimate = async () =>
+    (await s.workoutSummary.review(workout.id)).calorieEstimate;
+  await s.training.updateSet(set.id, { weightKg: 40, reps: 10 });
+  await s.training.completeSet(set.id, true);
+  expect(await estimate()).toBeNull();
+  s.clock.value = '2026-09-05T12:00:21.000Z';
+  expect(await estimate()).toMatchObject({
+    kcal: 1,
+    weightKg: 70,
+    source: 'default',
+  });
+  await s.training.completeSet(set.id, false);
+  expect(await estimate()).toBeNull();
+});
+it('prefers the latest eligible personal weigh-in over the profile weight', async () => {
+  const { workout } = await working();
+  const estimate = async () =>
+    (await s.workoutSummary.review(workout.id)).calorieEstimate;
+  await s.authSync.saveOnboardingStep({ step: 1, patch: { weightKg: 81 } });
+  expect(await estimate()).toMatchObject({
+    kcal: 145,
+    weightKg: 81,
+    source: 'profile',
+  });
+  const diaryDate = localDay(s.clock.value);
+  const weight = (weightKg: number, time: string, repo = s.repo) =>
+    logWeight(s.db, repo, repo.ownerId, {
+      weightKg,
+      diaryDate,
+      loggedAt: '2026-09-05T' + time + ':00.000Z',
+    });
+  await weight(76, '12:10');
+  await weight(74, '12:05');
+  await s.healthProgress.deleteWeight((await weight(77, '12:15')).id);
+  const other = new EntityRepository(s.db, randomUUID(), s.repo.runtime);
+  await weight(90, '12:20', other);
+  await weight(98, '12:40');
+  await s.healthProgress.logWeight({ diaryDate: '2026-09-10', weightKg: 95 });
+  expect(await estimate()).toMatchObject({
+    kcal: 136,
+    weightKg: 76,
+    source: 'measurement',
+  });
+});
+it('keeps the estimate separate from nutrition and recomputes only automatic kcal after duration edits', async () => {
+  const { workout } = await working();
+  const { review, calorieEstimate } = await s.workoutSummary.review(workout.id);
+  const saved = await s.workoutSummary.finalize({
+    review,
+    metadata: {
+      ...metadata,
+      caloriesKcal: null,
+      estimatedCaloriesKcal: calorieEstimate?.kcal,
+    },
+  });
+  expect(saved).toMatchObject({
+    caloriesKcal: null,
+    estimatedCaloriesKcal: 126,
+  });
+  expect(saved).not.toHaveProperty('weightKg');
+  expect(saved).not.toHaveProperty('calorieEstimate');
+  const activity = await s.healthProgress.getDayActivitySummary(
+    localDay(workout.startedAt),
+    { exerciseCalorieMode: 'ADD_TO_GOAL' },
+  );
+  expect(activity.calorieAdjustmentBonus).toBe(0);
+  expect(activity.activities).toHaveLength(0);
+  s.clock.value = '2026-09-05T13:00:00.000Z';
+  const edited = await s.training.editFinishedWorkout(workout.id, {
+    finishedAt: s.clock.value,
+  });
+  expect(edited.estimatedCaloriesKcal).toBe(245);
+  await s.training.editFinishedWorkout(workout.id, { caloriesKcal: 123.5 });
+  const manual = await s.training.editFinishedWorkout(workout.id, {
+    finishedAt: '2026-09-05T12:45:00.000Z',
+  });
+  expect(manual.caloriesKcal).toBe(123.5);
+  expect(manual.estimatedCaloriesKcal ?? null).toBeNull();
+});
 it('counts all seven tracking types without invented volume and deduplicates exercised identities and muscle names', async () => {
   const { workout, exercise, item, set } = await working();
   const exercises = exerciseTypes.map((trackingType) => ({
@@ -150,6 +233,8 @@ it('requires a fresh review after source edits, rejects closed/foreign workouts 
     { caloriesKcal: Infinity },
     { caloriesKcal: 100001 },
     { caloriesKcal: '123' },
+    { caloriesKcal: 0, estimatedCaloriesKcal: 126 },
+    { caloriesKcal: null, estimatedCaloriesKcal: -1 },
     { notes: 'x'.repeat(10001) },
     { extra: true },
   ])

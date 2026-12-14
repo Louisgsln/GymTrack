@@ -155,6 +155,14 @@ it('shows a read-only countdown and only the direct timer controls during a work
     expect(button('Réglages du repos')).toBeUndefined();
     expect(button(fr.enableRestNotifications)).toBeUndefined();
     expect(button(fr.disableRestNotifications)).toBeUndefined();
+    expect(
+      root!.root.findAllByProps({ testID: 'rest-timer-presets' }),
+    ).toHaveLength(0);
+    for (const seconds of [60, 90, 120, 180]) {
+      expect(
+        nodes('Pressable').some((n) => renderedText(n) === `${seconds}s`),
+      ).toBe(false);
+    }
   };
   expectReadOnly();
   expectTime('01:30');
@@ -473,26 +481,8 @@ it('respects the active Orbit theme during an active workout and minimizes it wi
   expect((await services.training.state()).active?.id).toBe(workout.id);
 });
 
-it('exposes 1-tap rest presets (60s · 90s · 120s · 180s) in RestTimerBar and default rest in Preferences (P1-01)', async () => {
+it('uses the default rest set in Preferences when starting the timer', async () => {
   await startWithSet(services);
-  await mount();
-
-  for (const preset of [60, 90, 120, 180]) {
-    const chip = root!.root.findByProps({ testID: `rest-preset-${preset}` });
-    expect(chip).toBeDefined();
-    expect(
-      chip.props.style({ pressed: false }).minHeight,
-    ).toBeGreaterThanOrEqual(44);
-  }
-
-  // 1-tap 180s preset starts a 03:00 timer and persists 180s default
-  await tap(`${fr.restPreset} 180s`);
-  expectTime('03:00');
-  expect((await services.restTimer.settings()).seconds).toBe(180);
-
-  // Change default rest duration from PreferencesScreen
-  await act(async () => root!.unmount());
-  root = undefined;
   await act(async () => {
     root = create(
       <QueryClientProvider client={client}>
@@ -504,7 +494,7 @@ it('exposes 1-tap rest presets (60s · 90s · 120s · 180s) in RestTimerBar and 
   const restRow = root!.root.findByProps({
     testID: 'preference-default-rest',
   });
-  expect(renderedText(restRow)).toContain('03:00');
+  expect(renderedText(restRow)).toContain('01:30');
   await act(async () => restRow.props.onPress());
   await settle();
   const preset120 = root!.root.findByProps({
@@ -513,6 +503,12 @@ it('exposes 1-tap rest presets (60s · 90s · 120s · 180s) in RestTimerBar and 
   await act(async () => preset120.props.onPress());
   await settle();
   expect((await services.restTimer.settings()).seconds).toBe(120);
+  await act(async () => root!.unmount());
+  root = undefined;
+  await mount();
+  expectTime('02:00');
+  await tap(fr.startRest);
+  expectTime('02:00');
 });
 
 it('plays optional foreground audio chime and double-pulse vibration on rest completion (P3-03)', async () => {

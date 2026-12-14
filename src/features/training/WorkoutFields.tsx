@@ -16,35 +16,42 @@ export function WorkoutFields({
   title,
   notes,
   invalidTitle,
-  inSheet = false,
 }: {
   title: TextInputProps;
   notes: TextInputProps;
+  invalidTitle: boolean;
+}) {
+  return (
+    <View style={s.sheetFields}>
+      <WorkoutName title={title} invalidTitle={invalidTitle} inSheet />
+      <WorkoutNotes notes={notes} inSheet />
+    </View>
+  );
+}
+
+export function WorkoutName({
+  title,
+  invalidTitle,
+  inSheet = false,
+}: {
+  title: TextInputProps;
   invalidTitle: boolean;
   inSheet?: boolean;
 }) {
   const c = useTheme();
   const t = useTranslation();
   const titleRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const [focused, setFocused] = useState<'title' | 'notes' | null>(null);
+  const [focused, setFocused] = useState(false);
+  const color = inSheet ? c.text : '#FFFFFF';
+  const accent = inSheet ? c.accent : '#D9EAFF';
   return (
-    <View
-      style={[
-        s.panel,
-        {
-          backgroundColor: inSheet ? c.raised : c.surface,
-          borderColor: invalidTitle
-            ? c.danger
-            : focused
-              ? c.accent
-              : 'transparent',
-        },
-      ]}
-    >
-      <AppText style={[s.caption, { color: c.accent }]}>
-        {t('workoutTitle')}
-      </AppText>
-      <View style={s.row}>
+    <>
+      <View style={[s.row, inSheet && s.nameRow]}>
+        {inSheet && (
+          <View style={[s.workoutIcon, { backgroundColor: c.soft }]}>
+            <Icon name="dumbbell" size={22} color={c.accent} />
+          </View>
+        )}
         <TextInput
           accessibilityLabel={t(
             inSheet ? 'workoutTitle' : 'summaryWorkoutTitle',
@@ -52,16 +59,30 @@ export function WorkoutFields({
           ref={titleRef}
           maxLength={160}
           placeholder={t('workoutTitle')}
-          placeholderTextColor={c.muted}
-          selectionColor={c.accent}
+          placeholderTextColor={inSheet ? c.muted : accent}
+          selectionColor={accent + '40'}
+          cursorColor={accent}
           returnKeyType="done"
           {...title}
-          onFocus={() => setFocused('title')}
+          onFocus={() => setFocused(true)}
           onBlur={(e) => {
-            setFocused(null);
+            setFocused(false);
             title.onBlur?.(e);
           }}
-          style={[s.title, { color: c.text }]}
+          style={[
+            s.title,
+            inSheet ? s.sheetTitle : s.heroTitle,
+            {
+              color,
+              borderBottomColor: invalidTitle
+                ? inSheet
+                  ? c.danger
+                  : '#FFD2DC'
+                : focused
+                  ? accent
+                  : 'transparent',
+            },
+          ]}
         />
         <Pressable
           accessible={false}
@@ -69,65 +90,104 @@ export function WorkoutFields({
           onPress={() => titleRef.current?.focus()}
           style={s.edit}
         >
-          <Icon name="pencil" color={c.accent} size={17} />
+          <Icon name="pencil" color={accent} size={16} />
         </Pressable>
       </View>
       {invalidTitle && (
         <AppText
           accessibilityRole="alert"
-          style={[s.error, { color: c.danger }]}
+          style={[s.error, { color: inSheet ? c.danger : '#FFE2E9' }]}
         >
           {t('summaryTitleRequired')}
         </AppText>
       )}
-      <View style={[s.row, s.notes, { borderColor: c.border }]}>
-        <View style={s.noteIcon}>
-          <Icon name="notebook" size={18} color={c.accent} />
-        </View>
-        <TextInput
-          accessibilityLabel={t(inSheet ? 'notes' : 'summaryNotes')}
-          placeholder={t('addExerciseNote')}
-          placeholderTextColor={c.muted}
-          selectionColor={c.accent}
-          maxLength={10000}
-          multiline
-          numberOfLines={
-            focused === 'notes' || notes.value || notes.defaultValue
-              ? undefined
-              : 1
-          }
-          {...notes}
-          onFocus={() => setFocused('notes')}
-          onBlur={(e) => {
-            setFocused(null);
-            notes.onBlur?.(e);
-          }}
-          style={[s.noteText, { color: c.text }]}
-        />
+    </>
+  );
+}
+
+export function WorkoutNotes({
+  notes,
+  inSheet = false,
+}: {
+  notes: TextInputProps;
+  inSheet?: boolean;
+}) {
+  const c = useTheme();
+  const t = useTranslation();
+  const [focused, setFocused] = useState(false);
+  return (
+    <View
+      style={[
+        s.row,
+        inSheet
+          ? [
+              s.sheetNotes,
+              {
+                backgroundColor: c.raised,
+                borderColor: focused ? c.accent : 'transparent',
+              },
+            ]
+          : [s.notes, { borderColor: focused ? c.accent : c.border }],
+      ]}
+    >
+      <View style={s.noteIcon}>
+        <Icon name="notebook" size={18} color={c.accent} />
       </View>
+      <TextInput
+        accessibilityLabel={t(inSheet ? 'notes' : 'summaryNotes')}
+        placeholder={t('addExerciseNote')}
+        placeholderTextColor={c.muted}
+        selectionColor={c.accent}
+        maxLength={10000}
+        multiline
+        numberOfLines={
+          focused || notes.value || notes.defaultValue ? undefined : 1
+        }
+        {...notes}
+        onFocus={() => setFocused(true)}
+        onBlur={(e) => {
+          setFocused(false);
+          notes.onBlur?.(e);
+        }}
+        style={[s.noteText, { color: c.text }]}
+      />
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  panel: {
-    paddingHorizontal: 15,
-    paddingTop: 13,
-    paddingBottom: 4,
-    borderRadius: 22,
-    borderWidth: 1,
+  sheetFields: { gap: 12, paddingTop: 2 },
+  nameRow: { gap: 12, paddingRight: 6 },
+  workoutIcon: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 15,
   },
-  row: { flexDirection: 'row', gap: 9, alignItems: 'center' },
-  caption: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
-  title: {
+  sheetTitle: {
     flex: 1,
     minWidth: 0,
-    minHeight: 44,
-    fontSize: 22,
-    letterSpacing: -0.8,
-    fontFamily: fontFace('800'),
-    padding: 0,
+    fontSize: 19,
+    letterSpacing: -0.5,
+    fontFamily: fontFace('700'),
   },
+  sheetNotes: {
+    alignItems: 'flex-start',
+    paddingHorizontal: 13,
+    paddingVertical: 2,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  heroTitle: {
+    fontSize: 17,
+    letterSpacing: -0.5,
+    fontFamily: fontFace('700'),
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  row: { flexDirection: 'row', gap: 9, alignItems: 'center' },
+  title: { minHeight: 44, padding: 0, borderBottomWidth: 1 },
   edit: {
     width: 44,
     height: 44,
@@ -138,7 +198,7 @@ const s = StyleSheet.create({
   notes: {
     alignItems: 'flex-start',
     borderTopWidth: StyleSheet.hairlineWidth,
-    marginTop: 4,
+    paddingTop: 3,
   },
   noteIcon: { height: 46, justifyContent: 'center' },
   noteText: {

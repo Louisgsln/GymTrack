@@ -106,7 +106,7 @@ async function working() {
   return data;
 }
 it('reviews and edits a real workout offline, attaches a photo before finishing and displays saved metadata in history', async () => {
-  const { workout } = await working();
+  const { workout, exercise } = await working();
   await mount();
   await tap(fr.finish);
   expect(summaryText('duration')).toBe('30:45');
@@ -118,7 +118,20 @@ it('reviews and edits a real workout offline, attaches a photo before finishing 
   ).toHaveLength(0);
   expect(text()).toContain('Pectoraux');
   expect(text()).toContain('Triceps');
-  expect(text()).toContain(fr.MAX_WEIGHT);
+  expect(text()).toContain(fr.weight);
+  expect(text()).not.toContain(fr.MAX_WEIGHT);
+  expect(text()).not.toContain(fr.recordWorkoutVolume);
+  await tap(fr.provisionalRecords);
+  expect(text()).toContain(fr.recordWorkoutVolume);
+  const tile = () =>
+    root!.root.findByProps({
+      testID: 'summary-record-MAX_WEIGHT-' + exercise.id,
+    });
+  await act(async () => tile().props.onPress());
+  expect(renderedText(tile())).toContain(fr.MAX_WEIGHT);
+  expect(renderedText(tile())).toContain(fr.firstRecord);
+  await tap(fr.provisionalRecords);
+  expect(text()).not.toContain(fr.recordWorkoutVolume);
   await type(fr.summaryWorkoutTitle, 'Séance finale');
   await type(fr.summaryNotes, 'Technique');
   await tap(fr.FRIENDS);
@@ -137,14 +150,48 @@ it('reviews and edits a real workout offline, attaches a photo before finishing 
     caloriesKcal: 123.5,
     finishedAt: '2026-09-05T12:30:45.000Z',
   });
+  expect(saved.estimatedCaloriesKcal).toBeUndefined();
   expect(nodes('Modal')).toHaveLength(0);
   await act(async () => root!.unmount());
   root = undefined;
   await mount(<History />);
   await tap(fr.details);
   expect(text()).toContain('123,5 kcal');
-  expect(text()).toContain(`${fr.summaryPrivacy} · ${fr.FRIENDS}`);
+  expect(text()).toContain(fr.FRIENDS);
+  expect(button(fr.close).props.accessibilityValue.text).toContain(
+    `${fr.summaryPrivacy} · ${fr.FRIENDS}`,
+  );
   expect(text()).toContain(fr.mediaPhoto);
+});
+it('shows the automatic kcal estimate, allows restoring it, and marks it as estimated in history', async () => {
+  await working();
+  await mount();
+  await tap(fr.finish);
+  const kcal = () => field(fr.summaryCalories).props.value;
+  expect(kcal()).toBe('126');
+  expect(text()).toContain(fr.summaryEstimate);
+  expect(text()).toContain(fr.summaryDefaultWeight + ' · 70 kg');
+  await type(fr.summaryCalories, '0');
+  expect(kcal()).toBe('0');
+  expect(text()).not.toContain(fr.summaryEstimate);
+  await tap(fr.summaryUseEstimate);
+  expect(kcal()).toBe('126');
+  await type(fr.summaryCalories, '123,5');
+  await type(fr.summaryCalories, '');
+  expect(kcal()).toBe('126');
+  services.clock.value = '2026-09-05T13:40:00.000Z';
+  await tap(fr.summarySave);
+  const saved = (await services.training.state()).history[0];
+  expect(saved).toMatchObject({
+    caloriesKcal: null,
+    estimatedCaloriesKcal: 126,
+  });
+  await act(async () => root!.unmount());
+  root = undefined;
+  await mount(<History />);
+  await tap(fr.details);
+  expect(text()).toContain(fr.summaryEstimate);
+  expect(text()).toContain('≈ 126 kcal');
 });
 it('formats long sessions in hours and keeps unfinished sets out of the totals while toggling the summary details', async () => {
   const { item } = await startWithSet(services);
@@ -317,13 +364,32 @@ it('waits for an in-flight native media selection before permitting finalization
   await tap(fr.summarySave);
 });
 
+it('validates the name and opens review directly from workout options with the latest edits', async () => {
+  await working();
+  await mount();
+  await tap('Options de la séance');
+  const finish = () =>
+    root!.root.findByProps({ testID: 'workout-options-finish' });
+  await type(fr.workoutTitle, '   ');
+  expect(finish().props.disabled).toBe(true);
+  expect(text()).toContain(fr.summaryTitleRequired);
+  await type(fr.workoutTitle, 'Séance du soir');
+  await type(fr.notes, 'Bonne progression');
+  expect(finish().props.disabled).toBe(false);
+  await act(async () => finish().props.onPress());
+  await settle();
+  expect(nodes('Modal')).toHaveLength(1);
+  expect(field(fr.summaryWorkoutTitle).props.value).toBe('Séance du soir');
+  expect(field(fr.summaryNotes).props.value).toBe('Bonne progression');
+});
+
 it('keeps the active workout mounted and carries edits from options into the review', async () => {
   await working();
   await mount();
   const active = root!.root.findByType(ActiveWorkout);
   await tap('Options de la séance');
   expect(nodes('Modal')).toHaveLength(1);
-  expect(button(fr.plateCalculator)).toBeDefined();
+  expect(button(fr.plateCalculator)).toBeUndefined();
   expect(button(fr.discard)).toBeDefined();
   await type(fr.workoutTitle, 'Dos et épaules');
   await type(fr.notes, 'Bonne séance');

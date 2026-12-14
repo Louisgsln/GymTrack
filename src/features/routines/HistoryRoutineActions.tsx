@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
+import { Sheet } from '../../components/mobile';
 import { Button, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
@@ -15,14 +16,12 @@ const WORKOUT_MUTATION_KEYS = [['training'], ['today'], ['progress']] as const;
 
 export function HistoryRoutineActions({
   workout,
-  editing = false,
   onEdit,
-  onDeleted,
+  onClose,
 }: {
   workout: Workout;
-  editing?: boolean;
-  onEdit?: () => void;
-  onDeleted?: () => void;
+  onEdit(): void;
+  onClose(): void;
 }) {
   const t = useTranslation();
   const c = useTheme();
@@ -32,33 +31,39 @@ export function HistoryRoutineActions({
   const [name, setName] = useState(workout.title);
   const [confirmDelete, setConfirmDelete] = useState(false);
   return (
-    <View
-      style={[styles.box, { backgroundColor: c.soft, borderColor: c.border }]}
+    <Sheet
+      visible
+      title={t('workoutActions')}
+      keyboardAware
+      closeDisabled={pending}
+      onClose={onClose}
     >
-      {onEdit && (
-        <Button
-          testID={`history-edit-workout-${workout.id}`}
-          title={t('editFinishedWorkout')}
-          disabled={pending || editing}
-          onPress={onEdit}
-        />
-      )}
+      <Button
+        testID={`history-edit-workout-${workout.id}`}
+        title={t('editFinishedWorkout')}
+        disabled={pending}
+        onPress={onEdit}
+      />
       {data?.active && (
         <>
           <Label>{t('activeExists')}</Label>
           <Button
             title={t('resume')}
-            onPress={() => router.navigate('/train')}
+            onPress={() => {
+              onClose();
+              router.navigate('/train');
+            }}
           />
         </>
       )}
       <Button
         title={t('repeatWorkout')}
-        secondary={Boolean(onEdit)}
+        secondary
         disabled={pending || !!data?.active || !data}
         onPress={() => {
           void run(async () => {
             await workoutTemplates.repeatWorkout(workout.id);
+            onClose();
             router.navigate('/train');
           });
         }}
@@ -69,7 +74,7 @@ export function HistoryRoutineActions({
         onChangeText={setName}
         maxLength={160}
       />
-      <Row>
+      <View style={styles.templates}>
         <Button
           title={t('saveAsRoutine')}
           secondary
@@ -77,6 +82,7 @@ export function HistoryRoutineActions({
           onPress={() => {
             void run(async () => {
               await workoutTemplates.saveAsRoutine(workout.id, name);
+              onClose();
               router.navigate('/plan');
             });
           }}
@@ -88,11 +94,12 @@ export function HistoryRoutineActions({
           onPress={() => {
             void run(async () => {
               await workoutTemplates.repeatWorkout(workout.id, name);
+              onClose();
               router.navigate('/train');
             });
           }}
         />
-      </Row>
+      </View>
       <View style={[styles.dangerSection, { borderTopColor: c.border }]}>
         {!confirmDelete ? (
           <Pressable
@@ -143,7 +150,7 @@ export function HistoryRoutineActions({
                     async () => {
                       await training.deleteFinishedWorkout(workout.id);
                       setConfirmDelete(false);
-                      onDeleted?.();
+                      onClose();
                     },
                     `delete-workout-${workout.id}`,
                     WORKOUT_MUTATION_KEYS,
@@ -179,16 +186,11 @@ export function HistoryRoutineActions({
           />
         </>
       )}
-    </View>
+    </Sheet>
   );
 }
 const styles = StyleSheet.create({
-  box: {
-    borderRadius: 14,
-    padding: 12,
-    gap: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
+  templates: { gap: 9 },
   dangerSection: {
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: 10,

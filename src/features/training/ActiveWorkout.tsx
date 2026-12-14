@@ -9,7 +9,7 @@ import { AppText } from '../../components/AppText';
 import { Icon, IconButton } from '../../components/Icon';
 import { fontFace } from '../../theme/typography';
 import { WorkoutFields } from './WorkoutFields';
-import { WorkoutOptions, DiscardWorkout } from './WorkoutOptions';
+import { WorkoutOptions, WorkoutEndActions } from './WorkoutOptions';
 import { Button, Card, Label } from '../../components/ui';
 import { useTheme } from '../../theme/useTheme';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -44,7 +44,7 @@ type ActiveModal =
   | { kind: 'replacePicker'; itemId: string }
   | { kind: 'options' }
   | { kind: 'review' }
-  | { kind: 'plateCalculator'; initialWeightKg?: number; targetSetId?: string }
+  | { kind: 'plateCalculator'; initialWeightKg?: number; targetSetId: string }
   | { kind: 'exerciseDetails'; exercise: Exercise };
 
 const TRAINING_QUERY_KEYS: ActionQueryKeys = [['training']];
@@ -139,7 +139,6 @@ function LiveWorkoutFields({
   const notes = useDebouncedText({ onCommit: onNotes });
   return (
     <WorkoutFields
-      inSheet
       invalidTitle={invalidTitle}
       title={{ defaultValue: workout.title, ...title }}
       notes={{ defaultValue: workout.notes, ...notes }}
@@ -818,29 +817,17 @@ export function ActiveWorkout({
             )
           }
         />
-        <Button
-          testID="workout-options-plate-calculator"
-          title={t('plateCalculator')}
-          secondary
-          disabled={pending}
-          onPress={() => setActiveModal({ kind: 'plateCalculator' })}
-        />
         <WorkoutRecords
           records={workoutRecords}
           exercises={data.exercises}
           provisional
           inSheet
         />
-        {!items.length && (
-          <Button
-            title={t('finish')}
-            disabled={finishingBlocked}
-            onPress={() => setActiveModal({ kind: 'review' })}
-          />
-        )}
-        <DiscardWorkout
-          disabled={pending}
-          onPress={() =>
+        <WorkoutEndActions
+          pending={pending}
+          finishingBlocked={finishingBlocked}
+          onFinish={() => setActiveModal({ kind: 'review' })}
+          onDiscard={() =>
             Alert.alert(t('discardTitle'), t('discardBody'), [
               { text: t('cancel'), style: 'cancel' },
               {
@@ -877,17 +864,13 @@ export function ActiveWorkout({
       {plateCalcModal && (
         <PlateCalculator
           initialWeightKg={plateCalcModal.initialWeightKg}
-          onApplyWeightKg={
-            plateCalcModal.targetSetId
-              ? (weightKg) => {
-                  const targetSetId = plateCalcModal.targetSetId!;
-                  void run(
-                    () => training.updateSet(targetSetId, { weightKg }),
-                    `${targetSetId}-weightKg`,
-                  );
-                }
-              : undefined
-          }
+          onApplyWeightKg={(weightKg) => {
+            const { targetSetId } = plateCalcModal;
+            void run(
+              () => training.updateSet(targetSetId, { weightKg }),
+              `${targetSetId}-weightKg`,
+            );
+          }}
           onClose={closeModal}
         />
       )}

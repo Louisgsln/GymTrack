@@ -9,29 +9,26 @@ import type { Exercise } from '../../types/entities';
 import anatomy from '../statistics/anatomy.json';
 import { muscles, taxonomyValue } from './taxonomy';
 
-function MuscleFigure({
-  exercise,
+export function MuscleFigure({
+  figure,
+  active,
   size,
 }: {
-  exercise: Exercise;
+  figure: (typeof anatomy)['front' | 'back'];
+  active: string[];
   size: number;
 }) {
   const c = useTheme();
-  const id = taxonomyValue(muscles, exercise.primaryMuscle);
-  const figure = [anatomy.front, anatomy.back].find((f) =>
-    f.muscles.some((m) => m.id === id),
-  );
-  if (!figure || exercise.source !== 'GYMTRACK')
-    return <Icon name="dumbbell" size={size * 0.41} color={c.accent} />;
   const xml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 118 236">
-   <path d="${figure.outline}" fill="${c.raised}" stroke="${c.border}"/>
+   <path d="${figure.outline}" fill="${c.muted}" fill-opacity=".18" stroke="${c.muted}" stroke-opacity=".35" stroke-width="1.5"/>
    ${figure.muscles
      .map((m) =>
        m.paths
          .map((path) => {
            const transform =
              'transform' in path ? ` transform="${path.transform}"` : '';
-           return `<path fill="${m.id === id ? c.primary : c.soft}" d="${path.d}"${transform}/>`;
+           const highlighted = active.includes(m.id);
+           return `<path fill="${highlighted ? c.accent : c.muted}" fill-opacity="${highlighted ? 1 : 0.18}" d="${path.d}"${transform}/>`;
          })
          .join(''),
      )
@@ -45,6 +42,23 @@ function MuscleFigure({
       accessible={false}
     />
   );
+}
+
+function ExerciseFallback({
+  exercise,
+  size,
+}: {
+  exercise: Exercise;
+  size: number;
+}) {
+  const c = useTheme();
+  const id = taxonomyValue(muscles, exercise.primaryMuscle);
+  const figure = [anatomy.front, anatomy.back].find((f) =>
+    f.muscles.some((m) => m.id === id),
+  );
+  if (!figure || exercise.source !== 'GYMTRACK')
+    return <Icon name="dumbbell" size={size * 0.41} color={c.accent} />;
+  return <MuscleFigure figure={figure} active={[id]} size={size} />;
 }
 
 export function ExercisePhoto({
@@ -96,7 +110,7 @@ export function ExercisePhoto({
           }}
         />
       ) : (
-        <MuscleFigure exercise={exercise} size={size} />
+        <ExerciseFallback exercise={exercise} size={size} />
       )}
       {showBadge && demo && source !== undefined && (
         <View style={[s.badge, { backgroundColor: c.primary }]}>

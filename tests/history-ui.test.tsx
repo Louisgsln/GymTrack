@@ -15,9 +15,9 @@ import { fr, en } from '../src/i18n/messages';
 import { tMineral } from '../src/i18n/mineralCopy';
 import History from '../app/history';
 import { HistoryScreen } from '../src/features/history/HistoryScreen';
+import { WorkoutStoryArt } from '../src/features/history/WorkoutStoryArt';
 import { buildStatistics } from '../src/features/statistics/model';
 import type { Exercise } from '../src/types/entities';
-import { DomainError } from '../src/utils/errors';
 
 let services: Awaited<ReturnType<typeof setup>>;
 vi.mock('../src/features/media/MediaViewer', () => ({
@@ -26,6 +26,20 @@ vi.mock('../src/features/media/MediaViewer', () => ({
 let root: ReactTestRenderer | undefined;
 let client: QueryClient;
 const nativeShare = vi.hoisted(() => vi.fn());
+const exportStory = vi.hoisted(() => vi.fn());
+vi.mock('../src/features/history/workoutStoryFile', () => ({
+  exportWorkoutStory: exportStory,
+}));
+vi.mock('../src/features/history/WorkoutStoryArt', () => ({
+  WorkoutStoryArt: function MockStory({
+    ref,
+  }: {
+    ref: React.Ref<{ png(): Promise<string> }>;
+  }) {
+    React.useImperativeHandle(ref, () => ({ png: async () => 'fake-png' }));
+    return null;
+  },
+}));
 const backListener = vi.hoisted(() => vi.fn(() => ({ remove: vi.fn() })));
 vi.mock('../src/providers/AppProvider', () => ({
   useServices: () => services,
@@ -39,6 +53,7 @@ vi.mock('expo-router', () => ({
   },
 }));
 vi.mock('react-native', () => ({
+  Platform: { OS: 'android' },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
   BackHandler: { addEventListener: backListener },
   PanResponder: { create: () => ({ panHandlers: {} }) },
@@ -52,11 +67,7 @@ vi.mock('react-native', () => ({
   StyleSheet: { create: (value: unknown) => value },
   useColorScheme: () => 'dark',
   Alert: { alert: vi.fn() },
-  Share: {
-    share: nativeShare,
-    dismissedAction: 'dismissedAction',
-    sharedAction: 'sharedAction',
-  },
+  Share: { share: nativeShare },
 }));
 vi.mock('react-native-safe-area-context', () => ({
   SafeAreaView: 'SafeAreaView',
@@ -69,7 +80,7 @@ beforeEach(async () => {
   vi.setSystemTime(new Date(2026, 8, 8, 12));
   services = await setup();
   nativeShare.mockReset();
-  nativeShare.mockResolvedValue({ action: 'dismissedAction' });
+  exportStory.mockReset();
   client = createLocalQueryClient();
   usePreferences.setState({ locale: 'fr', weightUnit: 'kg', effort: 'RPE' });
   onlineManager.setOnline(false);
@@ -139,12 +150,6 @@ const text = () =>
     .map((n) => renderedText(n))
     .join('\n');
 
-const preview = () =>
-  root!.root.findAll(
-    (n) =>
-      String(n.type) === 'TextInput' &&
-      n.props.accessibilityLabel === fr.workoutShareContent,
-  )[0]?.props.value as string | undefined;
 async function shareFixture(seconds = 0) {
   const workout = await services.training.start('Review this workout');
   await services.training.editWorkout(workout.id, { notes: 'Private details' });
@@ -173,131 +178,252 @@ it('keeps elapsed time, completed sets and volume consistent across card expansi
     renderedText(root!.root.findByProps({ testID }));
   expect(metric('summary-duration')).toBe('01:02:03');
   expect(metric('summary-sets')).toBe('1');
+  expect(metric('summary-exercises')).toBe('1');
   expect(metric('summary-volume')).toBe('400 kg');
+  expect(text()).toContain('50 kg × 8 reps');
+  expect(text()).toContain(fr.PRIVATE);
+  expect(text()).not.toContain(fr.summaryUnknownCalories);
+  expect(button(fr.personalRecords).props.accessibilityState.expanded).toBe(
+    false,
+  );
+  expect(text().indexOf('50 kg × 8 reps')).toBeLessThan(
+    text().indexOf(fr.historyRecords),
+  );
   expect(text()).toContain('Private details');
   await tap(fr.close);
   expect(text()).not.toContain('Private details');
   expect(text()).toContain('400 kg');
 });
-it('requires review, makes notes/loads explicit choices and shares exactly the displayed snapshot without changing privacy or outbox', async () => {
-  const { workout } = await shareFixture();
+it('keeps muscle names and record explanations inside the two detail sheets', async () => {
+  await shareFixture();
+  await mount();
+  await tap(fr.details);
+  expect(button(fr.summaryMuscles).props.accessibilityValue.text).toBe('2');
+  expect(button(fr.personalRecords).props.accessibilityValue.text).toBe('5');
+  expect(text()).not.toContain('Pectoraux');
+  expect(text()).not.toContain(fr.personalRecords);
+  await tap(fr.summaryMuscles);
+  expect(text()).toContain('Pectoraux');
+  expect(text()).toContain('Triceps');
+  const closeSheet = async () => {
+    const close = root!.root.find(
+      (n) => String(n.type) === 'Pressable' && n.props.testID === 'sheet-close',
+    );
+    await act(async () => close.props.onPress());
+    await settle();
+  };
+  await closeSheet();
+  expect(text()).not.toContain('Pectoraux');
+  await tap(fr.personalRecords);
+  expect(text()).toContain(fr.recordEstimatedMax);
+  expect(text()).toContain(fr.recordSetVolume);
+  expect(text()).toContain(fr.recordWorkoutVolume);
+  expect(text()).not.toContain(fr.firstRecord);
+  expect(text()).not.toContain(fr.recordsRule);
+  await tap(fr.recordDetails);
+  expect(text()).toContain(fr.firstRecord);
+  expect(text()).toContain(fr.recordsRule);
+  await closeSheet();
+  await tap(fr.personalRecords);
+  expect(text()).not.toContain(fr.recordsRule);
+});
+it('opens directly on a sticker with weights but no notes and exports a PNG on request', async () => {
+  const { workout } = await shareFixture(195);
   const queue = await services.db.all('SELECT * FROM sync_queue');
   await mount();
   await tap(fr.details);
   await tap(fr.shareWorkout);
-  expect(nativeShare).not.toHaveBeenCalled();
-  expect(preview()).not.toContain('Private details');
-  expect(preview()).not.toContain('50 kg');
-  await tap(fr.shareIncludeNotes);
-  expect(preview()).toContain('Private details');
-  expect(preview()).not.toContain('50 kg');
-  await tap(fr.shareIncludeLoads);
-  expect(preview()).toContain('50 kg');
-  const reviewed = preview();
-  await tap(fr.shareSystem);
-  expect(nativeShare).toHaveBeenCalledWith({
-    title: 'Review this workout',
-    message: reviewed,
+  const art = () => root!.root.findByType(WorkoutStoryArt).props;
+  expect(art()).toMatchObject({
+    variant: 'essentiel',
+    darkInk: false,
+    data: {
+      title: workout.title,
+      duration: '03:15',
+      volume: '400 kg',
+      recordCount: 5,
+      highlight: { value: '8 × 50 kg' },
+    },
   });
-  expect(text()).toContain(fr.workoutShareDismissed);
-  expect((await services.repo.get('workouts', workout.id)).privacy).toBe(
-    'PRIVATE',
-  );
+  const sheet = root!.root.findByProps({ testID: 'sheet-surface' });
+  expect(sheet.findAllByProps({ accessibilityRole: 'switch' })).toHaveLength(0);
+  for (const label of [
+    'Sticker',
+    'Story 9:16',
+    'Placer en haut',
+    'Centrer le visuel',
+    'Placer en bas',
+  ])
+    expect(button(label)).toBeUndefined();
+  expect(JSON.stringify(art().data)).not.toContain('Private details');
+  expect(button(fr.stickerSnow).props.accessibilityState.selected).toBe(true);
+  await tap(fr.storyInk);
+  expect(art().darkInk).toBe(true);
+  expect(button(fr.storyInk).props.accessibilityState.selected).toBe(true);
+  await tap(fr.storyPreviousDesign);
+  expect(art().variant).toBe('minimal');
+  await tap(fr.storyPreviousDesign);
+  expect(art().variant).toBe('ticket');
+  await tap(fr.storyPreviousDesign);
+  expect(art()).toMatchObject({
+    variant: 'orbit',
+    darkInk: true,
+  });
+  await tap(fr.stickerSnow);
+  expect(art().darkInk).toBe(false);
+  expect(art().data.volume).toBe('400 kg');
+  expect(exportStory).not.toHaveBeenCalled();
+  exportStory.mockResolvedValueOnce('saved');
+  await tap(fr.storySave);
+  expect(exportStory).toHaveBeenCalledWith('fake-png', 'save', fr.shareWorkout);
+  expect(text()).toContain(fr.storySaved);
+  expect(nativeShare).not.toHaveBeenCalled();
   expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
   await tap(fr.closeWorkoutShare);
   await tap(fr.shareWorkout);
-  expect(preview()).not.toContain('Private details');
-  expect(preview()).not.toContain('50 kg');
+  expect(art().data.volume).toBe('400 kg');
+  expect(text()).not.toContain(fr.storySaved);
 });
-it('blocks duplicate native shares, handles errors and retry, and sends the reviewed text even if source data changes', async () => {
-  const { workout } = await shareFixture();
+it('cycles through all 18 designs with weights and records included automatically', async () => {
+  await shareFixture(3723);
   await mount();
   await tap(fr.details);
   await tap(fr.shareWorkout);
-  const reviewed = preview();
-  await services.db.transaction(async (tx) => {
-    const original = await services.repo.get('workouts', workout.id, tx);
-    await services.repo.save(
-      'workouts',
-      { ...original, title: 'Changed after review' },
-      tx,
+  await tap(fr.storyInk);
+
+  const art = () => root!.root.findByType(WorkoutStoryArt).props;
+  const designs = [
+    ['essentiel', 'Essentiel'],
+    ['satellite', 'Satellite'],
+    ['volume', 'Volume'],
+    ['journal', 'Journal'],
+    ['seal', 'Sceau'],
+    ['series', 'Série'],
+    ['duo', 'Duo'],
+    ['records', 'Records'],
+    ['dial', 'Cadran'],
+    ['muscles', 'Muscles'],
+    ['done', 'Validé'],
+    ['summary', 'Bilan'],
+    ['sprint', 'Sprint'],
+    ['plates', 'Disques'],
+    ['signature', 'Signature'],
+    ['orbit', 'Orbit'],
+    ['ticket', 'Ticket'],
+    ['minimal', 'Minimal'],
+  ] as const;
+  for (const [, label] of designs) expect(button(label)).toBeUndefined();
+  const next = () =>
+    act(async () => button(fr.storyNextDesign).props.onPress());
+  for (const [index, [variant, label]] of designs.entries()) {
+    const sheet = root!.root.findByProps({ testID: 'sheet-surface' });
+    expect(sheet.findAllByProps({ accessibilityRole: 'switch' })).toHaveLength(
+      0,
     );
+    const caption = renderedText(sheet);
+    expect(caption).toContain(label);
+    expect(caption.replace(/\s/g, '')).toContain(
+      String(index + 1).padStart(2, '0') + '/18',
+    );
+    expect(art()).toMatchObject({
+      variant,
+      darkInk: variant !== 'ticket',
+      data: {
+        duration: '01:02:03',
+        volume: '400 kg',
+        recordCount: 5,
+        highlight: { name: exerciseInput.name, value: '8 × 50 kg' },
+      },
+    });
+    expect(JSON.stringify(art().data)).not.toContain('Private details');
+    await next();
+  }
+  expect(art().variant).toBe('essentiel');
+  for (let i = 0; i < 5; i++) await next();
+  expect(art()).toMatchObject({
+    variant: 'series',
+    darkInk: true,
+    data: { highlight: { value: '8 × 50 kg' } },
   });
+  expect(exportStory).not.toHaveBeenCalled();
+  expect(nativeShare).not.toHaveBeenCalled();
+});
+it('locks the sheet during PNG export and allows another share after a failure', async () => {
+  await shareFixture();
+  await mount();
+  await tap(fr.details);
+  await tap(fr.shareWorkout);
   let reject: (error: Error) => void = () => {};
-  nativeShare.mockImplementationOnce(
+  exportStory.mockImplementationOnce(
     () =>
       new Promise((_resolve, fail) => {
         reject = fail;
       }),
   );
-  const press = button(fr.shareSystem).props.onPress as () => void;
+  const press = button(fr.storyShare).props.onPress as () => void;
   await act(async () => {
     press();
     press();
   });
-  expect(nativeShare).toHaveBeenCalledTimes(1);
-  expect(nativeShare.mock.calls[0]?.[0].message).toBe(reviewed);
+  await settle();
+  expect(exportStory).toHaveBeenCalledTimes(1);
+  expect(exportStory).toHaveBeenCalledWith(
+    'fake-png',
+    'share',
+    fr.shareWorkout,
+  );
+  for (const label of [
+    fr.storyShare,
+    fr.storySave,
+    fr.storyPreviousDesign,
+    fr.storyNextDesign,
+    fr.stickerSnow,
+    fr.storyInk,
+    fr.closeWorkoutShare,
+  ])
+    expect(button(label).props.disabled).toBe(true);
+  const sheet = root!.root.find(
+    (n) => String(n.type) === 'Modal' && n.props.visible,
+  );
+  await act(async () => sheet.props.onRequestClose());
   expect(button(fr.closeWorkoutShare).props.disabled).toBe(true);
-  expect(button(fr.shareIncludeNotes).props.disabled).toBe(true);
   const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
   await act(async () => reject(new Error('Private details from OS')));
   await settle();
   expect(text()).toContain(fr.workoutShareFailed);
   expect(log.mock.calls.flat().join(' ')).not.toContain('Private details');
-  nativeShare.mockResolvedValueOnce({ action: 'sharedAction' });
-  await tap(fr.shareSystem);
-  expect(nativeShare).toHaveBeenCalledTimes(2);
-  expect(nativeShare.mock.calls[1]?.[0].message).toBe(reviewed);
+  exportStory.mockResolvedValueOnce('shared');
+  await tap(fr.storyShare);
+  expect(exportStory).toHaveBeenCalledTimes(2);
   expect(text()).not.toContain(fr.workoutShareFailed);
-  expect(text()).not.toContain(fr.workoutShareDismissed);
-  await tap(fr.closeWorkoutShare);
-  await tap(fr.shareWorkout);
-  expect(preview()).toContain('Changed after review');
+  expect(nativeShare).not.toHaveBeenCalled();
 });
-it('never offers stale text after options change or read failure, and recovers through retry', async () => {
-  await shareFixture();
+it('opens directly on the visual editor and shares only the PNG without changing privacy or outbox', async () => {
+  const { workout } = await shareFixture();
+  const queue = await services.db.all('SELECT * FROM sync_queue');
+  const exportText = vi.spyOn(services.workoutSharing, 'export');
   await mount();
   await tap(fr.details);
-  const realExport = services.workoutSharing.export.bind(
-    services.workoutSharing,
-  );
-  const exporter = vi
-    .spyOn(services.workoutSharing, 'export')
-    .mockRejectedValueOnce(new Error('SQLITE_BUSY'));
   await tap(fr.shareWorkout);
-  expect(preview()).toBeUndefined();
-  expect(button(fr.shareSystem)).toBeUndefined();
-  await tap(fr.retry);
-  expect(preview()).toBeDefined();
-  let resolveOld: (value: {
-    title: string;
-    message: string;
-  }) => void = () => {};
-  exporter.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        resolveOld = resolve;
-      }),
+  const sheet = root!.root.findByProps({ testID: 'sheet-surface' });
+  expect(sheet.findAllByProps({ accessibilityRole: 'tab' })).toHaveLength(0);
+  expect(sheet.findAll((n) => String(n.type) === 'TextInput')).toHaveLength(0);
+  expect(sheet.findByType(WorkoutStoryArt).props.variant).toBe('essentiel');
+  expect(renderedText(sheet)).not.toContain('Private details');
+  expect(exportStory).not.toHaveBeenCalled();
+  exportStory.mockResolvedValueOnce('shared');
+  await tap(fr.storyShare);
+  expect(exportStory).toHaveBeenCalledWith(
+    'fake-png',
+    'share',
+    fr.shareWorkout,
   );
-  await tap(fr.shareIncludeNotes);
-  expect(preview()).toBeUndefined();
-  expect(button(fr.shareSystem)).toBeUndefined();
-  exporter.mockImplementation(realExport);
-  await tap(fr.shareIncludeNotes);
-  const current = preview();
-  expect(current).not.toContain('Private details');
-  await act(async () =>
-    resolveOld({ title: 'Stale', message: 'Private stale payload' }),
-  );
-  await settle();
-  expect(preview()).toBe(current);
-  exporter.mockRejectedValueOnce(new DomainError('SHARE_TOO_LARGE'));
-  await tap(fr.shareIncludeNotes);
-  expect(text()).toContain(fr.workoutShareTooLarge);
-  expect(button(fr.shareSystem)).toBeUndefined();
+  expect(exportText).not.toHaveBeenCalled();
   expect(nativeShare).not.toHaveBeenCalled();
-  await tap(fr.shareIncludeNotes);
-  expect(preview()).toBeDefined();
+  expect((await services.repo.get('workouts', workout.id)).privacy).toBe(
+    'PRIVATE',
+  );
+  expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(queue);
 });
 const dayButton = (day: string, grid: 'history' | 'calendar' = 'history') =>
   root!.root.find(
@@ -566,15 +692,20 @@ it('renders duration, distance, assistance and bodyweight details in order, keep
   const queue = await services.db.all('SELECT * FROM sync_queue');
   await mount();
   await tap(fr.details);
-  expect(text()).toContain(`${fr.durationSeconds} : 90`);
-  expect(text()).toContain(`${fr.distanceMeters} : 400`);
+  expect(text()).toContain('400 m · 90 s');
+  expect(text()).toContain('10 kg × 8 reps');
   expect(text()).toContain(`${fr.assistance} 10 kg`);
   expect(text()).toContain('RPE 8,5 · RIR 2');
   const setLines = root!.root
-    .findAll((n) => String(n.type) === 'Text')
-    .map((n) => renderedText(n))
-    .filter((line) => line.startsWith(`${fr.set} 1 ·`));
+    .findAll(
+      (n) =>
+        String(n.type) === 'View' && n.props.testID?.startsWith('history-set-'),
+    )
+    .map((n) => n.props.accessibilityLabel);
   expect(setLines).toHaveLength(7);
+  expect(setLines.every((line) => line.startsWith(`${fr.set} 1 ·`))).toBe(true);
+  expect(setLines[0]).toContain(`${fr.durationSeconds} : 90`);
+  expect(setLines[1]).toContain(`${fr.distanceMeters} : 400`);
   expect(setLines[0]).not.toContain('kg');
   expect(setLines[0]).not.toContain(fr.reps);
   expect(setLines[5]).not.toContain('kg');

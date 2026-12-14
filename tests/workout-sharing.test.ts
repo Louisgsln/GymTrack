@@ -61,6 +61,35 @@ it('exports a finished owner-scoped preview without notes, loads, weighted recor
   expect(await s.training.state()).toEqual(state);
   expect(await s.db.all('SELECT * FROM sync_queue')).toEqual(queue);
 });
+it('matches the duration and localized exercise names shown on the history card, including records', async () => {
+  const workout = await s.training.start('Ma séance');
+  const exercise = await s.training.createExercise({
+    ...exerciseInput,
+    name: 'Barbell Bench Press',
+    source: 'GYMTRACK',
+    aliases: ['Développé couché à la barre'],
+  });
+  await s.training.addExercise(workout.id, exercise.id);
+  const [set] = (await s.training.state()).sets;
+  await s.training.updateSet(set!.id, { weightKg: 40, reps: 8 });
+  await s.training.completeSet(set!.id, true);
+  s.clock.value = new Date(
+    Date.parse(workout.startedAt) + 195000,
+  ).toISOString();
+  await s.training.finish(workout.id);
+  const { message } = await s.workoutSharing.export(workout.id, options);
+  expect(message).toContain(`${fr.elapsed} · 03:15`);
+  expect(message).toContain('Développé couché à la barre · ' + fr.MAX_REPS);
+  expect(message).not.toContain('Barbell Bench Press');
+  expect(message).not.toContain('40 kg');
+  const withLoads = await s.workoutSharing.export(workout.id, {
+    ...options,
+    includeLoads: true,
+  });
+  const records = withLoads.message.split(fr.personalRecords)[1]!;
+  expect(records.match(/Développé couché à la barre/g)).toHaveLength(1);
+  expect(records).toContain(fr.MAX_WEIGHT + ' · 40 kg');
+});
 it('independently includes notes or loads, formats English and pounds and preserves a previously reviewed snapshot', async () => {
   const { workout } = await finished();
   const notes = await s.workoutSharing.export(workout.id, {

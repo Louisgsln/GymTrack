@@ -36,6 +36,7 @@ import {
   type PlateConfiguration,
 } from '../features/calculators/plates';
 import { refreshDailyAggregateTx } from './dailyAggregates';
+import { estimateWorkoutCalories } from './workoutCalories';
 import {
   computeTrainingAggregatesFromSources,
   USER_SUMMARY_SCOPE_KEY,
@@ -1032,11 +1033,30 @@ export class TrainingService {
       if (Date.parse(nextFinishedAt) < Date.parse(nextStartedAt)) {
         throw new DomainError('INVALID_DATE_RANGE');
       }
+      const updated = { ...workout, ...patch };
+      if (updated.caloriesKcal != null) {
+        delete updated.estimatedCaloriesKcal;
+      } else if (
+        workout.estimatedCaloriesKcal != null &&
+        (nextStartedAt !== workout.startedAt ||
+          nextFinishedAt !== workout.finishedAt)
+      ) {
+        const seconds = Math.floor(
+          (Date.parse(nextFinishedAt) - Date.parse(nextStartedAt)) / 1000,
+        );
+        const estimate = await estimateWorkoutCalories(
+          this.repo,
+          tx,
+          nextFinishedAt,
+          seconds,
+        );
+        if (estimate) updated.estimatedCaloriesKcal = estimate.kcal;
+        else delete updated.estimatedCaloriesKcal;
+      }
       const saved = await this.repo.save(
         'workouts',
         {
-          ...workout,
-          ...patch,
+          ...updated,
           startedAt: nextStartedAt,
           finishedAt: nextFinishedAt,
         },

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { AppText } from '../../components/AppText';
@@ -14,6 +14,7 @@ import { muscles, taxonomyLabel } from './taxonomy';
 
 export function WorkoutSummaryMetrics({
   summary,
+  name,
   review = false,
   filledUnfinishedCount = 0,
   emptyUnfinishedCount = 0,
@@ -22,6 +23,7 @@ export function WorkoutSummaryMetrics({
   actionsDisabled = false,
 }: {
   review?: boolean;
+  name?: ReactNode;
   summary: ReturnType<typeof workoutSummary>;
   filledUnfinishedCount?: number;
   emptyUnfinishedCount?: number;
@@ -32,6 +34,7 @@ export function WorkoutSummaryMetrics({
   const t = useTranslation();
   const c = useTheme();
   const [narrow, setNarrow] = useState(false);
+  const [allMuscles, setAllMuscles] = useState(false);
   const unit = usePreferences((s) => s.weightUnit);
   const locale = usePreferences((s) => s.locale);
   const number = (value: number) =>
@@ -65,27 +68,29 @@ export function WorkoutSummaryMetrics({
             />
           </View>
           <View style={s.time}>
+            {name}
             <View style={s.line}>
-              <Icon name="timer" size={17} color="#D9EAFF" />
-              <AppText style={s.timeLabel}>{t('elapsed')}</AppText>
+              <Icon name="timer" size={23} color="#B9F2FF" />
+              <AppText
+                testID="summary-duration"
+                accessibilityLabel={t('elapsed') + ' ' + time}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={[
+                  s.duration,
+                  time.length >= 8 && { fontSize: time.length > 8 ? 30 : 34 },
+                  narrow && {
+                    fontSize:
+                      time.length > 8 ? 24 : time.length === 8 ? 28 : 34,
+                    lineHeight: 40,
+                  },
+                ]}
+              >
+                {time}
+              </AppText>
             </View>
-            <AppText
-              testID="summary-duration"
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              style={[
-                s.duration,
-                time.length >= 8 && { fontSize: time.length > 8 ? 30 : 34 },
-                narrow && {
-                  fontSize: time.length > 8 ? 24 : time.length === 8 ? 28 : 34,
-                  lineHeight: 40,
-                },
-              ]}
-            >
-              {time}
-            </AppText>
           </View>
-          <PlateStack pose="stack" width="40%" maxWidth={108} />
+          <PlateStack pose="progress" width="36%" maxWidth={90} />
         </View>
         <View style={[s.details, narrow && { paddingHorizontal: 6 }]}>
           <View style={s.stats}>
@@ -99,7 +104,11 @@ export function WorkoutSummaryMetrics({
                 {exercises}
               </AppText>
               <AppText style={[s.label, { color: c.muted }]}>
-                {t('summaryExerciseCount')}
+                {t(
+                  exercises === 1
+                    ? 'summaryOneExercise'
+                    : 'summaryExerciseCount',
+                )}
               </AppText>
             </View>
             <View
@@ -122,7 +131,7 @@ export function WorkoutSummaryMetrics({
                 accessibilityLabel={t('completedSets')}
                 style={[s.label, { color: c.muted }]}
               >
-                {t('summarySetCount')}
+                {t(completedSets === 1 ? 'set' : 'summarySetCount')}
               </AppText>
             </View>
             <View
@@ -154,14 +163,19 @@ export function WorkoutSummaryMetrics({
             </View>
           </View>
           {trained.length > 0 && (
-            <View
+            <Pressable
               style={s.chips}
-              accessible
+              accessibilityRole={trained.length > 3 ? 'button' : 'text'}
+              accessibilityState={
+                trained.length > 3 ? { expanded: allMuscles } : undefined
+              }
+              disabled={trained.length <= 3}
+              onPress={() => setAllMuscles(!allMuscles)}
               accessibilityLabel={
                 t('summaryMuscles') + ' · ' + trained.join(', ')
               }
             >
-              {trained.map((name, i) => (
+              {(allMuscles ? trained : trained.slice(0, 3)).map((name, i) => (
                 <AppText
                   key={summary.muscles[i]}
                   style={[s.chip, { color: c.accent, backgroundColor: c.soft }]}
@@ -169,7 +183,14 @@ export function WorkoutSummaryMetrics({
                   {name}
                 </AppText>
               ))}
-            </View>
+              {trained.length > 3 && (
+                <AppText
+                  style={[s.chip, { color: c.accent, backgroundColor: c.soft }]}
+                >
+                  {allMuscles ? '−' : '+' + (trained.length - 3)}
+                </AppText>
+              )}
+            </Pressable>
           )}
           {summary.volumePartial && (
             <AppText style={[s.label, { color: c.muted }]}>
@@ -278,7 +299,10 @@ const studio = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 128" pr
   </defs>
   <rect width="360" height="128" fill="url(#sessionBlue)"/>
   <ellipse cx="288" cy="68" rx="112" ry="104" fill="url(#sessionLight)"/>
-  <ellipse cx="283" cy="114" rx="104" ry="20" fill="url(#sessionLight)" opacity=".6"/>
+  <g transform="rotate(-22 289 63)" stroke="#d7f6ff" fill="none">
+    <ellipse cx="289" cy="63" rx="92" ry="29" opacity=".56"/>
+    <circle cx="197" cy="63" r="3" fill="#b9f6ff"/>
+  </g>
 </svg>`;
 const s = StyleSheet.create({
   card: { borderRadius: 24, overflow: 'hidden' },
@@ -288,25 +312,25 @@ const s = StyleSheet.create({
     alignItems: 'center',
     paddingLeft: 18,
     paddingRight: 16,
-    minHeight: 110,
+    minHeight: 101,
     gap: 5,
   },
-  time: { flex: 1, minWidth: 0, gap: 3, paddingVertical: 16 },
+  time: { flex: 1, minWidth: 0, paddingTop: 1, paddingBottom: 8 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  timeLabel: { fontSize: 14, fontWeight: '700', color: '#E6F2FF' },
   duration: {
-    fontSize: 40,
+    flexShrink: 1,
+    fontSize: 38,
     letterSpacing: -1.6,
-    lineHeight: 49,
+    lineHeight: 46,
     fontWeight: '800',
     color: '#FFFFFF',
   },
-  details: { paddingHorizontal: 16, paddingVertical: 12, gap: 9 },
+  details: { paddingHorizontal: 15, paddingVertical: 10, gap: 8 },
   stats: { flexDirection: 'row' },
   metric: { flex: 1, minWidth: 0, gap: 2 },
   separator: { borderLeftWidth: StyleSheet.hairlineWidth, paddingLeft: 12 },
   value: {
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '800',
     lineHeight: 28,
     letterSpacing: -0.75,
@@ -317,8 +341,8 @@ const s = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     fontWeight: '600',
-    paddingVertical: 5,
-    paddingHorizontal: 10,
+    paddingVertical: 4,
+    paddingHorizontal: 9,
     borderRadius: 12,
     overflow: 'hidden',
   },

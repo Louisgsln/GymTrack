@@ -2,14 +2,16 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
-import { Card, Label } from '../../components/ui';
+import { Label } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
 import { useTheme } from '../../theme/useTheme';
 import type { Exercise } from '../../types/entities';
 import { fromKg } from './calculations';
+import { ExercisePhoto } from './ExercisePhoto';
 import { exerciseDisplayName } from './exerciseSearch';
 import type { PersonalRecord, PreviousPerformance } from './performance';
+import { SummaryRecords } from './SummaryRecords';
 
 export function PreviousSet({
   previous,
@@ -70,42 +72,43 @@ export function WorkoutRecords({
   const unit = usePreferences((s) => s.weightUnit);
   const locale = usePreferences((s) => s.locale);
   if (!records.length) return null;
-  const value = (record: PersonalRecord, amount: number) => {
+  const value = (record: PersonalRecord, amount: number, compact = false) => {
     const numeric = record.type === 'MAX_REPS' ? amount : fromKg(amount, unit);
+    const formatted = numeric.toLocaleString(locale, {
+      maximumFractionDigits: 2,
+    });
+    if (compact)
+      return record.type === 'MAX_REPS' ? formatted : formatted + ' ' + unit;
     const suffix =
       record.type === 'MAX_REPS'
         ? t('reps')
         : ['MAX_SET_VOLUME', 'MAX_WORKOUT_VOLUME'].includes(record.type)
           ? `${unit} × ${t('reps')}`
           : unit;
-    return `${numeric.toLocaleString(locale, { maximumFractionDigits: 2 })} ${suffix}`;
+    return `${formatted} ${suffix}`;
   };
-  if (provisional)
-    return (
-      <ProvisionalRecords
-        records={records}
-        exercises={exercises}
-        inSheet={inSheet}
-        format={value}
-      />
+  const groups = new Map<string, PersonalRecord[]>();
+  for (const record of records) {
+    const list = groups.get(record.exerciseId) ?? [];
+    list.push(record);
+    groups.set(record.exerciseId, list);
+  }
+  for (const list of groups.values()) {
+    list.sort(
+      (a, b) => previewOrder.indexOf(a.type) - previewOrder.indexOf(b.type),
     );
-  return (
-    <Card>
-      <Label large>{t('personalRecords')}</Label>
-      {records.map((record) => {
-        const exercise = exercises.find((e) => e.id === record.exerciseId);
-        const displayName = exercise
-          ? exerciseDisplayName(exercise, locale)
-          : '';
-        return (
-          <Label key={`${record.exerciseId}-${record.type}`}>
-            {`${displayName} · ${t(record.type)} · ${value(record, record.value)} · ${record.previousValue === null ? t('firstRecord') : `${t('previousRecord')} ${value(record, record.previousValue)}`}`}
-          </Label>
-        );
-      })}
-      <Label muted>{t('recordsRule')}</Label>
-    </Card>
-  );
+  }
+  const labels = {
+    MAX_WEIGHT: t('weight'),
+    MAX_REPS: t('reps'),
+    MAX_ESTIMATED_1RM: t('recordEstimatedMax'),
+    MAX_SET_VOLUME: t('recordSetVolume'),
+    MAX_WORKOUT_VOLUME: t('recordWorkoutVolume'),
+  };
+  const props = { groups, exercises, labels, format: value };
+  if (!provisional) return <RecordGrid {...props} />;
+  if (inSheet) return <ProvisionalRecords {...props} />;
+  return <SummaryRecords {...props} count={records.length} />;
 }
 
 const previewOrder: PersonalRecord['type'][] = [
@@ -116,41 +119,121 @@ const previewOrder: PersonalRecord['type'][] = [
   'MAX_WORKOUT_VOLUME',
 ];
 
-function ProvisionalRecords({
-  records,
-  exercises,
-  inSheet,
-  format,
-}: {
-  records: PersonalRecord[];
+export type RecordGroups = {
+  groups: Map<string, PersonalRecord[]>;
   exercises: Exercise[];
-  inSheet: boolean;
-  format(record: PersonalRecord, amount: number): string;
-}) {
+  labels: Record<PersonalRecord['type'], string>;
+  format(record: PersonalRecord, amount: number, compact?: boolean): string;
+};
+
+function RecordGrid({ groups, exercises, format, labels }: RecordGroups) {
   const c = useTheme();
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
   const [expanded, setExpanded] = useState(false);
-  const groups = new Map<string, PersonalRecord[]>();
-  for (const record of records) {
-    const list = groups.get(record.exerciseId) ?? [];
-    list.push(record);
-    groups.set(record.exerciseId, list);
-  }
+  return (
+    <View style={s.section}>
+      {[...groups].map(([id, entries]) => {
+        const exercise = exercises.find((e) => e.id === id);
+        const first = entries.every((record) => record.previousValue === null);
+        return (
+          <View key={id} style={s.section}>
+            {exercise && (
+              <View style={s.exercise}>
+                <ExercisePhoto
+                  exercise={exercise}
+                  size={40}
+                  showBadge={false}
+                />
+                <AppText style={[s.headingText, { color: c.text }]}>
+                  {exerciseDisplayName(exercise, locale)}
+                </AppText>
+              </View>
+            )}
+            <View style={s.grid}>
+              {entries.map((record) => {
+                const previous =
+                  record.previousValue === null
+                    ? t('firstRecord')
+                    : t('previousRecord') +
+                      ' ' +
+                      format(record, record.previousValue);
+                return (
+                  <View
+                    key={record.type}
+                    accessible
+                    accessibilityLabel={[
+                      t(record.type),
+                      format(record, record.value),
+                      previous,
+                    ].join(', ')}
+                    style={[
+                      s.stat,
+                      { backgroundColor: c.raised },
+                      expanded && s.full,
+                    ]}
+                  >
+                    <AppText style={[s.caption, { color: c.muted }]}>
+                      {expanded ? t(record.type) : labels[record.type]}
+                    </AppText>
+                    <AppText style={[s.number, { color: c.text }]}>
+                      {format(record, record.value, !expanded)}
+                    </AppText>
+                    {expanded && !first && (
+                      <AppText style={[s.previous, { color: c.muted }]}>
+                        {previous}
+                      </AppText>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+            {expanded && first && (
+              <AppText style={[s.previous, { color: c.muted }]}>
+                {t('firstRecord')}
+              </AppText>
+            )}
+          </View>
+        );
+      })}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('recordDetails')}
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded(!expanded)}
+        style={({ pressed }) => [s.more, { opacity: pressed ? 0.7 : 1 }]}
+      >
+        <Icon name="info" size={16} color={c.accent} />
+        <AppText style={[s.caption, { color: c.accent }]}>
+          {t('recordDetails')}
+        </AppText>
+        <View style={expanded && s.flipped}>
+          <Icon name="chevron-down" size={16} color={c.accent} />
+        </View>
+      </Pressable>
+      {expanded && (
+        <AppText style={[s.rule, { color: c.muted }]}>
+          {t('recordsRule')}
+        </AppText>
+      )}
+    </View>
+  );
+}
+
+function ProvisionalRecords({ groups, exercises, format }: RecordGroups) {
+  const c = useTheme();
+  const t = useTranslation();
+  const locale = usePreferences((s) => s.locale);
+  const [expanded, setExpanded] = useState(false);
+  const title = t('provisionalRecords');
+  const records = [...groups.values()].flat();
   const previewSize = 2;
   const collapsible = records.length > previewSize;
-  const ordered = [...groups.values()].flatMap((list) =>
-    list.sort(
-      (a, b) => previewOrder.indexOf(a.type) - previewOrder.indexOf(b.type),
-    ),
-  );
-  const visible = expanded ? ordered : ordered.slice(0, previewSize);
+  const visible = expanded ? records : records.slice(0, previewSize);
   const heading = (
     <View style={s.heading}>
       <Icon name="trophy" size={19} color={c.accent} />
-      <AppText style={[s.headingText, { color: c.text }]}>
-        {t('provisionalRecords')}
-      </AppText>
+      <AppText style={[s.headingText, { color: c.text }]}>{title}</AppText>
       <AppText style={[s.count, { color: c.accent }]}>{records.length}</AppText>
       {collapsible && (
         <View style={expanded && s.flipped}>
@@ -160,14 +243,12 @@ function ProvisionalRecords({
     </View>
   );
   return (
-    <View
-      style={[s.panel, { backgroundColor: inSheet ? c.raised : c.surface }]}
-    >
+    <View style={[s.panel, { backgroundColor: c.raised }]}>
       {collapsible ? (
         <Pressable
           testID="provisional-records-toggle"
           accessibilityRole="button"
-          accessibilityLabel={t('provisionalRecords')}
+          accessibilityLabel={title}
           accessibilityState={{ expanded }}
           accessibilityValue={{ text: `${visible.length} / ${records.length}` }}
           disabled={false}
@@ -247,6 +328,43 @@ const s = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.3,
   },
+  section: { gap: 12 },
+  exercise: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  stat: {
+    flexGrow: 1,
+    flexBasis: '30%',
+    minWidth: 96,
+    gap: 4,
+    paddingVertical: 12,
+    paddingHorizontal: 9,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  full: { flexBasis: '46%' },
+  number: {
+    fontSize: 19,
+    lineHeight: 25,
+    letterSpacing: -0.5,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  caption: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    textAlign: 'center',
+    flexShrink: 1,
+  },
+  more: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 44,
+  },
+  rule: { fontSize: 13, lineHeight: 18 },
   count: { fontSize: 15, fontWeight: '800' },
   flipped: { transform: [{ rotate: '180deg' }] },
   group: {

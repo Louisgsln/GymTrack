@@ -214,6 +214,8 @@ export function Sheet({
   title,
   visible,
   onClose,
+  closeLabel,
+  closeDisabled = false,
   onDismiss,
   keyboardAware = false,
   fixedBody = false,
@@ -222,6 +224,8 @@ export function Sheet({
   title: string;
   visible: boolean;
   onClose(): void;
+  closeLabel?: string;
+  closeDisabled?: boolean;
   onDismiss?: () => void;
   keyboardAware?: boolean;
   /** Child supplies its own scroll view. Use 'fit' for a shorter, content-sized sheet. */
@@ -232,6 +236,7 @@ export function Sheet({
   const [dragOffset, setDragOffset] = useState(0);
 
   const panHandlers = useMemo(() => {
+    if (closeDisabled) return {};
     const panResponderApi = 'PanResponder' in RN ? RN.PanResponder : undefined;
     if (typeof panResponderApi?.create !== 'function') {
       return {};
@@ -254,13 +259,14 @@ export function Sheet({
         setDragOffset(0);
       },
     }).panHandlers;
-  }, [onClose]);
+  }, [onClose, closeDisabled]);
 
   // iOS delivers onDismiss only if the modal survives its closing animation.
   if (!visible && !onDismiss) return null;
   const avoidKeyboard = keyboardAware && RN.Platform.OS === 'ios';
   const Container = avoidKeyboard ? RN.KeyboardAvoidingView : View;
   const handleClose = () => {
+    if (closeDisabled) return;
     setDragOffset(0);
     onClose();
   };
@@ -322,7 +328,8 @@ export function Sheet({
               <CircleAction
                 testID="sheet-close"
                 icon="x"
-                label={tMineral(locale, 'mineral.common.close')}
+                label={closeLabel ?? tMineral(locale, 'mineral.common.close')}
+                disabled={closeDisabled}
                 onPress={handleClose}
               />
             </View>

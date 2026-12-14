@@ -14,15 +14,15 @@ import type { TrainingService } from '../../services/training';
 import type { Exercise, Workout, WorkoutSet } from '../../types/entities';
 import { fromKg } from '../training/calculations';
 import { parseTargetInput, trackingFields } from '../training/setInput';
-import { groupLabels } from '../training/supersets';
-import { WorkoutRecords } from '../training/PerformanceView';
+import { groupLabels, orderedSets } from '../training/supersets';
+import { HistoryInsights } from './HistoryInsights';
 import { HistoryRoutineActions } from '../routines/HistoryRoutineActions';
-import { formatSetValues } from './formatSet';
+import { HistoryExercise } from './HistoryExercise';
+import { HistorySummary } from './HistorySummary';
 import { WorkoutShare } from './WorkoutShare';
+import { workoutStickerData } from './workoutStickerData';
 import { WorkoutMedia } from '../media/WorkoutMedia';
 import { workoutSummary } from '../training/summary';
-import { WorkoutSummaryMetrics } from '../training/WorkoutSummaryMetrics';
-import { ExerciseDetailsButton } from '../training/ExerciseDetails';
 
 const EDIT_MUTATION_KEYS = [['training'], ['today'], ['progress']] as const;
 
@@ -159,8 +159,7 @@ export function HistoryWorkout({
     retry,
     clearError,
   } = useAction(EDIT_MUTATION_KEYS);
-  const [sharing, setSharing] = useState(false);
-  const [showActions, setShowActions] = useState(false);
+  const [panel, setPanel] = useState<'share' | 'actions' | null>(null);
   const [editing, setEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(workout.title);
   const [notesDraft, setNotesDraft] = useState(workout.notes);
@@ -215,11 +214,13 @@ export function HistoryWorkout({
       : minutes > 0
         ? minutes + ' min'
         : summary.seconds + ' s';
-  const exerciseCount =
-    summary.exercises +
-    ' ' +
+  const exerciseLabel =
     (fr ? 'exercice' : 'exercise') +
     (summary.exercises > 1 || (!fr && summary.exercises === 0) ? 's' : '');
+  const exerciseCount = summary.exercises + ' ' + exerciseLabel;
+  const records = data.performance.recordsByWorkoutId[workout.id] ?? [];
+  const completedSets = (itemId: string) =>
+    orderedSets(sets, itemId).filter((set) => set.completedAt);
   const setsLabel =
     summary.completedSets +
     ' ' +
@@ -228,6 +229,9 @@ export function HistoryWorkout({
       ? 's'
       : '');
   const volume = number(fromKg(summary.volumeKg, unit)) + ' ' + unit;
+  const calories =
+    workout.caloriesKcal ??
+    (summary.completedSets ? workout.estimatedCaloriesKcal : undefined);
 
   const startEditing = () => {
     const startDate = localDay(date);
@@ -237,9 +241,7 @@ export function HistoryWorkout({
     );
     const nextDrafts: Record<string, EditableSetDraft[]> = {};
     for (const item of items) {
-      const completed = sets
-        .filter((s) => s.workoutExerciseId === item.id && s.completedAt)
-        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+      const completed = completedSets(item.id);
       nextDrafts[item.id] = completed.map((s) => createDraftFromSet(s, unit));
     }
     setTitleDraft(workout.title);
@@ -256,8 +258,7 @@ export function HistoryWorkout({
     setDeletedSetIds([]);
     setValidationError(null);
     clearError();
-    setShowActions(false);
-    setSharing(false);
+    setPanel(null);
     setEditing(true);
   };
 
@@ -470,6 +471,9 @@ export function HistoryWorkout({
             duration,
             setsLabel,
             volume,
+            ...(expanded
+              ? [t('summaryPrivacy') + ' · ' + t(workout.privacy)]
+              : []),
           ].join(', '),
         }}
         accessibilityState={{ expanded, disabled: false }}
@@ -514,9 +518,33 @@ export function HistoryWorkout({
             >
               {workout.title}
             </AppText>
-            <AppText style={[styles.subtitle, { color: c.muted }]}>
-              {start + '  ·  ' + exerciseCount}
-            </AppText>
+            <View style={styles.metaRow}>
+              <AppText style={[styles.subtitle, { color: c.muted }]}>
+                {start + '  ·  '}
+                <AppText testID={expanded ? 'summary-exercises' : undefined}>
+                  {summary.exercises}
+                </AppText>
+                {' ' + exerciseLabel}
+              </AppText>
+              {expanded && (
+                <View style={styles.privacy}>
+                  <Icon
+                    name={
+                      workout.privacy === 'PRIVATE'
+                        ? 'lock'
+                        : workout.privacy === 'FRIENDS'
+                          ? 'users'
+                          : 'globe'
+                    }
+                    size={13}
+                    color={c.muted}
+                  />
+                  <AppText style={[styles.subtitle, { color: c.muted }]}>
+                    {t(workout.privacy)}
+                  </AppText>
+                </View>
+              )}
+            </View>
           </View>
           <View
             style={expanded ? { transform: [{ rotate: '180deg' }] } : undefined}
@@ -548,82 +576,7 @@ export function HistoryWorkout({
       </Pressable>
       {expanded && (
         <View style={styles.details}>
-          {!!workout.notes && <Label>{workout.notes}</Label>}
-          <WorkoutSummaryMetrics review summary={summary} />
-          <View style={[styles.metaRow, { borderColor: c.border }]}>
-            <Label
-              muted
-            >{`${t('summaryPrivacy')} · ${t(workout.privacy)}`}</Label>
-            <Label muted>
-              {workout.caloriesKcal == null
-                ? t('summaryUnknownCalories')
-                : `${number(workout.caloriesKcal)} kcal`}
-            </Label>
-          </View>
-          <View style={styles.actions}>
-            {(
-              [
-                [
-                  t('shareWorkout'),
-                  fr ? 'Partager' : 'Share',
-                  'share-2',
-                  sharing,
-                  setSharing,
-                ],
-                [
-                  t('workoutActions'),
-                  'Actions',
-                  'ellipsis',
-                  showActions,
-                  setShowActions,
-                ],
-              ] as const
-            ).map(([label, title, icon, open, toggle]) => (
-              <Pressable
-                key={icon}
-                accessibilityRole="button"
-                accessibilityLabel={label}
-                accessibilityState={{ expanded: open, selected: open }}
-                disabled={false}
-                onPress={() => toggle(!open)}
-                style={({ pressed }) => [
-                  styles.action,
-                  {
-                    backgroundColor: open ? c.primary : c.soft,
-                    opacity: pressed ? 0.68 : 1,
-                  },
-                ]}
-              >
-                <Icon
-                  name={icon}
-                  size={17}
-                  color={open ? c.onPrimary : c.accent}
-                />
-                <AppText
-                  style={[
-                    styles.value,
-                    { color: open ? c.onPrimary : c.accent, flexShrink: 1 },
-                  ]}
-                >
-                  {title}
-                </AppText>
-              </Pressable>
-            ))}
-          </View>
-          {showActions && (
-            <HistoryRoutineActions
-              workout={workout}
-              editing={editing}
-              onEdit={startEditing}
-              onDeleted={() => {
-                setShowActions(false);
-                setEditing(false);
-              }}
-            />
-          )}
-          {sharing && (
-            <WorkoutShare id={workout.id} onClose={() => setSharing(false)} />
-          )}
+          <HistorySummary summary={summary} volume={volume} />
           {editing ? (
             <View
               testID={`history-edit-form-${workout.id}`}
@@ -866,61 +819,118 @@ export function HistoryWorkout({
             </View>
           ) : (
             <>
-              <WorkoutMedia workoutId={workout.id} hideWhenEmpty />
-              <WorkoutRecords
-                records={data.performance.recordsByWorkoutId[workout.id] ?? []}
-                exercises={data.exercises}
-              />
-              {items.map((item) => {
-                const exercise = data.exercises.find(
-                  (e) => e.id === item.exerciseId,
-                );
-                const completed = sets
-                  .filter(
-                    (s) => s.workoutExerciseId === item.id && s.completedAt,
-                  )
-                  .sort(
-                    (a, b) =>
-                      a.position - b.position || a.id.localeCompare(b.id),
-                  );
-                return (
-                  <View
-                    key={item.id}
-                    style={[
-                      styles.exerciseBox,
-                      { backgroundColor: c.soft, borderColor: c.border },
+              {items.map((item) => (
+                <HistoryExercise
+                  key={item.id}
+                  data={data}
+                  item={item}
+                  group={labels[item.id]}
+                  completed={completedSets(item.id)}
+                />
+              ))}
+              {!!workout.notes && (
+                <View style={styles.note}>
+                  <Icon name="notebook" size={17} color={c.muted} />
+                  <AppText style={[styles.noteText, { color: c.text }]}>
+                    {workout.notes}
+                  </AppText>
+                </View>
+              )}
+              <View>
+                <HistoryInsights
+                  names={summary.muscles}
+                  records={records}
+                  exercises={data.exercises}
+                />
+                {calories != null && (
+                  <View style={[styles.calories, { borderColor: c.border }]}>
+                    <Icon name="flame" color={c.accent} size={19} />
+                    {workout.caloriesKcal == null && (
+                      <AppText style={[styles.noteText, { color: c.muted }]}>
+                        {t('summaryEstimate')}
+                      </AppText>
+                    )}
+                    <AppText style={[styles.value, { color: c.text }]}>
+                      {(workout.caloriesKcal == null ? '≈ ' : '') +
+                        number(calories) +
+                        ' kcal'}
+                    </AppText>
+                  </View>
+                )}
+                <View style={[styles.rule, { borderColor: c.border }]}>
+                  <WorkoutMedia workoutId={workout.id} hideWhenEmpty />
+                </View>
+              </View>
+              <View style={styles.actions}>
+                {(
+                  [
+                    [
+                      'share',
+                      t('shareWorkout'),
+                      fr ? 'Partager' : 'Share',
+                      'share-2',
+                    ],
+                    ['actions', t('workoutActions'), 'Actions', 'ellipsis'],
+                  ] as const
+                ).map(([key, label, title, icon]) => (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    accessibilityState={{ expanded: panel === key }}
+                    onPress={() => setPanel(key)}
+                    style={({ pressed }) => [
+                      styles.action,
+                      {
+                        backgroundColor: key === 'share' ? c.primary : c.soft,
+                        opacity: pressed ? 0.68 : 1,
+                      },
                     ]}
                   >
-                    <View style={styles.header}>
-                      <View style={styles.grow}>
-                        <Label>{`${labels[item.id] ? `${labels[item.id]} · ` : ''}${exercise ? exerciseDisplayName(exercise, locale) : t('error')}`}</Label>
-                        {!!item.notes && <Label muted>{item.notes}</Label>}
-                      </View>
-                      {exercise && (
-                        <ExerciseDetailsButton exercise={exercise} compact />
-                      )}
-                    </View>
-                    {completed.length === 0 && (
-                      <Label muted>{t('noSets')}</Label>
-                    )}
-                    {completed.map((set, index) => {
-                      const values = exercise
-                        ? formatSetValues(
-                            set,
-                            exercise.trackingType,
-                            locale,
-                            unit,
-                          )
-                        : t('error');
-                      return (
-                        <Label
-                          key={set.id}
-                        >{`${t('set')} ${index + 1} · ${values}`}</Label>
-                      );
-                    })}
-                  </View>
-                );
-              })}
+                    <Icon
+                      name={icon}
+                      size={18}
+                      color={key === 'share' ? c.onPrimary : c.accent}
+                    />
+                    <AppText
+                      style={[
+                        styles.actionText,
+                        { color: key === 'share' ? c.onPrimary : c.accent },
+                      ]}
+                    >
+                      {title}
+                    </AppText>
+                  </Pressable>
+                ))}
+              </View>
+              {panel === 'actions' && (
+                <HistoryRoutineActions
+                  workout={workout}
+                  onEdit={startEditing}
+                  onClose={() => setPanel(null)}
+                />
+              )}
+              {panel === 'share' && (
+                <WorkoutShare
+                  story={workoutStickerData({
+                    workout,
+                    summary,
+                    items,
+                    sets,
+                    exercises: data.exercises,
+                    records,
+                    locale,
+                    unit,
+                    labels: {
+                      weekday,
+                      exercises: exerciseCount,
+                      sets: setsLabel,
+                      volume,
+                    },
+                  })}
+                  onClose={() => setPanel(null)}
+                />
+              )}
             </>
           )}
         </View>
@@ -966,8 +976,14 @@ const styles = StyleSheet.create({
   },
   metric: { flexDirection: 'row', gap: 6, alignItems: 'center' },
   value: { fontSize: 14, fontWeight: '600', letterSpacing: -0.3 },
-  details: { gap: 10 },
-  actions: { flexDirection: 'row', gap: 9 },
+  details: { gap: 14, paddingTop: 3 },
+  actions: { flexDirection: 'row', gap: 10, marginTop: -5 },
+  actionText: {
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    flexShrink: 1,
+  },
   action: {
     flex: 1,
     minHeight: 46,
@@ -982,10 +998,19 @@ const styles = StyleSheet.create({
   metaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 4,
-    paddingTop: 8,
+    columnGap: 12,
+    rowGap: 2,
+  },
+  privacy: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  note: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  noteText: { flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  rule: { borderTopWidth: StyleSheet.hairlineWidth },
+  calories: {
     borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 44,
   },
   exerciseBox: {
     borderRadius: 14,

@@ -6,6 +6,10 @@ const cameraEn =
 const cameraFr =
   'Scanner les codes-barres des aliments ou photographier vos repas et votre progression physique.';
 const cameraPermission = `${cameraEn} / ${cameraFr}`;
+const saveStoryEn = 'Save your workout graphics to Photos.';
+const saveStoryFr = 'Enregistrer les visuels de vos séances dans Photos.';
+const photosPermission =
+  'Choose media for your profile, workouts and progress log. / Choisir des photos et vidéos pour votre profil, vos séances et votre suivi.';
 
 export function createAppConfig(
   env: Record<string, string | undefined> = process.env,
@@ -36,6 +40,7 @@ export function createAppConfig(
             'Allow Orbit to read your daily steps for your activity log, including steps shared by Garmin Connect.',
           NSPhotoLibraryUsageDescription:
             'Choose a profile photo or add photos and videos to your workouts and progress log.',
+          NSPhotoLibraryAddUsageDescription: saveStoryEn,
           NSCameraUsageDescription: cameraEn,
         },
       },
@@ -45,6 +50,7 @@ export function createAppConfig(
             'Autorise Orbit à lire tes pas quotidiens pour ton suivi d’activité, y compris les pas partagés par Garmin Connect.',
           NSPhotoLibraryUsageDescription:
             'Choisir une photo de profil ou ajouter des photos et vidéos à vos séances et à votre suivi de progression.',
+          NSPhotoLibraryAddUsageDescription: saveStoryFr,
           NSCameraUsageDescription: cameraFr,
         },
       },
@@ -74,12 +80,19 @@ export function createAppConfig(
       [
         'expo-image-picker',
         {
-          photosPermission:
-            'Choose media for your profile, workouts and progress log. / Choisir des photos et vidéos pour votre profil, vos séances et votre suivi.',
+          photosPermission,
           // The picker and the scanner share one OS permission. Setting false
           // here also blocks expo-camera in standalone builds.
           cameraPermission,
           microphonePermission: false,
+        },
+      ],
+      [
+        'expo-media-library',
+        {
+          photosPermission,
+          savePhotosPermission: `${saveStoryEn} / ${saveStoryFr}`,
+          granularPermissions: [],
         },
       ],
       [

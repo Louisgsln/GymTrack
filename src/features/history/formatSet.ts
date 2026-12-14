@@ -20,28 +20,47 @@ export function formatSetValues(
   unit: 'kg' | 'lb',
   includeLoads = true,
 ) {
+  return formatSetDetails(set, tracking, locale, unit, includeLoads).full;
+}
+
+export function formatSetDetails(
+  set: WorkoutSet,
+  tracking: Exercise['trackingType'],
+  locale: 'fr' | 'en',
+  unit: 'kg' | 'lb',
+  includeLoads = true,
+) {
   const messages = locale === 'fr' ? fr : en;
   const number = (value: number) =>
     new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value);
-  const values = trackingFields(tracking).flatMap((field): string[] => {
-    if (field === 'weightKg')
-      return includeLoads
-        ? [
-            `${tracking === 'ASSISTED_BODYWEIGHT' ? `${messages.assistance} ` : ''}${number(fromKg(set.weightKg, unit))} ${unit}`,
-          ]
-        : [];
-    if (field === 'reps') return [`${set.reps} ${messages.reps}`];
-    if (field === 'durationSeconds')
-      return [
-        `${messages.durationSeconds} : ${set.durationSeconds === null ? '—' : number(set.durationSeconds)}`,
-      ];
-    if (field === 'distanceMeters')
-      return [
-        `${messages.distanceMeters} : ${set.distanceMeters === null ? '—' : number(set.distanceMeters)}`,
-      ];
-    return [];
+  const measurements = trackingFields(tracking).flatMap((field) => {
+    if (field === 'weightKg') {
+      if (!includeLoads) return [];
+      const prefix =
+        tracking === 'ASSISTED_BODYWEIGHT' ? messages.assistance + ' ' : '';
+      const weight = prefix + number(fromKg(set.weightKg, unit)) + ' ' + unit;
+      return [{ full: weight, short: weight }];
+    }
+    if (field === 'reps') {
+      const reps = `${set.reps} ${messages.reps}`;
+      return [{ full: reps, short: reps.toLowerCase() }];
+    }
+    if (field !== 'durationSeconds' && field !== 'distanceMeters') return [];
+    const duration = field === 'durationSeconds';
+    const value = set[field] === null ? '—' : number(set[field]);
+    const label = duration ? messages.durationSeconds : messages.distanceMeters;
+    return [
+      { full: label + ' : ' + value, short: value + (duration ? ' s' : ' m') },
+    ];
   });
-  if (set.rpe !== null) values.push(`RPE ${number(set.rpe)}`);
-  if (set.rir !== null) values.push(`RIR ${set.rir}`);
-  return values.join(' · ');
+  const effort = [];
+  if (set.rpe !== null) effort.push(`RPE ${number(set.rpe)}`);
+  if (set.rir !== null) effort.push(`RIR ${set.rir}`);
+  return {
+    full: [...measurements.map((m) => m.full), ...effort].join(' · '),
+    short: measurements
+      .map((m) => m.short)
+      .join(tracking === 'WEIGHT_REPS' ? ' × ' : ' · '),
+    effort: effort.join(' · '),
+  };
 }

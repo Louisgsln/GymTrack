@@ -112,10 +112,8 @@ async function tap(label: string) {
   await settle();
 }
 function expectNoPlateCalculator() {
-  expect(renderedText(root.root)).not.toContain('Calculateur de disques');
-  expect(buttons().map((b) => b.props.accessibilityLabel)).not.toContain(
-    'Calculateur de disques',
-  );
+  expect(renderedText(root.root)).not.toContain(fr.plateCalculator);
+  expect(button(fr.plateCalculator)).toBeUndefined();
 }
 
 it('opens routines, programs and history from an empty workout hub without starting a session', async () => {
@@ -161,7 +159,7 @@ it('keeps actionable workout and schedule hints even when both lists have conten
   expect(renderedText(button(en.programs)!)).toContain('day of the week');
 });
 
-it('starts a durable free workout offline and exposes the Orbit plate calculator in workout options', async () => {
+it('starts a free workout offline and hides the calculator in its options before adding exercises', async () => {
   await mount();
   expect(button(fr.start)?.props.testID).toBe('workout-start');
   await tap(fr.start);
@@ -170,8 +168,9 @@ it('starts a durable free workout offline and exposes the Orbit plate calculator
   );
   expect(button(fr.start)).toBeUndefined();
   await tap('Options de la séance');
+  expect(button(fr.finish)).toBeDefined();
   expect(button(fr.discard)).toBeDefined();
-  expect(button(fr.plateCalculator)).toBeDefined();
+  expectNoPlateCalculator();
 });
 
 it('displays today scheduled workout card and quick routines directly on TrainingHome (P1-07/P1-08)', async () => {

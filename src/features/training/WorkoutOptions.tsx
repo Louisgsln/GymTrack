@@ -93,37 +93,66 @@ export function WorkoutOptions({
   );
 }
 
-export function DiscardWorkout({
-  disabled,
-  onPress,
+export function WorkoutEndActions({
+  pending,
+  finishingBlocked,
+  onDiscard,
+  onFinish,
 }: {
-  disabled: boolean;
-  onPress: () => void;
+  pending: boolean;
+  finishingBlocked: boolean;
+  onDiscard(): void;
+  onFinish(): void;
 }) {
   const t = useTranslation();
   const c = useTheme();
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={t('discard')}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        s.discard,
-        { opacity: disabled ? 0.45 : pressed ? 0.6 : 1 },
-      ]}
-    >
-      <Icon name="trash" color={c.danger} size={18} />
-      <AppText style={[s.label, { color: c.danger }]}>
-        {t('discardWorkoutLabel')}
-      </AppText>
-    </Pressable>
+    <View style={s.endActions}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('discard')}
+        accessibilityState={{ disabled: pending }}
+        disabled={pending}
+        onPress={onDiscard}
+        style={({ pressed }) => [
+          s.endButton,
+          {
+            backgroundColor: c.danger + '12',
+            opacity: pending ? 0.45 : pressed ? 0.65 : 1,
+          },
+        ]}
+      >
+        <Icon name="trash" color={c.danger} size={18} />
+        <AppText style={[s.label, s.endText, { color: c.danger }]}>
+          {t('discard')}
+        </AppText>
+      </Pressable>
+      <Pressable
+        testID="workout-options-finish"
+        accessibilityRole="button"
+        accessibilityLabel={t('finish')}
+        accessibilityState={{ disabled: finishingBlocked }}
+        disabled={finishingBlocked}
+        onPress={onFinish}
+        style={({ pressed }) => [
+          s.endButton,
+          {
+            backgroundColor: c.primary,
+            opacity: finishingBlocked ? 0.45 : pressed ? 0.7 : 1,
+          },
+        ]}
+      >
+        <Icon name="check" color={c.onPrimary} size={19} />
+        <AppText style={[s.label, s.endText, { color: c.onPrimary }]}>
+          {t('finishShort')}
+        </AppText>
+      </Pressable>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  tools: { borderRadius: 22, paddingHorizontal: 16 },
+  tools: { borderRadius: 16, paddingHorizontal: 14 },
   action: {
     minHeight: 56,
     flexDirection: 'row',
@@ -141,11 +170,23 @@ const s = StyleSheet.create({
   detail: { fontSize: 13, lineHeight: 18 },
   track: { width: 46, height: 28, borderRadius: 14, padding: 3 },
   thumb: { backgroundColor: 'white', width: 22, height: 22, borderRadius: 11 },
-  discard: {
+  endActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 6,
+  },
+  endText: { flexShrink: 1, textAlign: 'center' },
+  endButton: {
+    flexGrow: 1,
+    flexBasis: 135,
     minHeight: 48,
+    borderRadius: 24,
+    paddingHorizontal: 8,
+    paddingVertical: 11,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
   },
 });

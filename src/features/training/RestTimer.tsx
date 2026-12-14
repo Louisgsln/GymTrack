@@ -153,7 +153,6 @@ export function RestTimer({
   const clock: RestClock = {
     active: hasActiveRest,
     remaining,
-    defaultSeconds: seconds,
     duration: restTime(seconds),
     progress: !hasActiveRest
       ? 1
@@ -165,8 +164,6 @@ export function RestTimer({
     onAdjust: (delta) => command({ type: 'ADJUST', seconds: delta }),
     onSkip: () => command({ type: 'SKIP' }),
     onStart: () => command({ type: 'START', seconds }),
-    onSelectPreset: (presetSeconds) =>
-      command({ type: 'START', seconds: presetSeconds }),
   };
 
   return (

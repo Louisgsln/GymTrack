@@ -169,7 +169,7 @@ export function WorkoutHeader({
             <AppText
               style={{ fontWeight: '800', fontSize: 15, color: c.accent }}
             >
-              {fr ? 'Terminer' : 'Finish'}
+              {t('finishShort')}
             </AppText>
           </Pressable>
         )}

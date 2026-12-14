@@ -111,6 +111,8 @@ export const workoutSchema = z.object({
   status: z.enum(['ACTIVE', 'FINISHED', 'DISCARDED']),
   privacy: z.enum(['PRIVATE', 'FRIENDS', 'PUBLIC']),
   caloriesKcal: z.number().finite().min(0).max(100000).nullable().optional(),
+  // Display only. Automatic estimates are not manual exercise calorie entries.
+  estimatedCaloriesKcal: z.number().int().min(0).max(100000).optional(),
   notes: z.string().max(10000),
   routineId: z.uuid().nullable(),
   restEndsAt: z.iso.datetime().nullable(),

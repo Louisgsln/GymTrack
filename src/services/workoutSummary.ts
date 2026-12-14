@@ -6,10 +6,21 @@ import { DomainError } from '../utils/errors';
 import { sha256Hex } from '../utils/sha256';
 import { workoutSummary } from '../features/training/summary';
 import { buildPerformance } from '../features/training/performance';
+import { estimateWorkoutCalories } from './workoutCalories';
 
 export const summaryMetadataSchema = workoutSchema
-  .pick({ title: true, notes: true, privacy: true, caloriesKcal: true })
-  .strict();
+  .pick({
+    title: true,
+    notes: true,
+    privacy: true,
+    caloriesKcal: true,
+    estimatedCaloriesKcal: true,
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.caloriesKcal == null || value.estimatedCaloriesKcal == null,
+  );
 const reviewSchema = z
   .object({
     id: z.uuid(),
@@ -52,6 +63,13 @@ export class WorkoutSummaryService {
       const finishedAt = this.repo.runtime.now();
       if (finishedAt < data.workout.startedAt)
         throw new DomainError('CONFLICT');
+      const summary = workoutSummary(
+        data.workout,
+        data.exercises,
+        data.workoutExercises,
+        data.sets,
+        finishedAt,
+      );
       return {
         review: reviewSchema.parse({
           id: this.repo.runtime.id(),
@@ -60,13 +78,15 @@ export class WorkoutSummaryService {
           snapshot: data.snapshot,
         }),
         workout: data.workout,
-        summary: workoutSummary(
-          data.workout,
-          data.exercises,
-          data.workoutExercises,
-          data.sets,
-          finishedAt,
-        ),
+        summary,
+        calorieEstimate: summary.completedSets
+          ? await estimateWorkoutCalories(
+              this.repo,
+              tx,
+              finishedAt,
+              summary.seconds,
+            )
+          : null,
         records:
           buildPerformance({
             ...data,

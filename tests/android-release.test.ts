@@ -32,6 +32,10 @@ it('shrinks Android resources and preserves the barcode scanner without micropho
   expect(ios.infoPlist.NSCameraUsageDescription).toBeTruthy();
   expect(ios.infoPlist.NSMicrophoneUsageDescription).toBeUndefined();
   expect(ios.infoPlist.NSPhotoLibraryUsageDescription).toBeTruthy();
+  expect(ios.infoPlist.NSPhotoLibraryAddUsageDescription).toBeTruthy();
+  expect(enabled).not.toContain('android.permission.READ_MEDIA_IMAGES');
+  expect(enabled).not.toContain('android.permission.READ_MEDIA_VIDEO');
+  expect(enabled).not.toContain('android.permission.READ_MEDIA_AUDIO');
 
   // The resource shrinker follows native references in manifests and styles.
   expect(manifest.application[0].$['android:icon']).toMatch(/^@mipmap\//);

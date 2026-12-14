@@ -4,7 +4,6 @@ import type { SqlConnection } from '../database/connection';
 import { DomainError } from '../utils/errors';
 
 export const restPresets = [30, 45, 60, 90, 120, 150, 180, 300] as const;
-export const quickRestPresets = [60, 90, 120, 180] as const;
 const settingsSchema = z
   .object({
     version: z.literal(1),

@@ -9,7 +9,6 @@ import { useTheme } from '../../theme/useTheme';
 import { RestBarGlass } from './RestBarGlass';
 import { RestProgressArc } from './RestProgressArc';
 import { restArcDrawing, type RestInterval } from './restProgress';
-import { quickRestPresets } from '../../services/restTimer';
 
 const isWeb = 'Platform' in RN && RN.Platform?.OS === 'web';
 
@@ -20,7 +19,6 @@ export function restTime(seconds: number) {
 export type RestClock = {
   active: boolean;
   remaining: number;
-  defaultSeconds: number;
   progress: number | RestInterval;
   duration: string;
   locked: boolean;
@@ -28,7 +26,6 @@ export type RestClock = {
   onAdjust: (delta: -15 | 15) => void;
   onSkip: () => void;
   onStart: () => void;
-  onSelectPreset: (seconds: number) => void;
 };
 
 function RestRing({ progress }: Pick<RestClock, 'progress'>) {
@@ -163,45 +160,9 @@ export function RestTimerBar({ clock }: { clock: RestClock }) {
   const t = useTranslation();
   const ended = clock.active && clock.remaining === 0;
   const time = clock.active ? restTime(clock.remaining) : clock.duration;
-  const presetsDisabled = clock.locked || !clock.canStart;
   return (
     <SafeAreaView edges={['bottom']} style={{ backgroundColor: c.background }}>
       <View testID="rest-timer-footer" style={s.footer}>
-        <View testID="rest-timer-presets" style={s.presets}>
-          {quickRestPresets.map((preset) => {
-            const selected = clock.defaultSeconds === preset;
-            return (
-              <Pressable
-                key={preset}
-                testID={`rest-preset-${preset}`}
-                accessibilityRole="button"
-                accessibilityLabel={`${t('restPreset')} ${preset}s`}
-                accessibilityState={{ selected, disabled: presetsDisabled }}
-                disabled={presetsDisabled}
-                onPointerDown={
-                  isWeb ? (event) => event.preventDefault() : undefined
-                }
-                onPress={() => clock.onSelectPreset(preset)}
-                style={({ pressed }) => ({
-                  ...s.presetPill,
-                  backgroundColor: selected ? c.primary : c.surface,
-                  borderColor: selected ? c.primary : c.border,
-                  opacity: presetsDisabled ? 0.45 : pressed ? 0.72 : 1,
-                })}
-              >
-                <AppText
-                  numberOfLines={1}
-                  style={[
-                    s.presetText,
-                    { color: selected ? c.onPrimary : c.text },
-                  ]}
-                >
-                  {preset}s
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
         <View
           testID="rest-timer-bar"
           style={{
@@ -269,24 +230,6 @@ const s = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: 15,
     paddingVertical: 8,
-    gap: 6,
-  },
-  presets: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  presetPill: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 6,
-  },
-  presetText: {
-    fontSize: 13,
-    fontWeight: '700',
   },
   // The workout viewport must not move when the timer starts or expires.
   bar: {

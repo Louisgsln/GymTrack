@@ -18,7 +18,7 @@ import { usePreferences } from '../src/store/preferences';
 import { fr, en } from '../src/i18n/messages';
 import { Card } from '../src/components/ui';
 import { ExercisePicker } from '../src/features/training/ExercisePicker';
-import { WorkoutRecords } from '../src/features/training/PerformanceView';
+import { HistoryInsights } from '../src/features/history/HistoryInsights';
 import { ProgressOverview } from '../src/features/progress/ProgressOverview';
 
 it('creates an exercise with validated secondary muscles, deduplicates its primary and clears the optional draft', async () => {
@@ -603,7 +603,8 @@ it('searches and displays French exercise labels in WorkoutStatistics and Workou
   await act(async () => {
     root = create(
       <QueryClientProvider client={client}>
-        <WorkoutRecords
+        <HistoryInsights
+          names={[]}
           records={state.performance.recordsByWorkoutId[workout.id] ?? []}
           exercises={state.exercises}
         />
@@ -611,8 +612,23 @@ it('searches and displays French exercise labels in WorkoutStatistics and Workou
     );
   });
   await settle();
+  expect(button(fr.personalRecords).props.accessibilityState.expanded).toBe(
+    false,
+  );
+  expect(text()).not.toContain('Développé couché barre');
+  await tap(fr.personalRecords);
+  expect(button(fr.personalRecords).props.accessibilityState.expanded).toBe(
+    true,
+  );
   expect(text()).toContain('Développé couché barre');
   expect(text()).not.toContain('Barbell Bench Press');
+  await act(async () =>
+    root!.root.findByProps({ testID: 'sheet-close' }).props.onPress(),
+  );
+  expect(button(fr.personalRecords).props.accessibilityState.expanded).toBe(
+    false,
+  );
+  expect(text()).not.toContain('Développé couché barre');
 });
 
 it('exposes direct Orbit shortcuts for Strength & Volume and Muscle Map on ProgressOverview (P1-08)', async () => {

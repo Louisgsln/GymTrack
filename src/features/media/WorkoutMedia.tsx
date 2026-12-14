@@ -94,19 +94,25 @@ export function WorkoutMedia({
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
-          alignSelf: 'flex-start',
-          gap: 6,
+          minHeight: 50,
+          gap: 10,
           paddingVertical: 6,
-          paddingHorizontal: 10,
-          borderRadius: 12,
-          backgroundColor: c.soft,
           opacity: disabled ? 0.45 : pressed ? 0.65 : 1,
         })}
       >
-        <Icon name="photo" color={c.accent} size={15} />
-        <AppText style={{ fontSize: 13, fontWeight: '600', color: c.accent }}>
-          {t('addWorkoutMedia')}
+        <Icon name="photo" color={c.accent} size={19} />
+        <AppText
+          style={{
+            flex: 1,
+            fontSize: 15,
+            fontWeight: '600',
+            letterSpacing: -0.3,
+            color: c.text,
+          }}
+        >
+          {t('historyMedia')}
         </AppText>
+        <Icon name="plus" color={c.accent} size={19} />
       </Pressable>
     );
   }

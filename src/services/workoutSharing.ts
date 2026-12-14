@@ -4,7 +4,8 @@ import { TrainingService } from './training';
 import { DomainError } from '../utils/errors';
 import { APP_NAME } from '../constants/brand';
 import { fr, en } from '../i18n/messages';
-import { fromKg } from '../features/training/calculations';
+import { formatWorkoutTime, fromKg } from '../features/training/calculations';
+import { exerciseDisplayName } from '../features/training/exerciseSearch';
 import { groupLabels } from '../features/training/supersets';
 import { formatSetValues, setTypeLabels } from '../features/history/formatSet';
 
@@ -40,13 +41,21 @@ export class WorkoutSharingService {
     const sets = state.sets.filter(
       (s) => ids.has(s.workoutExerciseId) && s.completedAt && !s.deletedAt,
     );
+    const elapsed = Math.max(
+      0,
+      Math.floor(
+        (Date.parse(workout.finishedAt ?? workout.startedAt) -
+          Date.parse(workout.startedAt)) /
+          1000,
+      ),
+    );
     const lines = [
       `${APP_NAME} · ${t.sharedWorkout}`,
       workout.title,
       new Date(workout.startedAt).toLocaleDateString(options.locale, {
         dateStyle: 'long',
       }),
-      `${t.elapsed} · ${Math.max(0, Math.floor((Date.parse(workout.finishedAt ?? workout.startedAt) - Date.parse(workout.startedAt)) / 60000))} ${t.minutes}`,
+      `${t.elapsed} · ${formatWorkoutTime(elapsed)}`,
       `${t.completedSets} · ${sets.length}`,
     ];
     if (options.includeLoads) {
@@ -78,7 +87,7 @@ export class WorkoutSharingService {
         .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
       lines.push(
         '',
-        `${labels[item.id] ? `${labels[item.id]} · ` : ''}${exercise.name}`,
+        `${labels[item.id] ? `${labels[item.id]} · ` : ''}${exerciseDisplayName(exercise, options.locale)}`,
       );
       if (options.includeNotes && item.notes)
         lines.push(`${t.exerciseNotes} :`, item.notes);
@@ -91,7 +100,7 @@ export class WorkoutSharingService {
     const records = (state.performance.recordsByWorkoutId[id] ?? []).filter(
       (record) => options.includeLoads || record.type === 'MAX_REPS',
     );
-    if (records.length) lines.push('', t.personalRecords);
+    const recordsByExercise = new Map<string, string[]>();
     for (const record of records) {
       const isReps = record.type === 'MAX_REPS';
       const value = isReps
@@ -102,9 +111,17 @@ export class WorkoutSharingService {
         : ['MAX_SET_VOLUME', 'MAX_WORKOUT_VOLUME'].includes(record.type)
           ? `${options.weightUnit} × ${t.reps}`
           : options.weightUnit;
-      lines.push(
-        `${definitions.get(record.exerciseId)?.name ?? ''} · ${t[record.type]} · ${number(value)} ${suffix}`,
-      );
+      const entries = recordsByExercise.get(record.exerciseId) ?? [];
+      entries.push(`${t[record.type]} · ${number(value)} ${suffix}`);
+      recordsByExercise.set(record.exerciseId, entries);
+    }
+    if (recordsByExercise.size) lines.push('', t.personalRecords);
+    for (const [exerciseId, entries] of recordsByExercise) {
+      const exercise = definitions.get(exerciseId);
+      if (!exercise) throw new DomainError('NOT_FOUND');
+      const name = exerciseDisplayName(exercise, options.locale);
+      if (entries.length === 1) lines.push(name + ' · ' + entries[0]);
+      else lines.push(name, ...entries.map((entry) => '• ' + entry));
     }
     const message = lines.join('\n');
     if (message.length > MAX_WORKOUT_SHARE_LENGTH)

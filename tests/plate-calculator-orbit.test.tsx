@@ -182,25 +182,25 @@ describe('Orbit PlateCalculator (P1-02)', () => {
     expect(saved.kg?.barWeight).toBe(20);
   });
 
-  it('opens PlateCalculator from ActiveWorkout options and applies calculated weight to a set', async () => {
+  it('keeps the plate calculator in the set controls and applies the calculated weight', async () => {
     const { set } = await startWithSet(services);
     await services.training.updateSet(set.id, { weightKg: 100, reps: 5 });
     await mount(<Train />);
 
-    // Open from Workout Options Sheet -> single Modal open
     await tap('Options de la séance');
-    await tap(fr.plateCalculator);
     expect(nodes('Modal')).toHaveLength(1);
-    expect(
-      root!.root.findByProps({ testID: 'plate-barbell-svg' }),
-    ).toBeDefined();
-    await tap(fr.plateClose);
+    expect(button(fr.plateCalculator)).toBeUndefined();
+    expect(text()).not.toContain(fr.plateCalculator);
+    await tap(fr.close);
     expect(nodes('Modal')).toHaveLength(0);
 
     // Open from expanded SetRow and apply weight back to set
     await tap(`${fr.setOptions} · 1`);
     await tap(fr.plateCalculator);
     expect(nodes('Modal')).toHaveLength(1);
+    expect(
+      root!.root.findByProps({ testID: 'plate-barbell-svg' }),
+    ).toBeDefined();
     const plusBtn = root!.root.findByProps({ testID: 'plate-step-plus' });
     await act(async () => plusBtn.props.onPress());
     await settle();
