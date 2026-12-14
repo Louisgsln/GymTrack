@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Appearance } from 'react-native';
+import { Appearance, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { CompanionSync } from '../src/features/platform/CompanionSync';
 import { StepAutoSync } from '../src/features/integrations/GarminAutoSync';
@@ -89,6 +89,7 @@ function Navigation() {
 export default function RootLayout() {
   const [loaded, error] = useFonts(fontAssets);
   const [appReady, setAppReady] = useState(false);
+  const c = useTheme();
   const fontsReady = loaded || Boolean(error);
   const handleAppReady = useCallback(() => {
     setAppReady(true);
@@ -98,7 +99,9 @@ export default function RootLayout() {
       void SplashScreen.hideAsync().catch(() => {});
     }
   }, [fontsReady, appReady]);
-  if (!fontsReady) return null;
+  if (!fontsReady) {
+    return <View style={{ flex: 1, backgroundColor: c.background }} />;
+  }
   return (
     <SafeAreaProvider>
       <AppProvider onReady={handleAppReady}>

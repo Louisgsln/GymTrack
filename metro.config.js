@@ -1,9 +1,16 @@
 const path = require('node:path');
 const { getDefaultConfig } = require('expo/metro-config');
 
-// Expo Go has no production origin for loading relative chunks in --no-dev
-// previews. Ship the whole graph, including account and recovery modules.
-if (process.argv.includes('--no-dev')) {
+// Expo Go cannot reliably load Metro lazy split chunks in --no-dev, --go, or
+// --tunnel previews: any HMR disconnect or GraphNotFoundError over a tunnel
+// causes Expo's async-require `registerBundleEntryPoints` to call `reload()`,
+// trapping startup dynamic imports (such as `exerciseCatalog`) in an infinite
+// black-screen reload loop. Ship a single unified graph in these modes.
+if (
+  process.argv.includes('--no-dev') ||
+  process.argv.includes('--go') ||
+  process.argv.includes('--tunnel')
+) {
   process.env.EXPO_NO_METRO_LAZY = '1';
 }
 

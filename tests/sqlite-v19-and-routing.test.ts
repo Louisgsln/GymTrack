@@ -355,4 +355,37 @@ describe('mineralCopy i18n parity & repo hygiene configs', () => {
       blockList.some((re) => re.test(join(root, 'src', 'services', 'auth.ts'))),
     ).toBe(false);
   });
+
+  it('disables Metro lazy bundle splitting for --no-dev, --go, and --tunnel previews', () => {
+    const metroPath = join(process.cwd(), 'metro.config.js');
+    const requireFn = createRequire(import.meta.url);
+    const savedArgv = [...process.argv];
+    const savedLazy = process.env.EXPO_NO_METRO_LAZY;
+
+    try {
+      for (const flag of ['--no-dev', '--go', '--tunnel']) {
+        delete process.env.EXPO_NO_METRO_LAZY;
+        process.argv = [...savedArgv, flag];
+        delete requireFn.cache[metroPath];
+        requireFn(metroPath);
+        expect(process.env.EXPO_NO_METRO_LAZY).toBe('1');
+      }
+
+      delete process.env.EXPO_NO_METRO_LAZY;
+      process.argv = savedArgv.filter(
+        (arg) => arg !== '--no-dev' && arg !== '--go' && arg !== '--tunnel',
+      );
+      delete requireFn.cache[metroPath];
+      requireFn(metroPath);
+      expect(process.env.EXPO_NO_METRO_LAZY).toBeUndefined();
+    } finally {
+      process.argv = savedArgv;
+      if (savedLazy === undefined) {
+        delete process.env.EXPO_NO_METRO_LAZY;
+      } else {
+        process.env.EXPO_NO_METRO_LAZY = savedLazy;
+      }
+      delete requireFn.cache[metroPath];
+    }
+  });
 });

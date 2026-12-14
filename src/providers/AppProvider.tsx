@@ -1,4 +1,4 @@
-import { AppState } from 'react-native';
+import { AppState, View } from 'react-native';
 import {
   createContext,
   useCallback,
@@ -18,6 +18,7 @@ import { clearRegisteredCompanionSnapshot } from '../services/gdpr';
 import { usePreferences } from '../store/preferences';
 import { DomainError, reportError } from '../utils/errors';
 import { useTranslation } from '../i18n/useTranslation';
+import { useTheme } from '../theme/useTheme';
 import { Button, Card, Label, Page } from '../components/ui';
 import { BrandWordmark } from '../components/WorkoutHero';
 import { PlateStack, StudioLight } from '../components/PlateArt';
@@ -55,6 +56,7 @@ export function AppProvider({
   const queryClientRef = useRef(queryClient);
   const readyNotifiedRef = useRef(false);
   const t = useTranslation();
+  const c = useTheme();
 
   useEffect(() => {
     servicesRef.current = services;
@@ -218,7 +220,9 @@ export function AppProvider({
   );
 
   if (!services) {
-    if (!failure && onReady && attempt === 0) return null;
+    if (!failure && onReady && attempt === 0) {
+      return <View style={{ flex: 1, backgroundColor: c.background }} />;
+    }
     return (
       <Page backdrop={<StudioLight />}>
         <BrandWordmark />
