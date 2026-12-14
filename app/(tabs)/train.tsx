@@ -6,6 +6,7 @@ import { useAction } from '../../src/hooks/useAction';
 import { useTranslation } from '../../src/i18n/useTranslation';
 import { ActiveWorkout } from '../../src/features/training/ActiveWorkout';
 import { TrainingHome } from '../../src/features/training/TrainingHome';
+import { DomainError } from '../../src/utils/errors';
 
 export default function Train() {
   const t = useTranslation();
@@ -39,10 +40,19 @@ export default function Train() {
             history={data.history}
             pending={pending}
             onStart={() =>
-              void run(
-                () => training.start(t('defaultWorkout')),
-                'start-workout',
-              )
+              void run(async () => {
+                try {
+                  await training.start(t('defaultWorkout'));
+                } catch (cause) {
+                  if (
+                    cause instanceof DomainError &&
+                    cause.code === 'WORKOUT_ACTIVE'
+                  ) {
+                    return;
+                  }
+                  throw cause;
+                }
+              }, 'start-workout')
             }
           />
           {error && <Label>{t('error')}</Label>}

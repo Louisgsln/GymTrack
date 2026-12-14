@@ -1,11 +1,17 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it, vi } from 'vitest';
 import { setup, startWithSet } from './helpers/database';
+import { expoDatabase, type ExpoConnection } from '../src/database/expo';
+import type { SqlValue } from '../src/database/connection';
 import { migrate } from '../src/database/migrations';
 import { EntityRepository } from '../src/repositories/entities';
 import { TrainingService } from '../src/services/training';
+import { RoutineService } from '../src/services/routines';
+import { ProgramService } from '../src/services/programs';
+import { WorkoutTemplateService } from '../src/services/workoutTemplates';
 import { buildStatistics } from '../src/features/statistics/model';
 import { localDay } from '../src/features/history/dates';
 import {
@@ -796,6 +802,99 @@ describe('durable training on real SQLite', () => {
       expect(listSpy).not.toHaveBeenCalledWith('workout_sets');
     } finally {
       s.close();
+    }
+  });
+
+  it('detects workouts started via ProgramService and WorkoutTemplateService across dual expoDatabase(reader, writer) connections', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gymtrack-dual-conn-'));
+    const file = join(dir, 'dual.db');
+    const readerRaw = new DatabaseSync(file);
+    const writerRaw = new DatabaseSync(file);
+    const wrap = (raw: DatabaseSync): ExpoConnection => ({
+      execAsync: async (sql: string) => {
+        raw.exec(sql);
+      },
+      runAsync: async (sql: string, ...args: unknown[]) => {
+        const params = (args[0] ?? []) as SqlValue[];
+        const result = raw.prepare(sql).run(...params);
+        return {
+          lastInsertRowId: Number(result.lastInsertRowid),
+          changes: Number(result.changes),
+        };
+      },
+      getAllAsync: async <T>(sql: string, ...args: unknown[]) =>
+        raw.prepare(sql).all(...((args[0] as SqlValue[]) ?? [])) as T[],
+      getFirstAsync: async <T>(sql: string, ...args: unknown[]) =>
+        (raw.prepare(sql).get(...((args[0] as SqlValue[]) ?? [])) as
+          T | undefined) ?? null,
+    });
+    try {
+      const db = expoDatabase(wrap(readerRaw), wrap(writerRaw));
+      await migrate(db);
+      const ownerId = randomUUID();
+      let tick = 0;
+      const runtime = {
+        id: () => randomUUID(),
+        now: () =>
+          new Date(
+            Date.parse('2026-12-14T10:00:00.000Z') + ++tick * 1000,
+          ).toISOString(),
+      };
+      const repo = new EntityRepository(db, ownerId, runtime);
+      const training = new TrainingService(repo);
+      const routines = new RoutineService(repo);
+      const programs = new ProgramService(repo);
+      const templates = new WorkoutTemplateService(repo);
+
+      const bench = await training.createExercise({
+        name: 'Barbell Squat',
+        primaryMuscle: 'quadriceps',
+        secondaryMuscles: ['glutes'],
+        equipment: 'barbell',
+        trackingType: 'WEIGHT_REPS',
+        instructions: '',
+        defaultRestSeconds: 90,
+      });
+      const routine = await routines.create('Legs & Postérieur');
+      const item = await routines.addExercise(routine.id, bench.id);
+      const routineSet = await routines.addSet(item.id);
+      await routines.updateSet(routineSet.id, {
+        reps: 8,
+        weightKg: 80,
+      });
+      const program = await programs.create('Push Pull Leg - Hybride');
+      const entry = await programs.addRoutine(program.id, routine.id);
+      await programs.scheduleRoutine(1, routine.id, { programId: program.id });
+
+      // Prime TrainingService.state() cache on the reader connection (total_changes() stays 0!)
+      const before = await training.state();
+      expect(before.active).toBeNull();
+
+      // 1. Start scheduled workout via ProgramService on the separate writer connection
+      const scheduledWorkout = await programs.startScheduled(1, entry.id);
+      const afterScheduled = await training.state();
+      expect(afterScheduled.active?.id).toBe(scheduledWorkout.id);
+      expect(afterScheduled.workoutExercises).toHaveLength(1);
+      expect(afterScheduled.sets).toHaveLength(2);
+
+      // Discard via TrainingService, then start another workout via WorkoutTemplateService
+      await training.finish(scheduledWorkout.id, true);
+      const afterDiscard = await training.state();
+      expect(afterDiscard.active).toBeNull();
+
+      const routineWorkout = await templates.startRoutine(routine.id);
+      const afterRoutine = await training.state();
+      expect(afterRoutine.active?.id).toBe(routineWorkout.id);
+
+      // Tracked rest adjustment on dual connections also refreshes restEndsAt cleanly
+      await training.adjustRest(routineWorkout.id, 60);
+      const afterRest = await training.state();
+      expect(afterRest.active?.restEndsAt).not.toBeNull();
+      expect(afterRest.performance).toBe(afterRoutine.performance);
+    } finally {
+      readerRaw.close();
+      writerRaw.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

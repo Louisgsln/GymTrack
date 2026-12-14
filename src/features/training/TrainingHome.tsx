@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SvgXml } from 'react-native-svg';
 import { AppText as Text } from '../../components/AppText';
@@ -18,7 +18,7 @@ import { getWeekDates } from '../nutrition/diaryOperations';
 import { useDiaryDates } from '../nutrition/useDiaryDates';
 import { weekdayForDate } from '../programs/week';
 import { PlanningLink } from '../routines/PlanningLink';
-import { reportError } from '../../utils/errors';
+import { DomainError, reportError } from '../../utils/errors';
 
 const studio = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 202" preserveAspectRatio="none">
 <defs>
@@ -182,7 +182,17 @@ export function TrainingHome({
       await queryClient.invalidateQueries({ queryKey: ['training'] });
       await queryClient.invalidateQueries({ queryKey: ['today'] });
     } catch (cause) {
+      if (cause instanceof DomainError && cause.code === 'WORKOUT_ACTIVE') {
+        await queryClient.invalidateQueries({ queryKey: ['training'] });
+        await queryClient.invalidateQueries({ queryKey: ['today'] });
+        return;
+      }
+      if (cause instanceof DomainError && cause.code === 'EMPTY_ROUTINE') {
+        Alert?.alert?.(t('routineEmpty'));
+        return;
+      }
       reportError('training-home-start-scheduled', cause);
+      Alert?.alert?.(t('error'));
     } finally {
       setStartingId(null);
     }
@@ -196,7 +206,17 @@ export function TrainingHome({
       await queryClient.invalidateQueries({ queryKey: ['training'] });
       await queryClient.invalidateQueries({ queryKey: ['today'] });
     } catch (cause) {
+      if (cause instanceof DomainError && cause.code === 'WORKOUT_ACTIVE') {
+        await queryClient.invalidateQueries({ queryKey: ['training'] });
+        await queryClient.invalidateQueries({ queryKey: ['today'] });
+        return;
+      }
+      if (cause instanceof DomainError && cause.code === 'EMPTY_ROUTINE') {
+        Alert?.alert?.(t('routineEmpty'));
+        return;
+      }
       reportError('training-home-start-routine', cause);
+      Alert?.alert?.(t('error'));
     } finally {
       setStartingId(null);
     }

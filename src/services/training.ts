@@ -97,7 +97,7 @@ function workoutsEquivalentForPerformance(
 export class TrainingService {
   readonly library: ExerciseLibraryService;
   private cache: {
-    totalChanges?: number;
+    dbFingerprint?: string;
     dirty: Set<CachedStateTable>;
     workouts?: Workout[];
     exercises?: Exercise[];
@@ -122,7 +122,7 @@ export class TrainingService {
     }
   }
   private invalidateAllCache() {
-    this.cache.totalChanges = undefined;
+    this.cache.dbFingerprint = undefined;
     this.cache.dirty.clear();
     this.cache.workouts = undefined;
     this.cache.exercises = undefined;
@@ -131,26 +131,44 @@ export class TrainingService {
     this.cache.groups = undefined;
     this.cache.performance = undefined;
   }
+  /**
+   * Combines SQLite `PRAGMA data_version` (detects commits from OTHER connections,
+   * such as `expoDatabase(reader, writer)`'s separate writer handle) with
+   * `total_changes()` (detects writes on the SAME connection, e.g. single-handle
+   * `nodeDatabase` in tests).
+   */
+  private async readDbFingerprint(
+    conn: SqlConnection = this.repo.db,
+  ): Promise<string | null> {
+    const [dvRow, tcRow] = await Promise.all([
+      conn.first<{ data_version: number }>('PRAGMA data_version'),
+      conn.first<{ tc: number }>('SELECT total_changes() AS tc'),
+    ]);
+    if (
+      typeof dvRow?.data_version !== 'number' ||
+      typeof tcRow?.tc !== 'number'
+    ) {
+      return null;
+    }
+    return `${dvRow.data_version}:${tcRow.tc}`;
+  }
   private async runTrackedTx<T>(
     work: (tx: SqlConnection) => Promise<T>,
   ): Promise<T> {
-    let tcBefore: number | undefined;
-    let tcAfter: number | undefined;
+    let readerFpAtStart: string | null = null;
     const result = await this.repo.db.transaction(async (tx) => {
-      tcBefore = (
-        await tx.first<{ tc: number }>('SELECT total_changes() AS tc')
-      )?.tc;
-      const value = await work(tx);
-      tcAfter = (await tx.first<{ tc: number }>('SELECT total_changes() AS tc'))
-        ?.tc;
-      return value;
+      // Read the reader connection fingerprint AFTER acquiring BEGIN IMMEDIATE so
+      // any previously queued writer transaction has already committed.
+      readerFpAtStart = await this.readDbFingerprint(this.repo.db);
+      return work(tx);
     });
+    const readerFpAfter = await this.readDbFingerprint(this.repo.db);
     if (
-      tcBefore !== undefined &&
-      tcAfter !== undefined &&
-      this.cache.totalChanges === tcBefore
+      readerFpAtStart !== null &&
+      readerFpAfter !== null &&
+      this.cache.dbFingerprint === readerFpAtStart
     ) {
-      this.cache.totalChanges = tcAfter;
+      this.cache.dbFingerprint = readerFpAfter;
     } else {
       this.invalidateAllCache();
     }
@@ -251,11 +269,9 @@ export class TrainingService {
     return next;
   }
   async state() {
-    const tcRow = await this.repo.db.first<{ tc: number }>(
-      'SELECT total_changes() AS tc',
-    );
-    const tc = tcRow?.tc ?? -1;
-    const externalWrite = this.cache.totalChanges !== tc;
+    const fpBefore = await this.readDbFingerprint(this.repo.db);
+    const externalWrite =
+      fpBefore === null || this.cache.dbFingerprint !== fpBefore;
     if (externalWrite) {
       this.invalidateAllCache();
     }
@@ -285,11 +301,9 @@ export class TrainingService {
               .then((rows) => rows.filter((g) => g.workoutId && !g.deletedAt)),
       ]);
 
-    const tcAfterRead = (
-      await this.repo.db.first<{ tc: number }>('SELECT total_changes() AS tc')
-    )?.tc;
-    if (tcAfterRead === tc) {
-      this.cache.totalChanges = tc;
+    const fpAfter = await this.readDbFingerprint(this.repo.db);
+    if (fpAfter !== null && fpAfter === fpBefore) {
+      this.cache.dbFingerprint = fpAfter;
       this.cache.dirty.clear();
       this.cache.workouts = workouts;
       this.cache.exercises = exercises;
