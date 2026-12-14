@@ -14,7 +14,13 @@ import { computeDisplayedCarbs } from './goals';
 import { NutritionSummary } from '../../components/NutritionSummary';
 import { matchLegacyMealSlot } from '../../services/mealSlots';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tNutrition, type NutritionCoreKey } from '../../i18n/nutritionCore';
@@ -53,7 +59,6 @@ export interface DiaryViewProps {
   exerciseCaloriesAdded?: number;
   carbDisplayMode?: CarbDisplayMode;
   netCarbsRegion?: NetCarbsRegion;
-  closeSearchOnQuickLog?: boolean;
   proteinGoalG?: number;
   carbsGoalG?: number;
   fatGoalG?: number;
@@ -92,7 +97,10 @@ export interface DiaryViewProps {
     entryIds: string[],
   ) => Promise<void> | void;
   onCopyMeal?: (mealSlotId: string, targetDate: string) => Promise<void> | void;
-  onCopyFromYesterday?: (mealSlotId: string) => Promise<void> | void;
+  /** Returns the actual source date, or null when no previous meal exists. */
+  onCopyFromYesterday?: (
+    mealSlotId: string,
+  ) => Promise<string | null | void> | void;
   onSaveSlotAsSavedMeal?: (
     slot: MealSlot,
     entries: DiaryEntry[],
@@ -172,7 +180,6 @@ export function DiaryView({
   exerciseCaloriesAdded,
   carbDisplayMode = 'TOTAL_CARBS',
   netCarbsRegion = 'EU',
-  closeSearchOnQuickLog = false,
   proteinGoalG,
   carbsGoalG,
   fatGoalG,
@@ -252,6 +259,15 @@ export function DiaryView({
 
   const [copyingSlotId, setCopyingSlotId] = useState<string | null>(null);
   const [copySlotTargetDate, setCopySlotTargetDate] = useState(date);
+  const [copyNotice, setCopyNotice] = useState<{
+    mealKey: string;
+    message: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!copyNotice) return;
+    const timer = setTimeout(() => setCopyNotice(null), 3500);
+    return () => clearTimeout(timer);
+  }, [copyNotice]);
 
   const [savingMealSlotId, setSavingMealSlotId] = useState<string | null>(null);
   const [saveMealNameDraft, setSaveMealNameDraft] = useState('');
@@ -272,11 +288,9 @@ export function DiaryView({
   const [openScanner, setOpenScanner] = useState(initialAction === 'barcode');
   const [searchText, setSearchText] = useState('');
   const [searchTab, setSearchTab] = useState<FoodSearchTab>('SEARCH');
-  const [searchAddedCount, setSearchAddedCount] = useState(0);
   const exitSearch = () => {
     setSearchText('');
     setSearchTab('SEARCH');
-    setSearchAddedCount(0);
     setEditingCustomFood(null);
     void onSearchFoods?.('');
     setSubView('DIARY');
@@ -386,6 +400,28 @@ export function DiaryView({
     } finally {
       setBusy(false);
     }
+  };
+
+  const copyPreviousMeal = (slot: MealSlot) => {
+    if (!onCopyFromYesterday) return;
+    setRevealedKey(null);
+    setMealMenu(null);
+    void runAction(async () => {
+      const sourceDate = await onCopyFromYesterday(slot.id);
+      if (sourceDate === undefined) return;
+      setCopyNotice({
+        mealKey: date + ':' + slot.id,
+        message: sourceDate
+          ? t('nutrition.diary.copiedFromDate', {
+              date:
+                parseIsoDate(sourceDate)?.toLocaleDateString(locale, {
+                  day: 'numeric',
+                  month: 'short',
+                }) ?? sourceDate,
+            })
+          : t('nutrition.diary.noMealToCopy'),
+      });
+    });
   };
 
   const createMealSlot = () => {
@@ -560,8 +596,6 @@ export function DiaryView({
           hasMore={searchHasMore}
           debounceMs={searchDebounceMs}
           locale={locale}
-          addedCount={searchAddedCount}
-          onFinishMultiAdd={exitSearch}
           onSearch={onSearchFoods}
           onTabChange={(tab) => {
             setSearchTab(tab);
@@ -586,14 +620,7 @@ export function DiaryView({
           }
           onQuickLog={
             onQuickLogFood
-              ? async (food) => {
-                  await onQuickLogFood(food, activeSlot);
-                  if (closeSearchOnQuickLog) {
-                    exitSearch();
-                  } else {
-                    setSearchAddedCount((count) => count + 1);
-                  }
-                }
+              ? (food) => onQuickLogFood(food, activeSlot)
               : undefined
           }
           onCreateFood={(prefillBarcode) => {
@@ -1084,6 +1111,8 @@ export function DiaryView({
           const name = slot?.label ?? t('nutrition.diary.unassigned');
           const mealKey = date + ':' + id;
           const hasEntries = slotEntries.length > 0;
+          const showCopy =
+            slot && !hasEntries && onCopyFromYesterday && !bulkMode;
           const expanded = hasEntries && !collapsedMeals.has(mealKey);
           const optionsLabel = 'Options · ' + name;
           const canDelete = slot && onDeleteMealSlot && !busy && !bulkMode;
@@ -1114,12 +1143,16 @@ export function DiaryView({
                   expanded: hasEntries ? expanded : undefined,
                   disabled: busy,
                 }}
-                accessibilityValue={{
-                  text:
-                    kcal === undefined
-                      ? t('nutrition.dash')
-                      : `${Math.round(kcal)} kcal`,
-                }}
+                accessibilityValue={
+                  showCopy
+                    ? undefined
+                    : {
+                        text:
+                          kcal === undefined
+                            ? t('nutrition.dash')
+                            : `${Math.round(kcal)} kcal`,
+                      }
+                }
                 testID={
                   hasEntries || !slot
                     ? 'meal-toggle-' + id
@@ -1154,23 +1187,25 @@ export function DiaryView({
                       />
                     )}
                   </View>
-                  <Text style={[styles.mealEnergy, { color: c.text }]}>
-                    {kcal === undefined
-                      ? t('nutrition.dash')
-                      : Math.round(kcal)}
-                    {kcal !== undefined && (
-                      <Text
-                        style={{
-                          fontWeight: '500',
-                          color: c.muted,
-                          fontSize: 13,
-                        }}
-                      >
-                        {' '}
-                        kcal
-                      </Text>
-                    )}
-                  </Text>
+                  {!showCopy && (
+                    <Text style={[styles.mealEnergy, { color: c.text }]}>
+                      {kcal === undefined
+                        ? t('nutrition.dash')
+                        : Math.round(kcal)}
+                      {kcal !== undefined && (
+                        <Text
+                          style={{
+                            fontWeight: '500',
+                            color: c.muted,
+                            fontSize: 13,
+                          }}
+                        >
+                          {' '}
+                          kcal
+                        </Text>
+                      )}
+                    </Text>
+                  )}
                 </View>
               </Pressable>
               {slot && hasEntries && (
@@ -1186,29 +1221,25 @@ export function DiaryView({
                   }}
                 />
               )}
-              {slot && !hasEntries && onCopyFromYesterday && !bulkMode && (
+              {showCopy && (
                 <Pressable
                   testID={'meal-copy-yesterday-' + slot.key}
                   accessibilityRole="button"
                   accessibilityLabel={`${t('nutrition.diary.copyYesterdayInline')} · ${slot.label}`}
+                  accessibilityState={{ disabled: busy }}
                   disabled={busy}
-                  onPress={() => {
-                    setRevealedKey(null);
-                    void runAction(() => onCopyFromYesterday(slot.id));
-                  }}
+                  onPress={() => copyPreviousMeal(slot)}
                   style={({ pressed }) => [
-                    styles.copyYesterdayPill,
-                    {
-                      backgroundColor: c.soft,
-                      opacity: busy ? 0.45 : pressed ? 0.65 : 1,
-                    },
+                    styles.copyTarget,
+                    { opacity: busy ? 0.45 : pressed ? 0.6 : 1 },
                   ]}
                 >
-                  <Text
-                    style={[styles.copyYesterdayLabel, { color: c.accent }]}
-                  >
-                    {`↻ ${t('nutrition.diary.copyYesterdayInline')}`}
-                  </Text>
+                  <View style={[styles.copyButton, { borderColor: c.border }]}>
+                    <Icon name="copy" size={15} color={c.muted} />
+                    <Text style={[styles.copyLabel, { color: c.muted }]}>
+                      {t('nutrition.diary.quickDateYesterday')}
+                    </Text>
+                  </View>
                 </Pressable>
               )}
               {slot && (
@@ -1218,7 +1249,6 @@ export function DiaryView({
                   disabled={busy}
                   onPress={() => {
                     setRevealedKey(null);
-                    setSearchAddedCount(0);
                     setActiveSlotId(slot.id);
                     setSubView('SEARCH');
                   }}
@@ -1262,6 +1292,14 @@ export function DiaryView({
                 </SwipeableDiaryRow>
               ) : (
                 header
+              )}
+              {copyNotice?.mealKey === mealKey && (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={[styles.copyNote, { color: c.muted }]}
+                >
+                  {copyNotice.message}
+                </Text>
               )}
               {expanded && (
                 <View style={[styles.foodList, { backgroundColor: c.raised }]}>
@@ -1365,13 +1403,10 @@ export function DiaryView({
                     />
                     {onCopyFromYesterday && (
                       <MenuRow
-                        icon="arrow-left"
+                        icon="copy"
                         label={t('nutrition.diary.slotSameAsYesterday')}
                         accessibilityLabel={`${t('nutrition.diary.slotSameAsYesterday')} · ${slot.label}`}
-                        onPress={() => {
-                          setMealMenu(null);
-                          void runAction(() => onCopyFromYesterday(slot.id));
-                        }}
+                        onPress={() => copyPreviousMeal(slot)}
                       />
                     )}
                     {onCopyMeal && slotEntries.length > 0 && (
@@ -1796,17 +1831,32 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  copyYesterdayPill: {
-    borderRadius: 14,
-    paddingHorizontal: 10,
-    minHeight: 32,
-    alignItems: 'center',
+  copyTarget: {
+    minHeight: 48,
+    maxWidth: '43%',
     justifyContent: 'center',
     marginRight: 4,
   },
-  copyYesterdayLabel: {
+  copyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    minHeight: 30,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  copyLabel: {
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '700',
+  },
+  copyNote: {
+    fontSize: typography.caption,
+    marginLeft: 29,
+    marginBottom: spacing.sm,
   },
   summaryMetaRow: {
     flexDirection: 'row',

@@ -45,6 +45,7 @@ vi.mock('react-native', () => ({
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
   InputAccessoryView: 'InputAccessoryView',
+  KeyboardAvoidingView: 'KeyboardAvoidingView',
   Pressable: 'Pressable',
   Modal: 'Modal',
   StyleSheet: { create: (v: unknown) => v, hairlineWidth: 1 },
@@ -683,51 +684,53 @@ it('keeps the reps input mounted without extra rows during validation, saving an
   expect(reps.props.value).toBe('8');
 });
 
-it('saves multiline exercise notes on blur and on collapse even before the debounce expires', async () => {
-  const { exercise, item } = await startWithSet(services);
+it('replaces individual notes with a per-exercise rest editor and preserves the original notes', async () => {
+  const { workout, item, exercise } = await startWithSet(services);
+  await services.training.editExercise(item.id, 'Keep elbows tucked');
+  const second = await services.training.addExercise(workout.id, exercise.id);
+  const control = (id: string) => root!.root.findByProps({ testID: id });
+  const press = async (id: string) => {
+    await act(async () => control(id).props.onPress());
+    await settle();
+  };
   await mount();
-  const open = `${fr.exerciseNoteButton} · ${exercise.name}`;
-  const close = `${fr.hideExerciseNote} · ${exercise.name}`;
-  const savedNote = async () =>
-    (await services.training.state()).workoutExercises.find(
-      (row) => row.id === item.id,
-    )?.notes;
   expect(field(fr.exerciseNotes)).toBeUndefined();
-  expect(button(open).props.accessibilityState.expanded).toBe(false);
-  expect(text()).toContain(fr.addExerciseNote);
-  await tap(open);
-  expect(button(close).props.accessibilityState.expanded).toBe(true);
-  expect(field(fr.exerciseNotes).props.autoFocus).toBe(true);
-  expect(field(fr.exerciseNotes).props.multiline).toBe(true);
-  expect(field(fr.exerciseNotes).props.maxLength).toBe(5000);
-  expect(field(fr.exerciseNotes).props.placeholder).toBe(
-    fr.exerciseNotePlaceholder,
-  );
-  await type(fr.exerciseNotes, 'Keep elbows tucked');
-  await blur(fr.exerciseNotes);
-  expect(await savedNote()).toBe('Keep elbows tucked');
-
-  const note = 'Keep elbows tucked\nPause at the bottom';
-  await type(fr.exerciseNotes, note);
-  await tap(close);
-  expect(field(fr.exerciseNotes)).toBeUndefined();
-  expect(await savedNote()).toBe(note);
-  const preview = button(open).find(
-    (n) => String(n.type) === 'Text' && n.props.numberOfLines === 1,
-  );
-  expect(renderedText(preview)).toContain('Keep elbows tucked');
-  await tap(open);
-  expect(field(fr.exerciseNotes).props.value).toBe(note);
-
-  // Returning to a session should not focus the keyboard on a saved note.
-  await mount();
-  expect(field(fr.exerciseNotes).props.value).toBe(note);
-  expect(field(fr.exerciseNotes).props.autoFocus).toBe(false);
-  await type(fr.exerciseNotes, '');
-  await tap(close);
-  expect(await savedNote()).toBe('');
-  expect(text()).toContain(fr.addExerciseNote);
   expect(text()).not.toContain('Keep elbows tucked');
+  expect(text()).not.toContain(fr.addExerciseNote);
+  await press('exercise-rest-' + item.id);
+  expect(field(fr.restSeconds)).toBeUndefined();
+  expect(text()).not.toContain(fr.plus15);
+  expect(text()).not.toContain(fr.minus15);
+  await press('exercise-rest-custom');
+  await type(fr.restSeconds, '120');
+  await press('sheet-close');
+  expect(renderedText(control('exercise-rest-' + item.id))).toContain('01:30');
+  await press('exercise-rest-' + item.id);
+  await press('exercise-rest-custom');
+  await type(fr.restSeconds, '3601');
+  expect(control('exercise-rest-save').props.disabled).toBe(true);
+  await type(fr.restSeconds, '67');
+  await press('exercise-rest-save');
+  expect(renderedText(control('exercise-rest-' + item.id))).toContain('01:07');
+  expect(renderedText(control('exercise-rest-' + second.id))).toContain(
+    '01:30',
+  );
+  await press('exercise-rest-' + second.id);
+  await press('exercise-rest-preset-0');
+  expect(root!.root.findAllByProps({ testID: 'sheet-surface' })).toHaveLength(
+    0,
+  );
+  expect(renderedText(control('exercise-rest-' + second.id))).toContain(
+    fr.restOff,
+  );
+  const state = await services.training.state();
+  expect(state.active!.restEndsAt).toBeNull();
+  expect(state.workoutExercises).toMatchObject([
+    { id: item.id, notes: 'Keep elbows tucked', restSeconds: 67 },
+    { id: second.id, restSeconds: 0 },
+  ]);
+  await mount();
+  expect(renderedText(control('exercise-rest-' + item.id))).toContain('01:07');
 });
 
 it('supports tap-to-copy on PreviousSet and a high-contrast completed check button', async () => {

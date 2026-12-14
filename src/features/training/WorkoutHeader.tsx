@@ -86,50 +86,28 @@ function SetProgress({
   );
 }
 
-export function WorkoutHeader({
-  workout,
-  completed,
-  total,
-  volumeKg,
+export function WorkoutToolbar({
   blocked,
   savingSet = false,
-  optionsLabel,
-  onOptions,
   onMinimize,
   onFinish,
 }: {
-  workout: Workout;
-  completed: number;
-  total: number;
-  volumeKg: number;
   blocked: boolean;
   savingSet?: boolean;
-  optionsLabel: string;
-  onOptions: () => void;
   onMinimize: () => void;
   onFinish?: () => void;
 }) {
   const c = useTheme();
   const t = useTranslation();
-  const locale = usePreferences((s) => s.locale);
-  const unit = usePreferences((s) => s.weightUnit);
-  const fr = locale === 'fr';
+  const fr = usePreferences((s) => s.locale === 'fr');
   return (
-    <View style={s.header}>
-      <View pointerEvents="none" style={s.glow}>
-        <SvgXml
-          accessible={false}
-          width="100%"
-          height="100%"
-          xml={`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
-            <defs><radialGradient id="session" cx="83%" cy="47%" r="52%">
-              <stop stop-color="${c.primary}" stop-opacity="0.28" />
-              <stop offset="1" stop-color="${c.primary}" stop-opacity="0" />
-            </radialGradient></defs>
-            <rect width="100%" height="100%" fill="url(#session)" />
-          </svg>`}
-        />
-      </View>
+    <View style={s.toolbar}>
+      <View
+        pointerEvents="none"
+        accessible={false}
+        importantForAccessibility="no"
+        style={[s.grabber, { backgroundColor: c.muted }]}
+      />
       <View style={s.row}>
         <Pressable
           testID="workout-minimize"
@@ -173,6 +151,45 @@ export function WorkoutHeader({
             </AppText>
           </Pressable>
         )}
+      </View>
+    </View>
+  );
+}
+
+export function WorkoutHeader({
+  workout,
+  completed,
+  total,
+  volumeKg,
+  optionsLabel,
+  onOptions,
+}: {
+  workout: Workout;
+  completed: number;
+  total: number;
+  volumeKg: number;
+  optionsLabel: string;
+  onOptions: () => void;
+}) {
+  const c = useTheme();
+  const t = useTranslation();
+  const locale = usePreferences((s) => s.locale);
+  const unit = usePreferences((s) => s.weightUnit);
+  return (
+    <View style={s.header}>
+      <View pointerEvents="none" style={s.glow}>
+        <SvgXml
+          accessible={false}
+          width="100%"
+          height="100%"
+          xml={`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+            <defs><radialGradient id="session" cx="83%" cy="47%" r="52%">
+              <stop stop-color="${c.primary}" stop-opacity="0.28" />
+              <stop offset="1" stop-color="${c.primary}" stop-opacity="0" />
+            </radialGradient></defs>
+            <rect width="100%" height="100%" fill="url(#session)" />
+          </svg>`}
+        />
       </View>
       <View style={s.row}>
         <AppText
@@ -239,6 +256,20 @@ export function WorkoutHeader({
 }
 
 const s = StyleSheet.create({
+  toolbar: {
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+    paddingHorizontal: 21,
+  },
+  grabber: {
+    alignSelf: 'center',
+    width: 34,
+    height: 4,
+    marginVertical: 7,
+    borderRadius: 2,
+    opacity: 0.4,
+  },
   header: { gap: 13, paddingHorizontal: 3 },
   glow: { position: 'absolute', top: -18, left: -18, right: -18, bottom: -8 },
   row: {

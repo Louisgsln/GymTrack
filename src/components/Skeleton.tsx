@@ -129,23 +129,20 @@ export function SkeletonDashboard({
       {/* Header placeholder */}
       <View style={styles.headerBlock}>
         <View style={styles.topActionRow}>
-          <SkeletonLine width="38%" height={13} tone="raised" />
+          <SkeletonLine width="44%" height={32} borderRadius={10} tone="soft" />
           <View style={styles.circleRow}>
-            <SkeletonLine
-              width={44}
-              height={44}
-              borderRadius={22}
-              tone="soft"
-            />
-            <SkeletonLine
-              width={44}
-              height={44}
-              borderRadius={22}
-              tone="soft"
-            />
+            {[0, 1, 2].map((index) => (
+              <SkeletonLine
+                key={index}
+                width={44}
+                height={44}
+                borderRadius={22}
+                tone="soft"
+              />
+            ))}
           </View>
         </View>
-        <SkeletonLine width="56%" height={36} borderRadius={12} tone="soft" />
+        <SkeletonLine width="54%" height={14} tone="raised" />
       </View>
 
       {/* Workout hero placeholder */}
@@ -221,7 +218,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   headerBlock: {
-    gap: 8,
+    gap: spacing.sm,
   },
   topActionRow: {
     flexDirection: 'row',
@@ -232,7 +229,7 @@ const styles = StyleSheet.create({
   circleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   heroCard: {
     borderRadius: radius.lg,

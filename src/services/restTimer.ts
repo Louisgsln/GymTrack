@@ -12,27 +12,34 @@ const settingsSchema = z
   })
   .strict();
 export const restSettingsKey = (owner: string) => `rest-timer:${owner}`;
-export async function hasSavedRestSettings(
+async function readSavedRestSettings(
   repo: EntityRepository,
-  tx: SqlConnection = repo.db,
+  tx: SqlConnection,
 ) {
   const row = await tx.first<{ value: string }>(
     'SELECT value FROM local_settings WHERE key=?',
     [restSettingsKey(repo.ownerId)],
   );
-  return Boolean(row);
+  return row ? settingsSchema.parse(JSON.parse(row.value)) : null;
+}
+/** The manual timer's initial 90 seconds should not override exercise defaults. */
+export async function readExerciseRestDefault(
+  repo: EntityRepository,
+  tx: SqlConnection = repo.db,
+): Promise<number | null> {
+  return (await readSavedRestSettings(repo, tx))?.seconds ?? null;
 }
 export async function readRestSettings(
   repo: EntityRepository,
   tx: SqlConnection = repo.db,
 ) {
-  const row = await tx.first<{ value: string }>(
-    'SELECT value FROM local_settings WHERE key=?',
-    [restSettingsKey(repo.ownerId)],
+  return (
+    (await readSavedRestSettings(repo, tx)) ?? {
+      version: 1 as const,
+      seconds: 90,
+      notifications: false,
+    }
   );
-  return row
-    ? settingsSchema.parse(JSON.parse(row.value))
-    : { version: 1 as const, seconds: 90, notifications: false };
 }
 const commandSchema = z
   .object({
@@ -43,6 +50,7 @@ const commandSchema = z
         .object({
           type: z.literal('START'),
           seconds: z.number().int().min(1).max(3600),
+          remember: z.boolean().optional(),
         })
         .strict(),
       z
@@ -60,6 +68,11 @@ export class RestTimerService {
   constructor(private readonly repo: EntityRepository) {}
   settings() {
     return this.repo.db.transaction((tx) => readRestSettings(this.repo, tx));
+  }
+  exerciseDefault(): Promise<number | null> {
+    return this.repo.db.transaction((tx) =>
+      readExerciseRestDefault(this.repo, tx),
+    );
   }
   notifications(enabled: boolean) {
     z.boolean().parse(enabled);
@@ -98,14 +111,16 @@ export class RestTimerService {
       let deadline: string | null = null;
       if (action.type === 'START') {
         deadline = new Date(now + action.seconds * 1000).toISOString();
-        const settings = await readRestSettings(this.repo, tx);
-        await tx.run(
-          'INSERT INTO local_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-          [
-            restSettingsKey(this.repo.ownerId),
-            JSON.stringify({ ...settings, seconds: action.seconds }),
-          ],
-        );
+        if (action.remember !== false) {
+          const settings = await readRestSettings(this.repo, tx);
+          await tx.run(
+            'INSERT INTO local_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+            [
+              restSettingsKey(this.repo.ownerId),
+              JSON.stringify({ ...settings, seconds: action.seconds }),
+            ],
+          );
+        }
       } else if (action.type === 'ADJUST') {
         const end = Math.min(
           now + 3600000,

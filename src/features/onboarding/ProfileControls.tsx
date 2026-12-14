@@ -1,8 +1,14 @@
 import type { PropsWithChildren } from 'react';
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Label } from '../../components/ui';
-import { typography } from '../../theme/typography';
+import { fontFace, typography } from '../../theme/typography';
 import { Icon } from '../../components/Icon';
 import { PlateStack } from '../../components/PlateArt';
 import { tOnboarding } from '../../i18n/onboarding';
@@ -33,7 +39,7 @@ const symbols = [
   'apple',
   'check',
 ] as const;
-const goalSymbols: Record<FitnessGoal, IconName> = {
+export const goalSymbols: Record<FitnessGoal, IconName> = {
   FAT_LOSS: 'scale',
   MUSCLE_GAIN: 'dumbbell',
   STRENGTH: 'trophy',
@@ -312,48 +318,78 @@ export function SessionCounter({
   disabled,
   locale,
   onChange,
+  standalone = false,
 }: {
   text: string;
   disabled: boolean;
   locale: Locale;
   onChange(value: string): void;
+  standalone?: boolean;
 }) {
   const c = useTheme();
   const n = Number.parseInt(text, 10) || 0;
+  const button = (delta: -1 | 1) => {
+    const off = disabled || (delta < 0 ? n <= 0 : n >= 14);
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled: off }}
+        disabled={off}
+        accessibilityLabel={tOnboarding(
+          locale,
+          delta === 1 ? 'onboarding.addSession' : 'onboarding.removeSession',
+        )}
+        onPress={() => onChange(String(Math.min(14, Math.max(0, n + delta))))}
+        style={({ pressed }) => [
+          s.countButton,
+          standalone && s.largeDisc,
+          { opacity: off ? 0.44 : pressed ? 0.68 : 1 },
+        ]}
+      >
+        <View
+          style={[
+            s.countDisc,
+            standalone && s.largeDisc,
+            { backgroundColor: standalone ? c.surface : c.soft },
+          ]}
+        >
+          <Icon
+            size={standalone ? 23 : 18}
+            color={c.accent}
+            name={delta < 0 ? 'minus' : 'plus'}
+          />
+        </View>
+      </Pressable>
+    );
+  };
   return (
-    <View style={s.counter}>
-      {([-1, 1] as const).map((delta) => {
-        const off = disabled || (delta < 0 ? n <= 0 : n >= 14);
-        return (
-          <Pressable
-            key={delta}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: off }}
-            disabled={off}
-            accessibilityLabel={tOnboarding(
-              locale,
-              delta === 1
-                ? 'onboarding.addSession'
-                : 'onboarding.removeSession',
-            )}
-            onPress={() =>
-              onChange(String(Math.min(14, Math.max(0, n + delta))))
-            }
-            style={({ pressed }) => [
-              s.countButton,
-              { opacity: off ? 0.44 : pressed ? 0.68 : 1 },
-            ]}
-          >
-            <View style={[s.countDisc, { backgroundColor: c.soft }]}>
-              <Icon
-                size={18}
-                color={c.accent}
-                name={delta < 0 ? 'minus' : 'plus'}
-              />
-            </View>
-          </Pressable>
-        );
-      })}
+    <View
+      style={[
+        s.counter,
+        standalone && [s.fullCounter, { backgroundColor: c.raised }],
+      ]}
+    >
+      {button(-1)}
+      {standalone && (
+        <TextInput
+          testID="onboarding-weekly-sessions"
+          accessibilityLabel={tOnboarding(
+            locale,
+            'onboarding.field.weeklySessions',
+          )}
+          keyboardType="number-pad"
+          selectTextOnFocus
+          placeholder="—"
+          placeholderTextColor={c.muted}
+          selectionColor={c.accent + '40'}
+          cursorColor={c.accent}
+          editable={!disabled}
+          value={text}
+          onChangeText={onChange}
+          style={[s.sessionValue, { color: c.text }]}
+        />
+      )}
+      {button(1)}
     </View>
   );
 }
@@ -497,6 +533,16 @@ const s = StyleSheet.create({
     flexBasis: '56%',
   },
   counter: { flexDirection: 'row', alignItems: 'center' },
+  fullCounter: { padding: 10, borderRadius: 19, gap: 6 },
+  sessionValue: {
+    flex: 1,
+    minHeight: 50,
+    padding: 0,
+    fontSize: 30,
+    fontFamily: fontFace(800),
+    textAlign: 'center',
+  },
+  largeDisc: { height: 48, width: 48, borderRadius: 24 },
   countButton: {
     height: 44,
     width: 44,

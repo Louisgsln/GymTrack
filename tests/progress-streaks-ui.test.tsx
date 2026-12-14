@@ -8,7 +8,6 @@ import { BodyMetricsView } from '../src/features/progress/BodyMetricsView';
 import { CompleteDayModal } from '../src/features/progress/CompleteDayModal';
 import { ProgressHighlights } from '../src/features/progress/ProgressHighlights';
 import { ProgressOverview } from '../src/features/progress/ProgressOverview';
-import { computeTdeeAdherenceReport } from '../src/features/progress/tdeeAdherence';
 import {
   WeightChart,
   computeMovingAverage7dSeries,
@@ -338,7 +337,7 @@ describe('BodyMetricsView UI (§103–§104)', () => {
 });
 
 describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
-  it('keeps daily tracking visible and opens streaks, optional tracking, the weekly digest and reminders on demand', async () => {
+  it('shows streaks inline and opens optional tracking, the weekly digest and reminders on demand', async () => {
     const onPeriodChange = vi.fn();
     const onSaveReminders = vi.fn();
 
@@ -474,6 +473,9 @@ describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
       renderedText(root!.root.findByProps({ testID: 'progress-steps-value' })),
     ).toMatch(/8,432\s*steps\/day/);
     expect(findButton(more)?.props.testID).toBe('progress-more');
+    expect(
+      root!.root.findAllByProps({ testID: 'progress-tdee-card' }),
+    ).toHaveLength(0);
     for (const label of [
       ...removed,
       progressEn['progress.overview.menu.photos'],
@@ -485,39 +487,30 @@ describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
     }
     expect(allText()).not.toContain('Days logged: 6/7');
 
-    const expectStreaksCollapsed = () => {
-      expect(findButton('Streaks')?.props.accessibilityState.expanded).toBe(
-        false,
-      );
-      expect(
-        root!.root.findAllByProps({
-          testID: 'progress-streak-logging-current',
-        }),
-      ).toHaveLength(0);
-    };
-    expectStreaksCollapsed();
-    await tap('Streaks');
-    expect(findButton('Streaks')?.props.accessibilityState.expanded).toBe(true);
+    expect(findButton('Streaks')).toBeUndefined();
     expect(
       renderedText(
         root!.root.findByProps({ testID: 'progress-streak-logging-current' }),
       ),
-    ).toBe('6d');
+    ).toBe('6 days in a row');
     expect(
       renderedText(
         root!.root.findByProps({ testID: 'progress-streak-logging-best' }),
       ),
-    ).toBe('14d');
+    ).toBe('14 days');
     expect(
       renderedText(
         root!.root.findByProps({ testID: 'progress-streak-training-current' }),
       ),
-    ).toBe('2d');
+    ).toBe('2 active days');
     expect(
       root!.root.findAllByProps({ testID: 'progress-streak-training-best' }),
     ).toHaveLength(0);
-    await tap('Streaks');
-    expectStreaksCollapsed();
+    expect(
+      root!.root.findByProps({
+        accessibilityLabel: 'Food logging, 6 days in a row, Best 14 days',
+      }),
+    ).toBeDefined();
 
     await tap('Body measurements');
     expect(onOpenBody).toHaveBeenCalledTimes(1);
@@ -597,6 +590,37 @@ describe('ProgressOverview UI (§107–§109, §111–§112)', () => {
     expect(await updateSummary({ ...overview, averageStepsPeriod: 0 })).toMatch(
       /^0\s*pas\/j$/,
     );
+    await updateSummary({
+      ...overview,
+      streaks: {
+        ...overview.streaks,
+        logging: {
+          currentDays: 2,
+          longestDays: 2,
+          lastActiveDate: overview.asOfDate,
+        },
+        water: { currentDays: 0, longestDays: 1, lastActiveDate: '2026-09-01' },
+        completion: {
+          currentDays: 1,
+          longestDays: 3,
+          lastActiveDate: overview.asOfDate,
+        },
+      },
+    });
+    expect(allText()).toContain('2 jours de suite');
+    expect(allText()).toContain('1er jour');
+    expect(allText()).toContain('2 jours actifs');
+    expect(
+      root!.root.findByProps({
+        accessibilityLabel: 'Journal alimentaire, 2 jours de suite, Record',
+      }),
+    ).toBeDefined();
+    expect(
+      root!.root.findByProps({
+        accessibilityLabel:
+          'Objectif d’eau atteint, Aucune série en cours, Record 1 jour',
+      }),
+    ).toBeDefined();
   });
 });
 
@@ -824,6 +848,7 @@ describe('WeightChart 7-day moving average & ProgressOverview reminder presets',
 
     expect(findButton('Régularité')).toBeUndefined();
     expect(allText()).not.toContain('Régularité');
+    expect(allText()).not.toContain(progressFr['progress.streaks.logging']);
     expect(findButton(progressFr['progress.reminders.title'])).toBeUndefined();
     await tap('Plus de suivis');
     expect(
@@ -991,7 +1016,7 @@ describe('Weekly rest-day-aware training streaks & vacation freeze (P1-14, P3-12
   });
 });
 
-describe('P3-08 & P3-09: Measurement SVG evolution chart + TDEE/adherence Orbit card', () => {
+describe('Measurement SVG evolution chart (P3-08)', () => {
   it('renders a compact SVG evolution chart with clear 30d/90d delta for selected body measurements', async () => {
     const types: MeasurementType[] = [
       {
@@ -1136,150 +1161,5 @@ describe('P3-08 & P3-09: Measurement SVG evolution chart + TDEE/adherence Orbit 
       root!.root.findAllByProps({ testID: 'measurement-chart-svg' }),
     ).toHaveLength(0);
     expect(allText()).toContain(progressFr['progress.body.chart.needTwo']);
-  });
-
-  it('renders the Orbit Adherence & Estimated TDEE card in ProgressOverview with apply action and non-medical notice', async () => {
-    const onApplyCalorieTarget = vi.fn();
-    const onOpenGoalSettings = vi.fn();
-    const refDate = '2026-09-30';
-
-    const dailyCalories = Array.from({ length: 24 }, (_, i) => ({
-      diaryDate: shiftDiaryDate(refDate, -(23 - i)),
-      calories: 2000,
-    }));
-    const weightEntries: WeightEntry[] = [21, 14, 7, 0].map((back, idx) => {
-      const diaryDate = shiftDiaryDate(refDate, -back);
-      return {
-        id: `00000000-0000-4000-8000-00000000800${idx}`,
-        ownerId: OWNER_ID,
-        revision: 1,
-        createdAt: `${diaryDate}T08:00:00.000Z`,
-        updatedAt: `${diaryDate}T08:00:00.000Z`,
-        diaryDate,
-        weightKg: 80 - (21 - back) * (0.1 / 7),
-        loggedAt: `${diaryDate}T08:00:00.000Z`,
-        deletedAt: null,
-      };
-    });
-
-    const tdeeReport = computeTdeeAdherenceReport({
-      referenceDate: refDate,
-      dailyCalories,
-      weightEntries,
-      targetCalories: 2000,
-      goalType: 'CUT',
-      weeklyRateKg: 0.5,
-      biologicalSex: 'MALE',
-    });
-
-    const overview: ProgressOverviewReport = {
-      asOfDate: refDate,
-      latestWeightKg: 79.7,
-      workoutsLast7d: 0,
-      workoutsLast30d: 0,
-      completedDaysLast7d: 0,
-      periodDays: 30,
-      periodStartDate: '2026-09-01',
-      weightTrend: computeWeightTrend(weightEntries, {
-        period: '30D',
-        referenceDate: refDate,
-      }),
-      measurements: [],
-      periodWorkoutsCompleted: 0,
-      periodTrainingVolumeKg: 0,
-      waterGoalMl: 2000,
-      loggedNutritionDaysPeriod: 24,
-      streaks: {
-        asOfDate: refDate,
-        logging: { currentDays: 0, longestDays: 0, lastActiveDate: null },
-        training: { currentDays: 0, longestDays: 0, lastActiveDate: null },
-        water: { currentDays: 0, longestDays: 0, lastActiveDate: null },
-        completion: { currentDays: 0, longestDays: 0, lastActiveDate: null },
-      },
-    };
-    const digest: WeeklyDigestReport = {
-      startDate: '2026-09-24',
-      endDate: refDate,
-      daysLogged: 7,
-      daysCompleted: 7,
-      workoutsCompleted: 0,
-      totalVolumeKg: 0,
-      totalWaterMl: 0,
-      totalSteps: 0,
-      totalActivityCalories: 0,
-      highlights: [],
-    };
-
-    await mount(
-      <ProgressOverview
-        locale="fr"
-        weightUnit="kg"
-        overview={overview}
-        weeklyDigest={digest}
-        foodGroupInsights={[]}
-        reminderPrefs={{ enabled: false }}
-        tdeeReport={tdeeReport}
-        onApplyCalorieTarget={onApplyCalorieTarget}
-        onOpenGoalSettings={onOpenGoalSettings}
-      />,
-    );
-
-    const card = root!.root.findByProps({ testID: 'progress-tdee-card' });
-    expect(card).toBeDefined();
-    expect(renderedText(card)).toContain('Adhérence & TDEE estimé');
-    expect(renderedText(card)).toContain('100 % dans ±10 %');
-    expect(
-      renderedText(root!.root.findByProps({ testID: 'tdee-observed-value' })),
-    ).toContain('2\u202f110 kcal');
-    expect(
-      renderedText(root!.root.findByProps({ testID: 'tdee-disclaimer' })),
-    ).toContain('Estimation informative — non médical');
-
-    const applyBtn = root!.root.findByProps({ testID: 'tdee-apply-goal-btn' });
-    await act(async () => {
-      await applyBtn.props.onPress();
-    });
-    expect(onApplyCalorieTarget).toHaveBeenCalledWith(1750);
-    expect(
-      renderedText(root!.root.findByProps({ testID: 'tdee-applied-notice' })),
-    ).toContain('1\u202f750');
-
-    const openGoalsBtn = root!.root.findByProps({
-      testID: 'tdee-open-goals-btn',
-    });
-    await act(async () => {
-      openGoalsBtn.props.onPress();
-    });
-    expect(onOpenGoalSettings).toHaveBeenCalledTimes(1);
-
-    // Insufficient data state shows progress notice + disclaimer without apply CTA
-    const insufficientReport = computeTdeeAdherenceReport({
-      referenceDate: refDate,
-      dailyCalories: dailyCalories.slice(0, 5),
-      weightEntries: weightEntries.slice(0, 2),
-      targetCalories: 2000,
-      goalType: 'MAINTAIN',
-    });
-    await mount(
-      <ProgressOverview
-        locale="en"
-        weightUnit="kg"
-        overview={overview}
-        weeklyDigest={digest}
-        foodGroupInsights={[]}
-        reminderPrefs={{ enabled: false }}
-        tdeeReport={insufficientReport}
-        onApplyCalorieTarget={onApplyCalorieTarget}
-      />,
-    );
-    expect(
-      root!.root.findByProps({ testID: 'tdee-insufficient-notice' }),
-    ).toBeDefined();
-    expect(
-      root!.root.findAllByProps({ testID: 'tdee-apply-goal-btn' }),
-    ).toHaveLength(0);
-    expect(
-      renderedText(root!.root.findByProps({ testID: 'tdee-disclaimer' })),
-    ).toContain('Informational estimate — not medical advice');
   });
 });

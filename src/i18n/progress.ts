@@ -67,31 +67,6 @@ export const progressFr = {
   'progress.body.chart.periodEmpty': 'Aucune mesure sur cette période.',
   'progress.body.chart.periodLabel': 'Période mensurations {period}',
 
-  // Caloric Adherence & Estimated TDEE (P3-09)
-  'progress.tdee.title': 'Adhérence & TDEE estimé',
-  'progress.tdee.adherence7d': 'Adhérence 7 j',
-  'progress.tdee.adherence30d': 'Adhérence 30 j',
-  'progress.tdee.withinTarget': '{percent} % dans ±10 %',
-  'progress.tdee.avgKcal': 'Moy. {kcal} kcal/j',
-  'progress.tdee.daysLogged': '{count}/{total} j loggés',
-  'progress.tdee.noLogs': 'Aucun jour loggé',
-  'progress.tdee.observedTdee': 'TDEE observé',
-  'progress.tdee.weightTrend': 'Tendance poids 7 j',
-  'progress.tdee.perWeek': '{delta}/sem.',
-  'progress.tdee.goal.CUT': 'Sèche',
-  'progress.tdee.goal.MAINTAIN': 'Maintien',
-  'progress.tdee.goal.BULK': 'Prise de masse',
-  'progress.tdee.suggestionTitle': 'Ajustement suggéré ({goal})',
-  'progress.tdee.suggestionDelta': '{target} kcal/j ({delta} kcal)',
-  'progress.tdee.suggestionInitial': 'Cible suggérée : {target} kcal/j',
-  'progress.tdee.suggestionKeep': 'Objectif aligné ({target} kcal/j)',
-  'progress.tdee.cappedStep': 'Ajustement borné à ±250 kcal/sem.',
-  'progress.tdee.clampedFloor': 'Plancher sécurité appliqué ({floor} kcal)',
-  'progress.tdee.applyGoal': 'Appliquer l’objectif',
-  'progress.tdee.appliedNotice': 'Objectif appliqué : {kcal} kcal/j',
-  'progress.tdee.openGoalSettings': 'Configurer les objectifs',
-  'progress.tdee.insufficientData':
-    'Minimum 14 jours de journal et 4 pesées sur 30 j requis pour estimer le TDEE ({days}/14 j · {weights}/4 pesées).',
   'progress.tdee.disclaimer': 'Estimation informative — non médical',
 
   // Progress Overview (§107)
@@ -113,13 +88,18 @@ export const progressFr = {
   'progress.overview.menu.medication': 'Suivi GLP-1 & traitement',
 
   // Streaks (§111)
-  'progress.streaks.title': 'Séries de régularité',
   'progress.streaks.logging': 'Journal alimentaire',
   'progress.streaks.training': 'Entraînement',
-  'progress.streaks.water': 'Objectif hydratation',
+  'progress.streaks.water': 'Objectif d’eau atteint',
   'progress.streaks.completion': 'Journées clôturées',
-  'progress.streaks.current': 'Actuelle : {count} j',
-  'progress.streaks.longest': 'Record : {count} j',
+  'progress.streaks.current': '{count} jours de suite',
+  'progress.streaks.current.one': '{count}er jour',
+  'progress.streaks.activeDays': '{count} jours actifs',
+  'progress.streaks.activeDays.one': '{count} jour actif',
+  'progress.streaks.inactive': 'Aucune série en cours',
+  'progress.streaks.record': 'Record',
+  'progress.streaks.best': '{count} jours',
+  'progress.streaks.best.one': '{count} jour',
 
   // Weekly Digest (§108)
   'progress.digest.title': 'Bilan hebdomadaire',
@@ -275,31 +255,6 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.body.chart.periodEmpty': 'No entries in this period.',
   'progress.body.chart.periodLabel': 'Measurement period {period}',
 
-  // Caloric Adherence & Estimated TDEE (P3-09)
-  'progress.tdee.title': 'Adherence & estimated TDEE',
-  'progress.tdee.adherence7d': '7d adherence',
-  'progress.tdee.adherence30d': '30d adherence',
-  'progress.tdee.withinTarget': '{percent}% within ±10%',
-  'progress.tdee.avgKcal': 'Avg {kcal} kcal/day',
-  'progress.tdee.daysLogged': '{count}/{total}d logged',
-  'progress.tdee.noLogs': 'No logged days',
-  'progress.tdee.observedTdee': 'Observed TDEE',
-  'progress.tdee.weightTrend': '7d weight trend',
-  'progress.tdee.perWeek': '{delta}/wk',
-  'progress.tdee.goal.CUT': 'Cut',
-  'progress.tdee.goal.MAINTAIN': 'Maintain',
-  'progress.tdee.goal.BULK': 'Bulk',
-  'progress.tdee.suggestionTitle': 'Suggested adjustment ({goal})',
-  'progress.tdee.suggestionDelta': '{target} kcal/day ({delta} kcal)',
-  'progress.tdee.suggestionInitial': 'Suggested target: {target} kcal/day',
-  'progress.tdee.suggestionKeep': 'Target on track ({target} kcal/day)',
-  'progress.tdee.cappedStep': 'Capped at ±250 kcal/wk for safety',
-  'progress.tdee.clampedFloor': 'Safety floor applied ({floor} kcal)',
-  'progress.tdee.applyGoal': 'Apply goal',
-  'progress.tdee.appliedNotice': 'Goal updated: {kcal} kcal/day',
-  'progress.tdee.openGoalSettings': 'Goal settings',
-  'progress.tdee.insufficientData':
-    'At least 14 logged nutrition days and 4 weigh-ins over 30d are needed to estimate TDEE ({days}/14d · {weights}/4 weigh-ins).',
   'progress.tdee.disclaimer': 'Informational estimate — not medical advice',
 
   // Progress Overview (§107)
@@ -321,13 +276,18 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.overview.menu.medication': 'GLP-1 & medication tracking',
 
   // Streaks (§111)
-  'progress.streaks.title': 'Consistency streaks',
   'progress.streaks.logging': 'Food logging',
   'progress.streaks.training': 'Training',
-  'progress.streaks.water': 'Hydration goal',
+  'progress.streaks.water': 'Hydration goal met',
   'progress.streaks.completion': 'Completed days',
-  'progress.streaks.current': 'Current: {count}d',
-  'progress.streaks.longest': 'Best: {count}d',
+  'progress.streaks.current': '{count} days in a row',
+  'progress.streaks.current.one': 'Day {count}',
+  'progress.streaks.activeDays': '{count} active days',
+  'progress.streaks.activeDays.one': '{count} active day',
+  'progress.streaks.inactive': 'No active streak',
+  'progress.streaks.record': 'Best',
+  'progress.streaks.best': '{count} days',
+  'progress.streaks.best.one': '{count} day',
 
   // Weekly Digest (§108)
   'progress.digest.title': 'Weekly digest',

@@ -40,8 +40,7 @@ export const onboardingFr = {
   'onboarding.step.DIETARY_ALLERGENS.subtitle':
     'Plusieurs choix sont possibles.',
   'onboarding.step.REVIEW.title': 'Récapitulatif',
-  'onboarding.step.REVIEW.subtitle':
-    'Vérifiez vos réponses. Vous pourrez les modifier à tout moment.',
+  'onboarding.step.REVIEW.subtitle': 'Vérifiez vos réponses avant de terminer.',
 
   // Step 0 — Identity & Units
   'onboarding.field.displayName': 'Nom affiché',
@@ -50,7 +49,7 @@ export const onboardingFr = {
   'onboarding.field.optionalUsername': 'Nom d’utilisateur (facultatif)',
   'onboarding.field.usernamePlaceholder': 'ex. alex_martin',
   'onboarding.field.usernameHelp':
-    '3 à 32 caractères parmi les lettres minuscules, les chiffres et les tirets (- ou _).',
+    '3 à 32 caractères (a-z, 0-9, _ ou -). Le pseudo sera définitif à la fin de l’inscription.',
   'onboarding.field.locale': 'Langue',
   'onboarding.locale.fr': 'Français',
   'onboarding.locale.en': 'English',
@@ -84,12 +83,27 @@ export const onboardingFr = {
   'onboarding.goal.RECOMPOSITION': 'Recomposition corporelle',
   'onboarding.goal.MAINTENANCE': 'Maintien',
   'onboarding.goal.ENDURANCE': 'Endurance',
+  'onboarding.sport.goalShort.FAT_LOSS': 'Perte de gras',
+  'onboarding.sport.goalShort.MUSCLE_GAIN': 'Prise de muscle',
+  'onboarding.sport.goalShort.RECOMPOSITION': 'Recomposition',
   'onboarding.field.activityLevel': 'Niveau d’activité',
   'onboarding.activity.SEDENTARY': 'Sédentaire',
   'onboarding.activity.LIGHT': 'Légèrement actif',
   'onboarding.activity.MODERATE': 'Modérément actif',
   'onboarding.activity.ACTIVE': 'Actif',
   'onboarding.activity.VERY_ACTIVE': 'Très actif',
+  'onboarding.sport.activityHint.pick':
+    'Choisissez le niveau qui décrit le mieux vos journées.',
+  'onboarding.sport.activityHint.SEDENTARY':
+    'Vous passez la plupart de la journée en position assise.',
+  'onboarding.sport.activityHint.LIGHT':
+    'Vous marchez un peu pour vos trajets ou vos courses.',
+  'onboarding.sport.activityHint.MODERATE':
+    'Vous marchez régulièrement ou faites du sport plusieurs fois par semaine.',
+  'onboarding.sport.activityHint.ACTIVE':
+    'Vous marchez beaucoup ou faites du sport presque tous les jours.',
+  'onboarding.sport.activityHint.VERY_ACTIVE':
+    'Votre travail est physique ou vos entraînements sont longs et intenses.',
 
   // Step 3 — Training Profile
   'onboarding.field.liftingExperience': 'Expérience en musculation',
@@ -123,18 +137,27 @@ export const onboardingFr = {
 
   // Step 5 — Review & Energy Preview
   'onboarding.sport.measures': 'Mes mesures',
+  'onboarding.sport.usernameLocked': 'Non modifiable',
+  'onboarding.sport.usernameHint':
+    'Le pseudo est facultatif. Une fois enregistré, il ne pourra plus être modifié.',
+  'onboarding.sport.dateFormat': 'JJ/MM/AAAA',
+  'onboarding.sport.age': '{count} ans',
+  'onboarding.sport.sex': 'Sexe biologique',
+  'onboarding.sport.sexHint': 'Pour l’estimation calorique uniquement.',
   'onboarding.sport.weight': 'Poids',
   'onboarding.sport.target': 'Cible',
   'onboarding.sport.training': 'Entraînement',
+  'onboarding.sport.experienceHint.BEGINNER': 'J’apprends les mouvements.',
+  'onboarding.sport.experienceHint.INTERMEDIATE': 'Je maîtrise les bases.',
+  'onboarding.sport.experienceHint.ADVANCED': 'Je planifie mes cycles.',
+  'onboarding.sport.weeklySessions': 'Séances par semaine',
   'onboarding.sport.goal': 'Choisir un objectif',
   'onboarding.sport.activity': 'Définir mon niveau d’activité',
   'onboarding.sport.configure': 'À compléter',
   'onboarding.sport.once': '1 séance / sem.',
   'onboarding.sport.weekly': '{count} séances / sem.',
-  'onboarding.sport.dietCount': '{count} préférences',
-  'onboarding.sport.oneAllergen': '1 allergène',
-  'onboarding.sport.allergenCount': '{count} allergènes',
   'onboarding.sport.energy': 'Estimation calorique',
+  'onboarding.sport.energyUnit': 'kcal/j',
 
   'onboarding.review.summaryTitle': 'Votre profil',
   'onboarding.review.units': 'Unités',
@@ -256,7 +279,7 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
     'Select your eating preferences and any allergens you avoid. You can pick more than one.',
   'onboarding.step.REVIEW.title': 'Review',
   'onboarding.step.REVIEW.subtitle':
-    'Check your profile summary before getting started. Everything can be edited later.',
+    'Check your profile summary before getting started.',
 
   // Step 0 — Identity & Units
   'onboarding.field.displayName': 'Display name',
@@ -265,7 +288,7 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
   'onboarding.field.optionalUsername': 'Username (optional)',
   'onboarding.field.usernamePlaceholder': 'e.g. alex_runner',
   'onboarding.field.usernameHelp':
-    '3–32 characters: lowercase letters, digits, hyphen (-), or underscore (_).',
+    'Use 3–32 characters (a-z, 0-9, _ or -). Your username is final once you finish setup.',
   'onboarding.field.locale': 'Language',
   'onboarding.locale.fr': 'Français',
   'onboarding.locale.en': 'English',
@@ -299,12 +322,27 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
   'onboarding.goal.RECOMPOSITION': 'Body recomposition',
   'onboarding.goal.MAINTENANCE': 'Maintenance',
   'onboarding.goal.ENDURANCE': 'Endurance',
+  'onboarding.sport.goalShort.FAT_LOSS': 'Fat loss',
+  'onboarding.sport.goalShort.MUSCLE_GAIN': 'Muscle gain',
+  'onboarding.sport.goalShort.RECOMPOSITION': 'Recomposition',
   'onboarding.field.activityLevel': 'Activity level',
   'onboarding.activity.SEDENTARY': 'Sedentary',
   'onboarding.activity.LIGHT': 'Lightly active',
   'onboarding.activity.MODERATE': 'Moderately active',
   'onboarding.activity.ACTIVE': 'Active',
   'onboarding.activity.VERY_ACTIVE': 'Very active',
+  'onboarding.sport.activityHint.pick':
+    'Choose the level that best describes your typical day.',
+  'onboarding.sport.activityHint.SEDENTARY':
+    'You spend most of the day sitting down.',
+  'onboarding.sport.activityHint.LIGHT':
+    'You take short walks on your commute or while running errands.',
+  'onboarding.sport.activityHint.MODERATE':
+    'You walk regularly or exercise several times a week.',
+  'onboarding.sport.activityHint.ACTIVE':
+    'You walk a lot or exercise most days.',
+  'onboarding.sport.activityHint.VERY_ACTIVE':
+    'You have a physical job or do long, intense workouts.',
 
   // Step 3 — Training Profile
   'onboarding.field.liftingExperience': 'Lifting experience',
@@ -338,18 +376,27 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
 
   // Step 5 — Review & Energy Preview
   'onboarding.sport.measures': 'Body measurements',
+  'onboarding.sport.usernameLocked': 'Read-only',
+  'onboarding.sport.usernameHint':
+    'A username is optional. Once saved, it can’t be changed.',
+  'onboarding.sport.dateFormat': 'MM/DD/YYYY',
+  'onboarding.sport.age': '{count} years old',
+  'onboarding.sport.sex': 'Biological sex',
+  'onboarding.sport.sexHint': 'Only used to estimate your calorie needs.',
   'onboarding.sport.weight': 'Weight',
   'onboarding.sport.target': 'Target',
   'onboarding.sport.training': 'Training',
+  'onboarding.sport.experienceHint.BEGINNER': 'I’m learning the movements.',
+  'onboarding.sport.experienceHint.INTERMEDIATE': 'I know the basics well.',
+  'onboarding.sport.experienceHint.ADVANCED': 'I plan my training cycles.',
+  'onboarding.sport.weeklySessions': 'Sessions per week',
   'onboarding.sport.goal': 'Choose a goal',
   'onboarding.sport.activity': 'Set activity level',
   'onboarding.sport.configure': 'Set up',
   'onboarding.sport.once': '1 session / week',
   'onboarding.sport.weekly': '{count} sessions / week',
-  'onboarding.sport.dietCount': '{count} preferences',
-  'onboarding.sport.oneAllergen': '1 allergen',
-  'onboarding.sport.allergenCount': '{count} allergens',
   'onboarding.sport.energy': 'Calorie estimate',
+  'onboarding.sport.energyUnit': 'kcal/day',
 
   'onboarding.review.summaryTitle': 'Your Profile',
   'onboarding.review.units': 'Units',

@@ -1,13 +1,14 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as RN from 'react-native';
-import { Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { useQueryClient } from '@tanstack/react-query';
+import { Alert, Pressable, View } from 'react-native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RestTimer } from './RestTimer';
-import { WorkoutHeader } from './WorkoutHeader';
+import { ExerciseRest } from './ExerciseRest';
+import { WorkoutHeader, WorkoutToolbar } from './WorkoutHeader';
 import { Sheet } from '../../components/mobile';
 import { AppText } from '../../components/AppText';
 import { Icon, IconButton } from '../../components/Icon';
-import { fontFace } from '../../theme/typography';
+import { useServices } from '../../providers/AppProvider';
 import { WorkoutFields } from './WorkoutFields';
 import { WorkoutOptions, WorkoutEndActions } from './WorkoutOptions';
 import { Button, Card, Label } from '../../components/ui';
@@ -146,143 +147,6 @@ function LiveWorkoutFields({
   );
 }
 
-const ExerciseNoteSection = memo(function ExerciseNoteSection({
-  itemId,
-  exerciseName,
-  initialNotes,
-  onCommit,
-}: {
-  itemId: string;
-  exerciseName: string;
-  initialNotes: string;
-  onCommit: (id: string, notes: string) => void;
-}) {
-  const t = useTranslation();
-  const c = useTheme();
-  // Saved notes can be read on arrival without summoning the keyboard.
-  const [mode, setMode] = useState<'closed' | 'read' | 'edit'>(() =>
-    initialNotes.trim() ? 'read' : 'closed',
-  );
-  const [focused, setFocused] = useState(false);
-  const [draft, setDraft] = useState<string>();
-  const { onChangeText, onBlur } = useDebouncedText({
-    onCommit: (notes) => onCommit(itemId, notes),
-  });
-  const open = mode !== 'closed';
-  const notes = draft ?? initialNotes;
-  const preview = !open && notes.trim();
-  return (
-    <View
-      style={[
-        noteStyles.panel,
-        {
-          backgroundColor: open ? c.raised : 'transparent',
-          borderColor: focused ? c.accent : c.border,
-        },
-      ]}
-    >
-      <Pressable
-        testID={`exercise-note-toggle-${itemId}`}
-        accessibilityRole="button"
-        accessibilityLabel={`${t(open ? 'hideExerciseNote' : 'exerciseNoteButton')} · ${exerciseName}`}
-        accessibilityState={{ expanded: open }}
-        disabled={false}
-        onPress={() => {
-          if (open) {
-            onBlur();
-            setFocused(false);
-          }
-          setMode(open ? 'closed' : 'edit');
-        }}
-        style={({ pressed }) => [
-          noteStyles.header,
-          { opacity: pressed ? 0.65 : 1 },
-        ]}
-      >
-        <Icon name="notebook" size={18} color={c.accent} />
-        <View style={noteStyles.content}>
-          <AppText
-            style={[
-              noteStyles.title,
-              { color: open || preview ? c.text : c.muted },
-            ]}
-          >
-            {t(open || preview ? 'exerciseNotes' : 'addExerciseNote')}
-          </AppText>
-          {!!preview && (
-            <AppText
-              numberOfLines={1}
-              style={[noteStyles.preview, { color: c.muted }]}
-            >
-              {preview}
-            </AppText>
-          )}
-        </View>
-        <View style={open && noteStyles.up}>
-          <Icon name="chevron-down" size={18} color={c.muted} />
-        </View>
-      </Pressable>
-      {open && (
-        <TextInput
-          accessibilityLabel={t('exerciseNotes')}
-          placeholder={t('exerciseNotePlaceholder')}
-          placeholderTextColor={c.muted}
-          selectionColor={c.accent}
-          autoFocus={mode === 'edit'}
-          multiline
-          maxLength={5000}
-          value={notes}
-          onChangeText={(text) => {
-            setDraft(text);
-            onChangeText(text);
-          }}
-          onFocus={() => setFocused(true)}
-          onBlur={() => {
-            setFocused(false);
-            onBlur();
-          }}
-          style={[
-            noteStyles.input,
-            { color: c.text, borderTopColor: c.border },
-          ]}
-        />
-      )}
-    </View>
-  );
-});
-
-const noteStyles = StyleSheet.create({
-  panel: {
-    alignSelf: 'stretch',
-    borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 13,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 44,
-    paddingVertical: 9,
-    gap: 9,
-  },
-  content: { flex: 1, minWidth: 0, gap: 3 },
-  title: { fontWeight: '700', fontSize: 14, lineHeight: 20 },
-  preview: { fontWeight: '500', fontSize: 13, lineHeight: 18 },
-  up: { transform: [{ rotate: '180deg' }] },
-  input: {
-    minHeight: 92,
-    maxHeight: 164,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 0,
-    paddingTop: 10,
-    paddingBottom: 14,
-    fontSize: 15,
-    lineHeight: 22,
-    fontFamily: fontFace('500'),
-    textAlignVertical: 'top',
-  },
-});
-
 export function ActiveWorkout({
   workout,
   data,
@@ -296,6 +160,11 @@ export function ActiveWorkout({
 }) {
   const t = useTranslation();
   const queryClient = useQueryClient();
+  const { restTimer, supersets } = useServices();
+  const restDefault = useQuery({
+    queryKey: ['restSettings', workout.ownerId, 'exercise-default'],
+    queryFn: () => restTimer.exerciseDefault(),
+  });
   const {
     run,
     retry,
@@ -446,12 +315,18 @@ export function ActiveWorkout({
   const openExercise = useCallback((exercise: Exercise) => {
     setActiveModal({ kind: 'exerciseDetails', exercise });
   }, []);
-  const saveExerciseNotes = useCallback(
-    (id: string, notes: string) => {
-      void run(() => training.editExercise(id, notes), `${id}-notes`);
-    },
-    [run, training],
-  );
+  const startRest = (seconds: number) => {
+    const requestId = training.newExerciseId();
+    return run(
+      () =>
+        restTimer.command({
+          requestId,
+          workoutId: workout.id,
+          action: { type: 'START', seconds, remember: false },
+        }),
+      'manual-rest',
+    );
+  };
 
   const pickerOpen = activeModal?.kind === 'picker';
   const replacePickerItemId =
@@ -480,27 +355,59 @@ export function ActiveWorkout({
     </Card>
   );
   return (
-    <RestTimer workout={workout} pending={pending}>
+    <RestTimer
+      workout={workout}
+      pending={pending}
+      onMinimize={onMinimize}
+      toolbar={
+        <WorkoutToolbar
+          blocked={finishingBlocked}
+          savingSet={edits.pending}
+          onFinish={
+            items.length ? () => setActiveModal({ kind: 'review' }) : undefined
+          }
+          onMinimize={onMinimize}
+        />
+      }
+      lastCompletedAt={sessionSets.reduce(
+        (latest, set) =>
+          set.completedAt && set.completedAt > latest
+            ? set.completedAt
+            : latest,
+        '',
+      )}
+    >
       <WorkoutHeader
         workout={workout}
         completed={summary.completedSets}
         total={sessionSets.length}
         volumeKg={summary.volumeKg}
-        blocked={finishingBlocked}
-        savingSet={edits.pending}
         optionsLabel={optionsLabel}
         onOptions={() => setActiveModal({ kind: 'options' })}
-        onFinish={
-          items.length ? () => setActiveModal({ kind: 'review' }) : undefined
-        }
-        onMinimize={onMinimize}
       />
       {!pickerOpen && !optionsOpen && failure}
+      {restDefault.isError && (
+        <Button
+          title={t('retryRestSettings')}
+          secondary
+          disabled={restDefault.isFetching}
+          onPress={() => void restDefault.refetch()}
+        />
+      )}
       {items.map((item, itemIndex) => {
         if (guided && nextItem && item.id !== nextItem.id) return null;
         const exercise = exercisesById.get(item.exerciseId);
         const exerciseName = nameFor(item.exerciseId);
         const itemSets = setsByWeId.get(item.id) ?? EMPTY_SETS;
+        const group = item.supersetGroupId
+          ? data.groups.find((g) => g.id === item.supersetGroupId)
+          : undefined;
+        const restSeconds =
+          group?.restSeconds ??
+          item.restSeconds ??
+          restDefault.data ??
+          exercise?.defaultRestSeconds ??
+          90;
         const groupMembers = item.supersetGroupId
           ? items.filter((e) => e.supersetGroupId === item.supersetGroupId)
           : [];
@@ -589,7 +496,7 @@ export function ActiveWorkout({
                         onPress: () => {
                           void run(async () => {
                             await training.removeExercise(item.id);
-                            clearError(`${item.id}-notes`);
+                            clearError(`${item.id}-rest`);
                             for (const s of itemSets) {
                               onValidity(s.id, true);
                               clearError(`complete-${s.id}`);
@@ -604,6 +511,23 @@ export function ActiveWorkout({
                 }
               />
             </View>
+            <ExerciseRest
+              itemId={item.id}
+              exerciseName={exerciseName}
+              seconds={restSeconds}
+              disabled={
+                pending ||
+                (!group && item.restSeconds == null && restDefault.isPending)
+              }
+              grouped={!!group}
+              onSave={(seconds) =>
+                run(async () => {
+                  if (group) await supersets.updateRest(group.id, seconds);
+                  else await training.setExerciseRest(item.id, seconds);
+                }, `${item.id}-rest`)
+              }
+              onStart={startRest}
+            />
             <View
               testID={`set-grid-${item.id}`}
               onLayout={
@@ -673,12 +597,6 @@ export function ActiveWorkout({
                 {t('addSet')}
               </AppText>
             </Pressable>
-            <ExerciseNoteSection
-              itemId={item.id}
-              exerciseName={exerciseName}
-              initialNotes={item.notes}
-              onCommit={saveExerciseNotes}
-            />
           </Card>
         );
       })}

@@ -301,11 +301,16 @@ describe('Sprint 3 inter-module integration', () => {
     }
   });
 
-  it('propagates saved profile targets and allergen additions and removals to open tabs', async () => {
+  it('updates the target on Today while preserving saved food preferences and Diary allergens', async () => {
     const s = await setup();
     try {
       const today = '2026-09-10';
-      await s.authSync.completeOnboarding({ weightKg: 80, targetWeightKg: 75 });
+      await s.authSync.completeOnboarding({
+        weightKg: 80,
+        targetWeightKg: 75,
+        dietaryPreferences: ['high_protein'],
+        allergens: ['milk'],
+      });
       await s.nutritionCore.ensureDefaultMealSlots('fr');
       const client = createLocalQueryClient();
       await act(async () => {
@@ -353,6 +358,7 @@ describe('Sprint 3 inter-module integration', () => {
         );
         await act(async () => button.props.onPress());
       };
+      expect(allergens()).toEqual(['milk']);
       await press('onboarding-edit-1');
       const input = root!.root.find(
         (n) =>
@@ -362,21 +368,12 @@ describe('Sprint 3 inter-module integration', () => {
       await act(async () => input.props.onChangeText('72'));
       await press('onboarding-next');
       await waitFor(() => target() === 72, 'updated target weight on Today');
-      expect(allergens()).toBeUndefined();
-      for (const selected of [true, false]) {
-        await press('onboarding-edit-4');
-        const milk = root!.root.find(
-          (n) =>
-            String(n.type) === 'Pressable' &&
-            n.props.accessibilityLabel === 'Lait',
-        );
-        await act(async () => milk.props.onPress());
-        await press('onboarding-next');
-        await waitFor(
-          () => Boolean(allergens()?.includes('milk')) === selected,
-          'updated milk selection in Diary',
-        );
-      }
+      expect(allergens()).toEqual(['milk']);
+      expect(await s.authSync.getUserProfile()).toMatchObject({
+        targetWeightKg: 72,
+        dietaryPreferences: ['high_protein'],
+        allergens: ['milk'],
+      });
     } finally {
       s.close();
     }

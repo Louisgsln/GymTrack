@@ -1925,8 +1925,9 @@ describe('DiaryView UI', () => {
     expect(onOpenTools).toHaveBeenCalledTimes(1);
   });
 
-  it('P2-08: keeps FoodSearch open on + Quick Log with basket counter and closes on Terminer', async () => {
-    const onQuickLogFood = vi.fn().mockResolvedValue(undefined);
+  it('logs once to the chosen meal and returns to the diary as soon as the save succeeds', async () => {
+    const save = Promise.withResolvers<void>();
+    const onQuickLogFood = vi.fn(() => save.promise);
     await mount(
       <DiaryView
         date="2026-09-15"
@@ -1946,33 +1947,58 @@ describe('DiaryView UI', () => {
     );
     expect(allText()).toContain(nutritionCoreFr['nutrition.search.title']);
 
-    const quickAddOats = `${nutritionCoreFr['nutrition.search.quickLogLabel']} · ${SAMPLE_FOOD.name}`;
-    const quickAddChicken = `${nutritionCoreFr['nutrition.search.quickLogLabel']} · ${SECOND_FOOD.name}`;
-
-    // Log 4 items back-to-back without FoodSearch closing
-    await tap(quickAddOats);
-    await tap(quickAddChicken);
-    await tap(quickAddOats);
-    await tap(quickAddChicken);
-
-    expect(onQuickLogFood).toHaveBeenCalledTimes(4);
-    // Still inside FoodSearch with basket counter showing "4 ajouté(s)" and "Terminer"
-    expect(allText()).toContain(nutritionCoreFr['nutrition.search.title']);
-    expect(allText()).toContain(
-      tNutrition('fr', 'nutrition.search.multiAddCount', { count: 4 }),
+    const quickLog = nutritionCoreFr['nutrition.search.quickLogLabel'];
+    const addOats = findButton(`${quickLog} · ${SAMPLE_FOOD.name}`)!;
+    await act(async () => {
+      addOats.props.onPress();
+      addOats.props.onPress();
+    });
+    expect(onQuickLogFood).toHaveBeenCalledExactlyOnceWith(
+      SAMPLE_FOOD,
+      MEAL_SLOTS[0],
     );
     expect(
-      findButton(nutritionCoreFr['nutrition.search.multiAddFinish']),
-    ).toBeDefined();
+      findButton(`${quickLog} · ${SECOND_FOOD.name}`)?.props.disabled,
+    ).toBe(true);
 
-    // Tapping Terminer returns to Diary
-    await tap(nutritionCoreFr['nutrition.search.multiAddFinish']);
+    await act(async () => {
+      save.resolve();
+      await save.promise;
+    });
     expect(allText()).toContain('Mes repas');
     expect(allText()).not.toContain(nutritionCoreFr['nutrition.search.title']);
   });
 
-  it('P2-09: renders 1-tap inline Copier hier pill on empty meal slots only', async () => {
-    const onCopyFromYesterday = vi.fn().mockResolvedValue(undefined);
+  it('keeps the query and allows a retry when quick logging fails', async () => {
+    const onQuickLogFood = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('DB_FAIL'))
+      .mockResolvedValueOnce(undefined);
+    await mount(
+      <DiaryView
+        initialAction="search"
+        date="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={[]}
+        searchResults={[SAMPLE_FOOD]}
+        searchDebounceMs={0}
+        locale="fr"
+        onChangeDate={vi.fn()}
+        onQuickLogFood={onQuickLogFood}
+      />,
+    );
+    const field = nutritionCoreFr['nutrition.search.placeholder'];
+    const add = `${nutritionCoreFr['nutrition.search.quickLogLabel']} · ${SAMPLE_FOOD.name}`;
+    await typeText(field, 'avoine');
+    await tap(add);
+    expect(allText()).toContain(nutritionCoreFr['nutrition.errorGeneric']);
+    expect(findField(field)?.props.value).toBe('avoine');
+    await tap(add);
+    expect(allText()).toContain('Mes repas');
+  });
+
+  it('shows a compact, meal-specific copy action on empty meals and names the actual source date', async () => {
+    const onCopyFromYesterday = vi.fn().mockResolvedValue('2026-09-12');
     await mount(
       <DiaryView
         date="2026-09-15"
@@ -1985,7 +2011,6 @@ describe('DiaryView UI', () => {
       />,
     );
 
-    // Petit-déjeuner and Déjeuner have entries -> no inline pill; Dîner is empty -> inline pill shown
     expect(
       findButton(
         `${nutritionCoreFr['nutrition.diary.copyYesterdayInline']} · Petit-déjeuner`,
@@ -1995,6 +2020,8 @@ describe('DiaryView UI', () => {
       `${nutritionCoreFr['nutrition.diary.copyYesterdayInline']} · Dîner`,
     );
     expect(dinnerCopyBtn).toBeDefined();
+    expect(renderedText(dinnerCopyBtn!)).toBe('Hier');
+    expect(renderedText(findButton('Options · Dîner')!)).toBe('Dîner');
 
     await tap(
       `${nutritionCoreFr['nutrition.diary.copyYesterdayInline']} · Dîner`,
@@ -2002,6 +2029,33 @@ describe('DiaryView UI', () => {
     expect(onCopyFromYesterday).toHaveBeenCalledExactlyOnceWith(
       MEAL_SLOTS[2]!.id,
     );
+    const dinner = root!.root.findByProps({
+      testID: `diary-meal-${MEAL_SLOTS[2]!.id}`,
+    });
+    expect(renderedText(dinner)).toContain('Repas du 12 sept. copié.');
+  });
+
+  it('shows temporary feedback on the selected row when there is no previous meal', async () => {
+    vi.useFakeTimers();
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={[]}
+        onChangeDate={vi.fn()}
+        onCopyFromYesterday={vi.fn().mockResolvedValue(null)}
+      />,
+    );
+    await tap('Copier hier · Déjeuner');
+    const lunch = root!.root.findByProps({
+      testID: `diary-meal-${MEAL_SLOTS[1]!.id}`,
+    });
+    expect(renderedText(lunch)).toContain('Aucun repas à copier.');
+    await act(async () => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(allText()).not.toContain('Aucun repas à copier.');
+    expect(findButton('Copier hier · Déjeuner')?.props.disabled).toBe(false);
   });
 
   it('P1-11: displays Base + Activité budget breakdown and applies computeDisplayedCarbs in NET_CARBS mode', async () => {

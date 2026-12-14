@@ -1,22 +1,17 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { CircleAction } from '../../components/mobile';
+import { useServices } from '../../providers/AppProvider';
 import { usePreferences } from '../../store/preferences';
-import { fontFace } from '../../theme/typography';
 import { ExercisePhoto } from '../training/ExercisePhoto';
+import { ExerciseRest } from '../training/ExerciseRest';
 import { exerciseDisplayName } from '../training/exerciseSearch';
 import { muscles, equipment, taxonomyLabel } from '../training/taxonomy';
 import { trackingFields, type TargetNumber } from '../training/setInput';
 import { RoutineAction } from './RoutineActions';
-import { Button, Label, Row } from '../../components/ui';
+import { Button, Row } from '../../components/ui';
 import { ReorderButtons } from '../../components/ReorderButtons';
 import { SetTargetFields } from '../training/SetTargetFields';
 import type { RoutineDetail } from './model';
@@ -35,6 +30,7 @@ const setTypeNames = {
 } as const;
 export function RoutineExerciseEditor({
   entry,
+  groupRestSeconds,
   onRemove,
   routines,
   run,
@@ -42,6 +38,7 @@ export function RoutineExerciseEditor({
   onValidity,
 }: {
   entry: RoutineDetail['exercises'][number];
+  groupRestSeconds?: number;
   routines: RoutineService;
   onRemove?(): void;
   pending: boolean;
@@ -50,97 +47,10 @@ export function RoutineExerciseEditor({
 }) {
   const t = useTranslation();
   const c = useTheme();
-  const [restValid, setRestValid] = useState(true);
+  const { supersets } = useServices();
+  const groupId = entry.item.supersetGroupId;
   const [options, setOptions] = useState<string | null>(null);
   const [details, setDetails] = useState(false);
-  const runRef = useRef(run);
-  const routinesRef = useRef(routines);
-  const itemIdRef = useRef(entry.item.id);
-  useLayoutEffect(() => {
-    runRef.current = run;
-    routinesRef.current = routines;
-    itemIdRef.current = entry.item.id;
-  }, [entry.item.id, routines, run]);
-  const debounceTimers = useRef<
-    Partial<Record<'notes' | 'rest', ReturnType<typeof setTimeout>>>
-  >({});
-  const pendingEdits = useRef<{ notes?: string; rest?: number }>({});
-  const cancelDebounced = useCallback((field: 'notes' | 'rest') => {
-    const timer = debounceTimers.current[field];
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      delete debounceTimers.current[field];
-    }
-    delete pendingEdits.current[field];
-  }, []);
-  const flushField = useCallback((field: 'notes' | 'rest') => {
-    const timer = debounceTimers.current[field];
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      delete debounceTimers.current[field];
-    }
-    if (field === 'notes' && pendingEdits.current.notes !== undefined) {
-      const notes = pendingEdits.current.notes;
-      delete pendingEdits.current.notes;
-      const itemId = itemIdRef.current;
-      void runRef.current(
-        () => routinesRef.current.updateExercise(itemId, { notes }),
-        `${itemId}-notes`,
-      );
-    } else if (field === 'rest' && pendingEdits.current.rest !== undefined) {
-      const restSeconds = pendingEdits.current.rest;
-      delete pendingEdits.current.rest;
-      const itemId = itemIdRef.current;
-      void runRef.current(
-        () => routinesRef.current.updateExercise(itemId, { restSeconds }),
-        `${itemId}-rest`,
-      );
-    }
-  }, []);
-  const scheduleNotes = useCallback((notes: string) => {
-    const existing = debounceTimers.current.notes;
-    if (existing !== undefined) clearTimeout(existing);
-    pendingEdits.current.notes = notes;
-    debounceTimers.current.notes = setTimeout(() => {
-      delete debounceTimers.current.notes;
-      const latest = pendingEdits.current.notes;
-      if (latest !== undefined) {
-        delete pendingEdits.current.notes;
-        const itemId = itemIdRef.current;
-        void runRef.current(
-          () => routinesRef.current.updateExercise(itemId, { notes: latest }),
-          `${itemId}-notes`,
-        );
-      }
-    }, 300);
-  }, []);
-  const scheduleRest = useCallback((restSeconds: number) => {
-    const existing = debounceTimers.current.rest;
-    if (existing !== undefined) clearTimeout(existing);
-    pendingEdits.current.rest = restSeconds;
-    debounceTimers.current.rest = setTimeout(() => {
-      delete debounceTimers.current.rest;
-      const latest = pendingEdits.current.rest;
-      if (latest !== undefined) {
-        delete pendingEdits.current.rest;
-        const itemId = itemIdRef.current;
-        void runRef.current(
-          () =>
-            routinesRef.current.updateExercise(itemId, {
-              restSeconds: latest,
-            }),
-          `${itemId}-rest`,
-        );
-      }
-    }, 300);
-  }, []);
-  useEffect(
-    () => () => {
-      flushField('notes');
-      flushField('rest');
-    },
-    [flushField],
-  );
   const locale = usePreferences((s) => s.locale);
   const effort = usePreferences((s) => s.effort);
   const unit = usePreferences((s) => s.weightUnit);
@@ -202,45 +112,22 @@ export function RoutineExerciseEditor({
           onClose={() => setDetails(false)}
         />
       )}
-      <View style={[styles.context, { borderColor: c.border }]}>
-        <View style={styles.note}>
-          <Icon name="notebook" color={c.muted} size={16} />
-          <TextInput
-            accessibilityLabel={t('exerciseNotes')}
-            placeholder={locale === 'fr' ? 'Ajouter une note' : 'Add a note'}
-            placeholderTextColor={c.muted}
-            style={[styles.noteInput, { color: c.text }]}
-            defaultValue={entry.item.notes}
-            maxLength={5000}
-            multiline
-            rows={1}
-            onChangeText={(notes) => {
-              scheduleNotes(notes);
-            }}
-            onBlur={() => flushField('notes')}
-          />
-        </View>
-        <View style={[styles.rest, { backgroundColor: c.soft }]}>
-          <Icon name="timer" size={17} color={c.accent} />
-          <TextInput
-            accessibilityLabel={t('restSeconds')}
-            style={[styles.seconds, { color: restValid ? c.text : c.danger }]}
-            selectTextOnFocus
-            defaultValue={String(entry.item.restSeconds)}
-            keyboardType="number-pad"
-            onChangeText={(value) => {
-              const valid = /^\d+$/.test(value) && Number(value) <= 3600;
-              setRestValid(valid);
-              onValidity(`${entry.item.id}-rest`, valid);
-              if (valid) scheduleRest(Number(value));
-              else cancelDebounced('rest');
-            }}
-            onBlur={() => flushField('rest')}
-          />
-          <AppText style={[styles.unit, { color: c.muted }]}>s</AppText>
-        </View>
-      </View>
-      {!restValid && <Label>{t('validation')}</Label>}
+      <ExerciseRest
+        itemId={entry.item.id}
+        exerciseName={name}
+        seconds={groupRestSeconds ?? entry.item.restSeconds}
+        grouped={!!groupId}
+        disabled={pending || (!!groupId && groupRestSeconds === undefined)}
+        onSave={(restSeconds) =>
+          run(
+            () =>
+              groupId
+                ? supersets.updateRest(groupId, restSeconds)
+                : routines.updateExercise(entry.item.id, { restSeconds }),
+            `${groupId ?? entry.item.id}-rest`,
+          )
+        }
+      />
       {entry.sets.length > 0 && (
         <View style={styles.fields}>
           <AppText style={[styles.column, styles.index, { color: c.muted }]}>
@@ -365,38 +252,6 @@ const styles = StyleSheet.create({
     minHeight: 44,
     marginRight: -5,
   },
-  context: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingBottom: 8,
-  },
-  note: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7 },
-  noteInput: {
-    fontFamily: fontFace('500'),
-    fontSize: 14,
-    minHeight: 44,
-    flex: 1,
-    paddingVertical: 9,
-    paddingHorizontal: 0,
-  },
-  rest: {
-    flexDirection: 'row',
-    gap: 3,
-    alignItems: 'center',
-    borderRadius: 15,
-    paddingHorizontal: 10,
-  },
-  seconds: {
-    minHeight: 44,
-    width: 44,
-    textAlign: 'center',
-    fontFamily: fontFace('700', true),
-    fontSize: 15,
-    padding: 0,
-  },
-  unit: { fontSize: 13, fontWeight: '600' },
   fields: { flexDirection: 'row', gap: 4, alignItems: 'center' },
   column: {
     fontSize: 12,

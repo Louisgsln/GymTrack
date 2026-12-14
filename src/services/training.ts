@@ -27,7 +27,7 @@ import { assertPermutation } from '../features/routines/model';
 import { localDay } from '../features/history/dates';
 import { SupersetService } from './supersets';
 import {
-  hasSavedRestSettings,
+  readExerciseRestDefault,
   readRestSettings,
   restSettingsKey,
 } from './restTimer';
@@ -268,6 +268,28 @@ export class TrainingService {
     );
     this.bumpEpoch('workouts');
     return next;
+  }
+  private async clearRestAfterUndo(
+    workout: Workout,
+    item: WorkoutExercise,
+    tx: SqlConnection,
+  ) {
+    if (!workout.restEndsAt) return;
+    // Undoing a circuit member invalidates its round. For individual sets,
+    // keep the timer while another completed set remains in this workout.
+    if (!item.supersetGroupId) {
+      const remaining = await tx.first(
+        `SELECT 1 FROM workout_exercises we
+         JOIN workout_sets s ON s.workout_exercise_id = we.id AND s.owner_id = we.owner_id
+         WHERE we.owner_id = ? AND we.workout_id = ?
+           AND json_extract(s.payload, '$.deletedAt') IS NULL
+           AND json_extract(s.payload, '$.completedAt') IS NOT NULL
+         LIMIT 1`,
+        [this.repo.ownerId, workout.id],
+      );
+      if (remaining) return;
+    }
+    await this.saveLocalRestEndsAt(workout, null, tx);
   }
   async state() {
     const fpBefore = await this.readDbFingerprint(this.repo.db);
@@ -678,12 +700,25 @@ export class TrainingService {
   }
   editExercise(id: string, notes: string) {
     z.string().max(5000).parse(notes);
-    return this.repo.db.transaction(async (tx) => {
+    return this.patchWorkoutExercise(id, { notes });
+  }
+  setExerciseRest(workoutExerciseId: string, seconds: number) {
+    z.uuid().parse(workoutExerciseId);
+    const restSeconds = z.number().int().min(0).max(3600).parse(seconds);
+    return this.patchWorkoutExercise(workoutExerciseId, { restSeconds });
+  }
+  private patchWorkoutExercise(
+    id: string,
+    patch: { notes: string } | { restSeconds: number },
+  ) {
+    return this.runTrackedTx(async (tx) => {
       const item = await this.repo.get('workout_exercises', id, tx);
       await this.active(item.workoutId, tx);
+      if ('restSeconds' in patch && item.restSeconds === patch.restSeconds)
+        return item;
       const saved = await this.repo.save(
         'workout_exercises',
-        { ...item, notes },
+        { ...item, ...patch },
         tx,
       );
       this.bumpEpoch('workout_exercises');
@@ -825,6 +860,7 @@ export class TrainingService {
     ) {
       throw new DomainError('INVALID_SET');
     }
+    return exercise;
   }
   completeSet(id: string, complete: boolean) {
     return this.repo.db.transaction(async (tx) => {
@@ -836,7 +872,9 @@ export class TrainingService {
       );
       const workout = await this.active(item.workoutId, tx);
       if (set.deletedAt) throw new DomainError('NOT_FOUND');
-      if (complete) await this.validateCompleted(set, item.exerciseId, tx);
+      const exercise = complete
+        ? await this.validateCompleted(set, item.exerciseId, tx)
+        : null;
       if (!!set.completedAt === complete) return set;
       const now = this.repo.runtime.now();
       const next = await this.repo.save(
@@ -845,13 +883,8 @@ export class TrainingService {
         tx,
       );
       this.bumpEpoch('workout_sets');
-      if (complete) {
-        const exercise = await this.repo.get('exercises', item.exerciseId, tx);
-        const restSettings = await readRestSettings(this.repo, tx);
-        const hasUserDefault = await hasSavedRestSettings(this.repo, tx);
-        let restSeconds =
-          item.restSeconds ??
-          (hasUserDefault ? restSettings.seconds : exercise.defaultRestSeconds);
+      if (exercise) {
+        let restSeconds: number;
         if (item.supersetGroupId) {
           const group = await this.repo.get(
             'superset_groups',
@@ -868,6 +901,11 @@ export class TrainingService {
           restSeconds = completedRound(next, members, sets)
             ? group.restSeconds
             : 0;
+        } else {
+          restSeconds =
+            item.restSeconds ??
+            (await readExerciseRestDefault(this.repo, tx)) ??
+            exercise.defaultRestSeconds;
         }
         await this.saveLocalRestEndsAt(
           workout,
@@ -876,8 +914,8 @@ export class TrainingService {
             : null,
           tx,
         );
-      } else if (item.supersetGroupId && workout.restEndsAt) {
-        await this.saveLocalRestEndsAt(workout, null, tx);
+      } else {
+        await this.clearRestAfterUndo(workout, item, tx);
       }
       return next;
     });
@@ -920,7 +958,7 @@ export class TrainingService {
         set.workoutExerciseId,
         tx,
       );
-      await this.active(item.workoutId, tx);
+      const workout = await this.active(item.workoutId, tx);
       if (set.deletedAt) return;
       await this.repo.save(
         'workout_sets',
@@ -928,11 +966,8 @@ export class TrainingService {
         tx,
       );
       this.bumpEpoch('workout_sets');
-      if (item.supersetGroupId) {
-        const workout = await this.active(item.workoutId, tx);
-        if (workout.restEndsAt)
-          await this.saveLocalRestEndsAt(workout, null, tx);
-      }
+      if (item.supersetGroupId || set.completedAt)
+        await this.clearRestAfterUndo(workout, item, tx);
     });
   }
   reorderSets(workoutExerciseId: string, ids: string[]) {

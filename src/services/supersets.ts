@@ -106,8 +106,8 @@ export class SupersetService {
         ? { workoutId: group.workoutId }
         : { routineId: group.routineId! };
       await this.context(parent, tx);
+      // Changing the next round's duration must not cancel a running countdown.
       await this.repo.save('superset_groups', { ...group, restSeconds }, tx);
-      await this.clearRest(parent, tx);
     });
   }
   reorder(parent: GroupParent, ids: string[]) {

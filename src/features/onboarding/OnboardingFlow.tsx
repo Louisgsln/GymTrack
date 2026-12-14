@@ -9,6 +9,10 @@ import {
 import { AppText as Text } from '../../components/AppText';
 import { Sheet } from '../../components/mobile';
 import { SportsProfile } from './SportsProfile';
+import { ProfileActivity, ProfileGoals } from './ProfileGoals';
+import { ProfileIdentity } from './ProfileIdentity';
+import { ProfileMeasurements } from './ProfileMeasurements';
+import { ProfileExperience } from './ProfileTraining';
 import { Button, Label, Row } from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { EntryInput, EntryButton } from '../../components/EntryDesign';
@@ -49,7 +53,6 @@ import {
   buildEnergyGoalPreviewFromProfile,
   clampOnboardingStepIndex,
   DIETARY_PREFERENCE_PRESETS,
-  localizedMeasurement,
   ONBOARDING_STEP_COUNT,
   ONBOARDING_STEPS,
   resumeFirstRunStep,
@@ -507,8 +510,6 @@ export function OnboardingFlow({
 
   const activeLocale = draft.locale;
   const localBirthDate = firstRun || profileMode;
-  const metricValue = (value: string) =>
-    profileMode ? localizedMeasurement(value, activeLocale) : value;
   const stepDef = ONBOARDING_STEPS[step]!;
 
   const fullPatch = useMemo(() => buildFullPatch(draft), [draft]);
@@ -628,6 +629,10 @@ export function OnboardingFlow({
       firstRun || reviewSnapshot
         ? includeRemovedAnswers(step, answers, savedAnswers)
         : answers;
+    // Omit read-only profile data, including any nulls inferred for removed answers.
+    if (profileMode && step === 0 && savedAnswers.username)
+      delete patch.username;
+    if (profileMode && step === 3) delete patch.availableEquipment;
     const validation = validateOnboardingStep(step, patch, {
       nowDate,
       firstRun,
@@ -714,6 +719,125 @@ export function OnboardingFlow({
   );
 
   function renderFields() {
+    const selectWeightUnit = (unit: WizardDraftState['weightUnit']) => {
+      setDraft((prev) => {
+        if (prev.weightUnit === unit) return prev;
+        const factor = unit === 'lb' ? LB_PER_KG : 1 / LB_PER_KG;
+        return {
+          ...prev,
+          weightUnit: unit,
+          weightKgText: convertNumericText(
+            prev.weightKgText,
+            (value) => value * factor,
+          ),
+          targetWeightKgText: convertNumericText(
+            prev.targetWeightKgText,
+            (value) => value * factor,
+          ),
+        };
+      });
+      if (profileMode) return;
+      if (usePreferences.getState().weightUnit !== unit) {
+        usePreferences.setState({ weightUnit: unit });
+      }
+      onWeightUnitChange?.(unit);
+    };
+    const selectMeasurementUnit = (unit: WizardDraftState['measurementUnit']) =>
+      setDraft((prev) => {
+        if (prev.measurementUnit === unit) return prev;
+        const factor = unit === 'in' ? 1 / CM_PER_INCH : CM_PER_INCH;
+        return {
+          ...prev,
+          measurementUnit: unit,
+          heightCmText: convertNumericText(
+            prev.heightCmText,
+            (value) => value * factor,
+          ),
+        };
+      });
+    if (profileMode && step === 0) {
+      return (
+        <ProfileIdentity
+          draft={draft}
+          savedUsername={savedAnswers.username}
+          disabled={busy}
+          onChange={(changes) => setDraft((prev) => ({ ...prev, ...changes }))}
+          onWeightUnitChange={selectWeightUnit}
+          onMeasurementUnitChange={selectMeasurementUnit}
+          errorText={errorText}
+        />
+      );
+    }
+    if (profileMode && step === 1) {
+      return (
+        <ProfileMeasurements
+          draft={draft}
+          birthDateText={birthDateText(draft.birthDate, activeLocale)}
+          nowDate={nowDate}
+          disabled={busy}
+          onChange={(changes) => setDraft((prev) => ({ ...prev, ...changes }))}
+          onChangeBirthDate={(text) =>
+            setDraft((prev) => ({
+              ...prev,
+              // Keep partial input intact so adding separators cannot move the cursor mid-entry.
+              birthDate:
+                text.replace(/\D/g, '').length < 8
+                  ? text
+                  : readBirthDate(text, activeLocale),
+            }))
+          }
+          errorText={errorText}
+        />
+      );
+    }
+    const selectExperience = (level: LiftingExperience) =>
+      setDraft((prev) => ({
+        ...prev,
+        liftingExperience: prev.liftingExperience === level ? undefined : level,
+      }));
+    const setWeeklySessions = (weeklySessionsText: string) =>
+      setDraft((prev) => ({ ...prev, weeklySessionsText }));
+    if (profileMode && step === 3) {
+      return (
+        <View style={styles.profileFields}>
+          <View style={styles.group}>
+            <Text style={[styles.groupTitle, { color: c.text }]}>
+              {tOnboarding(activeLocale, 'onboarding.field.liftingExperience')}
+            </Text>
+            <ProfileExperience
+              locale={activeLocale}
+              value={draft.liftingExperience}
+              disabled={busy}
+              onSelect={selectExperience}
+            />
+            <InlineError message={errorText('liftingExperience')} />
+          </View>
+          <View style={styles.group}>
+            <Text style={[styles.groupTitle, { color: c.text }]}>
+              {tOnboarding(activeLocale, 'onboarding.sport.weeklySessions')}
+            </Text>
+            <SessionCounter
+              standalone
+              locale={activeLocale}
+              disabled={busy}
+              text={draft.weeklySessionsText}
+              onChange={setWeeklySessions}
+            />
+            <InlineError message={errorText('weeklySessions')} />
+          </View>
+        </View>
+      );
+    }
+    const selectGoal = (goal: FitnessGoal) =>
+      setDraft((prev) => ({
+        ...prev,
+        fitnessGoal: prev.fitnessGoal === goal ? undefined : goal,
+      }));
+    const selectActivity = (level: ActivityLevel) =>
+      setDraft((prev) => ({
+        ...prev,
+        activityLevel: prev.activityLevel === level ? undefined : level,
+      }));
     return (
       <>
         {/* Step 0: IDENTITY & UNITS */}
@@ -805,34 +929,7 @@ export function OnboardingFlow({
                     label={unit}
                     selected={draft.weightUnit === unit}
                     disabled={busy}
-                    onPress={() => {
-                      setDraft((prev) => {
-                        if (prev.weightUnit === unit) return prev;
-                        const factor =
-                          unit === 'lb' ? LB_PER_KG : 1 / LB_PER_KG;
-                        return {
-                          ...prev,
-                          weightUnit: unit,
-                          weightKgText: convertNumericText(
-                            prev.weightKgText,
-                            (value) => value * factor,
-                          ),
-                          targetWeightKgText: convertNumericText(
-                            prev.targetWeightKgText,
-                            (value) => value * factor,
-                          ),
-                        };
-                      });
-                      if (profileMode) return;
-                      const currentPrefs = usePreferences.getState();
-                      if (currentPrefs.weightUnit !== unit) {
-                        usePreferences.setState({
-                          ...currentPrefs,
-                          weightUnit: unit,
-                        });
-                      }
-                      onWeightUnitChange?.(unit);
-                    }}
+                    onPress={() => selectWeightUnit(unit)}
                   />
                 ))}
               </Setting>
@@ -872,21 +969,7 @@ export function OnboardingFlow({
                     label={unit}
                     selected={draft.measurementUnit === unit}
                     disabled={busy}
-                    onPress={() =>
-                      setDraft((prev) => {
-                        if (prev.measurementUnit === unit) return prev;
-                        const factor =
-                          unit === 'in' ? 1 / CM_PER_INCH : CM_PER_INCH;
-                        return {
-                          ...prev,
-                          measurementUnit: unit,
-                          heightCmText: convertNumericText(
-                            prev.heightCmText,
-                            (value) => value * factor,
-                          ),
-                        };
-                      })
-                    }
+                    onPress={() => selectMeasurementUnit(unit)}
                   />
                 ))}
               </Setting>
@@ -1050,7 +1133,7 @@ export function OnboardingFlow({
               icon="ruler"
               editable={!busy}
               keyboardType="decimal-pad"
-              value={metricValue(draft.heightCmText)}
+              value={draft.heightCmText}
               onChangeText={(text) =>
                 setDraft((prev) => ({ ...prev, heightCmText: text }))
               }
@@ -1070,7 +1153,7 @@ export function OnboardingFlow({
                   icon="scale"
                   editable={!busy}
                   keyboardType="decimal-pad"
-                  value={metricValue(draft.weightKgText)}
+                  value={draft.weightKgText}
                   onChangeText={(text) =>
                     setDraft((prev) => ({ ...prev, weightKgText: text }))
                   }
@@ -1089,7 +1172,7 @@ export function OnboardingFlow({
                   icon="target"
                   editable={!busy}
                   keyboardType="decimal-pad"
-                  value={metricValue(draft.targetWeightKgText)}
+                  value={draft.targetWeightKgText}
                   onChangeText={(text) =>
                     setDraft((prev) => ({ ...prev, targetWeightKgText: text }))
                   }
@@ -1102,30 +1185,33 @@ export function OnboardingFlow({
 
         {/* Step 2: GOALS & ACTIVITY */}
         {step === 2 && (
-          <View style={styles.section}>
+          <View style={profileMode ? styles.profileFields : styles.section}>
             <View style={styles.group}>
               <Text style={[styles.groupTitle, { color: c.text }]}>
                 {tOnboarding(activeLocale, 'onboarding.field.fitnessGoal')}
               </Text>
-              <View style={styles.goals}>
-                {fitnessGoalValues.map((goal) => (
-                  <Choice
-                    key={goal}
-                    goal={goal}
-                    testID={`onboarding-goal-${goal}`}
-                    label={tOnboarding(activeLocale, GOAL_LABEL_KEYS[goal])}
-                    selected={draft.fitnessGoal === goal}
-                    disabled={busy}
-                    onPress={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        fitnessGoal:
-                          prev.fitnessGoal === goal ? undefined : goal,
-                      }))
-                    }
-                  />
-                ))}
-              </View>
+              {profileMode ? (
+                <ProfileGoals
+                  locale={activeLocale}
+                  value={draft.fitnessGoal}
+                  disabled={busy}
+                  onSelect={selectGoal}
+                />
+              ) : (
+                <View style={styles.goals}>
+                  {fitnessGoalValues.map((goal) => (
+                    <Choice
+                      key={goal}
+                      goal={goal}
+                      testID={`onboarding-goal-${goal}`}
+                      label={tOnboarding(activeLocale, GOAL_LABEL_KEYS[goal])}
+                      selected={draft.fitnessGoal === goal}
+                      disabled={busy}
+                      onPress={() => selectGoal(goal)}
+                    />
+                  ))}
+                </View>
+              )}
               <InlineError message={errorText('fitnessGoal')} />
             </View>
 
@@ -1133,27 +1219,30 @@ export function OnboardingFlow({
               <Text style={[styles.groupTitle, { color: c.text }]}>
                 {tOnboarding(activeLocale, 'onboarding.field.activityLevel')}
               </Text>
-              <Row>
-                {activityLevelValues.map((level) => (
-                  <Choice
-                    key={level}
-                    testID={`onboarding-activity-${level}`}
-                    label={tOnboarding(
-                      activeLocale,
-                      ACTIVITY_LABEL_KEYS[level],
-                    )}
-                    selected={draft.activityLevel === level}
-                    disabled={busy}
-                    onPress={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        activityLevel:
-                          prev.activityLevel === level ? undefined : level,
-                      }))
-                    }
-                  />
-                ))}
-              </Row>
+              {profileMode ? (
+                <ProfileActivity
+                  locale={activeLocale}
+                  value={draft.activityLevel}
+                  disabled={busy}
+                  onSelect={selectActivity}
+                />
+              ) : (
+                <Row>
+                  {activityLevelValues.map((level) => (
+                    <Choice
+                      key={level}
+                      testID={`onboarding-activity-${level}`}
+                      label={tOnboarding(
+                        activeLocale,
+                        ACTIVITY_LABEL_KEYS[level],
+                      )}
+                      selected={draft.activityLevel === level}
+                      disabled={busy}
+                      onPress={() => selectActivity(level)}
+                    />
+                  ))}
+                </Row>
+              )}
               <InlineError message={errorText('activityLevel')} />
             </View>
           </View>
@@ -1180,13 +1269,7 @@ export function OnboardingFlow({
                     )}
                     selected={draft.liftingExperience === exp}
                     disabled={busy}
-                    onPress={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        liftingExperience:
-                          prev.liftingExperience === exp ? undefined : exp,
-                      }))
-                    }
+                    onPress={() => selectExperience(exp)}
                   />
                 ))}
               </Row>
@@ -1205,17 +1288,13 @@ export function OnboardingFlow({
                   locale={activeLocale}
                   disabled={busy}
                   text={draft.weeklySessionsText}
-                  onChange={(weeklySessionsText) =>
-                    setDraft((prev) => ({ ...prev, weeklySessionsText }))
-                  }
+                  onChange={setWeeklySessions}
                 />
               }
               editable={!busy}
               keyboardType="number-pad"
               value={draft.weeklySessionsText}
-              onChangeText={(text) =>
-                setDraft((prev) => ({ ...prev, weeklySessionsText: text }))
-              }
+              onChangeText={setWeeklySessions}
             />
             <InlineError message={errorText('weeklySessions')} />
 
@@ -1891,6 +1970,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   section: { gap: 14 },
+  profileFields: { gap: 20, paddingTop: 2, paddingBottom: 6 },
   group: { gap: 8 },
   energyCard: {
     padding: spacing.md,

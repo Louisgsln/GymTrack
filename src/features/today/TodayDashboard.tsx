@@ -1,4 +1,4 @@
-import { BrandWordmark, WorkoutHero } from '../../components/WorkoutHero';
+import { WorkoutHero } from '../../components/WorkoutHero';
 import { NutritionSummary } from '../../components/NutritionSummary';
 import { Icon } from '../../components/Icon';
 import { SkeletonDashboard, SkeletonLine } from '../../components/Skeleton';
@@ -777,68 +777,73 @@ export function TodayDashboard({
       style={[styles.container, compact && styles.containerCompact]}
     >
       <View style={styles.header}>
-        <View style={styles.headerTopRow}>
-          <BrandWordmark />
-          <View style={styles.headerActions}>
-            {headerActions}
-            {onOpenNotifications ? (
-              <View style={styles.notificationActionWrap}>
-                <CircleAction
-                  testID="today-notifications-action"
-                  icon="bell"
-                  label={
-                    unreadCount > 0
-                      ? tToday(locale, 'today.header.notificationsUnread', {
-                          count: unreadCount,
-                        })
-                      : tToday(locale, 'today.header.notifications')
-                  }
-                  onPress={onOpenNotifications}
-                />
-                {unreadCount > 0 ? (
-                  <View
-                    testID="today-notifications-unread-badge"
-                    pointerEvents="none"
-                    style={[styles.unreadBadge, { backgroundColor: c.danger }]}
-                  >
-                    <Text
-                      style={[styles.unreadBadgeText, { color: c.accentText }]}
-                    >
-                      {unreadCount > 99 ? '99+' : String(unreadCount)}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-            <CircleAction
-              icon="plus"
-              primary
-              label={tToday(locale, 'today.quickAddButton')}
-              onPress={() => setSheetOpen(true)}
-            />
-          </View>
-        </View>
-        <View style={styles.headerTopRow}>
-          <Text
-            testID="today-screen"
-            accessibilityRole="header"
-            style={[styles.title, { color: c.text }]}
-          >
-            {tToday(locale, 'today.title')}
-          </Text>
-          <View style={styles.dateBlock}>
-            <Text style={[styles.date, { color: c.muted }]}>
-              {formattedDate}
+        <View>
+          <View style={styles.headerTopRow}>
+            <Text
+              testID="today-screen"
+              accessibilityRole="header"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={[styles.title, { color: c.text }]}
+            >
+              {tToday(locale, 'today.title')}
             </Text>
-            {(scheduledWorkout || nutrition.caloriesGoal !== undefined) && (
-              <Text
-                testID="today-day-type"
-                style={[styles.captionText, { color: c.muted }]}
-              >
-                {tToday(locale, DAY_TYPE_LABEL_KEYS[effectiveDayType])}
-              </Text>
-            )}
+            <View style={styles.headerActions}>
+              {headerActions}
+              {onOpenNotifications ? (
+                <View style={styles.notificationActionWrap}>
+                  <CircleAction
+                    testID="today-notifications-action"
+                    icon="bell"
+                    label={
+                      unreadCount > 0
+                        ? tToday(locale, 'today.header.notificationsUnread', {
+                            count: unreadCount,
+                          })
+                        : tToday(locale, 'today.header.notifications')
+                    }
+                    onPress={onOpenNotifications}
+                  />
+                  {unreadCount > 0 ? (
+                    <View
+                      testID="today-notifications-unread-badge"
+                      pointerEvents="none"
+                      style={[
+                        styles.unreadBadge,
+                        { backgroundColor: c.danger },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.unreadBadgeText,
+                          { color: c.accentText },
+                        ]}
+                      >
+                        {unreadCount > 99 ? '99+' : String(unreadCount)}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+              <CircleAction
+                icon="plus"
+                primary
+                label={tToday(locale, 'today.quickAddButton')}
+                onPress={() => setSheetOpen(true)}
+              />
+            </View>
           </View>
+          <Text style={[styles.date, { color: c.muted }]}>
+            {formattedDate}
+            {(scheduledWorkout || nutrition.caloriesGoal !== undefined) && (
+              <>
+                {'  ·  '}
+                <Text testID="today-day-type" style={styles.dayType}>
+                  {tToday(locale, DAY_TYPE_LABEL_KEYS[effectiveDayType])}
+                </Text>
+              </>
+            )}
+          </Text>
         </View>
         {summary.dayCompleted && (
           <Label muted>{tToday(locale, 'today.status.completed')}</Label>
@@ -937,9 +942,7 @@ const styles = StyleSheet.create({
   headerTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
+    gap: spacing.md,
   },
   headerActions: {
     flexDirection: 'row',
@@ -947,18 +950,21 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   title: {
+    flex: 1,
     fontSize: 32,
     lineHeight: 40,
     letterSpacing: -1.6,
     fontWeight: '800',
   },
-  dateBlock: {
-    alignItems: 'flex-end',
-  },
   date: {
-    fontSize: 13,
+    marginTop: spacing.xs,
+    fontSize: typography.caption,
+    lineHeight: 18,
     fontWeight: '600',
     letterSpacing: -0.3,
+  },
+  dayType: {
+    fontWeight: '500',
   },
   routines: {
     alignSelf: 'flex-start',

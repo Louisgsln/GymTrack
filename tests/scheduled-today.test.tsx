@@ -134,6 +134,45 @@ async function reopenOn(date: Date) {
   await settle();
 }
 
+it('uses the weekly plan for today and future goals without rewriting past days or manual choices', async () => {
+  await scheduleMonday();
+  const nutrition = services.nutritionAdvanced;
+  await nutrition.saveNutritionGoal({
+    mode: 'GRAMS',
+    targetCalories: 2400,
+    proteinG: 180,
+    carbsG: 250,
+    fatG: 75,
+    trainingDayCaloriesDelta: 300,
+  });
+  await mount();
+  const dayLabel = () =>
+    renderedText(root!.root.findByProps({ testID: 'today-day-type' }));
+  expect(dayLabel()).toBe(todayFr['today.dayType.TRAINING']);
+  expect(await nutrition.resolveDailyNutritionGoal('2026-08-31')).toMatchObject(
+    {
+      dayType: 'REST',
+    },
+  );
+  expect(await nutrition.resolveDailyNutritionGoal('2026-09-14')).toMatchObject(
+    {
+      dayType: 'TRAINING',
+      dayTypeSource: 'PROGRAM',
+      effectiveCalories: 2700,
+    },
+  );
+  await nutrition.setDailyNutritionOverride({
+    diaryDate: '2026-09-14',
+    dayType: 'REST',
+  });
+  await reopenOn(new Date(2026, 8, 8, 0, 10));
+  expect(dayLabel()).toBe(todayFr['today.dayType.REST']);
+  await reopenOn(new Date(2026, 8, 14, 8));
+  expect(card()).toContain('Dos et épaules');
+  expect(dayLabel()).toBe(todayFr['today.dayType.REST']);
+  expect(await services.repo.list('workouts')).toHaveLength(0);
+});
+
 it('starts the assigned session offline from Today with the exact exercise and set targets', async () => {
   const { program, routine, exercise } = await scheduleMonday();
   await mount();

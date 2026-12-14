@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { tProgress } from '../../i18n/progress';
@@ -13,7 +12,12 @@ interface Props {
   unit: 'kg' | 'lb';
 }
 
-const streakKeys = ['logging', 'training', 'water', 'completion'] as const;
+const streaks = [
+  { key: 'logging', icon: 'book-open' },
+  { key: 'training', icon: 'dumbbell' },
+  { key: 'water', icon: 'droplets' },
+  { key: 'completion', icon: 'calendar-days' },
+] as const;
 
 export function ProgressHighlights({ overview: o, locale, unit }: Props) {
   const c = useTheme();
@@ -57,20 +61,24 @@ export function ProgressHighlights({ overview: o, locale, unit }: Props) {
       color: c.carbs,
     },
   ] as const;
-  const streaks = streakKeys.filter(
-    (key) => o.streaks[key].longestDays > 0 || o.streaks[key].currentDays > 0,
+  const visibleStreaks = streaks.filter(
+    ({ key }) =>
+      o.streaks[key].longestDays > 0 || o.streaks[key].currentDays > 0,
   );
-  const [expanded, setExpanded] = useState(false);
   const hasSummary =
     steps !== undefined ||
     workouts > 0 ||
     metrics.some((m) => m.value !== undefined);
-  const title = fr ? 'Régularité' : 'Streaks';
-  if (!hasSummary && !streaks.length) return null;
+  if (!hasSummary && !visibleStreaks.length) return null;
   return (
     <View style={[s.card, { backgroundColor: c.surface }]}>
       {hasSummary && (
-        <View style={[s.summary, { paddingBottom: streaks.length ? 16 : 20 }]}>
+        <View
+          style={[
+            s.summary,
+            { paddingBottom: visibleStreaks.length ? 16 : 20 },
+          ]}
+        >
           <View
             style={[
               s.row,
@@ -170,81 +178,77 @@ export function ProgressHighlights({ overview: o, locale, unit }: Props) {
           </View>
         </View>
       )}
-      {streaks.length > 0 && (
-        <>
-          <Pressable
-            testID="progress-streaks-toggle"
-            accessibilityRole="button"
-            accessibilityLabel={title}
-            accessibilityState={{ expanded }}
-            onPress={() => setExpanded((open) => !open)}
-            style={({ pressed }) => [
-              s.row,
-              s.toggle,
-              { opacity: pressed ? 0.65 : 1 },
-              hasSummary && { borderTopWidth: 1, borderTopColor: c.border },
-            ]}
-          >
-            <Icon name="calendar-days" size={18} color={c.accent} />
-            <Text style={[s.label, { color: c.text }]}>{title}</Text>
-            <View
-              style={{ transform: [{ rotate: expanded ? '180deg' : '0deg' }] }}
-            >
-              <Icon name="chevron-down" size={18} color={c.muted} />
-            </View>
-          </Pressable>
-          {expanded && (
-            <View style={s.streaks}>
-              {streaks.map((key) => {
-                const { currentDays, longestDays } = o.streaks[key];
-                const label = tProgress(locale, `progress.streaks.${key}`);
-                const duration = fr ? ' j' : 'd';
-                const record = currentDays === longestDays;
-                return (
-                  <View
-                    key={key}
-                    style={[s.row, s.streak]}
-                    accessible
-                    accessibilityLabel={[
-                      label,
-                      tProgress(locale, 'progress.streaks.current', {
-                        count: currentDays,
-                      }),
-                      tProgress(locale, 'progress.streaks.longest', {
-                        count: longestDays,
-                      }),
-                    ].join(', ')}
+      {visibleStreaks.length > 0 && (
+        <View
+          style={[
+            s.streaks,
+            hasSummary && { borderTopWidth: 1, borderTopColor: c.border },
+          ]}
+        >
+          {visibleStreaks.map(({ key, icon }) => {
+            const { currentDays, longestDays } = o.streaks[key];
+            const label = tProgress(locale, `progress.streaks.${key}`);
+            const current =
+              currentDays === 0
+                ? tProgress(locale, 'progress.streaks.inactive')
+                : tProgress(
+                    locale,
+                    key === 'training'
+                      ? 'progress.streaks.activeDays'
+                      : 'progress.streaks.current',
+                    { count: currentDays },
+                  );
+            const record = tProgress(locale, 'progress.streaks.record');
+            const best = tProgress(locale, 'progress.streaks.best', {
+              count: longestDays,
+            });
+            const atBest = currentDays === longestDays;
+            return (
+              <View
+                key={key}
+                style={s.row}
+                accessible
+                accessibilityLabel={`${label}, ${current}, ${atBest ? record : `${record} ${best}`}`}
+              >
+                <Icon name={icon} size={18} color={c.accent} />
+                <View style={s.streakName}>
+                  <Text style={[s.streakTitle, { color: c.text }]}>
+                    {label}
+                  </Text>
+                  <Text
+                    testID={`progress-streak-${key}-current`}
+                    style={[
+                      s.streakValue,
+                      { color: currentDays ? c.accent : c.muted },
+                    ]}
                   >
-                    <View style={s.streakName}>
-                      <Text style={[s.label, { color: c.text, flex: 0 }]}>
-                        {label}
-                      </Text>
-                      {!record && (
-                        <Text style={[s.caption, { color: c.muted }]}>
-                          {fr ? 'Record' : 'Best'}{' '}
-                          <Text testID={`progress-streak-${key}-best`}>
-                            {longestDays}
-                            {duration}
-                          </Text>
-                        </Text>
-                      )}
-                    </View>
-                    {record && (
-                      <Icon name="trophy" size={15} color={c.accent} />
-                    )}
-                    <Text
-                      testID={`progress-streak-${key}-current`}
-                      style={[s.value, { color: c.accent }]}
-                    >
-                      {currentDays}
-                      {duration}
+                    {current}
+                  </Text>
+                </View>
+                {atBest ? (
+                  <View style={[s.recordBadge, { backgroundColor: c.soft }]}>
+                    <Icon name="trophy" size={14} color={c.accent} />
+                    <Text style={[s.recordText, { color: c.accent }]}>
+                      {record}
                     </Text>
                   </View>
-                );
-              })}
-            </View>
-          )}
-        </>
+                ) : (
+                  <View style={s.best}>
+                    <Text style={[s.caption, { color: c.muted }]}>
+                      {record}
+                    </Text>
+                    <Text
+                      testID={`progress-streak-${key}-best`}
+                      style={[s.streakValue, { color: c.text }]}
+                    >
+                      {best}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            );
+          })}
+        </View>
       )}
     </View>
   );
@@ -266,8 +270,18 @@ const s = StyleSheet.create({
   },
   track: { height: 5, borderRadius: 4 },
   fill: { height: '100%', borderRadius: 4 },
-  toggle: { minHeight: 54, paddingVertical: 10 },
-  streaks: { gap: 10, paddingLeft: 26, paddingBottom: 18 },
-  streak: { minHeight: 30 },
+  streaks: { gap: 16, paddingVertical: 16 },
   streakName: { flex: 1, gap: 2 },
+  streakTitle: { fontSize: 15, fontWeight: '600', letterSpacing: -0.3 },
+  streakValue: { fontSize: 14, fontWeight: '600', letterSpacing: -0.2 },
+  best: { alignItems: 'flex-end', gap: 2, maxWidth: '36%' },
+  recordBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
+  },
+  recordText: { fontSize: 12, fontWeight: '700' },
 });

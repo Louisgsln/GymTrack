@@ -528,16 +528,30 @@ it('groups a routine through its editor and starts an independent circuit', asyn
   await tap('Supersets');
   for (const name of ['Bench', 'Fly']) await tap(`${fr.selectGroup} · ${name}`);
   await tap(`${fr.createGroup} (2)`);
-  const group = (await services.routines.detail(routine.id)).groups[0]!;
+  const { groups, exercises } = await services.routines.detail(routine.id);
+  const group = groups[0]!;
   const sheet = root.root.findByProps({ testID: 'sheet-surface' });
   await act(async () =>
     sheet.findByProps({ testID: 'sheet-close' }).props.onPress(),
   );
   expect(root.root.findAllByProps({ testID: 'sheet-surface' })).toHaveLength(0);
+  const firstRest = `exercise-rest-${exercises[0]!.item.id}`;
+  expect(renderedText(control(firstRest))).toContain(fr.roundRest);
+  await press(firstRest);
+  await press('exercise-rest-preset-0');
+  expect(root.root.findAllByProps({ testID: 'sheet-surface' })).toHaveLength(0);
+  const saved = await services.routines.detail(routine.id);
+  expect(saved.groups[0]).toMatchObject({ id: group.id, restSeconds: 0 });
+  expect(saved.exercises).toEqual(exercises);
+  for (const { item } of exercises)
+    expect(renderedText(control(`exercise-rest-${item.id}`))).toContain(
+      fr.restOff,
+    );
   await tap(fr.close);
   await tap(fr.startRoutine);
   const state = await services.training.state();
   expect(state.groups[0]?.id).not.toBe(group.id);
+  expect(state.groups[0]?.restSeconds).toBe(0);
   expect(circuitSequence(state.workoutExercises, state.sets)).toHaveLength(2);
 });
 const native = vi.hoisted(() => ({
@@ -648,6 +662,15 @@ async function tap(title: string, index = 0) {
   expect(node.props.disabled, title).toBeFalsy();
   await act(async () => {
     node.props.onPress();
+  });
+  await settle();
+}
+const control = (id: string) => root.root.findByProps({ testID: id });
+async function press(id: string) {
+  const button = control(id);
+  expect(button.props.disabled).toBeFalsy();
+  await act(async () => {
+    await button.props.onPress();
   });
   await settle();
 }
@@ -785,8 +808,22 @@ it('creates and edits a routine through the UI, then starts its real durable wor
   expect(button(fr.organizeExercises)).toBeUndefined();
   await type(`${fr.weight} (kg)`, '100');
   await type(fr.reps, '8');
-  await type(fr.exerciseNotes, 'UI note');
-  await type(fr.restSeconds, '120');
+  const { id } = root.root.findByType(RoutineEditor).props;
+  const { item } = (await services.routines.detail(id)).exercises[0]!;
+  await services.routines.updateExercise(item.id, { notes: 'UI note' });
+  expect(
+    root.root.findAllByProps({ accessibilityLabel: fr.restSeconds }),
+  ).toHaveLength(0);
+  const rest = `exercise-rest-${item.id}`;
+  expect(renderedText(control(rest))).toContain(fr.exerciseRest);
+  await press(rest);
+  for (const seconds of [0, 30, 60, 90, 120, 180])
+    expect(control(`exercise-rest-preset-${seconds}`)).toBeDefined();
+  await press('exercise-rest-preset-120');
+  expect(root.root.findAllByProps({ testID: 'sheet-surface' })).toHaveLength(0);
+  expect(
+    (await services.routines.detail(id)).exercises[0]!.item.restSeconds,
+  ).toBe(120);
   await tap(tMineral('fr', 'mineral.common.back'));
   await tap(fr.startRoutine);
   const state = await services.training.state();
@@ -1093,15 +1130,6 @@ it('assigns, replaces and clears a weekday from the program list and the editor 
     (await services.routines.create('Jambes')).id,
   );
   await mount(<ProgramsPage />);
-  const control = (id: string) => root.root.findByProps({ testID: id });
-  async function press(id: string) {
-    const button = control(id);
-    expect(button.props.disabled).toBeFalsy();
-    await act(async () => {
-      await button.props.onPress();
-    });
-    await settle();
-  }
   expect(renderedText(control('program-day-7'))).toContain('Repos');
   await press('program-day-7');
   await press('program-choice-' + push.id);
@@ -1130,15 +1158,40 @@ it('assigns, replaces and clears a weekday from the program list and the editor 
   expect((await services.training.state()).active).toBeNull();
 });
 
-it('keeps set actions and note edits local to the routine and revalidates after removal', async () => {
+it('keeps set and rest edits local, preserves existing notes and revalidates after removal', async () => {
   const routine = await services.routines.create('Dos');
   const exercise = await services.training.createExercise(exerciseInput);
-  await services.routines.addExercise(routine.id, exercise.id);
+  const item = await services.routines.addExercise(routine.id, exercise.id);
+  await services.routines.updateExercise(item.id, { notes: 'Pause' });
   await mount(<RoutineEditor id={routine.id} onClose={() => {}} />);
   const fetchTraining = vi.spyOn(services.training, 'state');
   const summary = () =>
     renderedText(root.root.findByProps({ testID: 'routine-summary' }));
-  await type(fr.exerciseNotes, 'Pause');
+  expect(
+    root.root.findAllByProps({ accessibilityLabel: fr.exerciseNotes }),
+  ).toHaveLength(0);
+  await press(`exercise-rest-${item.id}`);
+  expect(
+    root.root.findAllByProps({ accessibilityLabel: fr.restSeconds }),
+  ).toHaveLength(0);
+  expect(
+    root.root.findAllByProps({ testID: 'exercise-rest-save' }),
+  ).toHaveLength(0);
+  await press('exercise-rest-custom');
+  await type(fr.restSeconds, '3601');
+  expect(control('exercise-rest-save').props.disabled).toBe(true);
+  await type(fr.restSeconds, '75');
+  expect(
+    (await services.routines.detail(routine.id)).exercises[0]!.item.restSeconds,
+  ).toBe(item.restSeconds);
+  await press('exercise-rest-save');
+  expect(root.root.findAllByProps({ testID: 'sheet-surface' })).toHaveLength(0);
+  expect(
+    (await services.routines.detail(routine.id)).exercises[0]!.item,
+  ).toMatchObject({
+    restSeconds: 75,
+    notes: 'Pause',
+  });
   await type(fr.reps, '12');
   await tap(fr.setOptions + ' · 1');
   await tap(fr.duplicate);
@@ -1177,7 +1230,6 @@ it('debounces rapid typing by 300ms and flushes immediately on blur in RoutineEd
   const program = await services.programs.create('Strength');
 
   const updateRoutineSpy = vi.spyOn(services.routines, 'update');
-  const updateExSpy = vi.spyOn(services.routines, 'updateExercise');
   const updateSetSpy = vi.spyOn(services.routines, 'updateSet');
   const updateProgramSpy = vi.spyOn(services.programs, 'update');
 
@@ -1190,21 +1242,20 @@ it('debounces rapid typing by 300ms and flushes immediately on blur in RoutineEd
         node.props.accessibilityLabel === label,
     )[0]!;
 
-  // Rapid typing into routine name, exercise notes, and reps without blur -> 0 immediate writes
+  // Rapid typing into routine name, routine notes, and reps without blur -> 0 immediate writes
   const nameField = findInput(fr.routineName);
-  const exNotesField = findInput(fr.exerciseNotes);
+  const notesField = findInput(fr.routineNotes);
   const repsField = findInput(fr.reps);
 
   await act(async () => {
     nameField.props.onChangeText('Upp');
     nameField.props.onChangeText('Upper B');
-    exNotesField.props.onChangeText('Slo');
-    exNotesField.props.onChangeText('Slow eccentric');
+    notesField.props.onChangeText('Slo');
+    notesField.props.onChangeText('Slow eccentric');
     repsField.props.onChangeText('1');
     repsField.props.onChangeText('10');
   });
   expect(updateRoutineSpy).not.toHaveBeenCalled();
-  expect(updateExSpy).not.toHaveBeenCalled();
   expect(updateSetSpy).not.toHaveBeenCalled();
 
   // Flush name immediately on blur without waiting 300ms
@@ -1217,12 +1268,15 @@ it('debounces rapid typing by 300ms and flushes immediately on blur in RoutineEd
     name: 'Upper B',
   });
 
-  // Remaining debounced exercise note & reps flush once after 300ms
+  // Remaining debounced routine note & reps flush once after 300ms
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 350));
   });
   await settle();
-  expect(updateExSpy).toHaveBeenCalledTimes(1);
+  expect(updateRoutineSpy).toHaveBeenCalledTimes(2);
+  expect(updateRoutineSpy).toHaveBeenLastCalledWith(routine.id, {
+    notes: 'Slow eccentric',
+  });
   expect(updateSetSpy).toHaveBeenCalledTimes(1);
 
   // ProgramEditor also debounces rapid typing and flushes on blur

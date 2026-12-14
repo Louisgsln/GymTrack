@@ -6,32 +6,28 @@ import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useTheme } from '../../theme/useTheme';
-import { RestBarGlass } from './RestBarGlass';
 import { RestProgressArc } from './RestProgressArc';
 import { restArcDrawing, type RestInterval } from './restProgress';
 
-const isWeb = 'Platform' in RN && RN.Platform?.OS === 'web';
+const platform = 'Platform' in RN ? RN.Platform?.OS : undefined;
+const isWeb = platform === 'web';
 
 export function restTime(seconds: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
 export type RestClock = {
-  active: boolean;
   remaining: number;
   progress: number | RestInterval;
-  duration: string;
   locked: boolean;
-  canStart: boolean;
   onAdjust: (delta: -15 | 15) => void;
   onSkip: () => void;
-  onStart: () => void;
 };
 
 function RestRing({ progress }: Pick<RestClock, 'progress'>) {
   const c = useTheme();
   const size = 36;
-  const stroke = 2.5;
+  const stroke = 3;
   const center = size / 2;
   const radius = center - stroke / 2 - 1;
   const length = 2 * Math.PI * radius;
@@ -45,7 +41,7 @@ function RestRing({ progress }: Pick<RestClock, 'progress'>) {
   const arc = {
     ...circle,
     testID: 'rest-progress-arc',
-    stroke: c.onPrimary,
+    stroke: c.accent,
     strokeLinecap: 'round' as const,
     strokeDasharray: [length, length],
     rotation: -90,
@@ -53,7 +49,7 @@ function RestRing({ progress }: Pick<RestClock, 'progress'>) {
   };
   return (
     <Svg width={size} height={size} accessible={false}>
-      <Circle {...circle} stroke="#FFFFFF45" />
+      <Circle {...circle} stroke={c.border} />
       {typeof progress === 'number' ? (
         progress > 0 && (
           <Circle {...arc} {...restArcDrawing(length, progress)} />
@@ -68,7 +64,7 @@ function RestRing({ progress }: Pick<RestClock, 'progress'>) {
       )}
       <Path
         d="M18 10.5 V18 L23.5 21.5"
-        stroke={c.onPrimary}
+        stroke={c.accent}
         strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -99,17 +95,15 @@ function AdjustRest({ clock, delta }: { clock: RestClock; delta: -15 | 15 }) {
         alignItems: 'center',
         justifyContent: 'center',
         flex: 1,
+        borderRadius: 16,
+        backgroundColor: c.soft,
         opacity: atLimit ? 0.4 : pressed ? 0.65 : 1,
       })}
     >
       <AppText
         numberOfLines={1}
         adjustsFontSizeToFit
-        style={{
-          color: c.onPrimary,
-          fontSize: 14,
-          fontWeight: '700',
-        }}
+        style={[s.actionLabel, s.adjustLabel, { color: c.accent }]}
       >
         {label}
       </AppText>
@@ -117,39 +111,35 @@ function AdjustRest({ clock, delta }: { clock: RestClock; delta: -15 | 15 }) {
   );
 }
 
-function RestAction({ clock }: { clock: RestClock }) {
+function SkipRest({ clock }: { clock: RestClock }) {
   const t = useTranslation();
-  const skip = clock.active;
-  const unavailable = !skip && !clock.canStart;
-  const disabled = clock.locked || unavailable;
-  const color = '#103BBC';
+  const c = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={t(skip ? 'skip' : 'startRest')}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={skip ? clock.onSkip : clock.onStart}
+      accessibilityLabel={t('skip')}
+      accessibilityState={{ disabled: clock.locked }}
+      disabled={clock.locked}
+      onPointerDown={isWeb ? (event) => event.preventDefault() : undefined}
+      onPress={clock.onSkip}
       style={({ pressed }) => ({
         minHeight: 44,
-        paddingHorizontal: skip ? 8 : 18,
+        paddingHorizontal: 9,
         borderRadius: 16,
-        flexDirection: 'row',
-        gap: 7,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#F3FAFF',
-        opacity: unavailable ? 0.45 : pressed ? 0.75 : 1,
-        ...(skip && { flex: 0.72, minWidth: 66 }),
+        backgroundColor: c.primary,
+        opacity: pressed ? 0.75 : 1,
+        flex: 1.25,
+        minWidth: 66,
       })}
     >
-      {!skip && <Icon name="play" color={color} size={15} filled />}
       <AppText
         numberOfLines={1}
         adjustsFontSizeToFit
-        style={{ flexShrink: 1, fontSize: 14, fontWeight: '700', color }}
+        style={[s.actionLabel, { color: c.onPrimary }]}
       >
-        {t(skip ? 'skip' : 'restStart')}
+        {t('skip')}
       </AppText>
     </Pressable>
   );
@@ -158,8 +148,8 @@ function RestAction({ clock }: { clock: RestClock }) {
 export function RestTimerBar({ clock }: { clock: RestClock }) {
   const c = useTheme();
   const t = useTranslation();
-  const ended = clock.active && clock.remaining === 0;
-  const time = clock.active ? restTime(clock.remaining) : clock.duration;
+  const ended = clock.remaining === 0;
+  const time = restTime(clock.remaining);
   return (
     <SafeAreaView edges={['bottom']} style={{ backgroundColor: c.background }}>
       <View testID="rest-timer-footer" style={s.footer}>
@@ -167,10 +157,10 @@ export function RestTimerBar({ clock }: { clock: RestClock }) {
           testID="rest-timer-bar"
           style={{
             ...s.bar,
-            backgroundColor: c.primary,
+            backgroundColor: c.surface,
+            borderColor: c.border,
           }}
         >
-          <RestBarGlass />
           <View
             testID="rest-countdown"
             accessible
@@ -181,42 +171,33 @@ export function RestTimerBar({ clock }: { clock: RestClock }) {
             }}
             style={s.countdown}
           >
-            {!ended && <RestRing progress={clock.progress} />}
+            {ended ? (
+              <Icon name="check" size={24} color={c.success} />
+            ) : (
+              <RestRing progress={clock.progress} />
+            )}
             <View style={{ flexShrink: 1 }}>
               <AppText
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                style={[s.barCaption, { color: c.onPrimary }]}
+                style={[s.barCaption, { color: ended ? c.success : c.muted }]}
               >
                 {t(ended ? 'restComplete' : 'rest')}
               </AppText>
               <AppText
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                style={[s.barTime, { color: c.onPrimary }]}
+                style={[s.barTime, { color: c.text }]}
               >
                 {time}
               </AppText>
             </View>
           </View>
-          {clock.active ? (
-            <View style={s.barActions}>
-              <View style={s.stepper}>
-                <AdjustRest clock={clock} delta={-15} />
-                <View
-                  style={{
-                    width: 1,
-                    height: 18,
-                    backgroundColor: '#FFFFFF60',
-                  }}
-                />
-                <AdjustRest clock={clock} delta={15} />
-              </View>
-              <RestAction clock={clock} />
-            </View>
-          ) : (
-            <RestAction clock={clock} />
-          )}
+          <View style={s.barActions}>
+            <AdjustRest clock={clock} delta={-15} />
+            <AdjustRest clock={clock} delta={15} />
+            <SkipRest clock={clock} />
+          </View>
         </View>
       </View>
     </SafeAreaView>
@@ -228,21 +209,20 @@ const s = StyleSheet.create({
     maxWidth: 720,
     width: '100%',
     alignSelf: 'center',
-    paddingHorizontal: 15,
+    paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  // The workout viewport must not move when the timer starts or expires.
   bar: {
-    height: 60,
-    overflow: 'hidden',
+    minHeight: 68,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: '#507FFE',
-    paddingLeft: 11,
-    paddingRight: 7,
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    boxShadow: '0 4px 16px rgba(13, 57, 141, 0.1)',
+    paddingLeft: 12,
+    paddingRight: 9,
+    paddingVertical: 8,
   },
   countdown: {
     flex: 1,
@@ -254,26 +234,31 @@ const s = StyleSheet.create({
   },
   barCaption: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
   barTime: {
-    fontSize: 21,
-    lineHeight: 25,
+    fontSize: 23,
+    lineHeight: 28,
     fontWeight: '800',
     letterSpacing: -0.65,
   },
   barActions: {
-    width: '59%',
-    maxWidth: 205,
-    gap: 7,
+    width: '58%',
+    minWidth: 166,
+    maxWidth: 216,
+    gap: 6,
     flexDirection: 'row',
     alignItems: 'center',
   },
-  stepper: {
-    backgroundColor: '#051D924D',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#E4FCFF59',
-    flex: 1,
-    minWidth: 89,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 16,
+  actionLabel: {
+    width: '100%',
+    textAlign: 'center',
+    textAlignVertical: 'center',
+    includeFontPadding: false,
+    fontSize: 14,
+    fontWeight: '700',
+    // Balance Manrope's side bearings on Android, especially for leading signs.
+    paddingRight: platform === 'android' ? 1 : 0,
+  },
+  adjustLabel: {
+    fontVariant: ['proportional-nums'],
+    paddingRight: platform === 'android' ? 1.5 : 0,
   },
 });

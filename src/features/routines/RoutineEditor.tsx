@@ -155,6 +155,9 @@ export function RoutineEditor({
     0,
   );
   const labels = groupLabels(data.exercises.map((entry) => entry.item));
+  const groupRest = new Map(
+    data.groups.map((group) => [group.id, group.restSeconds]),
+  );
   const openPicker = (
     <RoutineAction
       stacked
@@ -312,6 +315,11 @@ export function RoutineEditor({
           )}
           <RoutineExerciseEditor
             {...{ entry, routines, pending, onValidity }}
+            groupRestSeconds={
+              entry.item.supersetGroupId
+                ? groupRest.get(entry.item.supersetGroupId)
+                : undefined
+            }
             run={runDetail}
             onRemove={() =>
               Alert.alert(
@@ -327,7 +335,6 @@ export function RoutineEditor({
                     onPress: () => {
                       void runDetail(async () => {
                         await routines.removeExercise(entry.item.id);
-                        onValidity(`${entry.item.id}-rest`, true);
                         for (const set of entry.sets) onValidity(set.id, true);
                       });
                     },

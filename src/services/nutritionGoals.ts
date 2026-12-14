@@ -7,6 +7,7 @@ import {
   resolveDailyGoal,
   validateGoalTargets,
 } from '../features/nutrition/goals';
+import { weekdayForDate } from '../features/programs/week';
 import { EntityRepository } from '../repositories/entities';
 import type { CanonicalNutrientKey } from '../types/nutrition';
 import {
@@ -29,6 +30,7 @@ import {
   type NutritionGoalMode,
 } from '../types/nutritionAdvanced';
 import { DomainError } from '../utils/errors';
+import { ProgramService } from './programs';
 
 export interface SaveNutritionGoalInput {
   id?: string;
@@ -406,7 +408,7 @@ export async function listDailyNutritionOverrides(
 
 /**
  * Resolve the effective daily nutrition goal for `ownerId` on `diaryDate`.
- * Automatically inspects `workouts` for `ownerId` on local `diaryDate` to classify
+ * Uses logged workouts and the current weekly plan (today onward) to classify
  * `TRAINING` vs `REST` unless manually overridden in `daily_nutrition_overrides`,
  * and combines `workouts` + `activity_entries` (deduplicated via `deduplicateExerciseCalories`)
  * when computing dynamic exercise calorie credits.
@@ -434,6 +436,19 @@ export async function resolveDailyNutritionGoal(
       localDiaryDate(new Date(workout.startedAt)) === diaryDate,
   );
   const hasWorkoutOnDate = workoutsOnDate.length > 0;
+  let hasPlannedProgramWorkout = options.hasPlannedProgramWorkout;
+  if (
+    hasPlannedProgramWorkout === undefined &&
+    !hasWorkoutOnDate &&
+    (!override || override.dayType === 'AUTO') &&
+    diaryDate >= localDiaryDate(new Date(repo.runtime.now()))
+  ) {
+    const weekday = weekdayForDate(diaryDate);
+    const week = await new ProgramService(repo).week();
+    hasPlannedProgramWorkout = week.some((row) =>
+      row.weekdays.includes(weekday),
+    );
+  }
 
   let exerciseEntries: readonly ExerciseCalorieEntry[];
   if (options.exerciseEntries !== undefined) {
@@ -488,7 +503,7 @@ export async function resolveDailyNutritionGoal(
     diaryDate,
     override,
     hasWorkoutOnDate,
-    hasPlannedProgramWorkout: options.hasPlannedProgramWorkout,
+    hasPlannedProgramWorkout,
     exerciseEntries,
     activitySourcePriority: options.activitySourcePriority,
   });

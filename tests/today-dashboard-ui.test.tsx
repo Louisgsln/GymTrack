@@ -360,17 +360,19 @@ describe('Today dashboard model & contextual quick actions', () => {
 });
 
 describe('TodayDashboard UI (§12)', () => {
-  it('pairs the Accord symbol with the full Orbit name and a single accessible label', async () => {
+  it('opens with the accessible day heading and date without repeating the app brand', async () => {
     await mount(
       <TodayDashboard
         summary={buildTodayDashboardSummary({ diaryDate: '2026-09-15' })}
         locale="fr"
       />,
     );
-    const brand = root!.root.findByProps({ accessibilityLabel: 'Orbit' });
-    expect(brand.props.accessible).toBe(true);
-    expect(renderedText(brand)).toBe('Orbit');
-    expect(brand.findByProps({ source: accord }).props.accessible).toBe(false);
+    const title = root!.root.findByProps({ testID: 'today-screen' });
+    expect(title.props.accessibilityRole).toBe('header');
+    expect(renderedText(title)).toBe(todayFr['today.title']);
+    expect(allText()).toContain(formatTodayDate('2026-09-15', 'fr'));
+    expect(allText()).not.toContain('Orbit');
+    expect(root!.root.findAllByProps({ source: accord })).toHaveLength(0);
   });
 
   it('renders populated dashboard, dispatches quick water taps, navigation callbacks, and opens QuickActionSheet', async () => {

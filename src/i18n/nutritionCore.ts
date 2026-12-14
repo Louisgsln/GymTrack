@@ -140,8 +140,6 @@ export const nutritionCoreFr = {
   'nutrition.search.quickLog': '+',
   'nutrition.search.quickLogLabel': 'Ajout direct',
   'nutrition.search.loadMore': 'Charger plus',
-  'nutrition.search.multiAddCount': '{count} ajouté(s)',
-  'nutrition.search.multiAddFinish': 'Terminer',
   'nutrition.search.editCustomFood': 'Modifier',
 
   'nutrition.diary.prevDay': 'Jour précédent',
@@ -181,6 +179,8 @@ export const nutritionCoreFr = {
   'nutrition.diary.slotCopy': 'Copier le repas',
   'nutrition.diary.slotSameAsYesterday': 'Comme hier',
   'nutrition.diary.copyYesterdayInline': 'Copier hier',
+  'nutrition.diary.copiedFromDate': 'Repas du {date} copié.',
+  'nutrition.diary.noMealToCopy': 'Aucun repas à copier.',
   'nutrition.diary.activityBudget':
     'Base {base} + Activité {activity} = {total} kcal',
   'nutrition.diary.netCarbsBadge': 'Glucides nets ({region})',
@@ -396,8 +396,6 @@ export const nutritionCoreEn: Record<NutritionCoreKey, string> = {
   'nutrition.search.quickLog': '+',
   'nutrition.search.quickLogLabel': 'Quick log',
   'nutrition.search.loadMore': 'Load more',
-  'nutrition.search.multiAddCount': '{count} added',
-  'nutrition.search.multiAddFinish': 'Done',
   'nutrition.search.editCustomFood': 'Edit',
 
   'nutrition.diary.prevDay': 'Previous day',
@@ -437,6 +435,8 @@ export const nutritionCoreEn: Record<NutritionCoreKey, string> = {
   'nutrition.diary.slotCopy': 'Copy meal',
   'nutrition.diary.slotSameAsYesterday': 'Same as yesterday',
   'nutrition.diary.copyYesterdayInline': 'Copy yesterday',
+  'nutrition.diary.copiedFromDate': 'Meal copied from {date}.',
+  'nutrition.diary.noMealToCopy': 'No previous meal to copy.',
   'nutrition.diary.activityBudget':
     'Base {base} + Activity {activity} = {total} kcal',
   'nutrition.diary.netCarbsBadge': 'Net carbs ({region})',

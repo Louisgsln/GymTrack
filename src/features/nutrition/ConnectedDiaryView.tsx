@@ -1235,11 +1235,12 @@ export function BoundDiaryView({
 
   const handleCopyFromYesterday = useCallback(
     async (mealSlotId: string) => {
-      await core.copyPreviousMeal({
+      const { sourceDate } = await core.copyPreviousMeal({
         targetDate: date,
         mealSlotId,
       });
-      await refreshDiaryTotals();
+      if (sourceDate) await refreshDiaryTotals();
+      return sourceDate;
     },
     [core, date, refreshDiaryTotals],
   );

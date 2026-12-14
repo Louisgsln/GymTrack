@@ -1,21 +1,14 @@
 import { useCallback, useState } from 'react';
 import { measurementLabel } from './body';
-import { Modal, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Label, Page, Row } from '../../components/ui';
-import { CircleAction } from '../../components/mobile';
+import { Button, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
-import { tProgress } from '../../i18n/progress';
 import { reportError } from '../../utils/errors';
 import { useServices } from '../../providers/AppProvider';
 import { usePreferences } from '../../store/preferences';
 import type { ProgressPhotoSource } from '../../services/progressPhotos';
 import type { HealthProgressServices } from '../../services/healthProgress';
-import type { NutritionAdvancedServices } from '../../services/nutritionAdvanced';
-import {
-  saveNutritionGoal,
-  type SaveNutritionGoalInput,
-} from '../../services/nutritionGoals';
 import type { PlanningPhotosServices } from '../../services/planningPhotos';
 import type { AiSmartHealthServices } from '../../services/aiSmartHealth';
 import type { MedicationPrefsPatch } from '../../services/medicationTracking';
@@ -30,14 +23,7 @@ import type {
   MeasurementUnit,
   WaterDisplayUnit,
 } from '../../types/healthProgress';
-import type { NutritionGoal } from '../../types/nutritionAdvanced';
-import {
-  macrosFromPercentages,
-  percentagesFromMacros,
-} from '../nutrition/goals';
-import { GoalSettings } from '../nutrition/GoalSettings';
 import { useDiaryDates } from '../nutrition/useDiaryDates';
-import { computeTdeeAdherenceReport } from './tdeeAdherence';
 import { ActivityView } from '../health/ActivityView';
 import { FastingCard } from '../health/FastingCard';
 import {
@@ -72,11 +58,9 @@ export interface BoundProgressViewProps {
   onSelectTab?: (tab: ProgressSubTab) => void;
   onOpenWorkoutStats?: () => void;
   onOpenMuscleStats?: () => void;
-  onOpenGoalSettings?: () => void;
   referenceDate?: string;
   initialTab?: ProgressSubTab;
   healthProgress: HealthProgressServices;
-  nutritionAdvanced?: NutritionAdvancedServices;
   planningPhotos?: PlanningPhotosServices;
   aiSmartHealth?: AiSmartHealthServices;
   captureProgressPhoto?: () => Promise<ProgressPhotoSource | null>;
@@ -85,7 +69,6 @@ export interface BoundProgressViewProps {
 export type ConnectedProgressViewProps = Omit<
   BoundProgressViewProps,
   | 'healthProgress'
-  | 'nutritionAdvanced'
   | 'planningPhotos'
   | 'aiSmartHealth'
   | 'captureProgressPhoto'
@@ -118,112 +101,15 @@ export function ConnectedProgressView({
   aiSmartHealth: explicitAiSmartHealth,
   ...props
 }: ConnectedProgressViewProps) {
-  const { healthProgress, nutritionAdvanced, planningPhotos, aiSmartHealth } =
-    useServices();
+  const { healthProgress, planningPhotos, aiSmartHealth } = useServices();
   return (
     <BoundProgressView
       {...props}
       healthProgress={healthProgress}
-      nutritionAdvanced={nutritionAdvanced}
       planningPhotos={planningPhotos}
       aiSmartHealth={explicitAiSmartHealth ?? aiSmartHealth}
     />
   );
-}
-
-function buildUpdatedGoalInput(
-  existing: NutritionGoal | null,
-  targetCalories: number,
-  goalType: 'CUT' | 'MAINTAIN' | 'BULK',
-): SaveNutritionGoalInput {
-  if (!existing) {
-    const grams = macrosFromPercentages(targetCalories, {
-      proteinPct: 30,
-      carbsPct: 40,
-      fatPct: 30,
-    });
-    return {
-      mode: 'GRAMS',
-      targetCalories,
-      proteinG: grams.proteinG,
-      carbsG: grams.carbsG,
-      fatG: grams.fatG,
-      carbDisplayMode: 'TOTAL_CARBS',
-      netCarbsRegion: 'EU',
-      dashboardMode: 'MACROS',
-      exerciseCalorieMode: 'OFF',
-      energyProfile: { goalType },
-    };
-  }
-
-  const base: Omit<
-    SaveNutritionGoalInput,
-    | 'mode'
-    | 'targetCalories'
-    | 'proteinG'
-    | 'carbsG'
-    | 'fatG'
-    | 'proteinPct'
-    | 'carbsPct'
-    | 'fatPct'
-  > = {
-    fiberG: existing.fiberG,
-    sodiumMg: existing.sodiumMg,
-    sugarG: existing.sugarG,
-    saturatedFatG: existing.saturatedFatG,
-    carbDisplayMode: existing.carbDisplayMode,
-    netCarbsRegion: existing.netCarbsRegion,
-    dashboardMode: existing.dashboardMode,
-    customDashboardNutrients: existing.customDashboardNutrients,
-    exerciseCalorieMode: existing.exerciseCalorieMode,
-    exerciseCaloriePercent: existing.exerciseCaloriePercent,
-    trainingDayCaloriesDelta: existing.trainingDayCaloriesDelta,
-    trainingDayCarbsDeltaG: existing.trainingDayCarbsDeltaG,
-    trainingDayProteinDeltaG: existing.trainingDayProteinDeltaG,
-    restDayCaloriesDelta: existing.restDayCaloriesDelta,
-    restDayCarbsDeltaG: existing.restDayCarbsDeltaG,
-    dayOfWeekTargets: existing.dayOfWeekTargets,
-    mealGoals: existing.mealGoals,
-    energyProfile: {
-      ...existing.energyProfile,
-      goalType: existing.energyProfile?.goalType ?? goalType,
-    },
-  };
-
-  if (
-    existing.mode === 'PERCENTAGE' &&
-    existing.proteinPct !== undefined &&
-    existing.carbsPct !== undefined &&
-    existing.fatPct !== undefined
-  ) {
-    return {
-      ...base,
-      mode: 'PERCENTAGE',
-      targetCalories,
-      proteinPct: existing.proteinPct,
-      carbsPct: existing.carbsPct,
-      fatPct: existing.fatPct,
-    };
-  }
-
-  const existingPct = percentagesFromMacros({
-    proteinG: existing.proteinG,
-    carbsG: existing.carbsG,
-    fatG: existing.fatG,
-  });
-  const pctSum =
-    existingPct.proteinPct + existingPct.carbsPct + existingPct.fatPct;
-  const split =
-    pctSum > 0 ? existingPct : { proteinPct: 30, carbsPct: 40, fatPct: 30 };
-  const scaled = macrosFromPercentages(targetCalories, split);
-  return {
-    ...base,
-    mode: 'GRAMS',
-    targetCalories,
-    proteinG: scaled.proteinG,
-    carbsG: scaled.carbsG,
-    fatG: scaled.fatG,
-  };
 }
 
 export function BoundProgressView({
@@ -232,9 +118,7 @@ export function BoundProgressView({
   onSelectTab,
   onOpenWorkoutStats,
   onOpenMuscleStats,
-  onOpenGoalSettings,
   healthProgress,
-  nutritionAdvanced,
   planningPhotos,
   aiSmartHealth,
   captureProgressPhoto,
@@ -259,7 +143,6 @@ export function BoundProgressView({
     useState<ReminderSyncStatus | null>(null);
   const [savedMedicationReminderStatus, setSavedMedicationReminderStatus] =
     useState<ReminderSyncStatus | null>(null);
-  const [goalSettingsOpen, setGoalSettingsOpen] = useState(false);
 
   const overviewQuery = useQuery({
     queryKey: [
@@ -290,9 +173,6 @@ export function BoundProgressView({
         overview,
         weeklyDigest,
         diaryEntries,
-        weightEntries,
-        nutritionGoals,
-        userProfiles,
       ] = await Promise.all([
         healthProgress.getLoggingReminderPrefs(),
         healthProgress
@@ -304,9 +184,6 @@ export function BoundProgressView({
         }),
         healthProgress.buildWeeklyDigest(todayDate),
         healthProgress.repo.list('food_diary_entries'),
-        healthProgress.repo.list('weight_entries'),
-        healthProgress.repo.list('nutrition_goals'),
-        healthProgress.repo.list('user_profiles'),
       ]);
 
       const scopedDiaryEntries = diaryEntries.filter(
@@ -318,42 +195,12 @@ export function BoundProgressView({
       const foodGroupInsights =
         healthProgress.buildFoodGroupInsights(scopedDiaryEntries);
 
-      const activeNutritionGoal =
-        nutritionGoals
-          .filter((goal) => !goal.deletedAt && goal.active)
-          .sort(
-            (a, b) =>
-              b.updatedAt.localeCompare(a.updatedAt) ||
-              b.revision - a.revision ||
-              b.id.localeCompare(a.id),
-          )[0] ?? null;
-
-      const activeProfile =
-        userProfiles
-          .filter((profile) => !profile.deletedAt)
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] ?? null;
-
-      const tdeeReport = computeTdeeAdherenceReport({
-        referenceDate: todayDate,
-        diaryEntries,
-        weightEntries,
-        targetCalories: activeNutritionGoal?.targetCalories ?? null,
-        goalType: activeNutritionGoal?.energyProfile?.goalType,
-        weeklyRateKg: activeNutritionGoal?.energyProfile?.weeklyRateKg,
-        biologicalSex:
-          activeNutritionGoal?.energyProfile?.sex ??
-          activeProfile?.biologicalSex,
-        fitnessGoal: activeProfile?.fitnessGoal,
-      });
-
       return {
         reminderPrefs,
         reminderStatus: reminderSyncResult.status,
         overview,
         weeklyDigest,
         foodGroupInsights,
-        activeNutritionGoal,
-        tdeeReport,
       };
     },
   });
@@ -793,46 +640,6 @@ export function BoundProgressView({
     [healthProgress, invalidateScope, locale],
   );
 
-  const persistNutritionGoal = useCallback(
-    async (input: SaveNutritionGoalInput) => {
-      if (nutritionAdvanced) {
-        await nutritionAdvanced.saveNutritionGoal(input);
-      } else {
-        await saveNutritionGoal(
-          healthProgress.repo.db,
-          healthProgress.repo,
-          healthProgress.ownerId,
-          input,
-        );
-      }
-      await invalidateScope([
-        ['progress', healthProgress.ownerId, 'overview'],
-        ['today'],
-        ['nutrition'],
-        ['nutrition-goals'],
-      ]);
-    },
-    [healthProgress, invalidateScope, nutritionAdvanced],
-  );
-
-  const handleApplyCalorieTarget = useCallback(
-    async (targetCalories: number) => {
-      const existing = overviewQuery.data?.activeNutritionGoal ?? null;
-      const goalType = overviewQuery.data?.tdeeReport.goalType ?? 'MAINTAIN';
-      const input = buildUpdatedGoalInput(existing, targetCalories, goalType);
-      await persistNutritionGoal(input);
-    },
-    [overviewQuery.data, persistNutritionGoal],
-  );
-
-  const handleSaveGoalSettings = useCallback(
-    async (input: SaveNutritionGoalInput) => {
-      await persistNutritionGoal(input);
-      setGoalSettingsOpen(false);
-    },
-    [persistNutritionGoal],
-  );
-
   const latestWeightKg =
     latestWeightQuery.data ?? bodyQuery.data?.weightEntries[0]?.weightKg;
 
@@ -905,46 +712,8 @@ export function BoundProgressView({
               savedReminderStatus ?? overviewQuery.data.reminderStatus
             }
             onSaveReminders={handleSaveReminders}
-            tdeeReport={overviewQuery.data.tdeeReport}
-            onApplyCalorieTarget={handleApplyCalorieTarget}
-            onOpenGoalSettings={
-              onOpenGoalSettings ?? (() => setGoalSettingsOpen(true))
-            }
           />
         ))}
-      {goalSettingsOpen && (
-        <Modal
-          visible
-          animationType="slide"
-          onRequestClose={() => setGoalSettingsOpen(false)}
-        >
-          <Page insetTop>
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: 8,
-              }}
-            >
-              <Label large>
-                {tProgress(locale, 'progress.tdee.openGoalSettings')}
-              </Label>
-              <CircleAction
-                icon="x"
-                label={t('close')}
-                onPress={() => setGoalSettingsOpen(false)}
-              />
-            </View>
-            <GoalSettings
-              initialGoal={overviewQuery.data?.activeNutritionGoal}
-              locale={locale}
-              onSave={handleSaveGoalSettings}
-              onCancel={() => setGoalSettingsOpen(false)}
-            />
-          </Page>
-        </Modal>
-      )}
 
       {subTab === 'BODY' &&
         (bodyQuery.isPending && !bodyQuery.data ? (

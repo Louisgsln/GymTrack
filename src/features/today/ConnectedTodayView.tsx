@@ -153,6 +153,9 @@ export function BoundTodayView({
   const todayQuery = useQuery({
     queryKey: ['today', healthProgress.ownerId, diaryDate],
     queryFn: async () => {
+      const day = weekdayForDate(diaryDate);
+      const week = await programs?.week();
+      const entry = week?.find((row) => row.weekdays.includes(day));
       const [
         aggregate,
         goal,
@@ -163,7 +166,6 @@ export function BoundTodayView({
         fastingHistory,
         completion,
         homePreferences,
-        week,
         streaks,
       ] = await Promise.all([
         computeDailyAggregateFromSources(
@@ -171,7 +173,9 @@ export function BoundTodayView({
           healthProgress.ownerId,
           diaryDate,
         ),
-        nutritionAdvanced.resolveDailyNutritionGoal(diaryDate),
+        nutritionAdvanced.resolveDailyNutritionGoal(diaryDate, {
+          hasPlannedProgramWorkout: !!entry,
+        }),
         healthProgress.getWaterPrefs(),
         healthProgress.getDayActivitySummary(diaryDate),
         healthProgress.getActiveFast(),
@@ -181,7 +185,6 @@ export function BoundTodayView({
         ecosystemPlatform
           ? ecosystemPlatform.personalization.getHomePreferences()
           : Promise.resolve(null),
-        programs?.week(),
         typeof healthProgress.computeUserStreaks === 'function'
           ? healthProgress.computeUserStreaks(diaryDate).catch((error) => {
               reportError('today.streaks', error);
@@ -189,8 +192,6 @@ export function BoundTodayView({
             })
           : Promise.resolve(null),
       ]);
-      const day = weekdayForDate(diaryDate);
-      const entry = week?.find((row) => row.weekdays.includes(day));
       const scheduledWorkout = entry
         ? {
             day,

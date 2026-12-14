@@ -10,6 +10,7 @@ import {
 } from '../src/i18n/onboarding';
 import { OnboardingFlow } from '../src/features/onboarding/OnboardingFlow';
 import { usePreferences } from '../src/store/preferences';
+import { activityLevelValues, fitnessGoalValues } from '../src/types/authSync';
 
 const backListeners = new Set<() => boolean>();
 
@@ -284,6 +285,12 @@ describe('OnboardingFlow UI (§11)', () => {
     };
     const buttonById = (id: string) =>
       nodes('Pressable').find((node) => node.props.testID === id);
+    const selected = (id: string) =>
+      buttonById(id)?.props.accessibilityState.selected;
+    const energyCard = () =>
+      nodes('View').find(
+        (node) => node.props.testID === 'sport-energy-estimate',
+      );
 
     async function press(id: string) {
       const button = buttonById(id);
@@ -291,7 +298,7 @@ describe('OnboardingFlow UI (§11)', () => {
       await act(async () => button!.props.onPress());
     }
 
-    it('opens the profile even after early completion and discloses calorie details on demand', async () => {
+    it('opens the profile even after early completion', async () => {
       await mount(
         <OnboardingFlow
           locale="en"
@@ -303,16 +310,64 @@ describe('OnboardingFlow UI (§11)', () => {
       expect(allText()).not.toContain('Profile Setup');
       expect(allText()).not.toContain('6/6');
       expect(backListeners.size).toBe(0);
-      for (let section = 0; section < 5; section++)
+      for (let section = 0; section < 4; section++)
         expect(buttonById('onboarding-edit-' + section)).toBeDefined();
+      expect(buttonById('onboarding-edit-4')).toBeUndefined();
       expect(buttonById('onboarding-finish')).toBeUndefined();
       expect(buttonById('onboarding-apply-energy')).toBeUndefined();
-      expect(allText()).not.toContain('Mifflin-St Jeor');
-      await press('sport-energy-toggle');
-      expect(allText()).toContain('Mifflin-St Jeor');
-      expect(buttonById('onboarding-apply-energy')).toBeUndefined();
-      await press('sport-energy-toggle');
-      expect(allText()).not.toContain('Mifflin-St Jeor');
+      expect(energyCard()).toBeDefined();
+    });
+
+    it.each([
+      ['fr', 'Estimation calorique', '2 694', 'kcal/j'],
+      ['en', 'Calorie estimate', '2,694', 'kcal/day'],
+    ] as const)(
+      'shows a static calorie estimate without calculation details in %s',
+      async (locale, title, value, unit) => {
+        await mount(
+          <OnboardingFlow
+            locale={locale}
+            nowDate="2026-01-01"
+            initialProfile={profile}
+          />,
+        );
+        const card = energyCard();
+        expect(card).toBeDefined();
+        const text = renderedText(card!).replace(/\s/g, ' ');
+        expect(text).toContain(title);
+        expect(text).toContain(value);
+        expect(text).toContain(unit);
+        expect(card!.props.onPress).toBeUndefined();
+        expect(
+          card!.findAll((node) => String(node.type) === 'Pressable'),
+        ).toHaveLength(0);
+        expect(buttonById('sport-energy-toggle')).toBeUndefined();
+        expect(allText()).not.toMatch(/Mifflin|BMR|TDEE/i);
+        expect(allText()).not.toContain(
+          tOnboarding(locale, 'onboarding.review.bmr'),
+        );
+        expect(allText()).not.toContain(
+          tOnboarding(locale, 'onboarding.review.tdee'),
+        );
+      },
+    );
+
+    it('hides the dietary editor and summary even with saved preferences and allergens', async () => {
+      await mount(
+        <OnboardingFlow
+          locale="fr"
+          initialProfile={{
+            ...profile,
+            dietaryPreferences: ['gluten_free'],
+            allergens: ['peanuts'],
+          }}
+        />,
+      );
+      expect(buttonById('onboarding-edit-3')).toBeDefined();
+      expect(buttonById('onboarding-edit-4')).toBeUndefined();
+      expect(allText()).not.toContain('Alimentation');
+      expect(allText()).not.toContain('Sans gluten');
+      expect(allText()).not.toContain('1 allergène');
     });
 
     it('discards unsaved identity, language and unit changes on close', async () => {
@@ -343,6 +398,70 @@ describe('OnboardingFlow UI (§11)', () => {
       expect(findButton('kg')?.props.accessibilityState.selected).toBe(true);
     });
 
+    it('keeps a saved username read-only when changing the display name, language and units', async () => {
+      const onSaveStep = vi.fn();
+      const onLocaleChange = vi.fn();
+      await mount(
+        <OnboardingFlow
+          locale="fr"
+          initialProfile={{ ...profile, username: 'max_fit' }}
+          onSaveStep={onSaveStep}
+          onLocaleChange={onLocaleChange}
+        />,
+      );
+      await press('onboarding-edit-0');
+      expect(renderedText(nodes('Modal')[0]!)).toContain('@max_fit');
+      expect(findInput('Nom d’utilisateur')).toBeUndefined();
+      await typeInto('Nom affiché', 'Lou');
+      await tap('English');
+      await tap('lb');
+      await tap('mi');
+      await tap('in');
+      expect(onLocaleChange).not.toHaveBeenCalled();
+      expect(usePreferences.getState().weightUnit).toBe('kg');
+      await press('onboarding-next');
+      expect(onSaveStep).toHaveBeenCalledExactlyOnceWith(0, {
+        displayName: 'Lou',
+        locale: 'en',
+        weightUnit: 'lb',
+        distanceUnit: 'mi',
+        measurementUnit: 'in',
+      });
+      expect(onLocaleChange).toHaveBeenCalledExactlyOnceWith('en');
+      expect(usePreferences.getState().weightUnit).toBe('lb');
+      await press('onboarding-edit-1');
+      expect(findInput('Current weight (lb)')?.props.value).toBe('176.4');
+      expect(findInput('Height (in)')?.props.value).toBe('72.8');
+    });
+
+    it('validates a first username and makes it read-only after saving', async () => {
+      const onSaveStep = vi.fn();
+      await mount(
+        <OnboardingFlow
+          locale="fr"
+          initialProfile={profile}
+          onSaveStep={onSaveStep}
+        />,
+      );
+      await press('onboarding-edit-0');
+      await typeInto('Nom d’utilisateur', 'ab');
+      await press('onboarding-next');
+      expect(onSaveStep).not.toHaveBeenCalled();
+      expect(allText()).toContain(
+        onboardingFr['onboarding.error.INVALID_USERNAME'],
+      );
+      await typeInto('Nom d’utilisateur', '@Max_Fit');
+      await press('onboarding-next');
+      expect(onSaveStep).toHaveBeenCalledExactlyOnceWith(
+        0,
+        expect.objectContaining({ username: 'max_fit' }),
+      );
+      expect(nodes('Modal')).toHaveLength(0);
+      await press('onboarding-edit-0');
+      expect(renderedText(nodes('Modal')[0]!)).toContain('@max_fit');
+      expect(findInput('Nom d’utilisateur')).toBeUndefined();
+    });
+
     it('uses localized dates and decimals and only saves the changed measurements section', async () => {
       const onSaveStep = vi.fn();
       await mount(
@@ -371,6 +490,70 @@ describe('OnboardingFlow UI (§11)', () => {
       expect(nodes('Modal')).toHaveLength(0);
     });
 
+    it('keeps partial birth dates editable and updates age when the date is complete', async () => {
+      await mount(
+        <OnboardingFlow
+          locale="fr"
+          initialProfile={profile}
+          nowDate="2026-05-29"
+        />,
+      );
+      await press('onboarding-edit-1');
+      const label = onboardingFr['onboarding.field.birthDateLocal'];
+      expect(allText()).toContain('29 ans');
+      await typeInto(label, '30052');
+      expect(findInput(label)?.props.value).toBe('30052');
+      expect(allText()).not.toContain('29 ans');
+      await typeInto(label, '30052000');
+      expect(findInput(label)?.props.value).toBe('30/05/2000');
+      expect(allText()).toContain('25 ans');
+      await typeInto(label, '31022000');
+      expect(allText()).not.toContain('25 ans');
+      await press('onboarding-next');
+      expect(allText()).toContain(
+        onboardingFr['onboarding.error.birthDateLocal'],
+      );
+      expect(nodes('Modal')).toHaveLength(1);
+    });
+
+    it('restores sex, birth date and imperial measurements after closing without saving', async () => {
+      const onSaveStep = vi.fn();
+      await mount(
+        <OnboardingFlow
+          locale="en"
+          initialProfile={{
+            ...profile,
+            biologicalSex: 'MALE',
+            measurementUnit: 'in',
+            weightUnit: 'lb',
+            targetWeightKg: 76,
+          }}
+          onSaveStep={onSaveStep}
+        />,
+      );
+      const fields = [
+        ['Birth date (MM/DD/YYYY)', '01/11/1997', '06/23/1995'],
+        ['Height (in)', '72.8', '70.5'],
+        ['Current weight (lb)', '176.4', '172.5'],
+        ['Target weight (lb)', '167.6', '165'],
+      ] as const;
+      await press('onboarding-edit-1');
+      await tap('Female');
+      expect(findButton('Female')?.props.accessibilityState.selected).toBe(
+        true,
+      );
+      for (const [label, , edited] of fields) {
+        await typeInto(label, edited);
+        expect(findInput(label)?.props.value).toBe(edited);
+      }
+      await press('sheet-close');
+      expect(onSaveStep).not.toHaveBeenCalled();
+      await press('onboarding-edit-1');
+      expect(findButton('Male')?.props.accessibilityState.selected).toBe(true);
+      for (const [label, original] of fields)
+        expect(findInput(label)?.props.value).toBe(original);
+    });
+
     it('allows a skipped profile to be filled out without showing a calorie estimate or invented goals', async () => {
       await mount(
         <OnboardingFlow
@@ -379,9 +562,101 @@ describe('OnboardingFlow UI (§11)', () => {
         />,
       );
       expect(allText()).toContain('Choisir un objectif');
+      expect(energyCard()).toBeUndefined();
+      expect(allText()).not.toContain('Estimation calorique');
+      expect(allText()).not.toContain('kcal/j');
       expect(buttonById('sport-energy-toggle')).toBeUndefined();
+      await press('onboarding-edit-2');
+      for (const goal of fitnessGoalValues)
+        expect(selected('onboarding-goal-' + goal)).toBe(false);
+      expect(
+        nodes('Pressable').filter((node) =>
+          node.props.testID?.startsWith('onboarding-activity-'),
+        ),
+      ).toHaveLength(5);
+      for (const level of activityLevelValues)
+        expect(selected('onboarding-activity-' + level)).toBe(false);
+      expect(allText()).toContain(
+        onboardingFr['onboarding.sport.activityHint.pick'],
+      );
+      for (const level of activityLevelValues) {
+        await press('onboarding-activity-' + level);
+        expect(allText()).toContain(
+          onboardingFr[`onboarding.sport.activityHint.${level}`],
+        );
+      }
+      await press('onboarding-activity-VERY_ACTIVE');
+      expect(allText()).toContain(
+        onboardingFr['onboarding.sport.activityHint.pick'],
+      );
+      await press('sheet-close');
       await press('onboarding-edit-3');
       expect(findInput('Séances par semaine (0–14)')?.props.value).toBe('');
+    });
+
+    it('discards goal and activity edits on close and saves both together on confirmation', async () => {
+      const onSaveStep = vi.fn();
+      await mount(
+        <OnboardingFlow initialProfile={profile} onSaveStep={onSaveStep} />,
+      );
+      const changeBoth = async () => {
+        await press('onboarding-goal-ENDURANCE');
+        await press('onboarding-activity-ACTIVE');
+        expect(selected('onboarding-goal-ENDURANCE')).toBe(true);
+        expect(selected('onboarding-activity-ACTIVE')).toBe(true);
+      };
+
+      await press('onboarding-edit-2');
+      await changeBoth();
+      await press('sheet-close');
+      expect(onSaveStep).not.toHaveBeenCalled();
+
+      await press('onboarding-edit-2');
+      expect(selected('onboarding-goal-STRENGTH')).toBe(true);
+      expect(selected('onboarding-activity-MODERATE')).toBe(true);
+      await changeBoth();
+      await press('onboarding-next');
+      expect(onSaveStep).toHaveBeenCalledExactlyOnceWith(2, {
+        fitnessGoal: 'ENDURANCE',
+        activityLevel: 'ACTIVE',
+      });
+      expect(nodes('Modal')).toHaveLength(0);
+    });
+
+    it('edits experience and weekly sessions without showing or saving existing equipment', async () => {
+      const onSaveStep = vi.fn();
+      await mount(
+        <OnboardingFlow
+          locale="fr"
+          initialProfile={{
+            ...profile,
+            weeklySessions: 0,
+            availableEquipment: ['barbell', 'dumbbell'],
+          }}
+          onSaveStep={onSaveStep}
+        />,
+      );
+      await press('onboarding-edit-3');
+      expect(allText()).not.toContain('Matériel disponible');
+      expect(findButton('Barre')).toBeUndefined();
+      expect(findButton('Haltère')).toBeUndefined();
+      expect(selected('onboarding-experience-ADVANCED')).toBe(true);
+      await press('onboarding-experience-BEGINNER');
+      expect(selected('onboarding-experience-BEGINNER')).toBe(true);
+
+      const add = 'Ajouter une séance par semaine';
+      const remove = 'Retirer une séance par semaine';
+      const sessions = 'Séances par semaine (0–14)';
+      expect(findButton(remove)?.props.accessibilityState.disabled).toBe(true);
+      await tap(add);
+      expect(findInput(sessions)?.props.value).toBe('1');
+      await typeInto(sessions, '14');
+      expect(findButton(add)?.props.accessibilityState.disabled).toBe(true);
+      await tap(remove);
+      await press('onboarding-next');
+      expect(onSaveStep.mock.calls).toStrictEqual([
+        [3, { liftingExperience: 'BEGINNER', weeklySessions: 13 }],
+      ]);
     });
 
     it('keeps edits after a failed save and updates only the selected section on retry', async () => {

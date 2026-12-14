@@ -17,6 +17,7 @@ export const iconPaths = {
   keyboard:
     '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M8 15h8"/>',
   history: '<path d="M3 4v5h5M3 9a9 9 0 1 1 0 6M12 7v5l3 2"/>',
+  copy: '<rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15.5 5V4.5a2 2 0 0 0-2-2h-8a3 3 0 0 0-3 3v8a2 2 0 0 0 2 2H5"/>',
   trash:
     '<path d="M3 6h18M9 6V3h6v3m-10 0 1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/>',
   'user-plus':

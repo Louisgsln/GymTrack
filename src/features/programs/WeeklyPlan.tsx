@@ -101,6 +101,7 @@ export function WeeklyPlan({
   const { run, pending, error, clearError } = useAction([
     ['programs'],
     ['today'],
+    ['nutrition', 'goal'],
   ]);
   if (!data)
     return isError ? (

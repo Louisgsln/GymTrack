@@ -59,8 +59,6 @@ export interface FoodSearchProps {
   onCreateFood?: (prefillBarcode?: string) => void;
   onEditFood?: (food: CanonicalFoodItem) => void;
   onLoadMore?: () => Promise<void> | void;
-  addedCount?: number;
-  onFinishMultiAdd?: () => void;
   onClose?: () => void;
   cameraAdapter?: BarcodeCameraAdapter;
 }
@@ -95,8 +93,6 @@ export function FoodSearch({
   onCreateFood,
   onEditFood,
   onLoadMore,
-  addedCount,
-  onFinishMultiAdd,
   onClose,
   cameraAdapter,
 }: FoodSearchProps) {
@@ -127,12 +123,12 @@ export function FoodSearch({
   const [barcodeNotFound, setBarcodeNotFound] = useState<string | null>(null);
   const [barcodeError, setBarcodeError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [quickLoggingId, setQuickLoggingId] = useState<string | null>(null);
-  const [localAddedCount, setLocalAddedCount] = useState(0);
-  const resolvedAddedCount = addedCount ?? localAddedCount;
+  const [quickLogging, setQuickLogging] = useState(false);
+  const quickLogPending = useRef(false);
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
+      quickLogPending.current = false;
     },
     [],
   );
@@ -215,18 +211,19 @@ export function FoodSearch({
   };
 
   const handleQuickLog = async (food: CanonicalFoodItem) => {
-    if (!onQuickLog || quickLoggingId !== null) return;
+    if (!onQuickLog || quickLogPending.current) return;
+    quickLogPending.current = true;
     setActionError(null);
-    setQuickLoggingId(food.id);
+    setQuickLogging(true);
     try {
       await onQuickLog(food);
-      if (addedCount === undefined) {
-        setLocalAddedCount((prev) => prev + 1);
-      }
+      // Leaving this search during the write must not close a newer screen.
+      if (quickLogPending.current) onClose?.();
     } catch {
       setActionError(t('nutrition.errorGeneric'));
     } finally {
-      setQuickLoggingId(null);
+      quickLogPending.current = false;
+      setQuickLogging(false);
     }
   };
 
@@ -413,47 +410,6 @@ export function FoodSearch({
           );
         })}
       </View>
-      {resolvedAddedCount > 0 && (
-        <View
-          testID="food-search-multi-add-bar"
-          accessibilityLiveRegion="polite"
-          style={[
-            s.multiAddBar,
-            { backgroundColor: c.soft, borderColor: c.accent },
-          ]}
-        >
-          <View style={s.multiAddSummary}>
-            <Icon name="check" size={16} color={c.accent} />
-            <Text style={[s.multiAddCount, { color: c.text }]}>
-              {t('nutrition.search.multiAddCount', {
-                count: resolvedAddedCount,
-              })}
-            </Text>
-          </View>
-          <Pressable
-            testID="food-search-finish-multi-add"
-            accessibilityRole="button"
-            accessibilityLabel={t('nutrition.search.multiAddFinish')}
-            onPress={() => {
-              if (onFinishMultiAdd) {
-                onFinishMultiAdd();
-              } else if (onClose) {
-                onClose();
-              } else {
-                setLocalAddedCount(0);
-              }
-            }}
-            style={({ pressed }) => [
-              s.multiAddFinish,
-              { backgroundColor: c.primary, opacity: pressed ? 0.75 : 1 },
-            ]}
-          >
-            <Text style={[s.multiAddFinishLabel, { color: c.onPrimary }]}>
-              {t('nutrition.search.multiAddFinish')}
-            </Text>
-          </Pressable>
-        </View>
-      )}
       {scannerOpen && (
         <BarcodeScannerModal
           visible
@@ -564,7 +520,7 @@ export function FoodSearch({
                   food={food}
                   divider={i > 0}
                   favorite={favoriteSet.has(food.id)}
-                  busy={quickLoggingId !== null}
+                  busy={quickLogging}
                   onSelect={() => onSelectFood(food)}
                   onFavorite={
                     onToggleFavorite
@@ -765,33 +721,6 @@ const s = StyleSheet.create({
     paddingHorizontal: 6,
   },
   list: { borderRadius: 22, overflow: 'hidden' },
-  multiAddBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingLeft: 14,
-    paddingRight: 8,
-    paddingVertical: 6,
-    minHeight: 46,
-  },
-  multiAddSummary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexShrink: 1,
-  },
-  multiAddCount: { fontSize: 14, fontWeight: '700' },
-  multiAddFinish: {
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    minHeight: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  multiAddFinishLabel: { fontSize: 13, fontWeight: '800' },
   customEditRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',

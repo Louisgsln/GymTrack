@@ -43,7 +43,9 @@ vi.mock('react-native', () => ({
       };
     },
   },
-  PanResponder: { create: () => ({ panHandlers: {} }) },
+  PanResponder: {
+    create: (config: object) => ({ panHandlers: { panConfig: config } }),
+  },
   Platform: { OS: 'android' },
   Vibration: { vibrate: vibrateMock },
   Text: 'Text',
@@ -78,6 +80,7 @@ beforeEach(async () => {
   });
   usePreferences.setState({
     locale: 'fr',
+    theme: 'light',
     weightUnit: 'kg',
     effort: 'OFF',
     ...({ hapticsEnabled: true } as object),
@@ -110,8 +113,11 @@ async function mount() {
   for (let attempt = 0; attempt < 30; attempt++) {
     await settle();
     if (
-      button(fr.startRest)?.props.disabled === false ||
-      button(fr.retryRestSettings)
+      button(fr.retryRestSettings) ||
+      (client.isFetching() === 0 &&
+        nodes('Pressable').some((node) =>
+          node.props.testID?.startsWith('exercise-rest-'),
+        ))
     )
       return;
   }
@@ -123,7 +129,20 @@ const button = (label: string) =>
   nodes('Pressable').find((n) => n.props.accessibilityLabel === label)!;
 const field = (label: string) =>
   nodes('TextInput').find((n) => n.props.accessibilityLabel === label)!;
+const exerciseRest = (itemId: string) =>
+  root!.root.findByProps({ testID: `exercise-rest-${itemId}` });
+const bar = () => root!.root.findByProps({ testID: 'rest-timer-bar' });
 const countdown = () => root!.root.findByProps({ testID: 'rest-countdown' });
+function expectNoTimer() {
+  for (const testID of [
+    'rest-timer-footer',
+    'rest-timer-bar',
+    'rest-countdown',
+  ])
+    expect(root!.root.findAllByProps({ testID })).toHaveLength(0);
+  for (const label of [fr.startRest, fr.minus15, fr.plus15, fr.skip])
+    expect(button(label)).toBeUndefined();
+}
 const expectTime = (time: string) =>
   expect(renderedText(countdown())).toContain(time);
 const text = () =>
@@ -145,86 +164,107 @@ async function type(label: string, value: string) {
   await act(async () => field(label).props.onChangeText(value));
   await settle();
 }
+async function prepareSet() {
+  const { item, set } = await startWithSet(services);
+  await services.training.updateSet(set.id, { weightKg: 20, reps: 8 });
+  return { item, set };
+}
+async function startRest() {
+  const { set } = await prepareSet();
+  await services.training.completeSet(set.id, true);
+}
+async function resumeAt(time: string) {
+  await act(async () => {
+    services.clock.value = time;
+    vi.setSystemTime(new Date(time));
+    foreground!('active');
+  });
+}
 
-it('shows a read-only countdown and only the direct timer controls during a workout', async () => {
-  const { set } = await startWithSet(services);
+it('shows the countdown only after completing a set and hides it on skip', async () => {
+  const { item } = await prepareSet();
   await mount();
-  const expectReadOnly = () => {
-    expect(countdown().props.accessibilityRole).toBe('timer');
-    expect(countdown().props.onPress).toBeUndefined();
-    expect(button('Réglages du repos')).toBeUndefined();
-    expect(button(fr.enableRestNotifications)).toBeUndefined();
-    expect(button(fr.disableRestNotifications)).toBeUndefined();
-    expect(
-      root!.root.findAllByProps({ testID: 'rest-timer-presets' }),
-    ).toHaveLength(0);
-    for (const seconds of [60, 90, 120, 180]) {
-      expect(
-        nodes('Pressable').some((n) => renderedText(n) === `${seconds}s`),
-      ).toBe(false);
-    }
-  };
-  expectReadOnly();
+  expectNoTimer();
+  expect(renderedText(exerciseRest(item.id))).toContain('01:30');
+  await tap(fr.complete);
+  const completed = (await services.training.state()).sets[0];
+  expect(completed?.completedAt).toBeTruthy();
   expectTime('01:30');
-  expect(button(fr.plus15)).toBeUndefined();
-  expect(button(fr.minus15)).toBeUndefined();
-  await tap(fr.startRest);
-  expectReadOnly();
+  expect(countdown().props.accessibilityRole).toBe('timer');
+  expect(countdown().props.onPress).toBeUndefined();
+  expect(button('Réglages du repos')).toBeUndefined();
+  expect(button(fr.enableRestNotifications)).toBeUndefined();
+  expect(button(fr.disableRestNotifications)).toBeUndefined();
+  expect(
+    root!.root.findAllByProps({ testID: 'rest-timer-presets' }),
+  ).toHaveLength(0);
+  for (const seconds of [60, 90, 120, 180]) {
+    expect(
+      nodes('Pressable').some((n) => renderedText(n) === `${seconds}s`),
+    ).toBe(false);
+  }
   expect(button(fr.startRest)).toBeUndefined();
   await tap(fr.plus15);
   expectTime('01:45');
   await tap(fr.minus15);
   expectTime('01:30');
   await tap(fr.skip);
+  expectNoTimer();
   expect((await services.training.state()).active!.restEndsAt).toBeNull();
-  expect((await services.training.state()).sets[0]).toEqual(set);
+  expect((await services.training.state()).sets[0]).toEqual(completed);
+});
+it('can start a one-off rest from the exercise without changing saved durations', async () => {
+  const { item } = await prepareSet();
+  await mount();
+  await act(async () => exerciseRest(item.id).props.onPress());
+  await tap(fr.customRest);
+  await type(fr.restSeconds, '105');
+  await tap(fr.startRest);
+  expectTime('01:45');
+  expect(renderedText(exerciseRest(item.id))).toContain('01:30');
+  expect(await services.restTimer.exerciseDefault()).toBeNull();
+  await tap(fr.skip);
+  expectNoTimer();
 });
 it('can retry loading the default duration directly from the workout', async () => {
-  await startWithSet(services);
+  const { item } = await prepareSet();
   await services.training.saveDefaultRestSeconds(60);
-  vi.spyOn(services.restTimer, 'settings').mockRejectedValueOnce(
+  vi.spyOn(services.restTimer, 'exerciseDefault').mockRejectedValueOnce(
     new Error('LOAD_FAILED'),
   );
   await mount();
-  expect(button(fr.startRest).props.disabled).toBe(true);
+  expectNoTimer();
   await tap(fr.retryRestSettings);
-  expectTime('01:00');
-  await tap(fr.startRest);
-  expectTime('01:00');
   expect(button(fr.retryRestSettings)).toBeUndefined();
+  expect(renderedText(exerciseRest(item.id))).toContain('01:00');
+  await tap(fr.complete);
+  expectTime('01:00');
 });
-it('keeps the blue footer stable and interactive before, during and after rest', async () => {
-  await startWithSet(services);
+it('shows brief completion feedback on the themed bar then hides it', async () => {
+  await startRest();
   await mount();
-  const bar = () => root!.root.findByProps({ testID: 'rest-timer-bar' });
-  const idleHeight = bar().props.style.height;
-  const expectStableBar = () => {
-    const footer = bar();
-    expect(footer.props.style).toMatchObject({
-      height: idleHeight,
-      backgroundColor: palettes.dark.primary,
-    });
-    const glass = footer.findByProps({ testID: 'rest-bar-glass' });
-    expect(glass.props.pointerEvents).toBe('none');
-  };
-  expect(idleHeight).toBeGreaterThanOrEqual(44);
-  expectStableBar();
-  await tap(fr.startRest);
-  expectTime('01:30');
-  expectStableBar();
-  await act(async () => {
-    services.clock.value = '2026-09-05T12:02:00.000Z';
-    vi.setSystemTime(new Date(services.clock.value));
-    foreground!('active');
-  });
+  expect(bar().props.style.minHeight).toBeGreaterThanOrEqual(44);
+  expect(bar().props.style.backgroundColor).toBe(palettes.light.surface);
+  await resumeAt('2026-09-05T12:01:30.000Z');
   expect(text()).toContain(fr.restComplete);
-  expectStableBar();
-  await tap(fr.skip);
-  expect(button(fr.startRest)).toBeDefined();
-  expectStableBar();
+  expect(countdown().props.accessibilityValue.text).toBe(fr.restComplete);
+  await resumeAt('2026-09-05T12:01:32.100Z');
+  expectNoTimer();
+  expect(text()).not.toContain(fr.restComplete);
+});
+it('does not show a countdown or play a cue when opening an already expired rest', async () => {
+  await startRest();
+  services.clock.value = '2026-09-05T12:10:00.000Z';
+  vi.setSystemTime(new Date(services.clock.value));
+  await mount();
+  expectNoTimer();
+  await resumeAt('2026-09-05T12:11:00.000Z');
+  expectNoTimer();
+  expect(text()).not.toContain(fr.restComplete);
+  expect(vibrateMock).not.toHaveBeenCalled();
 });
 it('drains the ring between ticks, catches up after a pause and stops requesting frames on skip', async () => {
-  await startWithSet(services);
+  await prepareSet();
   await mount();
   const frames = new Map<number, FrameRequestCallback>();
   let id = 0;
@@ -246,7 +286,7 @@ it('drains the ring between ticks, catches up after a pause and stops requesting
   });
   vi.stubGlobal('cancelAnimationFrame', (key: number) => frames.delete(key));
   try {
-    await tap(fr.startRest);
+    await tap(fr.complete);
     for (const ms of [16, 32, 500, 875]) {
       await drawAt(ms);
       expectTime('01:30');
@@ -268,25 +308,16 @@ it('drains the ring between ticks, catches up after a pause and stops requesting
   }
 });
 it('recomputes remaining time immediately on foreground without restarting an expired timer', async () => {
-  await startWithSet(services);
+  await startRest();
   await mount();
-  await tap(fr.startRest);
   const deadline = (await services.training.state()).active!.restEndsAt;
-  await act(async () => {
-    services.clock.value = '2026-09-05T12:00:40.000Z';
-    vi.setSystemTime(new Date(services.clock.value));
-    foreground!('active');
-  });
+  await resumeAt('2026-09-05T12:00:40.000Z');
   expectTime('00:50');
   const arc = root!.root.findByProps({ testID: 'rest-progress-arc' });
   expect(arc.props.strokeDashoffset / arc.props.strokeDasharray[0]).toBeCloseTo(
     40 / 90,
   );
-  await act(async () => {
-    services.clock.value = '2026-09-05T12:10:00.000Z';
-    vi.setSystemTime(new Date(services.clock.value));
-    foreground!('active');
-  });
+  await resumeAt('2026-09-05T12:10:00.000Z');
   expect(text()).toContain(fr.restComplete);
   expectTime('00:00');
   expect(
@@ -296,9 +327,8 @@ it('recomputes remaining time immediately on foreground without restarting an ex
   expect(button(fr.minus15).props.disabled).toBe(true);
 });
 it('retries a lost command acknowledgement without adding another 15 seconds', async () => {
-  await startWithSet(services);
+  await startRest();
   await mount();
-  await tap(fr.startRest);
   const original = services.restTimer.command.bind(services.restTimer);
   vi.spyOn(services.restTimer, 'command').mockImplementationOnce(
     async (request) => {
@@ -316,9 +346,11 @@ it('retries a lost command acknowledgement without adding another 15 seconds', a
 });
 
 it('adjusts rest from the footer without reloading or disabling the focused set grid', async () => {
-  await startWithSet(services);
+  const { item } = await startWithSet(services);
+  const second = await services.training.addSet(item.id);
+  await services.training.updateSet(second.id, { weightKg: 20, reps: 8 });
+  await services.training.completeSet(second.id, true);
   await mount();
-  await tap(fr.startRest);
   const reps = field(fr.reps);
   await act(async () => reps.props.onFocus());
   // Keep the draft distinguishable from the persisted number after autosave.
@@ -363,9 +395,8 @@ it('adjusts rest from the footer without reloading or disabling the focused set 
 });
 
 it('blocks duplicate taps during a delayed timer adjustment', async () => {
-  await startWithSet(services);
+  await startRest();
   await mount();
-  await tap(fr.startRest);
   let release!: () => void;
   const delay = new Promise<void>((resolve) => {
     release = resolve;
@@ -391,30 +422,29 @@ it('blocks duplicate taps during a delayed timer adjustment', async () => {
 });
 
 it('does not deadlock timer controls when a command fails (P0 #3)', async () => {
-  await startWithSet(services);
+  await startRest();
   await mount();
   vi.spyOn(services.restTimer, 'command').mockRejectedValueOnce(
     new Error('CMD_FAIL'),
   );
-  await tap(fr.startRest);
-  expect(button(fr.startRest).props.disabled).toBe(false);
-  await tap(fr.startRest);
+  await tap(fr.plus15);
+  expectTime('01:30');
   expect(button(fr.plus15).props.disabled).toBe(false);
-  expect((await services.training.state()).active!.restEndsAt).not.toBeNull();
+  await tap(fr.plus15);
+  expectTime('01:45');
 });
 
 it('uses the saved duration with accessible touch targets and keeps adjustments local to the current rest', async () => {
-  await startWithSet(services);
+  const { item } = await prepareSet();
   await services.training.saveDefaultRestSeconds(75);
   await mount();
-  expectTime('01:15');
+  expect(renderedText(exerciseRest(item.id))).toContain('01:15');
   expect((await services.training.state()).active!.restEndsAt).toBeNull();
   const expectTouchTarget = (label: string) =>
     expect(
       button(label).props.style({ pressed: false }).minHeight,
     ).toBeGreaterThanOrEqual(44);
-  expectTouchTarget(fr.startRest);
-  await tap(fr.startRest);
+  await tap(fr.complete);
   expectTime('01:15');
   expect(countdown().props.accessibilityValue.text).toBe(`${fr.rest} · 01:15`);
   for (const label of [fr.minus15, fr.plus15, fr.skip])
@@ -422,14 +452,14 @@ it('uses the saved duration with accessible touch targets and keeps adjustments 
   await tap(fr.plus15);
   expectTime('01:30');
   await tap(fr.skip);
-  expectTime('01:15');
-  expect((await services.restTimer.settings()).seconds).toBe(75);
+  expectNoTimer();
+  expect(renderedText(exerciseRest(item.id))).toContain('01:15');
+  expect(await services.restTimer.exerciseDefault()).toBe(75);
 });
 
 it('triggers light haptic on ±15s adjustments and success haptic once when rest finishes', async () => {
-  await startWithSet(services);
+  await startRest();
   await mount();
-  await tap(fr.startRest);
   vibrateMock.mockClear();
 
   await tap(fr.plus15);
@@ -441,20 +471,13 @@ it('triggers light haptic on ±15s adjustments and success haptic once when rest
   vibrateMock.mockClear();
 
   // Advancing past deadline fires success haptic once
-  await act(async () => {
-    services.clock.value = '2026-09-05T12:10:00.000Z';
-    vi.setSystemTime(new Date(services.clock.value));
-    foreground!('active');
-  });
+  await resumeAt('2026-09-05T12:10:00.000Z');
   expect(vibrateMock).toHaveBeenCalledWith([0, 15, 45, 25]);
   expect(vibrateMock).toHaveBeenCalledTimes(1);
 
   // Subsequent foreground event does not re-trigger for the same deadline
-  await act(async () => {
-    services.clock.value = '2026-09-05T12:11:00.000Z';
-    vi.setSystemTime(new Date(services.clock.value));
-    foreground!('active');
-  });
+  await resumeAt('2026-09-05T12:11:00.000Z');
+  expectNoTimer();
   expect(vibrateMock).toHaveBeenCalledTimes(1);
 });
 
@@ -481,8 +504,28 @@ it('respects the active Orbit theme during an active workout and minimizes it wi
   expect((await services.training.state()).active?.id).toBe(workout.id);
 });
 
-it('uses the default rest set in Preferences when starting the timer', async () => {
-  await startWithSet(services);
+it('pulls the workout down to Home without ending it or changing its running rest', async () => {
+  await startRest();
+  await mount();
+  const { active, sets } = await services.training.state();
+  expect(active?.restEndsAt).toBeTruthy();
+  vi.mocked(router.navigate).mockClear();
+  const pan = root!.root.findByProps({ testID: 'workout-pull' }).props
+    .panConfig;
+  const drag = { dx: 4, dy: 110, vy: 0.3, numberActiveTouches: 1 };
+  expect(pan.onMoveShouldSetPanResponderCapture({}, drag)).toBe(true);
+  expect(pan.onMoveShouldSetPanResponderCapture({}, { ...drag, dy: -45 })).toBe(
+    false,
+  );
+  await act(async () => pan.onPanResponderRelease({}, { ...drag, dy: 30 }));
+  expect(router.navigate).not.toHaveBeenCalled();
+  await act(async () => pan.onPanResponderRelease({}, drag));
+  expect(router.navigate).toHaveBeenCalledExactlyOnceWith('/');
+  expect(await services.training.state()).toMatchObject({ active, sets });
+});
+
+it('uses the default rest set in Preferences when completing a set', async () => {
+  const { item } = await prepareSet();
   await act(async () => {
     root = create(
       <QueryClientProvider client={client}>
@@ -502,12 +545,13 @@ it('uses the default rest set in Preferences when starting the timer', async () 
   });
   await act(async () => preset120.props.onPress());
   await settle();
-  expect((await services.restTimer.settings()).seconds).toBe(120);
+  expect(await services.restTimer.exerciseDefault()).toBe(120);
   await act(async () => root!.unmount());
   root = undefined;
   await mount();
-  expectTime('02:00');
-  await tap(fr.startRest);
+  expectNoTimer();
+  expect(renderedText(exerciseRest(item.id))).toContain('02:00');
+  await tap(fr.complete);
   expectTime('02:00');
 });
 
@@ -540,17 +584,12 @@ it('plays optional foreground audio chime and double-pulse vibration on rest com
   }
   vi.stubGlobal('AudioContext', FakeAudioContext);
   try {
-    await startWithSet(services);
+    await startRest();
     await mount();
-    await tap(fr.startRest);
     vibrateMock.mockClear();
     oscStart.mockClear();
 
-    await act(async () => {
-      services.clock.value = '2026-09-05T12:10:00.000Z';
-      vi.setSystemTime(new Date(services.clock.value));
-      foreground!('active');
-    });
+    await resumeAt('2026-09-05T12:10:00.000Z');
     expect(vibrateMock).toHaveBeenCalledWith([0, 15, 45, 25]);
     expect(oscStart).toHaveBeenCalledTimes(2);
     expect(oscStop).toHaveBeenCalledTimes(2);

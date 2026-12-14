@@ -1034,7 +1034,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
     }
   });
 
-  it('opens FoodSearch directly on the current meal slot when initialAction="search"', async () => {
+  it('opens search on the current meal and returns to the diary after a single quick log', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gymtrack-diary-action-search-'));
     const dbPath = join(dir, 'diary-action-search.db');
     const ownerId = randomUUID();
@@ -1080,7 +1080,10 @@ describe('Nutrition Core end-to-end offline integration', () => {
       await act(async () => {
         await quickLogBtn!.props.onPress();
       });
-      await flush(3);
+      await waitFor(
+        () => Boolean(findButton(nutritionCoreFr['nutrition.diary.nextDay'])),
+        'diary visible after tapping +',
+      );
 
       const day = await s.nutritionCore.getDayDiary('2026-09-05');
       const totalLogged = Object.values(day.entriesBySlot).reduce(
