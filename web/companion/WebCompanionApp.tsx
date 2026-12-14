@@ -17,21 +17,94 @@ import {
 export const WEB_THEME_STORAGE_KEY = 'gymtrack_web_theme';
 export const WEB_LOCALE_STORAGE_KEY = 'gymtrack_web_locale';
 
+export const REPORT_RANGE_OPTIONS = [7, 30, 90] as const;
+export type ReportRangeDays = (typeof REPORT_RANGE_OPTIONS)[number];
+
+export interface CompanionProgramRoutineSummary {
+  entryId: string;
+  routineId: string;
+  routineName: string;
+  weekdays: number[];
+}
+
+export interface CompanionProgramSummary {
+  id: string;
+  name: string;
+  notes: string;
+  isActive: boolean;
+  routines: CompanionProgramRoutineSummary[];
+}
+
+export interface CompanionProgramSavePayload {
+  id?: string;
+  name: string;
+  notes?: string;
+  routineIds?: string[];
+  setActive?: boolean;
+}
+
 export interface CompanionGdprExportSafeOptions {
   includeSensitiveHealth: false;
   includePrivateNotes: false;
 }
 
+export interface CompanionRoutineSavePayload {
+  id?: string;
+  name: string;
+  notes?: string;
+  folderId?: string | null;
+}
+
+export interface CompanionRecipeCreatePayload {
+  name: string;
+  description?: string;
+  totalServings: number;
+  tags?: string[];
+  ingredients: {
+    foodName: string;
+    servingDescription: string;
+    servings: number;
+    gramWeight?: number;
+    calories: number;
+    protein: number;
+    carbohydrates: number;
+    fat: number;
+  }[];
+}
+
+export interface CompanionGoalsUpdatePayload {
+  mode: 'GRAMS' | 'PERCENTAGE';
+  targetCalories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+}
+
 export interface WebCompanionAppProps {
   snapshot: WebCompanionSnapshot;
+  programs?: readonly CompanionProgramSummary[];
   initialRoute?: WebCompanionRoute;
   locale?: WebCompanionLocale;
   theme?: 'light' | 'dark';
   documentTheme?: 'light' | 'dark';
+  reportRangeDays?: ReportRangeDays;
   onRouteChange?: (route: WebCompanionRoute) => void;
   onLocaleChange?: (locale: WebCompanionLocale) => void;
   onThemeChange?: (theme: 'light' | 'dark') => void;
   onDateChange?: (diaryDate: string) => void;
+  onReportRangeChange?: (rangeDays: ReportRangeDays) => void;
+  onSaveRoutine?: (
+    payload: CompanionRoutineSavePayload,
+  ) => Promise<void> | void;
+  onSaveProgram?: (
+    payload: CompanionProgramSavePayload,
+  ) => Promise<void> | void;
+  onCreateRecipe?: (
+    payload: CompanionRecipeCreatePayload,
+  ) => Promise<void> | void;
+  onUpdateGoals?: (
+    payload: CompanionGoalsUpdatePayload,
+  ) => Promise<void> | void;
   onExportJson?: (
     options: CompanionGdprExportSafeOptions,
   ) => Promise<string> | string;
@@ -93,6 +166,13 @@ interface CompanionCopy {
     goalLabel: string;
     remainingLabel: string;
     noGoal: string;
+    editGoalsBtn: string;
+    closeGoalsBtn: string;
+    goalsHeading: string;
+    saveGoalsBtn: string;
+    goalsSaved: string;
+    goalsUnavailable: string;
+    goalsInvalid: string;
     filterSlotLabel: string;
     allSlots: string;
     unassignedSlot: string;
@@ -149,6 +229,15 @@ interface CompanionCopy {
   reports: {
     heading: string;
     periodLabel: string;
+    rangeGroupLabel: string;
+    rangeLabel: (days: ReportRangeDays) => string;
+    trendHeading: string;
+    weightChartTitle: string;
+    volumeChartTitle: string;
+    weightChartAria: string;
+    volumeChartAria: string;
+    noTrendData: string;
+    sessionsUnit: string;
     privacyNotice: string;
     printButton: string;
     previewTitle: string;
@@ -169,6 +258,22 @@ interface CompanionCopy {
     noneLabel: string;
     emptyUser: string;
     emptyCurated: string;
+    newRecipeBtn: string;
+    closeRecipeBtn: string;
+    createRecipeHeading: string;
+    recipeNameLabel: string;
+    recipeDescriptionLabel: string;
+    recipeServingsLabel: string;
+    ingredientNameLabel: string;
+    ingredientServingLabel: string;
+    ingredientCaloriesLabel: string;
+    ingredientProteinLabel: string;
+    ingredientCarbsLabel: string;
+    ingredientFatLabel: string;
+    createRecipeSubmitBtn: string;
+    recipeSaved: string;
+    recipeUnavailable: string;
+    recipeInvalid: string;
   };
   routines: {
     heading: string;
@@ -179,8 +284,41 @@ interface CompanionCopy {
     routineCol: string;
     folderCol: string;
     exercisesCol: string;
+    actionsCol: string;
     emptyFolders: string;
     emptyRoutines: string;
+    newRoutineBtn: string;
+    closeRoutineBtn: string;
+    editRoutineBtn: string;
+    createRoutineHeading: string;
+    editRoutineHeading: string;
+    routineNameLabel: string;
+    routineNotesLabel: string;
+    routineFolderLabel: string;
+    saveRoutineBtn: string;
+    routineSaved: string;
+    routineUnavailable: string;
+    routineInvalid: string;
+    programsHeading: string;
+    newProgramBtn: string;
+    closeProgramBtn: string;
+    editProgramBtn: string;
+    createProgramHeading: string;
+    editProgramHeading: string;
+    programNameLabel: string;
+    programNotesLabel: string;
+    programRoutinesLabel: string;
+    programActiveLabel: string;
+    programActiveBadge: string;
+    saveProgramBtn: string;
+    programSaved: string;
+    programUnavailable: string;
+    programInvalid: string;
+    programCol: string;
+    programRoutinesCol: string;
+    programNotesCol: string;
+    emptyPrograms: string;
+    noRoutinesInProgram: string;
   };
   profile: {
     heading: string;
@@ -340,6 +478,13 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
       goalLabel: 'Daily goal',
       remainingLabel: 'Remaining',
       noGoal: 'No active nutrition goal configured.',
+      editGoalsBtn: 'Edit daily goals',
+      closeGoalsBtn: 'Close goals editor',
+      goalsHeading: 'Update Daily Nutrition Goals',
+      saveGoalsBtn: 'Save goals',
+      goalsSaved: 'Daily nutrition goals updated.',
+      goalsUnavailable: 'Goal editing requires a connected server handler.',
+      goalsInvalid: 'Enter positive calories and valid macro targets.',
       filterSlotLabel: 'Filter by meal slot',
       allSlots: 'All meals',
       unassignedSlot: 'Unassigned',
@@ -396,6 +541,15 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
     reports: {
       heading: 'Printable Reports',
       periodLabel: 'Period',
+      rangeGroupLabel: 'Report period',
+      rangeLabel: (days) => `${days} d`,
+      trendHeading: 'Period Trends',
+      weightChartTitle: 'Weight trend',
+      volumeChartTitle: 'Workout volume',
+      weightChartAria: 'Weight trend SVG chart',
+      volumeChartAria: 'Workout volume SVG chart',
+      noTrendData: 'No weight or workout data logged in this period.',
+      sessionsUnit: 'sessions',
       privacyNotice:
         'Privacy by default: optional sensitive health logs (medication / side effects) and private food notes are excluded.',
       printButton: 'Print report',
@@ -417,6 +571,23 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
       noneLabel: 'None',
       emptyUser: 'No custom recipes match this search.',
       emptyCurated: 'No curated library recipes match this search.',
+      newRecipeBtn: 'New recipe',
+      closeRecipeBtn: 'Close recipe form',
+      createRecipeHeading: 'Create Custom Recipe',
+      recipeNameLabel: 'Recipe name',
+      recipeDescriptionLabel: 'Description (optional)',
+      recipeServingsLabel: 'Total servings',
+      ingredientNameLabel: 'Main ingredient',
+      ingredientServingLabel: 'Serving description',
+      ingredientCaloriesLabel: 'Calories (kcal)',
+      ingredientProteinLabel: 'Protein (g)',
+      ingredientCarbsLabel: 'Carbs (g)',
+      ingredientFatLabel: 'Fat (g)',
+      createRecipeSubmitBtn: 'Save recipe',
+      recipeSaved: 'Recipe created.',
+      recipeUnavailable: 'Recipe creation requires a connected server handler.',
+      recipeInvalid:
+        'Enter a recipe name, main ingredient, and valid servings.',
     },
     routines: {
       heading: 'Routines & Folders',
@@ -427,8 +598,43 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
       routineCol: 'Routine',
       folderCol: 'Folder',
       exercisesCol: 'Exercises',
+      actionsCol: 'Actions',
       emptyFolders: 'No routine folders created yet.',
       emptyRoutines: 'No routines match this folder.',
+      newRoutineBtn: 'New routine',
+      closeRoutineBtn: 'Close routine form',
+      editRoutineBtn: 'Edit',
+      createRoutineHeading: 'Create Routine',
+      editRoutineHeading: 'Edit Routine',
+      routineNameLabel: 'Routine name',
+      routineNotesLabel: 'Notes (optional)',
+      routineFolderLabel: 'Folder',
+      saveRoutineBtn: 'Save routine',
+      routineSaved: 'Routine saved.',
+      routineUnavailable:
+        'Routine editing requires a connected server handler.',
+      routineInvalid: 'Enter a routine name before saving.',
+      programsHeading: 'Training Programs',
+      newProgramBtn: 'New program',
+      closeProgramBtn: 'Close program form',
+      editProgramBtn: 'Edit',
+      createProgramHeading: 'Create Program',
+      editProgramHeading: 'Edit Program',
+      programNameLabel: 'Program name',
+      programNotesLabel: 'Notes (optional)',
+      programRoutinesLabel: 'Included routines',
+      programActiveLabel: 'Set as active program',
+      programActiveBadge: 'Active',
+      saveProgramBtn: 'Save program',
+      programSaved: 'Program saved.',
+      programUnavailable:
+        'Program editing requires a connected server handler.',
+      programInvalid: 'Enter a program name before saving.',
+      programCol: 'Program',
+      programRoutinesCol: 'Routines',
+      programNotesCol: 'Notes',
+      emptyPrograms: 'No training programs created yet.',
+      noRoutinesInProgram: 'No routines linked',
     },
     profile: {
       heading: 'Profile, Consents & GDPR Exports',
@@ -588,6 +794,14 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
       goalLabel: 'Objectif du jour',
       remainingLabel: 'Restant',
       noGoal: 'Aucun objectif nutritionnel actif configuré.',
+      editGoalsBtn: 'Modifier les objectifs',
+      closeGoalsBtn: 'Fermer l’éditeur',
+      goalsHeading: 'Mettre à jour les objectifs nutritionnels',
+      saveGoalsBtn: 'Enregistrer les objectifs',
+      goalsSaved: 'Objectifs nutritionnels mis à jour.',
+      goalsUnavailable:
+        'La modification des objectifs requiert un serveur connecté.',
+      goalsInvalid: 'Saisissez des calories positives et des macros valides.',
       filterSlotLabel: 'Filtrer par repas',
       allSlots: 'Tous les repas',
       unassignedSlot: 'Non classé',
@@ -644,6 +858,15 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
     reports: {
       heading: 'Rapports imprimables',
       periodLabel: 'Période',
+      rangeGroupLabel: 'Période du rapport',
+      rangeLabel: (days) => `${days} j`,
+      trendHeading: 'Tendances sur la période',
+      weightChartTitle: 'Évolution du poids',
+      volumeChartTitle: 'Volume d’entraînement',
+      weightChartAria: 'Graphique SVG d’évolution du poids',
+      volumeChartAria: 'Graphique SVG du volume d’entraînement',
+      noTrendData: 'Aucune pesée ni séance enregistrée sur cette période.',
+      sessionsUnit: 'séances',
       privacyNotice:
         'Confidentialité par défaut : les journaux médicaux sensibles optionnels et les notes alimentaires privées sont exclus.',
       printButton: 'Imprimer le rapport',
@@ -665,6 +888,23 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
       noneLabel: 'Aucun',
       emptyUser: 'Aucune recette personnalisée ne correspond.',
       emptyCurated: 'Aucune recette de la bibliothèque ne correspond.',
+      newRecipeBtn: 'Nouvelle recette',
+      closeRecipeBtn: 'Fermer le formulaire',
+      createRecipeHeading: 'Créer une recette personnalisée',
+      recipeNameLabel: 'Nom de la recette',
+      recipeDescriptionLabel: 'Description (facultatif)',
+      recipeServingsLabel: 'Nombre de portions',
+      ingredientNameLabel: 'Ingrédient principal',
+      ingredientServingLabel: 'Portion',
+      ingredientCaloriesLabel: 'Calories (kcal)',
+      ingredientProteinLabel: 'Protéines (g)',
+      ingredientCarbsLabel: 'Glucides (g)',
+      ingredientFatLabel: 'Lipides (g)',
+      createRecipeSubmitBtn: 'Enregistrer la recette',
+      recipeSaved: 'Recette créée.',
+      recipeUnavailable: 'La création de recette requiert un serveur connecté.',
+      recipeInvalid:
+        'Saisissez un nom de recette, un ingrédient et un nombre de portions valide.',
     },
     routines: {
       heading: 'Routines & Dossiers',
@@ -675,8 +915,43 @@ const COPY: Record<WebCompanionLocale, CompanionCopy> = {
       routineCol: 'Routine',
       folderCol: 'Dossier',
       exercisesCol: 'Exercices',
+      actionsCol: 'Actions',
       emptyFolders: 'Aucun dossier de routine créé.',
       emptyRoutines: 'Aucune routine dans ce dossier.',
+      newRoutineBtn: 'Nouvelle routine',
+      closeRoutineBtn: 'Fermer le formulaire',
+      editRoutineBtn: 'Modifier',
+      createRoutineHeading: 'Créer une routine',
+      editRoutineHeading: 'Modifier la routine',
+      routineNameLabel: 'Nom de la routine',
+      routineNotesLabel: 'Notes (facultatif)',
+      routineFolderLabel: 'Dossier',
+      saveRoutineBtn: 'Enregistrer la routine',
+      routineSaved: 'Routine enregistrée.',
+      routineUnavailable:
+        'La modification de routine requiert un serveur connecté.',
+      routineInvalid: 'Saisissez un nom de routine avant d’enregistrer.',
+      programsHeading: 'Programmes d’entraînement',
+      newProgramBtn: 'Nouveau programme',
+      closeProgramBtn: 'Fermer le formulaire programme',
+      editProgramBtn: 'Modifier',
+      createProgramHeading: 'Créer un programme',
+      editProgramHeading: 'Modifier le programme',
+      programNameLabel: 'Nom du programme',
+      programNotesLabel: 'Notes (facultatif)',
+      programRoutinesLabel: 'Routines incluses',
+      programActiveLabel: 'Définir comme programme actif',
+      programActiveBadge: 'Actif',
+      saveProgramBtn: 'Enregistrer le programme',
+      programSaved: 'Programme enregistré.',
+      programUnavailable:
+        'La modification de programme requiert un serveur connecté.',
+      programInvalid: 'Saisissez un nom de programme avant d’enregistrer.',
+      programCol: 'Programme',
+      programRoutinesCol: 'Routines',
+      programNotesCol: 'Notes',
+      emptyPrograms: 'Aucun programme d’entraînement créé.',
+      noRoutinesInProgram: 'Aucune routine associée',
     },
     profile: {
       heading: 'Profil, Consentements & Exports RGPD',
@@ -740,16 +1015,38 @@ function persistStorageValue(key: string, value: string): void {
   }
 }
 
+function inferReportRangeDays(
+  startDate: string,
+  endDate: string,
+): ReportRangeDays {
+  const startMs = Date.parse(`${startDate}T00:00:00Z`);
+  const endMs = Date.parse(`${endDate}T00:00:00Z`);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
+    return 30;
+  }
+  const spanDays = Math.round((endMs - startMs) / 86_400_000) + 1;
+  if (spanDays <= 10) return 7;
+  if (spanDays >= 60) return 90;
+  return 30;
+}
+
 export function WebCompanionApp({
   snapshot,
+  programs = [],
   initialRoute = DEFAULT_COMPANION_ROUTE,
   locale: initialLocale,
   theme: initialTheme,
   documentTheme,
+  reportRangeDays: initialReportRangeDays,
   onRouteChange,
   onLocaleChange,
   onThemeChange,
   onDateChange,
+  onReportRangeChange,
+  onSaveRoutine,
+  onSaveProgram,
+  onCreateRecipe,
+  onUpdateGoals,
   onExportJson,
   onExportDiaryCsv,
   onExportWorkoutsCsv,
@@ -758,6 +1055,9 @@ export function WebCompanionApp({
   const baseLocale: WebCompanionLocale = initialLocale ?? snapshot.locale;
   const baseTheme: 'light' | 'dark' = initialTheme ?? documentTheme ?? 'light';
   const baseDiaryDate = snapshot.diary.diaryDate;
+  const baseReportRange: ReportRangeDays =
+    initialReportRangeDays ??
+    inferReportRangeDays(snapshot.reports.startDate, snapshot.reports.endDate);
 
   const [routeOverride, setRouteOverride] = useState<{
     base: WebCompanionRoute;
@@ -775,6 +1075,10 @@ export function WebCompanionApp({
     base: string;
     value: string;
   } | null>(null);
+  const [rangeOverride, setRangeOverride] = useState<{
+    base: ReportRangeDays;
+    value: ReportRangeDays;
+  } | null>(null);
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [loginFeedback, setLoginFeedback] = useState<string | null>(null);
@@ -782,6 +1086,58 @@ export function WebCompanionApp({
   const [recipeQuery, setRecipeQuery] = useState('');
   const [selectedFolderId, setSelectedFolderId] = useState<string>('ALL');
   const [exportStatus, setExportStatus] = useState<string | null>(null);
+
+  // Editable Goals state (P0-09)
+  const [goalsFormOpen, setGoalsFormOpen] = useState(false);
+  const [goalCaloriesInput, setGoalCaloriesInput] = useState(
+    String(snapshot.diary.dailyGoal?.effectiveCalories ?? 2200),
+  );
+  const [goalProteinInput, setGoalProteinInput] = useState(
+    String(snapshot.diary.dailyGoal?.proteinG ?? 160),
+  );
+  const [goalCarbsInput, setGoalCarbsInput] = useState(
+    String(snapshot.diary.dailyGoal?.carbsG ?? 220),
+  );
+  const [goalFatInput, setGoalFatInput] = useState(
+    String(snapshot.diary.dailyGoal?.fatG ?? 70),
+  );
+  const [goalsFeedback, setGoalsFeedback] = useState<string | null>(null);
+  const [goalsBusy, setGoalsBusy] = useState(false);
+
+  // Editable Recipe creation state (P0-09)
+  const [recipeFormOpen, setRecipeFormOpen] = useState(false);
+  const [recipeNameInput, setRecipeNameInput] = useState('');
+  const [recipeDescriptionInput, setRecipeDescriptionInput] = useState('');
+  const [recipeServingsInput, setRecipeServingsInput] = useState('2');
+  const [ingredientNameInput, setIngredientNameInput] = useState('');
+  const [ingredientServingInput, setIngredientServingInput] = useState('100 g');
+  const [ingredientCaloriesInput, setIngredientCaloriesInput] = useState('350');
+  const [ingredientProteinInput, setIngredientProteinInput] = useState('30');
+  const [ingredientCarbsInput, setIngredientCarbsInput] = useState('35');
+  const [ingredientFatInput, setIngredientFatInput] = useState('8');
+  const [recipeFeedback, setRecipeFeedback] = useState<string | null>(null);
+  const [recipeBusy, setRecipeBusy] = useState(false);
+
+  // Editable Routine create/edit state (P0-09)
+  const [routineFormOpen, setRoutineFormOpen] = useState(false);
+  const [editingRoutineId, setEditingRoutineId] = useState<string | null>(null);
+  const [routineNameInput, setRoutineNameInput] = useState('');
+  const [routineNotesInput, setRoutineNotesInput] = useState('');
+  const [routineFolderInput, setRoutineFolderInput] = useState('');
+  const [routineFeedback, setRoutineFeedback] = useState<string | null>(null);
+  const [routineBusy, setRoutineBusy] = useState(false);
+
+  // Editable Program create/edit state (P3-13)
+  const [programFormOpen, setProgramFormOpen] = useState(false);
+  const [editingProgramId, setEditingProgramId] = useState<string | null>(null);
+  const [programNameInput, setProgramNameInput] = useState('');
+  const [programNotesInput, setProgramNotesInput] = useState('');
+  const [programRoutineIdsInput, setProgramRoutineIdsInput] = useState<
+    string[]
+  >([]);
+  const [programActiveInput, setProgramActiveInput] = useState(false);
+  const [programFeedback, setProgramFeedback] = useState<string | null>(null);
+  const [programBusy, setProgramBusy] = useState(false);
 
   const activeRoute: WebCompanionRoute =
     routeOverride && routeOverride.base === initialRoute
@@ -799,6 +1155,10 @@ export function WebCompanionApp({
     dateOverride && dateOverride.base === baseDiaryDate
       ? dateOverride.value
       : baseDiaryDate;
+  const activeReportRange: ReportRangeDays =
+    rangeOverride && rangeOverride.base === baseReportRange
+      ? rangeOverride.value
+      : baseReportRange;
 
   const t = COPY[locale];
   const formatAmount = new Intl.NumberFormat(locale, {
@@ -836,6 +1196,11 @@ export function WebCompanionApp({
     onDateChange?.(nextDate);
   };
 
+  const handleReportRangeSelect = (nextRange: ReportRangeDays) => {
+    setRangeOverride({ base: baseReportRange, value: nextRange });
+    onReportRangeChange?.(nextRange);
+  };
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (isEditableEventTarget(event.target)) return;
@@ -852,6 +1217,200 @@ export function WebCompanionApp({
       return;
     }
     setLoginFeedback(t.login.formSubmittedNotice);
+  };
+
+  const handleGoalsSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setGoalsFeedback(null);
+    if (!onUpdateGoals) {
+      setGoalsFeedback(t.diary.goalsUnavailable);
+      return;
+    }
+    const targetCalories = Number(goalCaloriesInput);
+    const proteinG = Number(goalProteinInput);
+    const carbsG = Number(goalCarbsInput);
+    const fatG = Number(goalFatInput);
+    if (
+      !Number.isFinite(targetCalories) ||
+      targetCalories <= 0 ||
+      !Number.isFinite(proteinG) ||
+      proteinG < 0 ||
+      !Number.isFinite(carbsG) ||
+      carbsG < 0 ||
+      !Number.isFinite(fatG) ||
+      fatG < 0
+    ) {
+      setGoalsFeedback(t.diary.goalsInvalid);
+      return;
+    }
+    setGoalsBusy(true);
+    try {
+      await onUpdateGoals({
+        mode: 'GRAMS',
+        targetCalories,
+        proteinG,
+        carbsG,
+        fatG,
+      });
+      setGoalsFeedback(t.diary.goalsSaved);
+      setGoalsFormOpen(false);
+    } catch (error) {
+      setGoalsFeedback(
+        error instanceof Error ? error.message : t.diary.goalsInvalid,
+      );
+    } finally {
+      setGoalsBusy(false);
+    }
+  };
+
+  const handleRecipeSubmit = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault();
+    setRecipeFeedback(null);
+    if (!onCreateRecipe) {
+      setRecipeFeedback(t.recipes.recipeUnavailable);
+      return;
+    }
+    const name = recipeNameInput.trim();
+    const foodName = ingredientNameInput.trim();
+    const totalServings = Number(recipeServingsInput);
+    const calories = Number(ingredientCaloriesInput);
+    const protein = Number(ingredientProteinInput);
+    const carbohydrates = Number(ingredientCarbsInput);
+    const fat = Number(ingredientFatInput);
+    if (
+      !name ||
+      !foodName ||
+      !Number.isFinite(totalServings) ||
+      totalServings <= 0 ||
+      !Number.isFinite(calories) ||
+      calories < 0 ||
+      !Number.isFinite(protein) ||
+      protein < 0 ||
+      !Number.isFinite(carbohydrates) ||
+      carbohydrates < 0 ||
+      !Number.isFinite(fat) ||
+      fat < 0
+    ) {
+      setRecipeFeedback(t.recipes.recipeInvalid);
+      return;
+    }
+    setRecipeBusy(true);
+    try {
+      const description = recipeDescriptionInput.trim();
+      await onCreateRecipe({
+        name,
+        ...(description ? { description } : {}),
+        totalServings,
+        ingredients: [
+          {
+            foodName,
+            servingDescription: ingredientServingInput.trim() || '100 g',
+            servings: 1,
+            calories,
+            protein,
+            carbohydrates,
+            fat,
+          },
+        ],
+      });
+      setRecipeNameInput('');
+      setRecipeDescriptionInput('');
+      setIngredientNameInput('');
+      setRecipeFeedback(t.recipes.recipeSaved);
+      setRecipeFormOpen(false);
+    } catch (error) {
+      setRecipeFeedback(
+        error instanceof Error ? error.message : t.recipes.recipeInvalid,
+      );
+    } finally {
+      setRecipeBusy(false);
+    }
+  };
+
+  const handleRoutineSubmit = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault();
+    setRoutineFeedback(null);
+    if (!onSaveRoutine) {
+      setRoutineFeedback(t.routines.routineUnavailable);
+      return;
+    }
+    const name = routineNameInput.trim();
+    if (!name) {
+      setRoutineFeedback(t.routines.routineInvalid);
+      return;
+    }
+    setRoutineBusy(true);
+    try {
+      await onSaveRoutine({
+        ...(editingRoutineId ? { id: editingRoutineId } : {}),
+        name,
+        notes: routineNotesInput,
+        folderId: routineFolderInput ? routineFolderInput : null,
+      });
+      setEditingRoutineId(null);
+      setRoutineNameInput('');
+      setRoutineNotesInput('');
+      setRoutineFolderInput('');
+      setRoutineFeedback(t.routines.routineSaved);
+      setRoutineFormOpen(false);
+    } catch (error) {
+      setRoutineFeedback(
+        error instanceof Error ? error.message : t.routines.routineInvalid,
+      );
+    } finally {
+      setRoutineBusy(false);
+    }
+  };
+
+  const handleProgramSubmit = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault();
+    setProgramFeedback(null);
+    if (!onSaveProgram) {
+      setProgramFeedback(t.routines.programUnavailable);
+      return;
+    }
+    const name = programNameInput.trim();
+    if (!name) {
+      setProgramFeedback(t.routines.programInvalid);
+      return;
+    }
+    setProgramBusy(true);
+    try {
+      await onSaveProgram({
+        ...(editingProgramId ? { id: editingProgramId } : {}),
+        name,
+        notes: programNotesInput,
+        routineIds: programRoutineIdsInput,
+        setActive: programActiveInput,
+      });
+      setEditingProgramId(null);
+      setProgramNameInput('');
+      setProgramNotesInput('');
+      setProgramRoutineIdsInput([]);
+      setProgramActiveInput(false);
+      setProgramFeedback(t.routines.programSaved);
+      setProgramFormOpen(false);
+    } catch (error) {
+      setProgramFeedback(
+        error instanceof Error ? error.message : t.routines.programInvalid,
+      );
+    } finally {
+      setProgramBusy(false);
+    }
+  };
+
+  const toggleProgramRoutine = (routineId: string) => {
+    setProgramRoutineIdsInput((prev) =>
+      prev.includes(routineId)
+        ? prev.filter((id) => id !== routineId)
+        : [...prev, routineId],
+    );
   };
 
   const handleExportJson = async () => {
@@ -941,6 +1500,18 @@ export function WebCompanionApp({
     if (selectedFolderId === 'UNFILED') return item.routine.folderId === null;
     return item.routine.folderId === selectedFolderId;
   });
+
+  const sortedReportWeights = [...snapshot.progress.weightHistory].sort(
+    (a, b) => a.diaryDate.localeCompare(b.diaryDate),
+  );
+  const reportPeriodWorkouts = [...snapshot.history.completedWorkouts]
+    .filter((workout) => {
+      const day = workout.startedAt.slice(0, 10);
+      return (
+        day >= snapshot.reports.startDate && day <= snapshot.reports.endDate
+      );
+    })
+    .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
 
   return (
     <div
@@ -1219,6 +1790,101 @@ export function WebCompanionApp({
                 </p>
               ) : (
                 <p>{t.diary.noGoal}</p>
+              )}
+
+              <div>
+                <button
+                  type="button"
+                  data-testid="toggle-goals-form"
+                  onClick={() => {
+                    if (!goalsFormOpen && snapshot.diary.dailyGoal) {
+                      setGoalCaloriesInput(
+                        String(snapshot.diary.dailyGoal.effectiveCalories),
+                      );
+                      setGoalProteinInput(
+                        String(snapshot.diary.dailyGoal.proteinG),
+                      );
+                      setGoalCarbsInput(
+                        String(snapshot.diary.dailyGoal.carbsG),
+                      );
+                      setGoalFatInput(String(snapshot.diary.dailyGoal.fatG));
+                    }
+                    setGoalsFormOpen((prev) => !prev);
+                  }}
+                >
+                  {goalsFormOpen ? t.diary.closeGoalsBtn : t.diary.editGoalsBtn}
+                </button>
+              </div>
+              {goalsFeedback && (
+                <p role="status" data-testid="companion-goals-status">
+                  {goalsFeedback}
+                </p>
+              )}
+              {goalsFormOpen && (
+                <form
+                  data-testid="companion-goals-form"
+                  aria-label={t.diary.goalsHeading}
+                  onSubmit={(event) => {
+                    void handleGoalsSubmit(event);
+                  }}
+                >
+                  <h3>{t.diary.goalsHeading}</h3>
+                  <label htmlFor="companion-goal-calories">
+                    {t.diary.caloriesLabel}
+                  </label>
+                  <input
+                    id="companion-goal-calories"
+                    data-testid="goal-calories-input"
+                    type="number"
+                    min={1}
+                    value={goalCaloriesInput}
+                    onChange={(event) =>
+                      setGoalCaloriesInput(event.target.value)
+                    }
+                  />
+                  <label htmlFor="companion-goal-protein">
+                    {t.diary.proteinLabel} (g)
+                  </label>
+                  <input
+                    id="companion-goal-protein"
+                    data-testid="goal-protein-input"
+                    type="number"
+                    min={0}
+                    value={goalProteinInput}
+                    onChange={(event) =>
+                      setGoalProteinInput(event.target.value)
+                    }
+                  />
+                  <label htmlFor="companion-goal-carbs">
+                    {t.diary.carbsLabel} (g)
+                  </label>
+                  <input
+                    id="companion-goal-carbs"
+                    data-testid="goal-carbs-input"
+                    type="number"
+                    min={0}
+                    value={goalCarbsInput}
+                    onChange={(event) => setGoalCarbsInput(event.target.value)}
+                  />
+                  <label htmlFor="companion-goal-fat">
+                    {t.diary.fatLabel} (g)
+                  </label>
+                  <input
+                    id="companion-goal-fat"
+                    data-testid="goal-fat-input"
+                    type="number"
+                    min={0}
+                    value={goalFatInput}
+                    onChange={(event) => setGoalFatInput(event.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    data-testid="submit-goals-form"
+                    disabled={goalsBusy}
+                  >
+                    {t.diary.saveGoalsBtn}
+                  </button>
+                </form>
               )}
             </div>
 
@@ -1560,14 +2226,215 @@ export function WebCompanionApp({
         {activeRoute === 'reports' && (
           <section aria-labelledby="companion-reports-heading">
             <h2 id="companion-reports-heading">{t.reports.heading}</h2>
-            <p>
-              {t.reports.periodLabel}:{' '}
-              <strong>
-                <Measured>
-                  {snapshot.reports.startDate} — {snapshot.reports.endDate}
-                </Measured>
-              </strong>
-            </p>
+            <div className="reports-toolbar">
+              <p>
+                {t.reports.periodLabel}:{' '}
+                <strong>
+                  <Measured>
+                    {snapshot.reports.startDate} — {snapshot.reports.endDate}
+                  </Measured>
+                </strong>
+              </p>
+              <div
+                role="group"
+                aria-label={t.reports.rangeGroupLabel}
+                data-testid="reports-range-selector"
+              >
+                {REPORT_RANGE_OPTIONS.map((days) => (
+                  <button
+                    key={days}
+                    type="button"
+                    data-testid={`reports-range-${days}`}
+                    aria-pressed={activeReportRange === days}
+                    onClick={() => handleReportRangeSelect(days)}
+                  >
+                    {t.reports.rangeLabel(days)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div
+              className="reports-charts"
+              data-testid="reports-trend-charts"
+              aria-label={t.reports.trendHeading}
+            >
+              {sortedReportWeights.length > 0 &&
+                (() => {
+                  const width = 320;
+                  const height = 96;
+                  const padX = 14;
+                  const padY = 14;
+                  const values = sortedReportWeights.map((w) => w.weightKg);
+                  const minW = Math.min(...values);
+                  const maxW = Math.max(...values);
+                  const span = maxW - minW || 1;
+                  const coords = sortedReportWeights.map((entry, idx) => {
+                    const x =
+                      sortedReportWeights.length === 1
+                        ? width / 2
+                        : padX +
+                          (idx / (sortedReportWeights.length - 1)) *
+                            (width - padX * 2);
+                    const y =
+                      height -
+                      padY -
+                      ((entry.weightKg - minW) / span) * (height - padY * 2);
+                    return {
+                      x: Number(x.toFixed(1)),
+                      y: Number(y.toFixed(1)),
+                      entry,
+                    };
+                  });
+                  const polylinePoints = coords
+                    .map((pt) => `${pt.x},${pt.y}`)
+                    .join(' ');
+                  const areaPath =
+                    coords.length >= 2
+                      ? `M ${coords[0]!.x} ${height - padY} ` +
+                        coords.map((pt) => `L ${pt.x} ${pt.y}`).join(' ') +
+                        ` L ${coords[coords.length - 1]!.x} ${height - padY} Z`
+                      : null;
+                  return (
+                    <div className="reports-chart-card">
+                      <h3>{t.reports.weightChartTitle}</h3>
+                      <svg
+                        viewBox={`0 0 ${width} ${height}`}
+                        role="img"
+                        aria-label={t.reports.weightChartAria}
+                        data-testid="reports-weight-trend-svg"
+                      >
+                        <title>{t.reports.weightChartAria}</title>
+                        <line
+                          x1={padX}
+                          y1={height - padY}
+                          x2={width - padX}
+                          y2={height - padY}
+                          stroke="var(--border)"
+                          strokeWidth="1"
+                        />
+                        {areaPath && (
+                          <path d={areaPath} fill="var(--soft)" opacity="0.7" />
+                        )}
+                        {coords.length >= 2 && (
+                          <polyline
+                            fill="none"
+                            stroke="var(--accent)"
+                            strokeWidth="2.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            points={polylinePoints}
+                          />
+                        )}
+                        {coords.map((pt) => (
+                          <circle
+                            key={pt.entry.id}
+                            cx={pt.x}
+                            cy={pt.y}
+                            r="3.5"
+                            fill="var(--accent)"
+                          />
+                        ))}
+                      </svg>
+                      <div className="reports-chart-meta">
+                        <span>
+                          <Measured>{minW} kg</Measured> –{' '}
+                          <Measured>{maxW} kg</Measured>
+                        </span>
+                        <span>
+                          <Measured>
+                            {sortedReportWeights[sortedReportWeights.length - 1]
+                              ?.weightKg ?? 0}{' '}
+                            kg
+                          </Measured>
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+              {reportPeriodWorkouts.length > 0 &&
+                (() => {
+                  const width = 320;
+                  const height = 96;
+                  const padX = 14;
+                  const padY = 12;
+                  const maxVol = Math.max(
+                    1,
+                    ...reportPeriodWorkouts.map((w) => w.workingVolumeKg),
+                  );
+                  const totalVol = Math.round(
+                    reportPeriodWorkouts.reduce(
+                      (sum, w) => sum + w.workingVolumeKg,
+                      0,
+                    ),
+                  );
+                  const slotWidth =
+                    (width - padX * 2) / reportPeriodWorkouts.length;
+                  const barWidth = Math.max(6, Math.min(28, slotWidth * 0.68));
+                  return (
+                    <div className="reports-chart-card">
+                      <h3>{t.reports.volumeChartTitle}</h3>
+                      <svg
+                        viewBox={`0 0 ${width} ${height}`}
+                        role="img"
+                        aria-label={t.reports.volumeChartAria}
+                        data-testid="reports-volume-trend-svg"
+                      >
+                        <title>{t.reports.volumeChartAria}</title>
+                        <line
+                          x1={padX}
+                          y1={height - padY}
+                          x2={width - padX}
+                          y2={height - padY}
+                          stroke="var(--border)"
+                          strokeWidth="1"
+                        />
+                        {reportPeriodWorkouts.map((workout, idx) => {
+                          const barHeight = Math.max(
+                            4,
+                            (workout.workingVolumeKg / maxVol) *
+                              (height - padY * 2),
+                          );
+                          const x =
+                            padX + idx * slotWidth + (slotWidth - barWidth) / 2;
+                          const y = height - padY - barHeight;
+                          return (
+                            <rect
+                              key={workout.id}
+                              x={Number(x.toFixed(1))}
+                              y={Number(y.toFixed(1))}
+                              width={Number(barWidth.toFixed(1))}
+                              height={Number(barHeight.toFixed(1))}
+                              rx="3"
+                              fill="var(--accent)"
+                            />
+                          );
+                        })}
+                      </svg>
+                      <div className="reports-chart-meta">
+                        <span>
+                          <Measured>
+                            {reportPeriodWorkouts.length}{' '}
+                            {t.reports.sessionsUnit}
+                          </Measured>
+                        </span>
+                        <span>
+                          <Measured>{totalVol} kg</Measured>
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+              {sortedReportWeights.length === 0 &&
+                reportPeriodWorkouts.length === 0 && (
+                  <p data-testid="reports-trend-empty">
+                    {t.reports.noTrendData}
+                  </p>
+                )}
+            </div>
+
             <p role="note">{t.reports.privacyNotice}</p>
             <button type="button" onClick={handlePrint}>
               {t.reports.printButton}
@@ -1596,7 +2463,152 @@ export function WebCompanionApp({
                 value={recipeQuery}
                 onChange={(event) => setRecipeQuery(event.target.value)}
               />
+              <button
+                type="button"
+                data-testid="toggle-recipe-form"
+                onClick={() => setRecipeFormOpen((prev) => !prev)}
+              >
+                {recipeFormOpen
+                  ? t.recipes.closeRecipeBtn
+                  : t.recipes.newRecipeBtn}
+              </button>
             </div>
+
+            {recipeFeedback && (
+              <p role="status" data-testid="companion-recipe-status">
+                {recipeFeedback}
+              </p>
+            )}
+
+            {recipeFormOpen && (
+              <form
+                data-testid="companion-recipe-form"
+                aria-label={t.recipes.createRecipeHeading}
+                onSubmit={(event) => {
+                  void handleRecipeSubmit(event);
+                }}
+              >
+                <h3>{t.recipes.createRecipeHeading}</h3>
+                <label htmlFor="companion-recipe-name">
+                  {t.recipes.recipeNameLabel}
+                </label>
+                <input
+                  id="companion-recipe-name"
+                  data-testid="recipe-name-input"
+                  type="text"
+                  value={recipeNameInput}
+                  onChange={(event) => setRecipeNameInput(event.target.value)}
+                />
+                <label htmlFor="companion-recipe-description">
+                  {t.recipes.recipeDescriptionLabel}
+                </label>
+                <input
+                  id="companion-recipe-description"
+                  data-testid="recipe-description-input"
+                  type="text"
+                  value={recipeDescriptionInput}
+                  onChange={(event) =>
+                    setRecipeDescriptionInput(event.target.value)
+                  }
+                />
+                <label htmlFor="companion-recipe-servings">
+                  {t.recipes.recipeServingsLabel}
+                </label>
+                <input
+                  id="companion-recipe-servings"
+                  data-testid="recipe-servings-input"
+                  type="number"
+                  min={1}
+                  value={recipeServingsInput}
+                  onChange={(event) =>
+                    setRecipeServingsInput(event.target.value)
+                  }
+                />
+                <label htmlFor="companion-recipe-ingredient-name">
+                  {t.recipes.ingredientNameLabel}
+                </label>
+                <input
+                  id="companion-recipe-ingredient-name"
+                  data-testid="recipe-ingredient-name-input"
+                  type="text"
+                  value={ingredientNameInput}
+                  onChange={(event) =>
+                    setIngredientNameInput(event.target.value)
+                  }
+                />
+                <label htmlFor="companion-recipe-ingredient-serving">
+                  {t.recipes.ingredientServingLabel}
+                </label>
+                <input
+                  id="companion-recipe-ingredient-serving"
+                  data-testid="recipe-ingredient-serving-input"
+                  type="text"
+                  value={ingredientServingInput}
+                  onChange={(event) =>
+                    setIngredientServingInput(event.target.value)
+                  }
+                />
+                <label htmlFor="companion-recipe-ingredient-calories">
+                  {t.recipes.ingredientCaloriesLabel}
+                </label>
+                <input
+                  id="companion-recipe-ingredient-calories"
+                  data-testid="recipe-ingredient-calories-input"
+                  type="number"
+                  min={0}
+                  value={ingredientCaloriesInput}
+                  onChange={(event) =>
+                    setIngredientCaloriesInput(event.target.value)
+                  }
+                />
+                <label htmlFor="companion-recipe-ingredient-protein">
+                  {t.recipes.ingredientProteinLabel}
+                </label>
+                <input
+                  id="companion-recipe-ingredient-protein"
+                  data-testid="recipe-ingredient-protein-input"
+                  type="number"
+                  min={0}
+                  value={ingredientProteinInput}
+                  onChange={(event) =>
+                    setIngredientProteinInput(event.target.value)
+                  }
+                />
+                <label htmlFor="companion-recipe-ingredient-carbs">
+                  {t.recipes.ingredientCarbsLabel}
+                </label>
+                <input
+                  id="companion-recipe-ingredient-carbs"
+                  data-testid="recipe-ingredient-carbs-input"
+                  type="number"
+                  min={0}
+                  value={ingredientCarbsInput}
+                  onChange={(event) =>
+                    setIngredientCarbsInput(event.target.value)
+                  }
+                />
+                <label htmlFor="companion-recipe-ingredient-fat">
+                  {t.recipes.ingredientFatLabel}
+                </label>
+                <input
+                  id="companion-recipe-ingredient-fat"
+                  data-testid="recipe-ingredient-fat-input"
+                  type="number"
+                  min={0}
+                  value={ingredientFatInput}
+                  onChange={(event) =>
+                    setIngredientFatInput(event.target.value)
+                  }
+                />
+                <button
+                  type="submit"
+                  data-testid="submit-recipe-form"
+                  disabled={recipeBusy}
+                >
+                  {t.recipes.createRecipeSubmitBtn}
+                </button>
+              </form>
+            )}
 
             <h3>{t.recipes.userRecipesHeading}</h3>
             {filteredUserRecipes.length === 0 ? (
@@ -1687,7 +2699,98 @@ export function WebCompanionApp({
                 ))}
                 <option value="UNFILED">{t.routines.unfiledFolder}</option>
               </select>
+              <button
+                type="button"
+                data-testid="toggle-routine-form"
+                onClick={() => {
+                  if (routineFormOpen) {
+                    setRoutineFormOpen(false);
+                    setEditingRoutineId(null);
+                  } else {
+                    setEditingRoutineId(null);
+                    setRoutineNameInput('');
+                    setRoutineNotesInput('');
+                    setRoutineFolderInput('');
+                    setRoutineFormOpen(true);
+                  }
+                }}
+              >
+                {routineFormOpen
+                  ? t.routines.closeRoutineBtn
+                  : t.routines.newRoutineBtn}
+              </button>
             </div>
+
+            {routineFeedback && (
+              <p role="status" data-testid="companion-routine-status">
+                {routineFeedback}
+              </p>
+            )}
+
+            {routineFormOpen && (
+              <form
+                data-testid="companion-routine-form"
+                aria-label={
+                  editingRoutineId
+                    ? t.routines.editRoutineHeading
+                    : t.routines.createRoutineHeading
+                }
+                onSubmit={(event) => {
+                  void handleRoutineSubmit(event);
+                }}
+              >
+                <h3>
+                  {editingRoutineId
+                    ? t.routines.editRoutineHeading
+                    : t.routines.createRoutineHeading}
+                </h3>
+                <label htmlFor="companion-routine-name">
+                  {t.routines.routineNameLabel}
+                </label>
+                <input
+                  id="companion-routine-name"
+                  data-testid="routine-name-input"
+                  type="text"
+                  value={routineNameInput}
+                  onChange={(event) => setRoutineNameInput(event.target.value)}
+                />
+                <label htmlFor="companion-routine-notes">
+                  {t.routines.routineNotesLabel}
+                </label>
+                <input
+                  id="companion-routine-notes"
+                  data-testid="routine-notes-input"
+                  type="text"
+                  value={routineNotesInput}
+                  onChange={(event) => setRoutineNotesInput(event.target.value)}
+                />
+                <label htmlFor="companion-routine-folder">
+                  {t.routines.routineFolderLabel}
+                </label>
+                <select
+                  id="companion-routine-folder"
+                  data-testid="routine-folder-select"
+                  value={routineFolderInput}
+                  onChange={(event) =>
+                    setRoutineFolderInput(event.target.value)
+                  }
+                >
+                  <option value="">{t.routines.unfiledFolder}</option>
+                  {snapshot.routines.folders.map((folder) => (
+                    <option key={folder.id} value={folder.id}>
+                      {folder.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  data-testid="submit-routine-form"
+                  disabled={routineBusy}
+                >
+                  {t.routines.saveRoutineBtn}
+                </button>
+              </form>
+            )}
 
             {filteredRoutines.length === 0 ? (
               <p>{t.routines.emptyRoutines}</p>
@@ -1698,6 +2801,7 @@ export function WebCompanionApp({
                     <th scope="col">{t.routines.routineCol}</th>
                     <th scope="col">{t.routines.folderCol}</th>
                     <th scope="col">{t.routines.exercisesCol}</th>
+                    <th scope="col">{t.routines.actionsCol}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1714,11 +2818,207 @@ export function WebCompanionApp({
                       <td>
                         <Measured>{item.exerciseCount}</Measured>
                       </td>
+                      <td>
+                        <button
+                          type="button"
+                          data-testid={`edit-routine-${item.routine.id}`}
+                          onClick={() => {
+                            setEditingRoutineId(item.routine.id);
+                            setRoutineNameInput(item.routine.name);
+                            setRoutineNotesInput(item.routine.notes ?? '');
+                            setRoutineFolderInput(item.routine.folderId ?? '');
+                            setRoutineFormOpen(true);
+                          }}
+                        >
+                          {t.routines.editRoutineBtn}
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             )}
+
+            <div data-testid="companion-programs-section">
+              <h3>{t.routines.programsHeading}</h3>
+              <div>
+                <button
+                  type="button"
+                  data-testid="toggle-program-form"
+                  onClick={() => {
+                    if (programFormOpen) {
+                      setProgramFormOpen(false);
+                      setEditingProgramId(null);
+                    } else {
+                      setEditingProgramId(null);
+                      setProgramNameInput('');
+                      setProgramNotesInput('');
+                      setProgramRoutineIdsInput([]);
+                      setProgramActiveInput(programs.length === 0);
+                      setProgramFormOpen(true);
+                    }
+                  }}
+                >
+                  {programFormOpen
+                    ? t.routines.closeProgramBtn
+                    : t.routines.newProgramBtn}
+                </button>
+              </div>
+
+              {programFeedback && (
+                <p role="status" data-testid="companion-program-status">
+                  {programFeedback}
+                </p>
+              )}
+
+              {programFormOpen && (
+                <form
+                  data-testid="companion-program-form"
+                  aria-label={
+                    editingProgramId
+                      ? t.routines.editProgramHeading
+                      : t.routines.createProgramHeading
+                  }
+                  onSubmit={(event) => {
+                    void handleProgramSubmit(event);
+                  }}
+                >
+                  <h3>
+                    {editingProgramId
+                      ? t.routines.editProgramHeading
+                      : t.routines.createProgramHeading}
+                  </h3>
+                  <label htmlFor="companion-program-name">
+                    {t.routines.programNameLabel}
+                  </label>
+                  <input
+                    id="companion-program-name"
+                    data-testid="program-name-input"
+                    type="text"
+                    value={programNameInput}
+                    onChange={(event) =>
+                      setProgramNameInput(event.target.value)
+                    }
+                  />
+                  <label htmlFor="companion-program-notes">
+                    {t.routines.programNotesLabel}
+                  </label>
+                  <input
+                    id="companion-program-notes"
+                    data-testid="program-notes-input"
+                    type="text"
+                    value={programNotesInput}
+                    onChange={(event) =>
+                      setProgramNotesInput(event.target.value)
+                    }
+                  />
+                  {snapshot.routines.routines.length > 0 && (
+                    <fieldset>
+                      <legend>{t.routines.programRoutinesLabel}</legend>
+                      <div className="program-routine-list">
+                        {snapshot.routines.routines.map((item) => (
+                          <label
+                            key={item.routine.id}
+                            className="program-routine-option"
+                          >
+                            <input
+                              type="checkbox"
+                              data-testid={`program-routine-checkbox-${item.routine.id}`}
+                              checked={programRoutineIdsInput.includes(
+                                item.routine.id,
+                              )}
+                              onChange={() =>
+                                toggleProgramRoutine(item.routine.id)
+                              }
+                            />
+                            <span>{item.routine.name}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  )}
+                  <label className="program-routine-option">
+                    <input
+                      type="checkbox"
+                      data-testid="program-active-checkbox"
+                      checked={programActiveInput}
+                      onChange={(event) =>
+                        setProgramActiveInput(event.target.checked)
+                      }
+                    />
+                    <span>{t.routines.programActiveLabel}</span>
+                  </label>
+                  <button
+                    type="submit"
+                    data-testid="submit-program-form"
+                    disabled={programBusy}
+                  >
+                    {t.routines.saveProgramBtn}
+                  </button>
+                </form>
+              )}
+
+              {programs.length === 0 ? (
+                <p>{t.routines.emptyPrograms}</p>
+              ) : (
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t.routines.programCol}</th>
+                      <th scope="col">{t.routines.programRoutinesCol}</th>
+                      <th scope="col">{t.routines.programNotesCol}</th>
+                      <th scope="col">{t.routines.actionsCol}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {programs.map((program) => (
+                      <tr
+                        key={program.id}
+                        data-testid={`program-row-${program.id}`}
+                      >
+                        <td>
+                          <Measured>{program.name}</Measured>
+                          {program.isActive && (
+                            <span
+                              className="badge-active"
+                              data-testid={`program-active-badge-${program.id}`}
+                            >
+                              {t.routines.programActiveBadge}
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          {program.routines.length > 0
+                            ? program.routines
+                                .map((r) => r.routineName)
+                                .join(', ')
+                            : t.routines.noRoutinesInProgram}
+                        </td>
+                        <td>{program.notes || '—'}</td>
+                        <td>
+                          <button
+                            type="button"
+                            data-testid={`edit-program-${program.id}`}
+                            onClick={() => {
+                              setEditingProgramId(program.id);
+                              setProgramNameInput(program.name);
+                              setProgramNotesInput(program.notes);
+                              setProgramRoutineIdsInput(
+                                program.routines.map((r) => r.routineId),
+                              );
+                              setProgramActiveInput(program.isActive);
+                              setProgramFormOpen(true);
+                            }}
+                          >
+                            {t.routines.editProgramBtn}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           </section>
         )}
 

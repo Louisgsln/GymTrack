@@ -1,4 +1,5 @@
 import { type ComponentType, useCallback, useState } from 'react';
+import * as RN from 'react-native';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -6,6 +7,8 @@ import { Button, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
 import { usePreferences } from '../../store/preferences';
+import { useTheme } from '../../theme/useTheme';
+import { palettes } from '../../theme/colors';
 import { localDiaryDate } from '../nutrition/calculations';
 import type { EcosystemPlatformServices } from '../../services/ecosystemPlatform';
 import type { GarminSync } from '../../services/garminSync';
@@ -36,10 +39,52 @@ import { partnerIntegrationProviders } from '../../providers/partnerIntegration'
 export type EcosystemSubTab =
   'INTEGRATIONS' | 'SUBSCRIPTION' | 'PRIVACY' | 'EXPORT_IMPORT';
 
+export interface CompanionBridge {
+  publish(payload: string): Promise<void>;
+  clearSnapshot?(): Promise<void>;
+}
+
+function getDefaultCompanionBridge(): CompanionBridge | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const expo = require('expo') as {
+      requireOptionalNativeModule?: <T>(name: string) => T | null;
+    };
+    return (
+      expo.requireOptionalNativeModule?.<CompanionBridge>(
+        'GymTrackCompanions',
+      ) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function getRuntimePlatformOs(): string | undefined {
+  return 'Platform' in RN
+    ? (RN.Platform as { OS?: string } | undefined)?.OS
+    : undefined;
+}
+
+export function resolveCompanionWearableAvailability(
+  bridge: CompanionBridge | null | undefined,
+  platformOs: string | undefined = getRuntimePlatformOs(),
+): { appleWatch: boolean; wearOs: boolean } {
+  if (!bridge) {
+    return { appleWatch: false, wearOs: false };
+  }
+  return {
+    appleWatch: platformOs === 'ios',
+    wearOs: platformOs === 'android',
+  };
+}
+
 export interface BoundEcosystemViewProps {
   ecosystemPlatform: EcosystemPlatformServices;
   garmin?: GarminSync;
   phoneSteps?: PhoneStepSync;
+  companionBridge?: CompanionBridge | null;
+  platformOs?: string;
   hideDeletion?: boolean;
   sectionOnly?: boolean;
   initialTab?: EcosystemSubTab;
@@ -80,6 +125,8 @@ export function BoundEcosystemView({
   ecosystemPlatform,
   garmin,
   phoneSteps,
+  companionBridge,
+  platformOs,
   initialTab = 'INTEGRATIONS',
   sectionOnly = false,
   hideDeletion = false,
@@ -87,6 +134,15 @@ export function BoundEcosystemView({
 }: BoundEcosystemViewProps) {
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
+  const dark = useTheme() === palettes.dark;
+  const activeCompanionBridge =
+    companionBridge !== undefined
+      ? companionBridge
+      : getDefaultCompanionBridge();
+  const wearableAvailability = resolveCompanionWearableAvailability(
+    activeCompanionBridge,
+    platformOs,
+  );
   const queryClient = useQueryClient();
   const todayDate = localDiaryDate(new Date());
   const [defaultExportStartDate] = useState(() =>
@@ -150,8 +206,12 @@ export function BoundEcosystemView({
           ecosystemPlatform.integrations.partnerAdapters.FITBIT.isConfigured(),
         SAMSUNG_HEALTH:
           ecosystemPlatform.integrations.partnerAdapters.SAMSUNG_HEALTH.isConfigured(),
-        APPLE_WATCH: Boolean(appleHealthAvailability?.available),
-        WEAR_OS: Boolean(healthConnectAvailability?.available),
+        APPLE_WATCH:
+          wearableAvailability.appleWatch ||
+          Boolean(appleHealthAvailability?.available),
+        WEAR_OS:
+          wearableAvailability.wearOs ||
+          Boolean(healthConnectAvailability?.available),
       };
 
       const activeGoal =
@@ -169,6 +229,7 @@ export function BoundEcosystemView({
         backgroundJobs,
         pendingSyncCount: Number(pendingRow?.count ?? 0),
         availability,
+        targetCalories: activeGoal?.targetCalories,
         exerciseCalorieMode: activeGoal?.exerciseCalorieMode ?? 'OFF',
         exerciseCaloriePercent: activeGoal?.exerciseCaloriePercent,
       };
@@ -179,13 +240,23 @@ export function BoundEcosystemView({
     async (
       provider: HealthIntegrationProviderId,
     ): Promise<ProviderActionOutcome> => {
-      if (provider === 'APPLE_HEALTH' || provider === 'APPLE_WATCH') {
+      if (provider === 'APPLE_HEALTH') {
         const status =
           await ecosystemPlatform.integrations.appleHealthAdapter.isAvailable();
         if (!status.available) return 'UNAVAILABLE';
-      } else if (provider === 'HEALTH_CONNECT' || provider === 'WEAR_OS') {
+      } else if (provider === 'APPLE_WATCH') {
+        const status = wearableAvailability.appleWatch
+          ? { available: true }
+          : await ecosystemPlatform.integrations.appleHealthAdapter.isAvailable();
+        if (!status.available) return 'UNAVAILABLE';
+      } else if (provider === 'HEALTH_CONNECT') {
         const status =
           await ecosystemPlatform.integrations.healthConnectAdapter.isAvailable();
+        if (!status.available) return 'UNAVAILABLE';
+      } else if (provider === 'WEAR_OS') {
+        const status = wearableAvailability.wearOs
+          ? { available: true }
+          : await ecosystemPlatform.integrations.healthConnectAdapter.isAvailable();
         if (!status.available) return 'UNAVAILABLE';
       } else if (
         (partnerIntegrationProviders as readonly string[]).includes(provider)
@@ -205,7 +276,12 @@ export function BoundEcosystemView({
       await invalidateEcosystem();
       return 'OK';
     },
-    [ecosystemPlatform, invalidateEcosystem],
+    [
+      ecosystemPlatform,
+      invalidateEcosystem,
+      wearableAvailability.appleWatch,
+      wearableAvailability.wearOs,
+    ],
   );
 
   const handleDisconnect = useCallback(
@@ -222,11 +298,13 @@ export function BoundEcosystemView({
     ): Promise<ProviderActionOutcome> => {
       const exerciseCalorieMode = query.data?.exerciseCalorieMode ?? 'OFF';
       const exerciseCaloriePercent = query.data?.exerciseCaloriePercent;
+      const baseCalories = query.data?.targetCalories;
       if (provider === 'APPLE_HEALTH') {
         const res = await ecosystemPlatform.integrations.syncHealthPlatform({
           adapter: ecosystemPlatform.integrations.appleHealthAdapter,
           diaryDate: todayDate,
           exerciseCalorieMode,
+          ...(baseCalories !== undefined ? { baseCalories } : {}),
           ...(exerciseCaloriePercent !== undefined
             ? { exerciseCaloriePercent }
             : {}),
@@ -239,12 +317,37 @@ export function BoundEcosystemView({
           adapter: ecosystemPlatform.integrations.healthConnectAdapter,
           diaryDate: todayDate,
           exerciseCalorieMode,
+          ...(baseCalories !== undefined ? { baseCalories } : {}),
           ...(exerciseCaloriePercent !== undefined
             ? { exerciseCaloriePercent }
             : {}),
         });
         await invalidateEcosystem();
         return res.status === 'OK' ? 'OK' : 'UNAVAILABLE';
+      }
+      if (provider === 'APPLE_WATCH' || provider === 'WEAR_OS') {
+        const available =
+          provider === 'APPLE_WATCH'
+            ? wearableAvailability.appleWatch
+            : wearableAvailability.wearOs;
+        if (!available || !activeCompanionBridge) {
+          return 'UNAVAILABLE';
+        }
+        const [watch, bundle] = await Promise.all([
+          ecosystemPlatform.wearablesWidgets.buildWatchSyncSnapshot(todayDate),
+          ecosystemPlatform.wearablesWidgets.buildWidgetSnapshots(todayDate),
+        ]);
+        await activeCompanionBridge.publish(
+          JSON.stringify({
+            version: 1,
+            locale,
+            dark,
+            watch: { ...watch, generatedAt: undefined },
+            widgets: bundle.widgets,
+          }),
+        );
+        await invalidateEcosystem();
+        return 'OK';
       }
       if (
         (partnerIntegrationProviders as readonly string[]).includes(provider)
@@ -258,11 +361,17 @@ export function BoundEcosystemView({
       return 'UNAVAILABLE';
     },
     [
+      activeCompanionBridge,
+      dark,
       ecosystemPlatform,
       invalidateEcosystem,
+      locale,
       query.data?.exerciseCalorieMode,
       query.data?.exerciseCaloriePercent,
+      query.data?.targetCalories,
       todayDate,
+      wearableAvailability.appleWatch,
+      wearableAvailability.wearOs,
     ],
   );
 
@@ -302,7 +411,7 @@ export function BoundEcosystemView({
         const committed = await ecosystemPlatform.dataImport.commitNutrition(
           preview.items,
         );
-        await invalidateEcosystem();
+        await queryClient.invalidateQueries();
         return { importedCount: committed.importedCount };
       }
       if (format === 'WORKOUT_CSV') {
@@ -310,27 +419,15 @@ export function BoundEcosystemView({
         const committed = await ecosystemPlatform.dataImport.commitWorkouts(
           preview.items,
         );
-        await invalidateEcosystem();
+        await queryClient.invalidateQueries();
         return { importedCount: committed.workoutsImported };
       }
-      const preview = ecosystemPlatform.dataImport.previewGymTrackJson(rawText);
-      let importedCount = 0;
-      if (preview.nutritionItems.length > 0) {
-        const res = await ecosystemPlatform.dataImport.commitNutrition(
-          preview.nutritionItems,
-        );
-        importedCount += res.importedCount;
-      }
-      if (preview.workoutItems.length > 0) {
-        const res = await ecosystemPlatform.dataImport.commitWorkouts(
-          preview.workoutItems,
-        );
-        importedCount += res.workoutsImported;
-      }
-      await invalidateEcosystem();
-      return { importedCount };
+      const restored =
+        await ecosystemPlatform.dataImport.importGymTrackJson(rawText);
+      await queryClient.invalidateQueries();
+      return { importedCount: restored.importedCount };
     },
-    [ecosystemPlatform, invalidateEcosystem],
+    [ecosystemPlatform, queryClient],
   );
 
   if (query.isPending && !query.data) {
@@ -455,7 +552,7 @@ export function BoundEcosystemView({
           onShareFile={onShareFile ?? deliverMobileExportFile}
           onExportJson={async (opts) => {
             const payload = await ecosystemPlatform.dataExport.exportJson(opts);
-            return JSON.stringify(payload, null, 2);
+            return ecosystemPlatform.dataExport.serializeJson(payload);
           }}
           onExportDiaryCsv={() => ecosystemPlatform.dataExport.exportDiaryCsv()}
           onExportWorkoutsCsv={() =>

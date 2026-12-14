@@ -287,4 +287,14 @@ describe('App Store & Google Play / Wear OS store compliance configuration', () 
       "github.event_name != 'workflow_dispatch' || inputs.build_android",
     );
   });
+
+  it('keeps legacy dead exercise photo binaries removed from the repo while retaining Orbit 3D training assets (P2-26)', () => {
+    expect(existsSync(resolve(REPO_ROOT, 'assets', 'exercises'))).toBe(false);
+    expect(
+      existsSync(resolve(REPO_ROOT, 'src', 'data', 'exercisePhotos.ts')),
+    ).toBe(false);
+    expect(existsSync(resolve(REPO_ROOT, 'assets', 'orbit-training'))).toBe(
+      true,
+    );
+  });
 });

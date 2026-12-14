@@ -34,10 +34,50 @@ export interface WaterCardProps {
   summary: DayWaterSummary;
   prefs?: WaterPrefs;
   locale?: 'fr' | 'en';
+  selectedDate?: string;
+  todayDate?: string;
+  onChangeDate?: (nextDate: string) => void;
   onAddWater: (amountMl: number) => Promise<void> | void;
   onDeleteLog?: (logId: string) => Promise<void> | void;
   onChangeUnit?: (unit: WaterDisplayUnit) => Promise<void> | void;
   onChangeGoal?: (dailyGoalMl: number) => Promise<void> | void;
+}
+
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  date.setUTCDate(date.getUTCDate() + deltaDays);
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatDateNavLabel(
+  selectedDate: string,
+  todayDate: string,
+  locale: 'fr' | 'en',
+): string {
+  if (selectedDate === todayDate) {
+    return locale === 'fr' ? 'Aujourd’hui' : 'Today';
+  }
+  if (selectedDate === shiftIsoDate(todayDate, -1)) {
+    return locale === 'fr' ? 'Hier' : 'Yesterday';
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(selectedDate);
+  if (!match) return selectedDate;
+  const utc = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  return new Intl.DateTimeFormat(locale, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(utc);
 }
 
 function parsePositiveInput(raw: string): number | null {
@@ -52,6 +92,9 @@ export function WaterCard({
   summary,
   prefs = DEFAULT_WATER_PREFS,
   locale = 'fr',
+  selectedDate,
+  todayDate,
+  onChangeDate,
   onAddWater,
   onDeleteLog,
   onChangeUnit,
@@ -223,8 +266,76 @@ export function WaterCard({
     hour: '2-digit',
     minute: '2-digit',
   });
+  const activeDate = selectedDate ?? summary.diaryDate;
+  const maxDate = todayDate ?? activeDate;
+  const canGoNext = activeDate < maxDate;
+
   return (
     <View style={h.stack}>
+      {onChangeDate ? (
+        <Card>
+          <View style={styles.dateBar}>
+            <Pressable
+              testID="water-date-prev"
+              accessibilityRole="button"
+              accessibilityLabel={
+                locale === 'fr' ? 'Jour précédent' : 'Previous day'
+              }
+              disabled={busy}
+              onPress={() => onChangeDate(shiftIsoDate(activeDate, -1))}
+              style={({ pressed }) => [
+                styles.dateNavBtn,
+                {
+                  backgroundColor: c.soft,
+                  opacity: pressed || busy ? 0.65 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.dateNavArrow, { color: c.accent }]}>‹</Text>
+            </Pressable>
+            <Pressable
+              testID="water-date-label"
+              accessibilityRole="button"
+              accessibilityLabel={
+                activeDate === maxDate
+                  ? formatDateNavLabel(activeDate, maxDate, locale)
+                  : locale === 'fr'
+                    ? 'Revenir à aujourd’hui'
+                    : 'Jump to today'
+              }
+              disabled={busy || activeDate === maxDate}
+              onPress={() => onChangeDate(maxDate)}
+              style={styles.dateCenter}
+            >
+              <Text style={[styles.dateTitle, { color: c.text }]}>
+                {formatDateNavLabel(activeDate, maxDate, locale)}
+              </Text>
+              <Text style={[styles.dateIso, { color: c.muted }]}>
+                {activeDate}
+              </Text>
+            </Pressable>
+            <Pressable
+              testID="water-date-next"
+              accessibilityRole="button"
+              accessibilityLabel={locale === 'fr' ? 'Jour suivant' : 'Next day'}
+              accessibilityState={{ disabled: busy || !canGoNext }}
+              disabled={busy || !canGoNext}
+              onPress={() => {
+                if (canGoNext) onChangeDate(shiftIsoDate(activeDate, 1));
+              }}
+              style={({ pressed }) => [
+                styles.dateNavBtn,
+                {
+                  backgroundColor: c.soft,
+                  opacity: !canGoNext ? 0.35 : pressed || busy ? 0.65 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.dateNavArrow, { color: c.accent }]}>›</Text>
+            </Pressable>
+          </View>
+        </Card>
+      ) : null}
       <Card>
         <View style={h.row}>
           <View
@@ -543,4 +654,26 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   submitText: { fontSize: 15, fontWeight: '700' },
+  dateBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  dateNavBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dateNavArrow: { fontSize: 22, fontWeight: '700', lineHeight: 24 },
+  dateCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+  },
+  dateTitle: { fontSize: 15, fontWeight: '700' },
+  dateIso: { fontSize: 12, fontWeight: '500' },
 });

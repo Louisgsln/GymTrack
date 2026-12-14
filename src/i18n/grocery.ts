@@ -38,6 +38,18 @@ export const groceryFr = {
   'grocery.list.inPantryTag': 'Déjà en stock',
   'grocery.list.deleteItem': 'Supprimer {name}',
   'grocery.list.categoryCount': '{count} article(s)',
+  'grocery.list.inCartTitle': 'Dans le panier ({count})',
+  'grocery.list.undoDeleted': 'Article « {name} » supprimé.',
+  'grocery.list.undoButton': 'Annuler',
+  'grocery.list.deleteList': 'Supprimer la liste',
+  'grocery.list.deleteListPrompt':
+    'Supprimer définitivement cette liste de courses ?',
+  'grocery.list.deleteListConfirm': 'Confirmer la suppression',
+  'grocery.list.deleteListCancel': 'Annuler',
+  'grocery.list.transferToPantry':
+    'Transférer les achats cochés au garde-manger ({count})',
+  'grocery.list.transferToPantrySuccess':
+    '{count} article(s) transféré(s) au garde-manger.',
 
   // Add custom item form
   'grocery.list.addTitle': 'Ajouter un article',
@@ -56,6 +68,7 @@ export const groceryFr = {
   'grocery.share.button': 'Partager la liste',
   'grocery.share.previewTitle': 'Liste prête à partager',
   'grocery.share.emptyChecklist': 'Aucun article à acheter.',
+  'grocery.share.progressLine': 'Progression : {checked}/{total} cochés',
 
   // Retailer provider abstraction (§124)
   'grocery.provider.title': 'Commande en ligne (partenaire)',
@@ -136,6 +149,16 @@ export const groceryEn: Record<GroceryMessageKey, string> = {
   'grocery.list.inPantryTag': 'Already in pantry',
   'grocery.list.deleteItem': 'Delete {name}',
   'grocery.list.categoryCount': '{count} item(s)',
+  'grocery.list.inCartTitle': 'In cart ({count})',
+  'grocery.list.undoDeleted': 'Removed "{name}".',
+  'grocery.list.undoButton': 'Undo',
+  'grocery.list.deleteList': 'Delete list',
+  'grocery.list.deleteListPrompt': 'Permanently delete this grocery list?',
+  'grocery.list.deleteListConfirm': 'Confirm delete',
+  'grocery.list.deleteListCancel': 'Cancel',
+  'grocery.list.transferToPantry': 'Transfer checked items to pantry ({count})',
+  'grocery.list.transferToPantrySuccess':
+    'Transferred {count} item(s) to pantry.',
 
   // Add custom item form
   'grocery.list.addTitle': 'Add Custom Item',
@@ -153,6 +176,7 @@ export const groceryEn: Record<GroceryMessageKey, string> = {
   'grocery.share.button': 'Share checklist',
   'grocery.share.previewTitle': 'Shareable checklist',
   'grocery.share.emptyChecklist': 'No items to buy.',
+  'grocery.share.progressLine': 'Progress: {checked}/{total} checked',
 
   // Retailer provider abstraction (§124)
   'grocery.provider.title': 'Online Retailer Checkout',

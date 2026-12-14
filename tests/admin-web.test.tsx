@@ -600,4 +600,30 @@ describe('AdminWebApp RBAC-gated console (§185–§188)', () => {
       'Append-Only · Immutable Audit Log',
     );
   });
+
+  it('provides a header light/dark theme toggle aligned with Web Companion (P2-20)', async () => {
+    const onThemeChange = vi.fn();
+
+    await mount(
+      <AdminWebApp
+        actorId={ADMIN_ID}
+        actorRole="SUPER_ADMIN"
+        locale="fr"
+        theme="light"
+        onThemeChange={onThemeChange}
+      />,
+    );
+
+    const toggle = findByTestId('admin-theme-toggle');
+    expect(toggle).toBeDefined();
+    expect(toggle!.props['aria-pressed']).toBe(false);
+    expect(collectText(toggle!)).toBe('Thème sombre');
+
+    await act(async () => {
+      toggle!.props.onClick();
+    });
+    expect(onThemeChange).toHaveBeenCalledWith('dark');
+    expect(toggle!.props['aria-pressed']).toBe(true);
+    expect(collectText(toggle!)).toBe('Thème clair');
+  });
 });

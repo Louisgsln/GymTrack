@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, hydrateRoot } from 'react-dom/client';
 import { APP_NAME } from '../src/constants/brand';
 import {
   AdminWebApp,
   type AdminWebAppProps,
   type AdminWebLocale,
+  type AdminWebTheme,
 } from './admin/AdminWebApp';
 import {
   DEFAULT_COMPANION_ROUTE,
@@ -19,6 +20,12 @@ import {
   WEB_LOCALE_STORAGE_KEY,
   WEB_THEME_STORAGE_KEY,
   WebCompanionApp,
+  type CompanionGoalsUpdatePayload,
+  type CompanionProgramSavePayload,
+  type CompanionProgramSummary,
+  type CompanionRecipeCreatePayload,
+  type CompanionRoutineSavePayload,
+  type ReportRangeDays,
 } from './companion/WebCompanionApp';
 import type {
   AdminActionType,
@@ -33,6 +40,7 @@ type AdminStatePayload = Pick<
   | 'actorRole'
   | 'initialTab'
   | 'locale'
+  | 'theme'
   | 'foods'
   | 'foodOverrides'
   | 'foodReports'
@@ -43,6 +51,20 @@ type AdminStatePayload = Pick<
 >;
 
 type WebTheme = 'light' | 'dark';
+
+type HydratedCompanionSnapshot = WebCompanionSnapshot & {
+  programs?: CompanionProgramSummary[];
+  reportRangeDays?: ReportRangeDays;
+};
+
+interface CompanionBootstrapPayload {
+  route?: WebCompanionRoute;
+  locale?: WebCompanionLocale;
+  theme?: WebTheme;
+  rangeDays?: ReportRangeDays;
+  programs?: CompanionProgramSummary[];
+  snapshot?: WebCompanionSnapshot;
+}
 
 function readStorage(key: string): string | null {
   try {
@@ -73,6 +95,14 @@ function parseThemeFromUrl(url: URL): WebTheme | null {
   if (raw === 'dark' || raw === 'light') {
     return raw;
   }
+  return null;
+}
+
+function parseRangeFromUrl(url: URL): ReportRangeDays | null {
+  const raw = url.searchParams.get('range');
+  if (raw === '7') return 7;
+  if (raw === '30') return 30;
+  if (raw === '90') return 90;
   return null;
 }
 
@@ -114,10 +144,15 @@ async function postAdminMutation(
 
 function ConnectedAdminBrowser({
   initialProps,
+  initialTheme,
 }: {
   initialProps: AdminStatePayload;
+  initialTheme: AdminWebTheme;
 }): React.ReactElement {
-  const [state, setState] = useState<AdminStatePayload>(initialProps);
+  const [state, setState] = useState<AdminStatePayload>({
+    ...initialProps,
+    theme: initialTheme,
+  });
 
   const handleLocaleChange = useCallback((nextLocale: AdminWebLocale) => {
     setState((prev) => ({ ...prev, locale: nextLocale }));
@@ -125,6 +160,15 @@ function ConnectedAdminBrowser({
     writeStorage(WEB_LOCALE_STORAGE_KEY, nextLocale);
     const target = new URL(location.href);
     target.searchParams.set('lang', nextLocale);
+    history.replaceState(null, '', target);
+  }, []);
+
+  const handleThemeChange = useCallback((nextTheme: AdminWebTheme) => {
+    setState((prev) => ({ ...prev, theme: nextTheme }));
+    applyDocumentTheme(nextTheme);
+    writeStorage(WEB_THEME_STORAGE_KEY, nextTheme);
+    const target = new URL(location.href);
+    target.searchParams.set('theme', nextTheme);
     history.replaceState(null, '', target);
   }, []);
 
@@ -170,6 +214,7 @@ function ConnectedAdminBrowser({
     <AdminWebApp
       {...state}
       onLocaleChange={handleLocaleChange}
+      onThemeChange={handleThemeChange}
       onVerifyFood={async (payload) => {
         await postAdminMutation('/api/admin/verify-food', payload);
         await refreshState();
@@ -213,26 +258,68 @@ function ConnectedAdminBrowser({
 
 interface CompanionBrowserProps {
   initialSnapshot: WebCompanionSnapshot;
+  initialPrograms: CompanionProgramSummary[];
   initialRoute: WebCompanionRoute;
   initialLocale: WebCompanionLocale;
   initialTheme: WebTheme;
+  initialRangeDays: ReportRangeDays;
+  preferredTheme?: WebTheme;
+}
+
+async function postCompanionMutation(
+  endpoint: string,
+  body: Record<string, unknown>,
+): Promise<unknown> {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-GymTrack-CSRF': '1',
+    },
+    body: JSON.stringify(body),
+  });
+  const payload = (await response.json().catch(() => ({}))) as {
+    error?: string;
+  };
+  if (!response.ok) {
+    throw new Error(
+      payload.error ?? `Companion mutation failed (${response.status})`,
+    );
+  }
+  return payload;
 }
 
 function ConnectedCompanionBrowser({
   initialSnapshot,
+  initialPrograms,
   initialRoute,
   initialLocale,
   initialTheme,
+  initialRangeDays,
+  preferredTheme,
 }: CompanionBrowserProps): React.ReactElement {
   const [snapshot, setSnapshot] =
     useState<WebCompanionSnapshot>(initialSnapshot);
+  const [programs, setPrograms] =
+    useState<CompanionProgramSummary[]>(initialPrograms);
   const [route, setRoute] = useState<WebCompanionRoute>(initialRoute);
   const [locale, setLocale] = useState<WebCompanionLocale>(initialLocale);
   const [theme, setTheme] = useState<WebTheme>(initialTheme);
+  const [rangeDays, setRangeDays] = useState<ReportRangeDays>(initialRangeDays);
 
   const localeRef = useRef<WebCompanionLocale>(initialLocale);
   const themeRef = useRef<WebTheme>(initialTheme);
   const diaryDateRef = useRef<string>(initialSnapshot.diary.diaryDate);
+  const rangeDaysRef = useRef<ReportRangeDays>(initialRangeDays);
+
+  useEffect(() => {
+    if (preferredTheme && preferredTheme !== themeRef.current) {
+      themeRef.current = preferredTheme;
+      setTheme(preferredTheme);
+      applyDocumentTheme(preferredTheme);
+    }
+  }, [preferredTheme]);
 
   const fetchSnapshot = useCallback(async (searchParams: URLSearchParams) => {
     const query = searchParams.toString();
@@ -240,9 +327,20 @@ function ConnectedCompanionBrowser({
       credentials: 'same-origin',
     });
     if (!res.ok) return;
-    const nextSnapshot = (await res.json()) as WebCompanionSnapshot;
-    diaryDateRef.current = nextSnapshot.diary.diaryDate;
-    setSnapshot(nextSnapshot);
+    const payload = (await res.json()) as HydratedCompanionSnapshot;
+    diaryDateRef.current = payload.diary.diaryDate;
+    if (
+      payload.reportRangeDays === 7 ||
+      payload.reportRangeDays === 30 ||
+      payload.reportRangeDays === 90
+    ) {
+      rangeDaysRef.current = payload.reportRangeDays;
+      setRangeDays(payload.reportRangeDays);
+    }
+    if (Array.isArray(payload.programs)) {
+      setPrograms(payload.programs);
+    }
+    setSnapshot(payload);
   }, []);
 
   const handleRouteChange = useCallback((nextRoute: WebCompanionRoute) => {
@@ -297,6 +395,21 @@ function ConnectedCompanionBrowser({
     [fetchSnapshot],
   );
 
+  const handleReportRangeChange = useCallback(
+    (nextRange: ReportRangeDays) => {
+      rangeDaysRef.current = nextRange;
+      setRangeDays(nextRange);
+      const target = new URL(location.href);
+      target.searchParams.set('range', String(nextRange));
+      target.searchParams.delete('startDate');
+      target.searchParams.set('lang', localeRef.current);
+      target.searchParams.set('theme', themeRef.current);
+      history.replaceState(null, '', target);
+      void fetchSnapshot(target.searchParams);
+    },
+    [fetchSnapshot],
+  );
+
   useEffect(() => {
     const onPopState = () => {
       const current = new URL(location.href);
@@ -316,10 +429,19 @@ function ConnectedCompanionBrowser({
         applyDocumentTheme(urlTheme);
       }
 
+      const urlRange = parseRangeFromUrl(current);
+      const rangeChanged =
+        urlRange !== null && urlRange !== rangeDaysRef.current;
+      if (urlRange !== null) {
+        rangeDaysRef.current = urlRange;
+        setRangeDays(urlRange);
+      }
+
       const urlDate =
         current.searchParams.get('date') ??
         current.searchParams.get('diaryDate');
       if (
+        rangeChanged ||
         (urlDate && urlDate !== diaryDateRef.current) ||
         (urlLocale && urlLocale !== snapshot.locale)
       ) {
@@ -356,16 +478,92 @@ function ConnectedCompanionBrowser({
     return content;
   }, []);
 
+  const refreshCurrentSnapshot = useCallback(async () => {
+    const params = new URLSearchParams(location.search);
+    params.set('lang', localeRef.current);
+    params.set('date', diaryDateRef.current);
+    params.set('range', String(rangeDaysRef.current));
+    await fetchSnapshot(params);
+  }, [fetchSnapshot]);
+
+  const handleSaveRoutine = useCallback(
+    async (payload: CompanionRoutineSavePayload) => {
+      await postCompanionMutation('/api/companion/routines', {
+        ...(payload.id ? { id: payload.id } : {}),
+        name: payload.name,
+        ...(payload.notes !== undefined ? { notes: payload.notes } : {}),
+        ...(payload.folderId !== undefined
+          ? { folderId: payload.folderId }
+          : {}),
+      });
+      await refreshCurrentSnapshot();
+    },
+    [refreshCurrentSnapshot],
+  );
+
+  const handleSaveProgram = useCallback(
+    async (payload: CompanionProgramSavePayload) => {
+      await postCompanionMutation('/api/companion/programs', {
+        ...(payload.id ? { id: payload.id } : {}),
+        name: payload.name,
+        ...(payload.notes !== undefined ? { notes: payload.notes } : {}),
+        ...(payload.routineIds !== undefined
+          ? { routineIds: payload.routineIds }
+          : {}),
+        ...(payload.setActive !== undefined
+          ? { setActive: payload.setActive }
+          : {}),
+      });
+      await refreshCurrentSnapshot();
+    },
+    [refreshCurrentSnapshot],
+  );
+
+  const handleCreateRecipe = useCallback(
+    async (payload: CompanionRecipeCreatePayload) => {
+      await postCompanionMutation('/api/companion/recipes', {
+        name: payload.name,
+        ...(payload.description ? { description: payload.description } : {}),
+        totalServings: payload.totalServings,
+        ...(payload.tags ? { tags: payload.tags } : {}),
+        ingredients: payload.ingredients,
+      });
+      await refreshCurrentSnapshot();
+    },
+    [refreshCurrentSnapshot],
+  );
+
+  const handleUpdateGoals = useCallback(
+    async (payload: CompanionGoalsUpdatePayload) => {
+      await postCompanionMutation('/api/companion/goals', {
+        mode: payload.mode,
+        targetCalories: payload.targetCalories,
+        proteinG: payload.proteinG,
+        carbsG: payload.carbsG,
+        fatG: payload.fatG,
+      });
+      await refreshCurrentSnapshot();
+    },
+    [refreshCurrentSnapshot],
+  );
+
   return (
     <WebCompanionApp
       snapshot={snapshot}
+      programs={programs}
       initialRoute={route}
       locale={locale}
       theme={theme}
+      reportRangeDays={rangeDays}
       onRouteChange={handleRouteChange}
       onLocaleChange={handleLocaleChange}
       onThemeChange={handleThemeChange}
       onDateChange={handleDateChange}
+      onReportRangeChange={handleReportRangeChange}
+      onSaveRoutine={handleSaveRoutine}
+      onSaveProgram={handleSaveProgram}
+      onCreateRecipe={handleCreateRecipe}
+      onUpdateGoals={handleUpdateGoals}
       onExportJson={() => download('json')}
       onExportDiaryCsv={() => download('diary.csv')}
       onExportWorkoutsCsv={() => download('workouts.csv')}
@@ -373,6 +571,7 @@ function ConnectedCompanionBrowser({
         const target = new URL('/api/export/report.html', location.origin);
         const params = new URLSearchParams(location.search);
         params.set('lang', localeRef.current);
+        params.set('range', String(rangeDaysRef.current));
         params.set('print', '1');
         target.search = params.toString();
         window.open(target, '_blank', 'noopener');
@@ -384,12 +583,6 @@ function ConnectedCompanionBrowser({
 async function boot() {
   const host = document.getElementById('gymtrack-browser');
   if (!host) return;
-  const admin = document.getElementById('gymtrack-admin-data');
-  if (admin) {
-    const props = JSON.parse(admin.textContent ?? '{}') as AdminStatePayload;
-    createRoot(host).render(<ConnectedAdminBrowser initialProps={props} />);
-    return;
-  }
 
   const url = new URL(location.href);
   const urlTheme = parseThemeFromUrl(url);
@@ -402,6 +595,62 @@ async function boot() {
       : docTheme === 'dark'
         ? 'dark'
         : 'light');
+
+  const admin = document.getElementById('gymtrack-admin-data');
+  if (admin) {
+    const props = JSON.parse(admin.textContent ?? '{}') as AdminStatePayload;
+    applyDocumentTheme(resolvedTheme);
+    createRoot(host).render(
+      <ConnectedAdminBrowser
+        initialProps={props}
+        initialTheme={resolvedTheme}
+      />,
+    );
+    return;
+  }
+
+  // Reuse the SSR-hydrated payload directly to eliminate double /api/snapshot fetch & createRoot flash (P2-20).
+  const companionScript = document.getElementById('gymtrack-companion-data');
+  if (companionScript?.textContent) {
+    try {
+      const bootstrap = JSON.parse(
+        companionScript.textContent,
+      ) as CompanionBootstrapPayload;
+      if (bootstrap.snapshot) {
+        const ssrRoute = bootstrap.route ?? resolveRouteFromUrl(url);
+        const ssrLocale: WebCompanionLocale =
+          bootstrap.locale === 'fr' || bootstrap.locale === 'en'
+            ? bootstrap.locale
+            : bootstrap.snapshot.locale;
+        const ssrTheme: WebTheme =
+          bootstrap.theme === 'dark' ? 'dark' : 'light';
+        const ssrRange: ReportRangeDays =
+          bootstrap.rangeDays === 7 || bootstrap.rangeDays === 90
+            ? bootstrap.rangeDays
+            : 30;
+        const ssrPrograms = Array.isArray(bootstrap.programs)
+          ? bootstrap.programs
+          : [];
+        document.documentElement.lang = ssrLocale;
+        hydrateRoot(
+          host,
+          <ConnectedCompanionBrowser
+            initialSnapshot={bootstrap.snapshot}
+            initialPrograms={ssrPrograms}
+            initialRoute={ssrRoute}
+            initialLocale={ssrLocale}
+            initialTheme={ssrTheme}
+            initialRangeDays={ssrRange}
+            preferredTheme={resolvedTheme}
+          />,
+        );
+        return;
+      }
+    } catch {
+      // Fall through to network bootstrap if embedded SSR payload is malformed
+    }
+  }
+
   applyDocumentTheme(resolvedTheme);
 
   const urlLocale = parseLocaleFromUrl(url);
@@ -422,15 +671,21 @@ async function boot() {
     credentials: 'same-origin',
   });
   if (!res.ok) return;
-  const snapshot = (await res.json()) as WebCompanionSnapshot;
+  const payload = (await res.json()) as HydratedCompanionSnapshot;
   const route = resolveRouteFromUrl(url);
+  const fallbackRange: ReportRangeDays =
+    payload.reportRangeDays === 7 || payload.reportRangeDays === 90
+      ? payload.reportRangeDays
+      : (parseRangeFromUrl(url) ?? 30);
 
   createRoot(host).render(
     <ConnectedCompanionBrowser
-      initialSnapshot={snapshot}
+      initialSnapshot={payload}
+      initialPrograms={Array.isArray(payload.programs) ? payload.programs : []}
       initialRoute={route}
       initialLocale={resolvedLocale}
       initialTheme={resolvedTheme}
+      initialRangeDays={fallbackRange}
     />,
   );
 }

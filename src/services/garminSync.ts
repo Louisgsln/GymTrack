@@ -12,6 +12,30 @@ import { readGarminDay, upsertGarminSteps } from './garminSteps';
 
 export const GARMIN_SYNC_INTERVAL = 15 * 60 * 1000;
 
+const garminConnectionListeners = new Set<() => void>();
+const connectedGarminOwners = new Set<string>();
+
+function notifyGarminConnectionState(ownerId: string, connected: boolean) {
+  const before = connectedGarminOwners.has(ownerId);
+  if (connected) connectedGarminOwners.add(ownerId);
+  else connectedGarminOwners.delete(ownerId);
+  if (before !== connected) {
+    garminConnectionListeners.forEach((listener) => listener());
+  }
+}
+
+export function isGarminConnected(ownerId?: string): boolean {
+  if (ownerId) return connectedGarminOwners.has(ownerId);
+  return connectedGarminOwners.size > 0;
+}
+
+export function subscribeGarminConnection(listener: () => void): () => void {
+  garminConnectionListeners.add(listener);
+  return () => {
+    garminConnectionListeners.delete(listener);
+  };
+}
+
 // Garmin's personal API is for individual use only. Never offer a key entry
 // form in the distributed application, which requires the business OAuth flow.
 export function supportsPersonalGarmin() {
@@ -87,6 +111,7 @@ export class GarminSync {
   };
   private publish(status: GarminStatus) {
     this.snapshot = status;
+    notifyGarminConnectionState(this.repo.ownerId, status.connected);
     this.listeners.forEach((listener) => listener());
   }
 
@@ -237,6 +262,7 @@ export class GarminSync {
   dispose() {
     this.disposed = true;
     this.generation++;
+    notifyGarminConnectionState(this.repo.ownerId, false);
     this.listeners.clear();
     return this.writes.run(async () => {});
   }

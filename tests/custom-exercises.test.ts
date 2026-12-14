@@ -149,9 +149,15 @@ it('keeps exercise photos/videos independent of workout attachments and removes 
   await s.exerciseMedia.recover();
   expect(s.exerciseFiles.objects.has(photoSource.uri)).toBe(true);
   const queue = await s.db.all<{ payload: string }>(
-    "SELECT payload FROM sync_queue WHERE entity_type='exercise_media'",
+    "SELECT payload FROM sync_queue WHERE entity_type='exercise_media' ORDER BY rowid",
   );
-  expect(queue).toHaveLength(4);
+  // 2 inserts (photo + video) + 1 coalesced edit/delete for photo (P1-23)
+  expect(queue).toHaveLength(3);
+  expect(JSON.parse(queue[2]!.payload)).toMatchObject({
+    id: photo.id,
+    caption: 'Position',
+  });
+  expect(JSON.parse(queue[2]!.payload).deletedAt).not.toBeNull();
   expect(JSON.stringify(queue)).not.toContain('file://');
   expect(JSON.stringify(queue)).not.toContain('workoutId');
 });

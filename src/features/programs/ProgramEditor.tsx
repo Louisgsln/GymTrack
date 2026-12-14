@@ -1,5 +1,12 @@
-import { useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { WeeklyPlan } from './WeeklyPlan';
 import { PlanningHeader } from '../routines/PlanningHeader';
@@ -32,6 +39,16 @@ export function ProgramEditor({
     refetch: retryOptions,
   } = useRoutines();
   const { data: training } = useTraining();
+  const scheduleQuery = useQuery({
+    queryKey: ['programs', id, 'schedule'],
+    queryFn: () => programs.getScheduleSettings(id),
+    enabled: Boolean(data),
+  });
+  const schedule = scheduleQuery.data ?? {
+    mode: 'WEEKLY' as const,
+    deloadWeek: false,
+    nextRotationIndex: 0,
+  };
   const { run, retry, pending, error } = useAction();
   const [valid, setValid] = useState(true);
   const [search, setSearch] = useState('');
@@ -39,6 +56,80 @@ export function ProgramEditor({
   const selected = data?.entries.find((entry) => entry.item.id === menuId);
   const locale = usePreferences((s) => s.locale);
   const scheduledDays = useScheduleLabels('item');
+  const runRef = useRef(run);
+  const programsRef = useRef(programs);
+  const idRef = useRef(id);
+  useLayoutEffect(() => {
+    runRef.current = run;
+    programsRef.current = programs;
+    idRef.current = id;
+  }, [id, programs, run]);
+  const debounceTimers = useRef<
+    Partial<Record<'name' | 'notes', ReturnType<typeof setTimeout>>>
+  >({});
+  const pendingEdits = useRef<{ name?: string; notes?: string }>({});
+  const cancelDebounced = useCallback((field: 'name' | 'notes') => {
+    const timer = debounceTimers.current[field];
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      delete debounceTimers.current[field];
+    }
+    delete pendingEdits.current[field];
+  }, []);
+  const flushField = useCallback((field: 'name' | 'notes') => {
+    const timer = debounceTimers.current[field];
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      delete debounceTimers.current[field];
+    }
+    if (field === 'name' && pendingEdits.current.name !== undefined) {
+      const name = pendingEdits.current.name;
+      delete pendingEdits.current.name;
+      const programId = idRef.current;
+      void runRef.current(
+        () => programsRef.current.update(programId, { name }),
+        'program-name',
+      );
+    } else if (field === 'notes' && pendingEdits.current.notes !== undefined) {
+      const notes = pendingEdits.current.notes;
+      delete pendingEdits.current.notes;
+      const programId = idRef.current;
+      void runRef.current(
+        () => programsRef.current.update(programId, { notes }),
+        'program-notes',
+      );
+    }
+  }, []);
+  const flushAll = useCallback(() => {
+    flushField('name');
+    flushField('notes');
+  }, [flushField]);
+  const scheduleSave = useCallback((field: 'name' | 'notes', value: string) => {
+    const existing = debounceTimers.current[field];
+    if (existing !== undefined) clearTimeout(existing);
+    pendingEdits.current[field] = value;
+    debounceTimers.current[field] = setTimeout(() => {
+      delete debounceTimers.current[field];
+      const latest = pendingEdits.current[field];
+      if (latest !== undefined) {
+        delete pendingEdits.current[field];
+        const programId = idRef.current;
+        void runRef.current(
+          () =>
+            programsRef.current.update(
+              programId,
+              field === 'name' ? { name: latest } : { notes: latest },
+            ),
+          field === 'name' ? 'program-name' : 'program-notes',
+        );
+      }
+    }, 300);
+  }, []);
+  useEffect(() => () => flushAll(), [flushAll]);
+  const handleClose = useCallback(() => {
+    flushAll();
+    onClose();
+  }, [flushAll, onClose]);
   if (!data)
     return (
       <Card>
@@ -59,7 +150,7 @@ export function ProgramEditor({
       <View style={styles.header}>
         <PlanningHeader
           title={t('editProgram')}
-          onBack={onClose}
+          onBack={handleClose}
           disabled={pending || error || !valid}
         />
         <Label muted>
@@ -80,10 +171,12 @@ export function ProgramEditor({
           defaultValue={data.program.name}
           maxLength={160}
           onChangeText={(name) => {
-            setValid(!!name.trim());
-            if (name.trim())
-              void run(() => programs.update(id, { name }), 'program-name');
+            const isValid = !!name.trim();
+            setValid(isValid);
+            if (isValid) scheduleSave('name', name);
+            else cancelDebounced('name');
           }}
+          onBlur={() => flushField('name')}
         />
         <Field
           label={t('programNotes')}
@@ -91,11 +184,162 @@ export function ProgramEditor({
           maxLength={10000}
           multiline
           onChangeText={(notes) => {
-            void run(() => programs.update(id, { notes }), 'program-notes');
+            scheduleSave('notes', notes);
           }}
+          onBlur={() => flushField('notes')}
         />
       </Card>
-      {data.entries.length > 0 && (
+      <Card>
+        <View testID="program-schedule-settings" style={styles.scheduleSection}>
+          <Label large>{t('programScheduleMode')}</Label>
+          <View style={[styles.segmented, { backgroundColor: c.soft }]}>
+            {(
+              [
+                ['WEEKLY', 'programModeWeekly', 'program-mode-weekly'],
+                ['ROTATION', 'programModeRotation', 'program-mode-rotation'],
+              ] as const
+            ).map(([modeValue, labelKey, testId]) => {
+              const active = schedule.mode === modeValue;
+              return (
+                <Pressable
+                  key={modeValue}
+                  testID={testId}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(labelKey)}
+                  accessibilityState={{
+                    selected: active,
+                    disabled: pending || error || !valid,
+                  }}
+                  disabled={pending || error || !valid}
+                  onPress={() => {
+                    void run(async () => {
+                      await programs.setScheduleSettings(id, {
+                        mode: modeValue,
+                      });
+                    }, 'program-schedule-mode');
+                  }}
+                  style={({ pressed }) => [
+                    styles.segment,
+                    {
+                      backgroundColor: active ? c.accent : 'transparent',
+                      opacity: pressed ? 0.75 : 1,
+                    },
+                  ]}
+                >
+                  <AppText
+                    style={{
+                      color: active ? c.accentText : c.text,
+                      fontSize: 13,
+                      fontWeight: '700',
+                      textAlign: 'center',
+                    }}
+                  >
+                    {t(labelKey)}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Pressable
+            testID="program-deload-toggle"
+            accessibilityRole="button"
+            accessibilityLabel={t('programDeloadWeek')}
+            accessibilityState={{
+              selected: schedule.deloadWeek,
+              disabled: pending || error || !valid,
+            }}
+            disabled={pending || error || !valid}
+            onPress={() => {
+              void run(async () => {
+                await programs.setScheduleSettings(id, {
+                  deloadWeek: !schedule.deloadWeek,
+                });
+              }, 'program-deload-toggle');
+            }}
+            style={({ pressed }) => [
+              styles.deloadPill,
+              {
+                backgroundColor: schedule.deloadWeek ? c.accent : c.soft,
+                borderColor: schedule.deloadWeek ? c.accent : c.border,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <AppText
+              style={{
+                color: schedule.deloadWeek ? c.accentText : c.text,
+                fontSize: 13,
+                fontWeight: '700',
+              }}
+            >
+              {t('programDeloadWeek')}
+            </AppText>
+          </Pressable>
+          {schedule.deloadWeek && <Label muted>{t('programDeloadHint')}</Label>}
+          {schedule.mode === 'ROTATION' &&
+            data.entries.length > 0 &&
+            (() => {
+              const total = data.entries.length;
+              const nextIdx =
+                ((schedule.nextRotationIndex % total) + total) % total;
+              const nextEntry = data.entries[nextIdx]!;
+              return (
+                <View
+                  testID="program-rotation-next"
+                  style={[styles.rotationBox, { backgroundColor: c.soft }]}
+                >
+                  <Label muted>
+                    {`${t('programNextInRotation')} · ${nextIdx + 1}/${total}`}
+                  </Label>
+                  <AppText style={[styles.name, { color: c.text }]}>
+                    {nextEntry.routine.name}
+                  </AppText>
+                  <View style={styles.rotationActions}>
+                    <Button
+                      title={t('programStartNextRotation')}
+                      disabled={
+                        pending ||
+                        error ||
+                        !valid ||
+                        !training ||
+                        !!training.active
+                      }
+                      onPress={() => {
+                        void run(async () => {
+                          const detail = await routines.detail(
+                            nextEntry.routine.id,
+                          );
+                          if (
+                            !detail.exercises.length ||
+                            detail.exercises.some((e) => !e.sets.length)
+                          ) {
+                            Alert.alert(t('routineEmpty'));
+                            return;
+                          }
+                          await programs.startNextRotation(id);
+                          router.navigate('/train');
+                        }, 'start-rotation-next');
+                      }}
+                    />
+                    {total > 1 && (
+                      <Button
+                        title={t('programSkipRotation')}
+                        secondary
+                        disabled={pending || error || !valid}
+                        onPress={() => {
+                          void run(async () => {
+                            await programs.advanceRotation(id, 1);
+                          }, 'skip-rotation-next');
+                        }}
+                      />
+                    )}
+                  </View>
+                </View>
+              );
+            })()}
+        </View>
+      </Card>
+      {data.entries.length > 0 && schedule.mode === 'WEEKLY' && (
         <WeeklyPlan programId={id} disabled={pending || error || !valid} />
       )}
       {training?.active && (
@@ -261,7 +505,7 @@ export function ProgramEditor({
         title={t('close')}
         secondary
         disabled={pending || error || !valid}
-        onPress={onClose}
+        onPress={handleClose}
       />
     </>
   );
@@ -278,5 +522,38 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
     gap: 9,
     borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  scheduleSection: {
+    gap: 10,
+  },
+  segmented: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  segment: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 10,
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  deloadPill: {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  rotationBox: {
+    borderRadius: 14,
+    padding: 12,
+    gap: 8,
+  },
+  rotationActions: {
+    gap: 8,
   },
 });

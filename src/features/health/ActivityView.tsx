@@ -34,12 +34,52 @@ export interface ActivityViewProps {
   summary: DayActivitySummary;
   defaultWeightKg?: number;
   locale?: 'fr' | 'en';
+  selectedDate?: string;
+  todayDate?: string;
+  onChangeDate?: (nextDate: string) => void;
   onLogActivity: (
     input: Omit<LogActivityInput, 'diaryDate'>,
   ) => Promise<void> | void;
   onDeleteActivity?: (activityId: string) => Promise<void> | void;
   onLogSteps: (steps: number) => Promise<void> | void;
   onDeleteStepEntry?: (stepEntryId: string) => Promise<void> | void;
+}
+
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  date.setUTCDate(date.getUTCDate() + deltaDays);
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatDateNavLabel(
+  selectedDate: string,
+  todayDate: string,
+  locale: 'fr' | 'en',
+): string {
+  if (selectedDate === todayDate) {
+    return locale === 'fr' ? 'Aujourd’hui' : 'Today';
+  }
+  if (selectedDate === shiftIsoDate(todayDate, -1)) {
+    return locale === 'fr' ? 'Hier' : 'Yesterday';
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(selectedDate);
+  if (!match) return selectedDate;
+  const utc = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  return new Intl.DateTimeFormat(locale, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(utc);
 }
 
 const typeIcons: Record<ActivityType, IconName> = {
@@ -73,6 +113,9 @@ export function ActivityView({
   summary,
   defaultWeightKg,
   locale = 'fr',
+  selectedDate,
+  todayDate,
+  onChangeDate,
   onLogActivity,
   onDeleteActivity,
   onLogSteps,
@@ -243,8 +286,76 @@ export function ActivityView({
   ].sort((a, b) => b.at.localeCompare(a.at));
   const isSteps = form === 'steps';
   const importedId = summary.phoneStepsId ?? summary.garminStepsId;
+  const activeDate = selectedDate ?? summary.diaryDate;
+  const maxDate = todayDate ?? activeDate;
+  const canGoNext = activeDate < maxDate;
+
   return (
     <View style={h.stack}>
+      {onChangeDate ? (
+        <Card>
+          <View style={styles.dateBar}>
+            <Pressable
+              testID="activity-date-prev"
+              accessibilityRole="button"
+              accessibilityLabel={
+                locale === 'fr' ? 'Jour précédent' : 'Previous day'
+              }
+              disabled={busy}
+              onPress={() => onChangeDate(shiftIsoDate(activeDate, -1))}
+              style={({ pressed }) => [
+                styles.dateNavBtn,
+                {
+                  backgroundColor: c.soft,
+                  opacity: pressed || busy ? 0.65 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.dateNavArrow, { color: c.accent }]}>‹</Text>
+            </Pressable>
+            <Pressable
+              testID="activity-date-label"
+              accessibilityRole="button"
+              accessibilityLabel={
+                activeDate === maxDate
+                  ? formatDateNavLabel(activeDate, maxDate, locale)
+                  : locale === 'fr'
+                    ? 'Revenir à aujourd’hui'
+                    : 'Jump to today'
+              }
+              disabled={busy || activeDate === maxDate}
+              onPress={() => onChangeDate(maxDate)}
+              style={styles.dateCenter}
+            >
+              <Text style={[styles.dateTitle, { color: c.text }]}>
+                {formatDateNavLabel(activeDate, maxDate, locale)}
+              </Text>
+              <Text style={[styles.dateIso, { color: c.muted }]}>
+                {activeDate}
+              </Text>
+            </Pressable>
+            <Pressable
+              testID="activity-date-next"
+              accessibilityRole="button"
+              accessibilityLabel={locale === 'fr' ? 'Jour suivant' : 'Next day'}
+              accessibilityState={{ disabled: busy || !canGoNext }}
+              disabled={busy || !canGoNext}
+              onPress={() => {
+                if (canGoNext) onChangeDate(shiftIsoDate(activeDate, 1));
+              }}
+              style={({ pressed }) => [
+                styles.dateNavBtn,
+                {
+                  backgroundColor: c.soft,
+                  opacity: !canGoNext ? 0.35 : pressed || busy ? 0.65 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.dateNavArrow, { color: c.accent }]}>›</Text>
+            </Pressable>
+          </View>
+        </Card>
+      ) : null}
       <ActivitySummary
         locale={locale}
         summary={summary}
@@ -548,4 +659,26 @@ const styles = StyleSheet.create({
   },
   hint: { fontSize: 13, lineHeight: 19, fontWeight: '500' },
   estimate: { gap: 5, paddingHorizontal: 16, borderRadius: 16, minHeight: 50 },
+  dateBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  dateNavBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dateNavArrow: { fontSize: 22, fontWeight: '700', lineHeight: 24 },
+  dateCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+  },
+  dateTitle: { fontSize: 15, fontWeight: '700' },
+  dateIso: { fontSize: 12, fontWeight: '500' },
 });

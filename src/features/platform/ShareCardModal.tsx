@@ -26,6 +26,8 @@ export interface ShareCardModalProps {
     BuildShareCardInput,
     'includeWeight' | 'includeCalories' | 'locale'
   >;
+  /** When true (rendered inside `<Sheet>`), omits the duplicate inner header and Close button. */
+  embeddedInSheet?: boolean;
   onShare?(payload: ShareCardExportPayload): Promise<void> | void;
   onClose(): void;
 }
@@ -34,6 +36,7 @@ export function ShareCardModal({
   locale,
   visible,
   input,
+  embeddedInSheet = false,
   onShare,
   onClose,
 }: ShareCardModalProps) {
@@ -49,6 +52,17 @@ export function ShareCardModal({
   const [exported, setExported] = useState(false);
   const [sharing, setSharing] = useState(false),
     [shareError, setShareError] = useState(false);
+  const [prevVisible, setPrevVisible] = useState(visible);
+
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (!visible) {
+      setIncludeWeight(false);
+      setIncludeCalories(false);
+      setExported(false);
+      setShareError(false);
+    }
+  }
 
   const card = useMemo(
     () =>
@@ -81,18 +95,28 @@ export function ShareCardModal({
     }
   };
 
+  const handleClose = () => {
+    setIncludeWeight(false);
+    setIncludeCalories(false);
+    setExported(false);
+    setShareError(false);
+    onClose();
+  };
+
   const colon = locale === 'fr' ? ' : ' : ': ';
 
-  return (
-    <Card>
-      <Row>
-        <Label large>{t('platform.shareCard.title')}</Label>
-        <Button
-          title={t('platform.shareCard.close')}
-          secondary
-          onPress={onClose}
-        />
-      </Row>
+  const content = (
+    <>
+      {!embeddedInSheet ? (
+        <Row>
+          <Label large>{t('platform.shareCard.title')}</Label>
+          <Button
+            title={t('platform.shareCard.close')}
+            secondary
+            onPress={handleClose}
+          />
+        </Row>
+      ) : null}
 
       <Label muted>{t('platform.shareCard.subtitle')}</Label>
       <Label muted>{t('platform.shareCard.privacyBadge')}</Label>
@@ -194,11 +218,19 @@ export function ShareCardModal({
           void handleExport();
         }}
       />
-    </Card>
+    </>
   );
+
+  if (embeddedInSheet) {
+    return <View style={styles.embeddedContainer}>{content}</View>;
+  }
+  return <Card>{content}</Card>;
 }
 
 const styles = StyleSheet.create({
+  embeddedContainer: {
+    gap: spacing.sm,
+  },
   preview: {
     borderWidth: 1,
     borderRadius: radius.md,

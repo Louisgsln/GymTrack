@@ -1,8 +1,10 @@
 import { renderedText } from './helpers/renderedText';
 import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RECIPE_LIBRARY_ITEMS } from '../src/data/recipeLibrary';
+import { BoundPlanningView } from '../src/features/planning/ConnectedPlanningView';
 import { MealPlannerView } from '../src/features/planning/MealPlannerView';
 import { PantryView } from '../src/features/planning/PantryView';
 import { RecipeLibraryView } from '../src/features/planning/RecipeLibraryView';
@@ -12,8 +14,11 @@ import {
   tMealPlanner,
 } from '../src/i18n/mealPlanner';
 import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
+import { createPlanningPhotosServices } from '../src/services/planningPhotos';
 import type { MealPlanDetails } from '../src/services/mealPlanner';
+import { usePreferences } from '../src/store/preferences';
 import { DomainError } from '../src/utils/errors';
+import { setup } from './helpers/database';
 
 vi.mock('react-native', () => ({
   Text: 'Text',
@@ -23,8 +28,15 @@ vi.mock('react-native', () => ({
   TextInput: 'TextInput',
   Pressable: 'Pressable',
   Modal: 'Modal',
+  Share: { share: vi.fn() },
   StyleSheet: { create: (v: unknown) => v },
   useColorScheme: () => 'dark',
+}));
+
+vi.mock('../src/providers/AppProvider', () => ({
+  useServices: () => {
+    throw new Error('useServices should not be called by BoundPlanningView');
+  },
 }));
 
 vi.mock('react-native-safe-area-context', () => ({
@@ -583,5 +595,138 @@ describe('RecipeLibraryView UI', () => {
     // Reset restores all catalog recipes
     await tap('Reset filters');
     expect(allText()).toContain(`${RECIPE_LIBRARY_ITEMS.length} recipe(s)`);
+  });
+
+  it('displays French canonical ingredients and opens a real Day + Slot picker that inserts the recipe into the active plan (P1-09, P1-10)', async () => {
+    const onInsertRecipeInPlan = vi.fn().mockResolvedValue(undefined);
+
+    await mount(
+      <RecipeLibraryView
+        locale="fr"
+        recipes={RECIPE_LIBRARY_ITEMS}
+        activePlan={SAMPLE_PLAN_DETAILS}
+        onInsertRecipeInPlan={onInsertRecipeInPlan}
+      />,
+    );
+
+    await typeText('Rechercher une recette ou un ingrédient', 'poulet');
+    await tap('Voir les ingrédients — Bol poulet grillé, quinoa et brocoli');
+    const frDetails = allText();
+    expect(frDetails).toContain('Blanc de poulet: 320 g (Protéines)');
+    expect(frDetails).not.toContain('Chicken breast');
+
+    // Open Day + Slot picker
+    await tap('Utiliser dans le plan — Bol poulet grillé, quinoa et brocoli');
+    expect(allText()).toContain('Choisir le jour');
+    expect(allText()).toContain('Choisir le créneau');
+
+    await tap('Jour 2 · 2026-09-15');
+    const dinnerSlotBtn = nodes('Pressable').find(
+      (n) => n.props.testID === 'recipe-pick-slot-DINNER',
+    );
+    expect(dinnerSlotBtn).toBeDefined();
+    await act(async () => {
+      await dinnerSlotBtn!.props.onPress();
+    });
+    await tap('Insérer dans le plan');
+
+    expect(onInsertRecipeInPlan).toHaveBeenCalledTimes(1);
+    expect(onInsertRecipeInPlan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dayId: '00000000-0000-4000-8000-000000000512',
+        slotKey: 'DINNER',
+        mealId: '00000000-0000-4000-8000-000000000522',
+        recipe: expect.objectContaining({ id: 'lib-chicken-quinoa-bowl' }),
+      }),
+    );
+  });
+
+  it('BoundPlanningView handleUseRecipeInPlan persists the chosen recipe into the active SQLite meal plan (P1-09)', async () => {
+    const env = await setup();
+    const prevLocale = usePreferences.getState().locale;
+    usePreferences.setState({ locale: 'fr' });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    try {
+      const planningPhotos = createPlanningPhotosServices(env.repo, {
+        photoFileStore: {
+          inspect: async () => ({
+            size: 100,
+            header: new Uint8Array([0xff, 0xd8, 0xff]),
+            sha256: 'abc',
+          }),
+          uri: (_ownerId, photoId, ext) => `file:///tmp/${photoId}.${ext}`,
+          copy: async (_src, _ownerId, photoId, ext) => ({
+            localUri: `file:///tmp/${photoId}.${ext}`,
+            mimeType: 'image/jpeg',
+            byteSize: 100,
+            sha256: 'abc',
+          }),
+          get: async () => null,
+          remove: async () => {},
+        },
+      });
+
+      const generated = await planningPhotos.mealPlanner.generate({
+        name: 'Plan Semaine Réel',
+        startDate: '2026-10-19',
+        daysCount: 2,
+        targetCalories: 2100,
+        targetProteinG: 150,
+        targetCarbsG: 210,
+        targetFatG: 65,
+        mealsPerDay: 3,
+        locale: 'fr',
+      });
+
+      await mount(
+        <QueryClientProvider client={queryClient}>
+          <BoundPlanningView
+            planningPhotos={planningPhotos}
+            initialSubTab="RECIPES"
+            referenceDate="2026-10-19"
+          />
+        </QueryClientProvider>,
+      );
+
+      // Wait for React Query to load the active plan
+      for (let i = 0; i < 6; i += 1) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 15));
+        });
+      }
+
+      await typeText('Rechercher une recette ou un ingrédient', 'saumon fumé');
+      await tap(
+        'Utiliser dans le plan — Galettes de riz, saumon fumé et concombre',
+      );
+      await tap('Jour 2 · 2026-10-20');
+      const dinnerSlotBtn = nodes('Pressable').find(
+        (n) => n.props.testID === 'recipe-pick-slot-DINNER',
+      );
+      expect(dinnerSlotBtn).toBeDefined();
+      await act(async () => {
+        await dinnerSlotBtn!.props.onPress();
+      });
+      await tap('Insérer dans le plan');
+
+      const reloaded = await planningPhotos.mealPlanner.getDetails(
+        generated.plan.id,
+      );
+      const day2Dinner = reloaded.days[1]!.meals.find(
+        (m) => m.slotKey === 'DINNER',
+      );
+      expect(day2Dinner).toBeDefined();
+      expect(day2Dinner!.sourceId).toBe('lib-smoked-salmon-rice-cakes');
+      expect(day2Dinner!.title).toBe(
+        'Galettes de riz, saumon fumé et concombre',
+      );
+    } finally {
+      queryClient.clear();
+      usePreferences.setState({ locale: prevLocale });
+      env.close();
+    }
   });
 });

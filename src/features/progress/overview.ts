@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import type { Database } from '../../database/connection';
 import { localDay } from '../history/dates';
 import { selectedStepEntries } from '../health/activity';
 import {
@@ -10,10 +12,12 @@ import { EntityRepository } from '../../repositories/entities';
 import type { DiaryEntry, Workout, WorkoutSet } from '../../types/entities';
 import {
   waterPrefsSchema,
+  type DailyCompletion,
   type FoodGroupInsight,
   type ProgressOverviewSummary,
   type StreakMetric,
   type StreakSummary,
+  type WaterLog,
   type WeeklyDigestSummary,
 } from '../../types/healthProgress';
 import { DomainError } from '../../utils/errors';
@@ -128,56 +132,326 @@ function toStreakMetric(result: DateStreakResult): StreakMetric {
   };
 }
 
-async function resolveWaterGoalMl(
-  repo: EntityRepository,
+/**
+ * Civil ISO week number (Mon–Sun) derived purely from `toCivilDayNumber`.
+ * 1970-01-01 was a Thursday (weekday index 3 when Mon=0..Sun=6).
+ */
+function toCivilWeekNumber(dayNumber: number): number {
+  return Math.floor((dayNumber + 3) / 7);
+}
+
+const trainingStreakFreezeSchema = z.object({
+  frozenDates: z.array(z.iso.date()).max(366).optional(),
+  frozenWeekStarts: z.array(z.iso.date()).max(104).optional(),
+  vacationStart: z.iso.date().nullable().optional(),
+  vacationEnd: z.iso.date().nullable().optional(),
+});
+
+export interface TrainingStreakFreezeConfig {
+  /** Explicit frozen civil dates (`YYYY-MM-DD`) such as rest or recovery days. */
+  frozenDates?: readonly string[];
+  /** Explicit frozen ISO week start dates (Monday `YYYY-MM-DD`). */
+  frozenWeekStarts?: readonly string[];
+  /** Inclusive vacation/pause start date (`YYYY-MM-DD`). */
+  vacationStart?: string | null;
+  /** Inclusive vacation/pause end date (`YYYY-MM-DD`). */
+  vacationEnd?: string | null;
+}
+
+export interface WeeklyTrainingStreakOptions {
+  /** Target workouts per week (from user profile; defaults to 1). */
+  weeklyTarget?: number;
+  /** Optional rest-day / vacation freeze configuration (§P1-14, §P3-12). */
+  freeze?: TrainingStreakFreezeConfig | null;
+}
+
+export interface WeeklyTrainingStreakResult {
+  /** Consecutive active training weeks (rest days & frozen vacation weeks never reset it to 0). */
+  currentWeeks: number;
+  longestWeeks: number;
+  /** Distinct workout days inside the active weekly streak (rest days & freezes bridged). */
+  currentTrainingDays: number;
+  longestTrainingDays: number;
+  /** Distinct workout days logged during the reference date's ISO week (Mon–Sun). */
+  workoutsThisWeek: number;
+  /** Weekly session target (clamped to >= 1). */
+  weeklyTarget: number;
+  /** True when `referenceDate` has no workout yet while the streak remains protected. */
+  isRestOrFrozenDay: boolean;
+  /** True when `referenceDate` falls inside an explicit freeze or vacation pause window. */
+  isFreezeActive: boolean;
+  lastActiveDate: string | null;
+}
+
+export interface UserStreakSummary extends StreakSummary {
+  trainingWeekly: WeeklyTrainingStreakResult;
+}
+
+export function streakFreezeSettingKey(ownerId: string): string {
+  return `training-streak-freeze:${ownerId}`;
+}
+
+export async function getTrainingStreakFreeze(
+  db: Database,
   ownerId: string,
-  overrideGoalMl?: number,
-): Promise<number> {
-  if (overrideGoalMl !== undefined) {
-    if (!Number.isFinite(overrideGoalMl) || overrideGoalMl <= 0) {
-      throw new DomainError('INVALID_WATER_AMOUNT');
+): Promise<TrainingStreakFreezeConfig> {
+  const row = await db.first<{ value: string }>(
+    'SELECT value FROM local_settings WHERE key = ?',
+    [streakFreezeSettingKey(ownerId)],
+  );
+  if (!row) return {};
+  try {
+    const parsed = trainingStreakFreezeSchema.safeParse(JSON.parse(row.value));
+    if (parsed.success) {
+      return parsed.data;
     }
-    return overrideGoalMl;
+  } catch {
+    // Ignore corrupt local setting and fall back to empty freeze config.
+  }
+  return {};
+}
+
+export async function saveTrainingStreakFreeze(
+  db: Database,
+  ownerId: string,
+  config: TrainingStreakFreezeConfig,
+): Promise<TrainingStreakFreezeConfig> {
+  const validated = trainingStreakFreezeSchema.parse({
+    ...(config.frozenDates
+      ? { frozenDates: [...new Set(config.frozenDates)].sort() }
+      : {}),
+    ...(config.frozenWeekStarts
+      ? { frozenWeekStarts: [...new Set(config.frozenWeekStarts)].sort() }
+      : {}),
+    ...(config.vacationStart !== undefined
+      ? { vacationStart: config.vacationStart }
+      : {}),
+    ...(config.vacationEnd !== undefined
+      ? { vacationEnd: config.vacationEnd }
+      : {}),
+  });
+  if (
+    validated.vacationStart &&
+    validated.vacationEnd &&
+    validated.vacationStart > validated.vacationEnd
+  ) {
+    throw new DomainError('INVALID_DATE_RANGE');
+  }
+  await db.run(
+    'INSERT INTO local_settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    [streakFreezeSettingKey(ownerId), JSON.stringify(validated)],
+  );
+  return validated;
+}
+
+function resolveFrozenWeeksAndDateCheck(
+  freeze: TrainingStreakFreezeConfig | null | undefined,
+  refDayNumber: number,
+): { frozenWeeks: Set<number>; refIsExplicitlyFrozen: boolean } {
+  const frozenWeeks = new Set<number>();
+  let refIsExplicitlyFrozen = false;
+  if (!freeze) {
+    return { frozenWeeks, refIsExplicitlyFrozen };
   }
 
-  const row = await repo.db.first<{ value: string }>(
-    'SELECT value FROM local_settings WHERE key = ?',
-    [`water-prefs:${ownerId}`],
-  );
-  if (row) {
+  for (const rawDate of freeze.frozenDates ?? []) {
     try {
-      const parsed = waterPrefsSchema.safeParse(JSON.parse(row.value));
-      if (parsed.success) {
-        return parsed.data.dailyGoalMl;
+      const dayNum = toCivilDayNumber(rawDate);
+      frozenWeeks.add(toCivilWeekNumber(dayNum));
+      if (dayNum === refDayNumber) {
+        refIsExplicitlyFrozen = true;
       }
     } catch {
-      // Ignore corrupt local setting and fall back to default.
+      // Ignore invalid dates
     }
   }
-  return DEFAULT_WATER_GOAL_ML;
+
+  for (const rawWeekStart of freeze.frozenWeekStarts ?? []) {
+    try {
+      const dayNum = toCivilDayNumber(rawWeekStart);
+      const weekNum = toCivilWeekNumber(dayNum);
+      frozenWeeks.add(weekNum);
+      if (toCivilWeekNumber(refDayNumber) === weekNum) {
+        refIsExplicitlyFrozen = true;
+      }
+    } catch {
+      // Ignore invalid dates
+    }
+  }
+
+  if (freeze.vacationStart && freeze.vacationEnd) {
+    try {
+      const startDay = toCivilDayNumber(freeze.vacationStart);
+      const endDay = toCivilDayNumber(freeze.vacationEnd);
+      if (startDay <= endDay) {
+        const startWeek = toCivilWeekNumber(startDay);
+        const endWeek = toCivilWeekNumber(endDay);
+        for (let w = startWeek; w <= endWeek; w += 1) {
+          frozenWeeks.add(w);
+        }
+        if (refDayNumber >= startDay && refDayNumber <= endDay) {
+          refIsExplicitlyFrozen = true;
+        }
+      }
+    } catch {
+      // Ignore invalid vacation dates
+    }
+  }
+
+  return { frozenWeeks, refIsExplicitlyFrozen };
 }
 
 /**
- * Compute multi-dimension user consistency streaks across nutrition logging, training,
- * hydration goal adherence, and daily completion (§111).
+ * Weekly rest-day-aware training consistency streak (§P1-14, §P3-12).
+ *
+ * - Aligns with `buildStatistics().currentStreak` (ISO Mon–Sun weekly consistency):
+ *   a 4×/week program across 13 weeks yields `currentWeeks = 13` and never resets to `0` on a rest day.
+ * - Preserves streaks across rest days inside a week, across the start of the current week before the
+ *   first session (previous-week grace), and across explicit rest-day / vacation freeze weeks.
+ * - Counts distinct training days inside each consecutive active-week run so `currentTrainingDays`
+ *   matches both daily expectations (e.g. 2 sessions in 1 week -> 2) and multi-month programs (50 sessions / 13 weeks -> 50).
  */
-export async function computeUserStreaks(
-  repo: EntityRepository,
-  ownerId: string,
+export function computeWeeklyTrainingStreak(
+  sortedUniqueDates: readonly string[],
   referenceDate: string,
-  waterGoalMl?: number,
-): Promise<StreakSummary> {
-  assertOwner(repo, ownerId);
-  assertValidDiaryDate(referenceDate);
+  options: WeeklyTrainingStreakOptions = {},
+): WeeklyTrainingStreakResult {
+  const refDayNumber = toCivilDayNumber(referenceDate);
+  const refWeekNumber = toCivilWeekNumber(refDayNumber);
+  const weeklyTarget =
+    typeof options.weeklyTarget === 'number' &&
+    Number.isFinite(options.weeklyTarget) &&
+    options.weeklyTarget >= 1
+      ? Math.round(options.weeklyTarget)
+      : 1;
 
-  const [diaryEntries, workouts, waterLogs, completions, effectiveWaterGoalMl] =
-    await Promise.all([
-      repo.list('food_diary_entries'),
-      repo.list('workouts'),
-      repo.list('water_logs'),
-      repo.list('daily_completions'),
-      resolveWaterGoalMl(repo, ownerId, waterGoalMl),
-    ]);
+  const { frozenWeeks, refIsExplicitlyFrozen } = resolveFrozenWeeksAndDateCheck(
+    options.freeze,
+    refDayNumber,
+  );
+
+  const uniqueValid = new Map<number, string>();
+  const daysPerWeek = new Map<number, number>();
+  for (const rawDate of sortedUniqueDates) {
+    const dayNum = toCivilDayNumber(rawDate);
+    if (dayNum <= refDayNumber && !uniqueValid.has(dayNum)) {
+      uniqueValid.set(dayNum, rawDate);
+      const weekNum = toCivilWeekNumber(dayNum);
+      daysPerWeek.set(weekNum, (daysPerWeek.get(weekNum) ?? 0) + 1);
+    }
+  }
+
+  if (uniqueValid.size === 0) {
+    return {
+      currentWeeks: 0,
+      longestWeeks: 0,
+      currentTrainingDays: 0,
+      longestTrainingDays: 0,
+      workoutsThisWeek: 0,
+      weeklyTarget,
+      isRestOrFrozenDay: refIsExplicitlyFrozen,
+      isFreezeActive: refIsExplicitlyFrozen,
+      lastActiveDate: null,
+    };
+  }
+
+  const orderedDays = [...uniqueValid.keys()].sort((a, b) => a - b);
+  const lastDayNumber = orderedDays[orderedDays.length - 1]!;
+  const lastActiveDate = uniqueValid.get(lastDayNumber)!;
+  const activeWeeks = [...daysPerWeek.keys()].sort((a, b) => a - b);
+
+  // Helper: every week strictly between weekA and weekB is frozen
+  const gapFullyFrozen = (weekA: number, weekB: number): boolean => {
+    for (let w = weekA + 1; w < weekB; w += 1) {
+      if (!frozenWeeks.has(w)) return false;
+    }
+    return true;
+  };
+
+  let longestWeeks = 0;
+  let longestTrainingDays = 0;
+  let runningWeeks = 0;
+  let runningDays = 0;
+  const streakWeeksAt = new Map<number, number>();
+  const streakDaysAt = new Map<number, number>();
+
+  for (let i = 0; i < activeWeeks.length; i += 1) {
+    const week = activeWeeks[i]!;
+    const daysInWeek = daysPerWeek.get(week) ?? 0;
+    if (i > 0 && gapFullyFrozen(activeWeeks[i - 1]!, week)) {
+      runningWeeks += 1;
+      runningDays += daysInWeek;
+    } else {
+      runningWeeks = 1;
+      runningDays = daysInWeek;
+    }
+    streakWeeksAt.set(week, runningWeeks);
+    streakDaysAt.set(week, runningDays);
+    if (runningWeeks > longestWeeks) longestWeeks = runningWeeks;
+    if (runningDays > longestTrainingDays) longestTrainingDays = runningDays;
+  }
+
+  // Current streak stays alive if the latest active week is:
+  // - this week (refWeekNumber), OR
+  // - last week (refWeekNumber - 1) while the current week is still in progress, OR
+  // - bridged to refWeekNumber by frozen vacation weeks (allowing the current week to be in progress).
+  const latestActiveWeek = activeWeeks[activeWeeks.length - 1]!;
+  let isCurrentAlive = false;
+  if (latestActiveWeek === refWeekNumber) {
+    isCurrentAlive = true;
+  } else if (latestActiveWeek === refWeekNumber - 1) {
+    isCurrentAlive = true;
+  } else if (latestActiveWeek < refWeekNumber) {
+    // Allow current week (refWeekNumber) to be in progress if every week between
+    // latestActiveWeek and refWeekNumber (i.e. latestActiveWeek+1 .. refWeekNumber-1) is frozen,
+    // OR if all weeks up to refWeekNumber are frozen.
+    isCurrentAlive = gapFullyFrozen(latestActiveWeek, refWeekNumber);
+  }
+
+  const currentWeeks = isCurrentAlive
+    ? (streakWeeksAt.get(latestActiveWeek) ?? 0)
+    : 0;
+  const currentTrainingDays = isCurrentAlive
+    ? (streakDaysAt.get(latestActiveWeek) ?? 0)
+    : 0;
+  const workoutsThisWeek = daysPerWeek.get(refWeekNumber) ?? 0;
+  const trainedToday = uniqueValid.has(refDayNumber);
+  const isRestOrFrozenDay =
+    refIsExplicitlyFrozen || (isCurrentAlive && !trainedToday);
+
+  return {
+    currentWeeks,
+    longestWeeks,
+    currentTrainingDays,
+    longestTrainingDays,
+    workoutsThisWeek,
+    weeklyTarget,
+    isRestOrFrozenDay,
+    isFreezeActive: refIsExplicitlyFrozen,
+    lastActiveDate,
+  };
+}
+
+function buildStreaksFromData(input: {
+  referenceDate: string;
+  diaryEntries: readonly DiaryEntry[];
+  workouts: readonly Workout[];
+  waterLogs: readonly WaterLog[];
+  completions: readonly DailyCompletion[];
+  effectiveWaterGoalMl: number;
+  weeklyTarget?: number;
+  freeze?: TrainingStreakFreezeConfig;
+}): UserStreakSummary {
+  const {
+    referenceDate,
+    diaryEntries,
+    workouts,
+    waterLogs,
+    completions,
+    effectiveWaterGoalMl,
+    weeklyTarget,
+    freeze,
+  } = input;
 
   const loggingDates = [
     ...new Set(
@@ -216,14 +490,23 @@ export async function computeUserStreaks(
     ),
   ].sort();
 
+  const trainingWeekly = computeWeeklyTrainingStreak(
+    trainingDates,
+    referenceDate,
+    { weeklyTarget, freeze },
+  );
+
   return {
     asOfDate: referenceDate,
     logging: toStreakMetric(
       computeStreakFromDates(loggingDates, referenceDate),
     ),
-    training: toStreakMetric(
-      computeStreakFromDates(trainingDates, referenceDate),
-    ),
+    training: {
+      currentDays: trainingWeekly.currentTrainingDays,
+      longestDays: trainingWeekly.longestTrainingDays,
+      lastActiveDate: trainingWeekly.lastActiveDate,
+    },
+    trainingWeekly,
     water: toStreakMetric(
       computeStreakFromDates(waterGoalDates, referenceDate),
     ),
@@ -231,6 +514,83 @@ export async function computeUserStreaks(
       computeStreakFromDates(completionDates, referenceDate),
     ),
   };
+}
+
+async function resolveWaterGoalMl(
+  repo: EntityRepository,
+  ownerId: string,
+  overrideGoalMl?: number,
+): Promise<number> {
+  if (overrideGoalMl !== undefined) {
+    if (!Number.isFinite(overrideGoalMl) || overrideGoalMl <= 0) {
+      throw new DomainError('INVALID_WATER_AMOUNT');
+    }
+    return overrideGoalMl;
+  }
+
+  const row = await repo.db.first<{ value: string }>(
+    'SELECT value FROM local_settings WHERE key = ?',
+    [`water-prefs:${ownerId}`],
+  );
+  if (row) {
+    try {
+      const parsed = waterPrefsSchema.safeParse(JSON.parse(row.value));
+      if (parsed.success) {
+        return parsed.data.dailyGoalMl;
+      }
+    } catch {
+      // Ignore corrupt local setting and fall back to default.
+    }
+  }
+  return DEFAULT_WATER_GOAL_ML;
+}
+
+/**
+ * Compute multi-dimension user consistency streaks across nutrition logging, training,
+ * hydration goal adherence, and daily completion (§111).
+ * Training streak respects rest days and vacation freezes via weekly consistency (§P1-14, §P3-12).
+ */
+export async function computeUserStreaks(
+  repo: EntityRepository,
+  ownerId: string,
+  referenceDate: string,
+  waterGoalMl?: number,
+): Promise<UserStreakSummary> {
+  assertOwner(repo, ownerId);
+  assertValidDiaryDate(referenceDate);
+
+  const [
+    diaryEntries,
+    workouts,
+    waterLogs,
+    completions,
+    userProfiles,
+    effectiveWaterGoalMl,
+    freeze,
+  ] = await Promise.all([
+    repo.list('food_diary_entries'),
+    repo.list('workouts'),
+    repo.list('water_logs'),
+    repo.list('daily_completions'),
+    repo.list('user_profiles'),
+    resolveWaterGoalMl(repo, ownerId, waterGoalMl),
+    getTrainingStreakFreeze(repo.db, ownerId),
+  ]);
+
+  const activeProfile = userProfiles
+    .filter((p) => !p.deletedAt)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+
+  return buildStreaksFromData({
+    referenceDate,
+    diaryEntries,
+    workouts,
+    waterLogs,
+    completions,
+    effectiveWaterGoalMl,
+    weeklyTarget: activeProfile?.weeklySessions ?? undefined,
+    freeze,
+  });
 }
 
 function periodDaysToWeightPeriod(periodDays: number): WeightTrendPeriod {
@@ -351,8 +711,9 @@ export async function buildProgressOverview(
     stepEntries,
     completions,
     nutritionGoals,
+    userProfiles,
     effectiveWaterGoalMl,
-    streaks,
+    freeze,
   ] = await Promise.all([
     repo.list('weight_entries'),
     repo.list('measurement_types'),
@@ -365,9 +726,25 @@ export async function buildProgressOverview(
     repo.list('step_entries'),
     repo.list('daily_completions'),
     repo.list('nutrition_goals'),
+    repo.list('user_profiles'),
     resolveWaterGoalMl(repo, ownerId, options.waterGoalMl),
-    computeUserStreaks(repo, ownerId, refDate, options.waterGoalMl),
+    getTrainingStreakFreeze(repo.db, ownerId),
   ]);
+
+  const activeProfile = userProfiles
+    .filter((p) => !p.deletedAt)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+
+  const streaks = buildStreaksFromData({
+    referenceDate: refDate,
+    diaryEntries,
+    workouts,
+    waterLogs,
+    completions,
+    effectiveWaterGoalMl,
+    weeklyTarget: activeProfile?.weeklySessions ?? undefined,
+    freeze,
+  });
 
   const weightTrendPeriod = computeWeightTrend(weights, {
     period: periodDaysToWeightPeriod(periodDays),

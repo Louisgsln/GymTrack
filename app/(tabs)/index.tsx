@@ -50,6 +50,86 @@ export function searchHistoryScopeForDomain(
   }
 }
 
+export type TodaySearchTargetPath =
+  '/' | '/diary' | '/plan' | '/meal-plan' | '/history' | '/train' | '/profile';
+
+export interface ResolvedGlobalSearchNavigation {
+  pathname: TodaySearchTargetPath;
+  params: Record<string, string>;
+}
+
+export function resolveGlobalSearchNavigation(
+  item: GlobalSearchResultItem,
+  rawQuery?: string,
+): ResolvedGlobalSearchNavigation | null {
+  let pathname: TodaySearchTargetPath | null = null;
+  switch (item.route) {
+    case 'diary':
+      pathname = '/diary';
+      break;
+    case 'plan':
+      pathname = '/plan';
+      break;
+    case 'meal-plan':
+    case '/meal-plan':
+      pathname = '/meal-plan';
+      break;
+    case 'history':
+    case '/history':
+      pathname = '/history';
+      break;
+    case 'train':
+    case 'workout':
+      pathname = '/train';
+      break;
+    case 'profile':
+      pathname = '/profile';
+      break;
+    case 'today':
+      pathname = '/';
+      break;
+  }
+  if (!pathname) return null;
+
+  const params: Record<string, string> = {
+    ...(item.params ?? {}),
+  };
+  if (!params.entityId) {
+    params.entityId = item.id;
+  }
+  if (!params.section) {
+    switch (item.domain) {
+      case 'RECIPES':
+        params.section = 'recipes';
+        break;
+      case 'MEAL_PLANS':
+        params.section = 'planner';
+        break;
+      case 'SAVED_MEALS':
+        params.section = 'meals';
+        break;
+      case 'WORKOUTS':
+        params.section = 'history';
+        break;
+      case 'ROUTINES':
+        params.section = 'routines';
+        break;
+      case 'EXERCISES':
+        params.section = 'exercises';
+        break;
+      case 'FOODS':
+        params.section = 'diary';
+        break;
+    }
+  }
+  const trimmedQuery = rawQuery?.trim();
+  if (!params.query && trimmedQuery) {
+    params.query = trimmedQuery;
+  }
+
+  return { pathname, params };
+}
+
 export default function Today() {
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
@@ -105,7 +185,10 @@ export default function Today() {
   });
   const unreadQuery = useQuery({
     queryKey: ['social-unread-notifications', social.ownerId],
-    queryFn: () => social.notifications.getUnreadCount(),
+    queryFn: async () => {
+      const blockedIds = await social.graph.listAllBlockedRelations();
+      return social.notifications.getUnreadCount({ blockedIds });
+    },
   });
   const homePrefsQuery = useQuery({
     queryKey: ['home-preferences', ecosystemPlatform.ownerId],
@@ -134,21 +217,12 @@ export default function Today() {
         .catch(() => {});
     }
     setSearchOpen(false);
-    if (item.route === 'diary') {
-      router.navigate('/diary');
-      return;
-    }
-    if (item.route === 'plan') {
-      router.navigate('/plan');
-      return;
-    }
-    if (item.route === 'train' || item.route === 'workout') {
-      router.navigate('/train');
-      return;
-    }
-    if (item.route === 'profile') {
-      router.navigate('/profile');
-    }
+    const target = resolveGlobalSearchNavigation(item, queryToRecord);
+    if (!target) return;
+    router.navigate({
+      pathname: target.pathname,
+      params: target.params,
+    });
   };
 
   return (
@@ -161,6 +235,7 @@ export default function Today() {
         <GlobalSearchModal
           locale={locale}
           visible={searchOpen}
+          embeddedInSheet
           provider={ecosystemPlatform.globalSearch.provider}
           recentQueries={searchHistoryQuery.data ?? []}
           onRecordHistory={(query) => {
@@ -186,6 +261,7 @@ export default function Today() {
           <HomePersonalizationSheet
             locale={locale}
             visible={customizeOpen}
+            embeddedInSheet
             preferences={homePrefsQuery.data}
             onSave={async (patch) => {
               await ecosystemPlatform.personalization.saveHomePreferences(
@@ -225,9 +301,16 @@ export default function Today() {
           <ShareCardModal
             locale={locale}
             visible={shareCardOpen}
+            embeddedInSheet
             input={{
               kind: 'STREAK',
               title: APP_NAME,
+              subtitle:
+                streak.data.trainingWeekly.currentWeeks > 0
+                  ? tToday(locale, 'today.streak.weeks', {
+                      count: streak.data.trainingWeekly.currentWeeks,
+                    })
+                  : undefined,
               streakDays: streak.data.training.currentDays,
             }}
             onShare={shareCardFile}
@@ -244,11 +327,6 @@ export default function Today() {
                 }}
               />
             )}
-            <Button
-              secondary
-              title={t('close')}
-              onPress={() => setShareCardOpen(false)}
-            />
           </View>
         )}
       </Sheet>

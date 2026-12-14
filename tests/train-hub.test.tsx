@@ -36,10 +36,28 @@ vi.mock('react-native', () => ({
   View: 'View',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
-  Pressable: 'Pressable',
+  Pressable: ({
+    children,
+    ...props
+  }: {
+    children?:
+      React.ReactNode | ((state: { pressed: boolean }) => React.ReactNode);
+    [key: string]: unknown;
+  }) =>
+    React.createElement(
+      'Pressable',
+      props,
+      typeof children === 'function' ? children({ pressed: false }) : children,
+    ),
   Modal: 'Modal',
-  StyleSheet: { create: (value: unknown) => value },
+  StyleSheet: { create: (value: unknown) => value, hairlineWidth: 1 },
   useColorScheme: () => 'dark',
+  useWindowDimensions: () => ({
+    width: 393,
+    height: 852,
+    scale: 3,
+    fontScale: 1,
+  }),
   Alert: { alert: vi.fn() },
 }));
 vi.mock('react-native-safe-area-context', () => ({
@@ -143,7 +161,7 @@ it('keeps actionable workout and schedule hints even when both lists have conten
   expect(renderedText(button(en.programs)!)).toContain('day of the week');
 });
 
-it('starts a durable free workout offline and keeps the plate calculator out of the workout options', async () => {
+it('starts a durable free workout offline and exposes the Orbit plate calculator in workout options', async () => {
   await mount();
   expect(button(fr.start)?.props.testID).toBe('workout-start');
   await tap(fr.start);
@@ -153,7 +171,46 @@ it('starts a durable free workout offline and keeps the plate calculator out of 
   expect(button(fr.start)).toBeUndefined();
   await tap('Options de la séance');
   expect(button(fr.discard)).toBeDefined();
-  expectNoPlateCalculator();
+  expect(button(fr.plateCalculator)).toBeDefined();
+});
+
+it('displays today scheduled workout card and quick routines directly on TrainingHome (P1-07/P1-08)', async () => {
+  // 2026-09-05 is Saturday (ISO weekday 6)
+  const exercise = await services.training.createExercise({
+    name: 'Bench Press',
+    primaryMuscle: 'chest',
+    secondaryMuscles: ['triceps'],
+    equipment: 'barbell',
+    trackingType: 'WEIGHT_REPS',
+    instructions: '',
+    defaultRestSeconds: 90,
+  });
+  const routine = await services.routines.create('Push Samedi');
+  await services.routines.addExercise(routine.id, exercise.id);
+  const program = await services.programs.create('PPL');
+  const entry = await services.programs.addRoutine(program.id, routine.id);
+  await services.programs.assignDay(6, entry.id);
+
+  await mount();
+  const scheduledCard = root.root.findByProps({
+    testID: 'training-today-scheduled',
+  });
+  expect(renderedText(scheduledCard)).toContain(fr.scheduledTodayTitle);
+  expect(renderedText(scheduledCard)).toContain('Push Samedi');
+  expect(renderedText(scheduledCard)).toContain('PPL');
+  expect(
+    root.root.findByProps({ testID: 'training-quick-routines' }),
+  ).toBeDefined();
+
+  // Start today's scheduled workout in 1 tap
+  const startScheduledBtn = root.root.findByProps({
+    testID: 'training-start-scheduled',
+  });
+  await act(async () => startScheduledBtn.props.onPress());
+  await settle();
+  const active = (await services.training.state()).active;
+  expect(active?.routineId).toBe(routine.id);
+  expect(active?.title).toBe('Push Samedi');
 });
 
 it('shows newly completed sets on Today when minimizing without reloading the workout twice', async () => {

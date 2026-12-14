@@ -4,7 +4,10 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { BoundEcosystemView } from '../src/features/platform/ConnectedEcosystemView';
+import {
+  BoundEcosystemView,
+  resolveCompanionWearableAvailability,
+} from '../src/features/platform/ConnectedEcosystemView';
 import { IntegrationsView } from '../src/features/integrations/IntegrationsView';
 import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import { createEcosystemPlatformServices } from '../src/services/ecosystemPlatform';
@@ -478,6 +481,179 @@ describe('IntegrationsView UI', () => {
       expect(availableAppleHealth.isAvailable).toHaveBeenCalled();
     } finally {
       s.close();
+    }
+  });
+
+  it('derives APPLE_WATCH and WEAR_OS availability from the real GymTrackCompanions bridge (P1-16)', async () => {
+    const mockBridge = { publish: vi.fn(async () => {}) };
+    expect(resolveCompanionWearableAvailability(null, 'ios')).toEqual({
+      appleWatch: false,
+      wearOs: false,
+    });
+    expect(resolveCompanionWearableAvailability(mockBridge, 'ios')).toEqual({
+      appleWatch: true,
+      wearOs: false,
+    });
+    expect(resolveCompanionWearableAvailability(mockBridge, 'android')).toEqual(
+      {
+        appleWatch: false,
+        wearOs: true,
+      },
+    );
+
+    const s = await setup(':memory:', randomUUID());
+    try {
+      usePreferences.setState({ locale: 'en' });
+      // Default adapters are UNCONFIGURED, yet GymTrackCompanions bridge on iOS makes Apple Watch available!
+      const ecosystem = createEcosystemPlatformServices(s.repo);
+      const client = createLocalQueryClient();
+      await mount(
+        <QueryClientProvider client={client}>
+          <BoundEcosystemView
+            ecosystemPlatform={ecosystem}
+            companionBridge={mockBridge}
+            platformOs="ios"
+            initialTab="INTEGRATIONS"
+            sectionOnly
+          />
+        </QueryClientProvider>,
+      );
+
+      for (let i = 0; i < 20; i += 1) {
+        if (allText().includes('Apple Watch')) break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+
+      // Apple Watch can be connected and synced directly via the companion bridge
+      await tap('Connect Apple Watch');
+      for (let i = 0; i < 20; i += 1) {
+        if (findButton('Sync Apple Watch')) break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+      await tap('Sync Apple Watch');
+      expect(mockBridge.publish).toHaveBeenCalledTimes(1);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('restores all domains (routines, programs, weight, water, workouts, diary) via JSON import in BoundEcosystemView (P1-20)', async () => {
+    const source = await setup(':memory:', randomUUID());
+    const target = await setup(':memory:', randomUUID());
+    try {
+      usePreferences.setState({ locale: 'en' });
+      const routine = await source.routines.create('Push A');
+      const program = await source.programs.create('Hypertrophy 4d');
+      await source.programs.scheduleRoutine(1, routine.id, {
+        programId: program.id,
+      });
+      await source.db.transaction(async (tx) => {
+        await source.repo.save(
+          'weight_entries',
+          {
+            ...source.repo.base(),
+            diaryDate: '2026-09-05',
+            weightKg: 76.4,
+            loggedAt: NOW,
+            deletedAt: null,
+          },
+          tx,
+        );
+        await source.repo.save(
+          'water_logs',
+          {
+            ...source.repo.base(),
+            diaryDate: '2026-09-05',
+            amountMl: 750,
+            loggedAt: NOW,
+            deletedAt: null,
+          },
+          tx,
+        );
+      });
+      const workout = await source.training.start('Full Body Restore');
+      await source.training.finish(workout.id);
+      await source.nutrition.quickAdd({
+        diaryDate: '2026-09-05',
+        meal: 'LUNCH',
+        name: 'Salmon Bowl',
+        nutrients: {
+          energy_kcal: { value: 620, unit: 'kcal' },
+          protein: { value: 42, unit: 'g' },
+        },
+      });
+
+      const sourceEco = createEcosystemPlatformServices(source.repo);
+      const exportedPayload = await sourceEco.dataExport.exportJson();
+      const compactJson = sourceEco.dataExport.serializeJson(exportedPayload);
+      expect(compactJson.includes('\n')).toBe(false);
+
+      const targetEco = createEcosystemPlatformServices(target.repo);
+      const client = createLocalQueryClient();
+      await mount(
+        <QueryClientProvider client={client}>
+          <BoundEcosystemView
+            ecosystemPlatform={targetEco}
+            initialTab="EXPORT_IMPORT"
+            sectionOnly
+          />
+        </QueryClientProvider>,
+      );
+
+      for (let i = 0; i < 20; i += 1) {
+        if (findButton('JSON Backup')) break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+
+      await tap('JSON Backup');
+      const payloadInput = nodes('TextInput').find(
+        (n) =>
+          n.props.accessibilityLabel === 'CSV or JSON payload to import' ||
+          n.props.placeholder === 'Paste your CSV or JSON content here…',
+      );
+      expect(payloadInput).toBeDefined();
+      await act(async () => {
+        payloadInput!.props.onChangeText(compactJson);
+      });
+
+      await tap('Preview Import');
+      await tap('Confirm Import');
+
+      expect(
+        (await target.repo.list('routines')).some((r) => r.name === 'Push A'),
+      ).toBe(true);
+      expect(
+        (await target.repo.list('programs')).some(
+          (p) => p.name === 'Hypertrophy 4d',
+        ),
+      ).toBe(true);
+      expect(
+        (await target.repo.list('weight_entries')).some(
+          (w) => w.weightKg === 76.4,
+        ),
+      ).toBe(true);
+      expect(
+        (await target.repo.list('water_logs')).some((w) => w.amountMl === 750),
+      ).toBe(true);
+      expect(
+        (await target.repo.list('workouts')).some(
+          (w) => w.title === 'Full Body Restore',
+        ),
+      ).toBe(true);
+      expect(
+        (await target.repo.list('food_diary_entries')).some(
+          (e) => e.name === 'Salmon Bowl',
+        ),
+      ).toBe(true);
+    } finally {
+      source.close();
+      target.close();
     }
   });
 });

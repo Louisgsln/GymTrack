@@ -4,6 +4,7 @@ import type { SqlConnection } from '../database/connection';
 import { DomainError } from '../utils/errors';
 
 export const restPresets = [30, 45, 60, 90, 120, 150, 180, 300] as const;
+export const quickRestPresets = [60, 90, 120, 180] as const;
 const settingsSchema = z
   .object({
     version: z.literal(1),
@@ -12,6 +13,16 @@ const settingsSchema = z
   })
   .strict();
 export const restSettingsKey = (owner: string) => `rest-timer:${owner}`;
+export async function hasSavedRestSettings(
+  repo: EntityRepository,
+  tx: SqlConnection = repo.db,
+) {
+  const row = await tx.first<{ value: string }>(
+    'SELECT value FROM local_settings WHERE key=?',
+    [restSettingsKey(repo.ownerId)],
+  );
+  return Boolean(row);
+}
 export async function readRestSettings(
   repo: EntityRepository,
   tx: SqlConnection = repo.db,

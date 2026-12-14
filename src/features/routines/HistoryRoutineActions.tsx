@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
+import { AppText } from '../../components/AppText';
+import { Icon } from '../../components/Icon';
 import { Button, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
@@ -8,17 +10,39 @@ import { useTraining } from '../../hooks/useTraining';
 import { useAction } from '../../hooks/useAction';
 import { useTheme } from '../../theme/useTheme';
 import type { Workout } from '../../types/entities';
-export function HistoryRoutineActions({ workout }: { workout: Workout }) {
+
+const WORKOUT_MUTATION_KEYS = [['training'], ['today'], ['progress']] as const;
+
+export function HistoryRoutineActions({
+  workout,
+  editing = false,
+  onEdit,
+  onDeleted,
+}: {
+  workout: Workout;
+  editing?: boolean;
+  onEdit?: () => void;
+  onDeleted?: () => void;
+}) {
   const t = useTranslation();
   const c = useTheme();
-  const { workoutTemplates } = useServices();
+  const { workoutTemplates, training } = useServices();
   const { data } = useTraining();
   const { run, pending, error, retry } = useAction();
   const [name, setName] = useState(workout.title);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   return (
     <View
       style={[styles.box, { backgroundColor: c.soft, borderColor: c.border }]}
     >
+      {onEdit && (
+        <Button
+          testID={`history-edit-workout-${workout.id}`}
+          title={t('editFinishedWorkout')}
+          disabled={pending || editing}
+          onPress={onEdit}
+        />
+      )}
       {data?.active && (
         <>
           <Label>{t('activeExists')}</Label>
@@ -30,6 +54,7 @@ export function HistoryRoutineActions({ workout }: { workout: Workout }) {
       )}
       <Button
         title={t('repeatWorkout')}
+        secondary={Boolean(onEdit)}
         disabled={pending || !!data?.active || !data}
         onPress={() => {
           void run(async () => {
@@ -68,6 +93,80 @@ export function HistoryRoutineActions({ workout }: { workout: Workout }) {
           }}
         />
       </Row>
+      <View style={[styles.dangerSection, { borderTopColor: c.border }]}>
+        {!confirmDelete ? (
+          <Pressable
+            testID={`history-delete-workout-${workout.id}`}
+            accessibilityRole="button"
+            accessibilityLabel={t('deleteFinishedWorkout')}
+            accessibilityState={{ disabled: pending }}
+            disabled={pending}
+            onPress={() => setConfirmDelete(true)}
+            style={({ pressed }) => [
+              styles.dangerTrigger,
+              {
+                borderColor: c.danger,
+                opacity: pending ? 0.45 : pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <Icon name="trash" size={17} color={c.danger} />
+            <AppText style={[styles.dangerLabel, { color: c.danger }]}>
+              {t('deleteFinishedWorkout')}
+            </AppText>
+          </Pressable>
+        ) : (
+          <View
+            testID={`history-delete-confirm-box-${workout.id}`}
+            style={[
+              styles.confirmBox,
+              { backgroundColor: c.surface, borderColor: c.danger },
+            ]}
+          >
+            <Label large>{t('deleteFinishedWorkoutTitle')}</Label>
+            <Label muted>{t('deleteFinishedWorkoutBody')}</Label>
+            <Row>
+              <Button
+                title={t('cancel')}
+                secondary
+                disabled={pending}
+                onPress={() => setConfirmDelete(false)}
+              />
+              <Pressable
+                testID={`history-confirm-delete-${workout.id}`}
+                accessibilityRole="button"
+                accessibilityLabel={t('confirmDeleteWorkout')}
+                accessibilityState={{ disabled: pending }}
+                disabled={pending}
+                onPress={() => {
+                  void run(
+                    async () => {
+                      await training.deleteFinishedWorkout(workout.id);
+                      setConfirmDelete(false);
+                      onDeleted?.();
+                    },
+                    `delete-workout-${workout.id}`,
+                    WORKOUT_MUTATION_KEYS,
+                  );
+                }}
+                style={({ pressed }) => [
+                  styles.confirmDeleteButton,
+                  {
+                    backgroundColor: c.dangerFill,
+                    opacity: pending ? 0.45 : pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <AppText
+                  style={[styles.confirmDeleteLabel, { color: c.onPrimary }]}
+                >
+                  {t('confirmDeleteWorkout')}
+                </AppText>
+              </Pressable>
+            </Row>
+          </View>
+        )}
+      </View>
       {error && (
         <>
           <Label>{t('error')}</Label>
@@ -89,5 +188,43 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 10,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  dangerSection: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 10,
+  },
+  dangerTrigger: {
+    minHeight: 48,
+    borderRadius: 26,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  dangerLabel: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  confirmBox: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+    gap: 8,
+  },
+  confirmDeleteButton: {
+    minHeight: 48,
+    borderRadius: 26,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  confirmDeleteLabel: {
+    fontSize: 15,
+    fontWeight: '700',
+    textAlign: 'center',
   },
 });

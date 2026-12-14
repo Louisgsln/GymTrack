@@ -267,7 +267,8 @@ it('rolls back creation, reordering and dissolution when outbox writes fail', as
   const { workout: w, items } = await workout(3);
   const reject = () =>
     s.db.exec(
-      "CREATE TRIGGER reject_groups BEFORE INSERT ON sync_queue WHEN NEW.entity_type='workout_exercises' BEGIN SELECT RAISE(ABORT,'DISK_FULL'); END;",
+      "CREATE TRIGGER reject_groups BEFORE INSERT ON sync_queue WHEN NEW.entity_type='workout_exercises' BEGIN SELECT RAISE(ABORT,'DISK_FULL'); END;" +
+        "CREATE TRIGGER reject_groups_update BEFORE UPDATE ON sync_queue WHEN NEW.entity_type='workout_exercises' BEGIN SELECT RAISE(ABORT,'DISK_FULL'); END;",
     );
   await reject();
   await expect(
@@ -278,7 +279,9 @@ it('rolls back creation, reordering and dissolution when outbox writes fail', as
     ),
   ).rejects.toThrow('DISK_FULL');
   expect((await s.training.state()).groups).toEqual([]);
-  await s.db.exec('DROP TRIGGER reject_groups');
+  await s.db.exec(
+    'DROP TRIGGER reject_groups; DROP TRIGGER reject_groups_update',
+  );
   const group = await s.supersets.create(
     { workoutId: w.id },
     items.map((e) => e.id),

@@ -407,7 +407,9 @@ export async function listDailyNutritionOverrides(
 /**
  * Resolve the effective daily nutrition goal for `ownerId` on `diaryDate`.
  * Automatically inspects `workouts` for `ownerId` on local `diaryDate` to classify
- * `TRAINING` vs `REST` unless manually overridden in `daily_nutrition_overrides`.
+ * `TRAINING` vs `REST` unless manually overridden in `daily_nutrition_overrides`,
+ * and combines `workouts` + `activity_entries` (deduplicated via `deduplicateExerciseCalories`)
+ * when computing dynamic exercise calorie credits.
  */
 export async function resolveDailyNutritionGoal(
   repo: EntityRepository,
@@ -437,7 +439,7 @@ export async function resolveDailyNutritionGoal(
   if (options.exerciseEntries !== undefined) {
     exerciseEntries = options.exerciseEntries;
   } else {
-    exerciseEntries = workoutsOnDate
+    const workoutEntries: ExerciseCalorieEntry[] = workoutsOnDate
       .filter(
         (workout) =>
           typeof workout.caloriesKcal === 'number' &&
@@ -454,6 +456,31 @@ export async function resolveDailyNutritionGoal(
         ...(workout.finishedAt ? { endedAt: workout.finishedAt } : {}),
         label: workout.title,
       }));
+
+    const activities = await repo.list('activity_entries');
+    const activityEntries: ExerciseCalorieEntry[] = activities
+      .filter(
+        (activity) =>
+          !activity.deletedAt &&
+          activity.diaryDate === diaryDate &&
+          typeof activity.caloriesEstimated === 'number' &&
+          Number.isFinite(activity.caloriesEstimated) &&
+          activity.caloriesEstimated > 0,
+      )
+      .map((activity) => ({
+        id: activity.id,
+        source: activity.source,
+        ...(activity.externalEventId
+          ? { externalEventId: activity.externalEventId }
+          : {}),
+        diaryDate: activity.diaryDate,
+        calories: activity.caloriesEstimated,
+        ...(activity.startedAt ? { startedAt: activity.startedAt } : {}),
+        ...(activity.endedAt ? { endedAt: activity.endedAt } : {}),
+        label: activity.label,
+      }));
+
+    exerciseEntries = [...workoutEntries, ...activityEntries];
   }
 
   return resolveDailyGoal({

@@ -33,8 +33,12 @@ export interface ProgressPhotosViewProps {
   locale: 'fr' | 'en';
   weightUnit?: 'kg' | 'lb';
   defaultDate: string;
+  defaultWeightKg?: number;
+  initialDiscreetMode?: boolean;
+  initialPrivacyLocked?: boolean;
   items: readonly ProgressPhotoItem[];
   isSubmitting?: boolean;
+  onAuthenticateUnlock?: () => Promise<boolean> | boolean;
   onAddPhoto(input: AddProgressPhotoFormPayload): Promise<void> | void;
   onCapturePhoto?(input: AddProgressPhotoFormPayload): Promise<void> | void;
   onDeletePhoto(photoId: string): Promise<void> | void;
@@ -53,6 +57,56 @@ function formatWeight(weightKg: number, unit: 'kg' | 'lb'): string {
   const value = unit === 'lb' ? weightKg * KG_TO_LB : weightKg;
   const rounded = Math.round(value * 10) / 10;
   return `${rounded} ${unit}`;
+}
+
+function formatWeightInputValue(
+  weightKg: number | undefined,
+  unit: 'kg' | 'lb',
+): string {
+  if (weightKg === undefined || !Number.isFinite(weightKg) || weightKg <= 0) {
+    return '';
+  }
+  const value = unit === 'lb' ? weightKg * KG_TO_LB : weightKg;
+  return String(Math.round(value * 10) / 10);
+}
+
+async function authenticateNativeBiometric(
+  locale: 'fr' | 'en',
+): Promise<boolean> {
+  try {
+    const expo = await import('expo');
+    const localAuth = expo.requireOptionalNativeModule?.<{
+      hasHardwareAsync?: () => Promise<boolean>;
+      isEnrolledAsync?: () => Promise<boolean>;
+      authenticateAsync?: (opts: {
+        promptMessage: string;
+        fallbackLabel?: string;
+      }) => Promise<{ success?: boolean }>;
+    }>('ExpoLocalAuthentication');
+    if (
+      typeof localAuth?.hasHardwareAsync === 'function' &&
+      typeof localAuth?.isEnrolledAsync === 'function' &&
+      typeof localAuth?.authenticateAsync === 'function'
+    ) {
+      const [hasHardware, isEnrolled] = await Promise.all([
+        localAuth.hasHardwareAsync(),
+        localAuth.isEnrolledAsync(),
+      ]);
+      if (hasHardware && isEnrolled) {
+        const res = await localAuth.authenticateAsync({
+          promptMessage:
+            locale === 'fr'
+              ? 'Déverrouiller vos photos de progression privées'
+              : 'Unlock your private progress photos',
+          fallbackLabel: locale === 'fr' ? 'Code appareil' : 'Passcode',
+        });
+        return Boolean(res?.success);
+      }
+    }
+  } catch {
+    // Module unavailable in Expo Go / Node / test runtimes -> explicit tap fallback
+  }
+  return true;
 }
 
 function parseLocaleDecimal(raw: string): number {
@@ -97,28 +151,43 @@ export function ProgressPhotosView({
   locale,
   weightUnit = 'kg',
   defaultDate,
+  defaultWeightKg,
+  initialDiscreetMode = false,
+  initialPrivacyLocked = false,
   items,
   isSubmitting = false,
+  onAuthenticateUnlock,
   onAddPhoto,
   onCapturePhoto,
   onDeletePhoto,
 }: ProgressPhotosViewProps) {
   const theme = useTheme();
 
+  const defaultWeightText = useMemo(
+    () => formatWeightInputValue(defaultWeightKg, weightUnit),
+    [defaultWeightKg, weightUnit],
+  );
+
   const [poseFilter, setPoseFilter] = useState<ProgressPhotoPoseFilter>('ALL');
   const [formOpen, setFormOpen] = useState(false);
   const [formPose, setFormPose] = useState<ProgressPhotoPose>('FRONT');
   const [customPoseLabel, setCustomPoseLabel] = useState('');
   const [diaryDate, setDiaryDate] = useState(defaultDate);
-  const [weightInput, setWeightInput] = useState('');
+  const [weightInput, setWeightInput] = useState<string | null>(null);
   const [noteInput, setNoteInput] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [submittingLocal, setSubmittingLocal] = useState(false);
+
+  const [discreetMode, setDiscreetMode] = useState(initialDiscreetMode);
+  const [privacyLocked, setPrivacyLocked] = useState(initialPrivacyLocked);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
 
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [comparing, setComparing] = useState(false);
+
+  const activeWeightInput = weightInput ?? defaultWeightText;
 
   const itemsById = useMemo(
     () => new Map(items.map((item) => [item.photo.id, item])),
@@ -164,8 +233,8 @@ export function ProgressPhotosView({
     }
 
     let weightKgSnapshot: number | undefined;
-    if (weightInput.trim().length > 0) {
-      const parsed = parseLocaleDecimal(weightInput);
+    if (activeWeightInput.trim().length > 0) {
+      const parsed = parseLocaleDecimal(activeWeightInput);
       if (!Number.isFinite(parsed) || parsed <= 0) {
         setFormError(
           tProgressPhotos(locale, 'progressPhotos.add.invalidWeight'),
@@ -209,7 +278,7 @@ export function ProgressPhotosView({
         await onAddPhoto(payload);
       }
       setCustomPoseLabel('');
-      setWeightInput('');
+      setWeightInput(null);
       setNoteInput('');
       setFormOpen(false);
     } catch {
@@ -234,7 +303,36 @@ export function ProgressPhotosView({
     }
   };
 
-  if (comparing && validSelectedItems.length === 2) {
+  const handleTogglePrivacyLock = async () => {
+    setUnlockError(null);
+    if (!privacyLocked) {
+      setPrivacyLocked(true);
+      setComparing(false);
+      return;
+    }
+    try {
+      const ok = onAuthenticateUnlock
+        ? await onAuthenticateUnlock()
+        : await authenticateNativeBiometric(locale);
+      if (ok) {
+        setPrivacyLocked(false);
+      } else {
+        setUnlockError(
+          locale === 'fr'
+            ? 'Déverrouillage annulé. Vos photos restent protégées.'
+            : 'Unlock cancelled. Your photos remain protected.',
+        );
+      }
+    } catch {
+      setUnlockError(
+        locale === 'fr'
+          ? 'Impossible de déverrouiller les photos pour le moment.'
+          : 'Unable to unlock photos right now.',
+      );
+    }
+  };
+
+  if (comparing && !privacyLocked && validSelectedItems.length === 2) {
     return (
       <PhotoComparisonView
         locale={locale}
@@ -282,6 +380,94 @@ export function ProgressPhotosView({
         </Text>
 
         <Row>
+          <Pressable
+            testID="progress-photos-discreet-toggle"
+            accessibilityRole="button"
+            accessibilityLabel={
+              discreetMode
+                ? locale === 'fr'
+                  ? 'Afficher les photos'
+                  : 'Show photos'
+                : locale === 'fr'
+                  ? 'Mode discret (flouter)'
+                  : 'Discreet mode (blur)'
+            }
+            accessibilityState={{ selected: discreetMode }}
+            onPress={() => setDiscreetMode((prev) => !prev)}
+            style={({ pressed }) => [
+              styles.actionBtn,
+              {
+                backgroundColor: discreetMode ? theme.soft : theme.raised,
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.actionBtnText,
+                { color: discreetMode ? theme.accent : theme.text },
+              ]}
+            >
+              {discreetMode
+                ? locale === 'fr'
+                  ? 'Afficher les photos'
+                  : 'Show photos'
+                : locale === 'fr'
+                  ? 'Mode discret (flouter)'
+                  : 'Discreet mode (blur)'}
+            </Text>
+          </Pressable>
+          <Pressable
+            testID="progress-photos-lock-toggle"
+            accessibilityRole="button"
+            accessibilityLabel={
+              privacyLocked
+                ? locale === 'fr'
+                  ? 'Déverrouiller les photos'
+                  : 'Unlock photos'
+                : locale === 'fr'
+                  ? 'Verrouiller l’accès privé'
+                  : 'Lock private access'
+            }
+            accessibilityState={{ selected: privacyLocked }}
+            onPress={() => {
+              void handleTogglePrivacyLock();
+            }}
+            style={({ pressed }) => [
+              styles.actionBtn,
+              {
+                backgroundColor: privacyLocked ? theme.soft : theme.raised,
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.actionBtnText,
+                { color: privacyLocked ? theme.accent : theme.text },
+              ]}
+            >
+              {privacyLocked
+                ? locale === 'fr'
+                  ? 'Déverrouiller les photos'
+                  : 'Unlock photos'
+                : locale === 'fr'
+                  ? 'Verrouiller l’accès privé'
+                  : 'Lock private access'}
+            </Text>
+          </Pressable>
+        </Row>
+
+        {unlockError ? (
+          <Text
+            accessibilityRole="alert"
+            style={[styles.errorText, { color: theme.danger }]}
+          >
+            {unlockError}
+          </Text>
+        ) : null}
+
+        <Row>
           <Button
             title={tProgressPhotos(
               locale,
@@ -295,13 +481,13 @@ export function ProgressPhotosView({
               setFormOpen((open) => !open);
             }}
           />
-          {validSelectedItems.length === 2 ? (
+          {!privacyLocked && validSelectedItems.length === 2 ? (
             <Button
               title={tProgressPhotos(locale, 'progressPhotos.openCompare')}
               onPress={() => setComparing(true)}
             />
           ) : null}
-          {validSelectedItems.length > 0 ? (
+          {!privacyLocked && validSelectedItems.length > 0 ? (
             <Button
               title={tProgressPhotos(locale, 'progressPhotos.clearSelection')}
               secondary
@@ -447,7 +633,7 @@ export function ProgressPhotosView({
               'progressPhotos.add.weightPlaceholder',
             )}
             keyboardType="decimal-pad"
-            value={weightInput}
+            value={activeWeightInput}
             onChangeText={setWeightInput}
           />
 
@@ -521,7 +707,34 @@ export function ProgressPhotosView({
         </Label>
       </Card>
 
-      {filteredItems.length === 0 ? (
+      {privacyLocked ? (
+        <Card>
+          <View
+            testID="progress-photos-locked-curtain"
+            style={styles.lockedCurtain}
+          >
+            <Label large>
+              {locale === 'fr'
+                ? 'Photos de progression verrouillées'
+                : 'Progress photos locked'}
+            </Label>
+            <Label muted>
+              {locale === 'fr'
+                ? 'Vos photos corporelles sont masquées pour protéger votre vie privée. Déverrouillez pour les consulter ou les comparer.'
+                : 'Your body photos are hidden to protect your privacy. Unlock to view or compare them.'}
+            </Label>
+            <Button
+              testID="progress-photos-unlock-cta"
+              title={
+                locale === 'fr' ? 'Déverrouiller les photos' : 'Unlock photos'
+              }
+              onPress={() => {
+                void handleTogglePrivacyLock();
+              }}
+            />
+          </View>
+        </Card>
+      ) : filteredItems.length === 0 ? (
         <Card>
           <EmptyArtwork kind="photo">
             <Label muted>
@@ -572,12 +785,39 @@ export function ProgressPhotosView({
               </View>
 
               {item.localUri ? (
-                <Image
-                  accessibilityLabel={`${item.photo.diaryDate} · ${poseText}`}
-                  source={{ uri: item.localUri }}
-                  resizeMode="cover"
-                  style={[styles.thumbnail, { backgroundColor: theme.raised }]}
-                />
+                <View style={styles.thumbnailWrapper}>
+                  <Image
+                    testID={`photo-image-${item.photo.id}`}
+                    accessibilityLabel={`${item.photo.diaryDate} · ${poseText}`}
+                    source={{ uri: item.localUri }}
+                    blurRadius={discreetMode ? 24 : 0}
+                    resizeMode="cover"
+                    style={[
+                      styles.thumbnail,
+                      {
+                        backgroundColor: theme.raised,
+                        opacity: discreetMode ? 0.35 : 1,
+                      },
+                    ]}
+                  />
+                  {discreetMode ? (
+                    <View
+                      testID={`photo-blur-overlay-${item.photo.id}`}
+                      style={[
+                        styles.discreetOverlay,
+                        { backgroundColor: theme.raised },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.actionBtnText, { color: theme.text }]}
+                      >
+                        {locale === 'fr'
+                          ? 'Mode discret actif · Photo floutée'
+                          : 'Discreet mode active · Photo blurred'}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
               ) : (
                 <View
                   style={[
@@ -761,6 +1001,27 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 220,
     borderRadius: radius.sm,
+  },
+  thumbnailWrapper: {
+    position: 'relative',
+    width: '100%',
+    borderRadius: radius.sm,
+    overflow: 'hidden',
+  },
+  discreetOverlay: {
+    position: 'absolute',
+    left: spacing.md,
+    right: spacing.md,
+    top: '40%',
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lockedCurtain: {
+    gap: spacing.sm,
+    paddingVertical: spacing.sm,
   },
   missingThumbnail: {
     width: '100%',

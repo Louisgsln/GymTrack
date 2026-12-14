@@ -100,13 +100,13 @@ export function SetGridHeader({
         flexDirection: 'row',
         flexWrap: 'nowrap',
         alignItems: 'center',
-        gap: 4,
+        gap: 3,
         minHeight: 32,
       }}
     >
       <AppText
         style={{
-          width: 44,
+          width: 36,
           textAlign: 'center',
           fontSize: 12,
           fontWeight: '600',
@@ -121,7 +121,7 @@ export function SetGridHeader({
           numberOfLines={1}
           adjustsFontSizeToFit
           style={{
-            width: 68,
+            width: 62,
             textAlign: 'center',
             fontSize: 12,
             fontWeight: '600',
@@ -150,7 +150,7 @@ export function SetGridHeader({
       ))}
       <AppText
         style={{
-          width: 44,
+          width: 40,
           textAlign: 'center',
           fontSize: 12,
           fontWeight: '600',
@@ -502,7 +502,7 @@ export function SetTargetFields({
             flexDirection: 'row',
             flexWrap: 'nowrap',
             alignItems: 'center',
-            gap: 4,
+            gap: 3,
           }}
         >
           {leadingControl}
@@ -615,16 +615,19 @@ export function SetTargetFields({
                       unit === 'lb' ? -5 : -2.5,
                       `−${unit === 'lb' ? '5' : locale === 'fr' ? '2,5' : '2.5'} ${unit}`,
                       t('weightStepDecrease'),
+                      'weight-step-decrease',
                     ],
                     [
                       unit === 'lb' ? 5 : 2.5,
                       `+${unit === 'lb' ? '5' : locale === 'fr' ? '2,5' : '2.5'} ${unit}`,
                       t('weightStepIncrease'),
+                      'weight-step-increase',
                     ],
                   ] as const
-                ).map(([delta, label, actionLabel]) => (
+                ).map(([delta, label, actionLabel, stepTestId]) => (
                   <Pressable
                     key={label}
+                    testID={stepTestId}
                     accessibilityRole="button"
                     accessibilityLabel={`${actionLabel} ${label}`}
                     accessibilityState={{ disabled }}
@@ -689,6 +692,69 @@ export function SetTargetFields({
             </Pressable>
           </View>
         </InputAccessory>
+      )}
+      {!InputAccessory && keyboardSteps && focusedField === 'weightKg' && (
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'flex-end',
+            gap: 6,
+            paddingTop: 2,
+          }}
+        >
+          {(
+            [
+              [
+                unit === 'lb' ? -5 : -2.5,
+                `−${unit === 'lb' ? '5' : locale === 'fr' ? '2,5' : '2.5'} ${unit}`,
+                t('weightStepDecrease'),
+                'weight-step-decrease',
+              ],
+              [
+                unit === 'lb' ? 5 : 2.5,
+                `+${unit === 'lb' ? '5' : locale === 'fr' ? '2,5' : '2.5'} ${unit}`,
+                t('weightStepIncrease'),
+                'weight-step-increase',
+              ],
+            ] as const
+          ).map(([delta, label, actionLabel, stepTestId]) => (
+            <Pressable
+              key={label}
+              testID={stepTestId}
+              accessibilityRole="button"
+              accessibilityLabel={`${actionLabel} ${label}`}
+              accessibilityState={{ disabled }}
+              disabled={disabled}
+              onPress={() => {
+                triggerHaptic('light');
+                adjustWeight(delta);
+              }}
+              style={({ pressed }) => ({
+                minWidth: 56,
+                minHeight: 44,
+                alignItems: 'center',
+                justifyContent: 'center',
+                paddingHorizontal: 10,
+                borderRadius: 10,
+                backgroundColor: pressed ? c.soft : c.raised,
+                borderWidth: 1,
+                borderColor: c.border,
+                opacity: disabled ? 0.45 : 1,
+              })}
+            >
+              <AppText
+                style={{
+                  color: c.text,
+                  fontWeight: '600',
+                  fontSize: 13,
+                  fontFamily: fontFace('600', true),
+                }}
+              >
+                {label}
+              </AppText>
+            </Pressable>
+          ))}
+        </View>
       )}
       {!valid && !compact && <Label>{t('validation')}</Label>}
       {showOptions && effort !== 'OFF' && (

@@ -901,3 +901,72 @@ describe('QuickActionSheet UI (§9)', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('TodayDashboard weekly training streak & dayType harmonization (P1-14, P2-16, P3-12)', () => {
+  it('displays the weekly training streak with rest-day protection and triggers streak freeze toggle', async () => {
+    const summary = buildTodayDashboardSummary({
+      diaryDate: '2026-09-16',
+      streaks: SAMPLE_STREAKS,
+    });
+    const onToggleFreeze = vi.fn();
+
+    await mount(
+      <TodayDashboard
+        summary={summary}
+        locale="fr"
+        trainingStreak={{
+          currentWeeks: 13,
+          longestWeeks: 13,
+          currentTrainingDays: 50,
+          longestTrainingDays: 50,
+          workoutsThisWeek: 4,
+          weeklyTarget: 4,
+          isRestOrFrozenDay: true,
+          isFreezeActive: false,
+          lastActiveDate: '2026-09-15',
+        }}
+        onToggleStreakFreeze={onToggleFreeze}
+      />,
+    );
+
+    const streakBadge = root!.root.findByProps({
+      testID: 'today-training-streak',
+    });
+    expect(renderedText(streakBadge)).toContain('13 semaines de régularité');
+    expect(renderedText(streakBadge)).toContain('4/4 cette sem.');
+    expect(renderedText(streakBadge)).toContain('Repos protégé');
+
+    await tap(todayFr['today.streak.freezeToggleOn']);
+    expect(onToggleFreeze).toHaveBeenCalledTimes(1);
+  });
+
+  it('harmonizes header dayType with the calculated calorie budget even when a scheduled workout exists (P2-16)', async () => {
+    const restGoal: ComputedDailyGoal = {
+      ...SAMPLE_GOAL,
+      dayType: 'REST',
+      effectiveCalories: 1900,
+    };
+    const summary = buildTodayDashboardSummary({
+      diaryDate: '2026-09-15',
+      computedGoal: restGoal,
+    });
+
+    await mount(
+      <TodayDashboard
+        summary={summary}
+        locale="fr"
+        scheduledWorkout={{
+          programName: 'PPL 4j',
+          routineName: 'Push A',
+          done: false,
+        }}
+      />,
+    );
+
+    const dayTypeLabel = root!.root.findByProps({ testID: 'today-day-type' });
+    expect(renderedText(dayTypeLabel)).toBe(todayFr['today.dayType.REST']);
+    expect(renderedText(dayTypeLabel)).not.toBe(
+      todayFr['today.dayType.TRAINING'],
+    );
+  });
+});

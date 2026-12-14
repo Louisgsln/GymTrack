@@ -527,3 +527,101 @@ it('upgrades a real v4 database without rewriting routine data or pending operat
     old.close();
   }
 });
+
+it('shifts weekly schedule by +1 / -1 day atomically with Sunday wrap-around and sync queue support (P3-06)', async () => {
+  const program = await s.programs.create('PPL');
+  const push = await routine('Push');
+  const pull = await routine('Pull');
+  const pushEntry = await s.programs.addRoutine(program.id, push.model.id);
+  const pullEntry = await s.programs.addRoutine(program.id, pull.model.id);
+  await s.programs.assignDay(2, pushEntry.id); // Tuesday
+  await s.programs.assignDay(7, pullEntry.id); // Sunday
+
+  // +1 day shifts Tue->Wed (3) and Sun->Mon (1)
+  const shifted = await s.programs.shiftWeeklySchedule(1, {
+    programId: program.id,
+  });
+  expect(shifted.map((row) => [row.routine.name, row.weekdays])).toEqual([
+    ['Push', [3]],
+    ['Pull', [1]],
+  ]);
+
+  // -1 day shifts back to Tue (2) and Sun (7)
+  const reverted = await s.programs.shiftWeeklySchedule(-1, {
+    programId: program.id,
+  });
+  expect(reverted.map((row) => [row.routine.name, row.weekdays])).toEqual([
+    ['Push', [2]],
+    ['Pull', [7]],
+  ]);
+
+  // Invalid non-integer shift rejects before touching schedule
+  await expect(s.programs.shiftWeeklySchedule(1.5)).rejects.toThrow(
+    'INVALID_DATE_RANGE',
+  );
+});
+
+it('supports flexible rotation order, deload week flag, atomic pointer advance and cleanup on deletion (P3-06)', async () => {
+  const program = await s.programs.create('Flexible PPL');
+  const push = await routine('Push');
+  const pull = await routine('Pull');
+  const legs = await routine('Legs');
+  await s.programs.addRoutine(program.id, push.model.id);
+  await s.programs.addRoutine(program.id, pull.model.id);
+  await s.programs.addRoutine(program.id, legs.model.id);
+
+  // Defaults to WEEKLY, deloadWeek=false, index=0
+  expect(await s.programs.getScheduleSettings(program.id)).toEqual({
+    mode: 'WEEKLY',
+    deloadWeek: false,
+    nextRotationIndex: 0,
+  });
+
+  // Enable ROTATION mode & deload week tag
+  const updated = await s.programs.setScheduleSettings(program.id, {
+    mode: 'ROTATION',
+    deloadWeek: true,
+  });
+  expect(updated).toEqual({
+    mode: 'ROTATION',
+    deloadWeek: true,
+    nextRotationIndex: 0,
+  });
+
+  // Start next rotation launches Push and advances pointer to Pull (1)
+  const first = await s.programs.startNextRotation(program.id);
+  expect(first.routine.name).toBe('Push');
+  expect(first.nextIndex).toBe(1);
+  expect(first.deloadWeek).toBe(true);
+  expect((await s.programs.nextRotationEntry(program.id))?.routine.name).toBe(
+    'Pull',
+  );
+
+  // Starting again while workout is active fails and does NOT advance pointer
+  await expect(s.programs.startNextRotation(program.id)).rejects.toThrow(
+    'WORKOUT_ACTIVE',
+  );
+  expect(
+    (await s.programs.getScheduleSettings(program.id)).nextRotationIndex,
+  ).toBe(1);
+
+  // Finish workout, skip Pull -> next is Legs (2), then start Legs wraps pointer back to 0 (Push)
+  await s.training.finish(first.workout.id);
+  await s.programs.advanceRotation(program.id, 1);
+  expect((await s.programs.nextRotationEntry(program.id))?.routine.name).toBe(
+    'Legs',
+  );
+  const third = await s.programs.startNextRotation(program.id);
+  expect(third.routine.name).toBe('Legs');
+  expect(third.nextIndex).toBe(0);
+  expect((await s.programs.nextRotationEntry(program.id))?.routine.name).toBe(
+    'Push',
+  );
+
+  // Removing program cleans up schedule settings
+  await s.training.finish(third.workout.id);
+  await s.programs.remove(program.id);
+  await expect(s.programs.getScheduleSettings(program.id)).rejects.toThrow(
+    'NOT_FOUND',
+  );
+});

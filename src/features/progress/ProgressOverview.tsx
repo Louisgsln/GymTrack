@@ -1,11 +1,16 @@
 import { ProgressHighlights } from './ProgressHighlights';
 import { ProgressWeightCard } from './ProgressWeightCard';
 import React, { useState } from 'react';
-import { Sheet } from '../../components/mobile';
+import { CircleAction, Sheet } from '../../components/mobile';
 import { TrackingShortcuts, TrackingOptions } from './ProgressTracking';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
-import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { Icon } from '../../components/Icon';
+import { Button, Card, Field, Label, Page, Row } from '../../components/ui';
+import { useTranslation } from '../../i18n/useTranslation';
+import { useTraining } from '../../hooks/useTraining';
+import { WorkoutStatistics } from '../statistics/WorkoutStatistics';
+import { MuscleStatistics } from '../statistics/MuscleStatistics';
 import { tProgress, type ProgressKey } from '../../i18n/progress';
 import {
   validateLoggingReminderPrefs,
@@ -21,6 +26,7 @@ import type {
 } from '../../types/healthProgress';
 import { weightForDisplay } from './body';
 import type { ProgressOverviewReport, WeeklyDigestReport } from './overview';
+import type { TdeeAdherenceReport } from './tdeeAdherence';
 
 export type OverviewPeriodOption = '7D' | '30D' | '90D';
 const OVERVIEW_PERIODS: readonly OverviewPeriodOption[] = ['7D', '30D', '90D'];
@@ -32,6 +38,8 @@ export interface ProgressOverviewProps {
   onOpenWater?: () => void;
   onOpenActivity?: () => void;
   onOpenPhotos?: () => void;
+  onOpenWorkoutStats?: () => void;
+  onOpenMuscleStats?: () => void;
   locale: 'fr' | 'en';
   weightUnit?: 'kg' | 'lb';
   period?: OverviewPeriodOption;
@@ -42,6 +50,9 @@ export interface ProgressOverviewProps {
   reminderPrefs: LoggingReminderPrefs;
   reminderStatus?: ReminderSyncStatus;
   onSaveReminders?(prefs: LoggingReminderPrefs): Promise<void> | void;
+  tdeeReport?: TdeeAdherenceReport;
+  onApplyCalorieTarget?(targetCalories: number): Promise<void> | void;
+  onOpenGoalSettings?(): void;
 }
 
 function formatNum(value: number, decimals = 1): string {
@@ -54,6 +65,349 @@ function formatSigned(value: number, unit: string): string {
   return value > 0 ? `+${text} ${unit}` : `${text} ${unit}`;
 }
 
+function formatLocaleSignedKcal(value: number, locale: 'fr' | 'en'): string {
+  const fmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+  if (value === 0) return '0';
+  return (value > 0 ? '+' : '−') + fmt.format(Math.abs(value));
+}
+
+function formatLocaleSignedWeight(
+  valueKg: number,
+  unit: 'kg' | 'lb',
+  locale: 'fr' | 'en',
+): string {
+  const display = weightForDisplay(valueKg, unit);
+  const fmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+  if (Math.abs(display) < 0.01) return `0 ${unit}`;
+  return (display > 0 ? '+' : '−') + fmt.format(Math.abs(display)) + ' ' + unit;
+}
+
+function TdeeAdherenceCard({
+  report,
+  locale,
+  weightUnit,
+  onApplyCalorieTarget,
+  onOpenGoalSettings,
+}: {
+  report: TdeeAdherenceReport;
+  locale: 'fr' | 'en';
+  weightUnit: 'kg' | 'lb';
+  onApplyCalorieTarget?: (targetCalories: number) => Promise<void> | void;
+  onOpenGoalSettings?: () => void;
+}) {
+  const theme = useTheme();
+  const [applying, setApplying] = useState(false);
+  const [appliedKcal, setAppliedKcal] = useState<number | null>(null);
+
+  const intFmt = new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 0,
+  }).format;
+  const pctFmt = new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 0,
+  }).format;
+
+  const goalLabel = tProgress(
+    locale,
+    `progress.tdee.goal.${report.goalType}` as ProgressKey,
+  );
+  const suggestion = report.suggestion;
+  const canApply =
+    Boolean(onApplyCalorieTarget) &&
+    suggestion !== null &&
+    (suggestion.direction === 'INCREASE' ||
+      suggestion.direction === 'DECREASE' ||
+      suggestion.direction === 'SET_INITIAL');
+
+  const handleApply = async () => {
+    if (!onApplyCalorieTarget || !suggestion || applying) return;
+    setApplying(true);
+    try {
+      await onApplyCalorieTarget(suggestion.suggestedTargetCalories);
+      setAppliedKcal(suggestion.suggestedTargetCalories);
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  return (
+    <View
+      testID="progress-tdee-card"
+      style={[styles.tdeeCard, { backgroundColor: theme.surface }]}
+    >
+      <View style={styles.tdeeHeader}>
+        <View style={styles.tdeeTitleRow}>
+          <Icon name="flame" color={theme.accent} size={20} />
+          <Text
+            accessibilityRole="header"
+            style={[styles.tdeeTitle, { color: theme.text }]}
+          >
+            {tProgress(locale, 'progress.tdee.title')}
+          </Text>
+        </View>
+        <View style={[styles.tdeeGoalBadge, { backgroundColor: theme.soft }]}>
+          <Text style={[styles.tdeeGoalText, { color: theme.accent }]}>
+            {goalLabel}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.tdeeTilesRow}>
+        {(
+          [
+            {
+              key: '7d',
+              testID: 'tdee-adherence-7d',
+              titleKey: 'progress.tdee.adherence7d' as const,
+              window: report.adherence7d,
+            },
+            {
+              key: '30d',
+              testID: 'tdee-adherence-30d',
+              titleKey: 'progress.tdee.adherence30d' as const,
+              window: report.adherence30d,
+            },
+          ] as const
+        ).map(({ key, testID, titleKey, window: win }) => (
+          <View
+            key={key}
+            testID={testID}
+            style={[styles.tdeeTile, { backgroundColor: theme.raised }]}
+          >
+            <Text style={[styles.tdeeTileLabel, { color: theme.muted }]}>
+              {tProgress(locale, titleKey)}
+            </Text>
+            {win.loggedDays > 0 && win.averageCalories !== null ? (
+              <>
+                <Text style={[styles.tdeeTilePrimary, { color: theme.text }]}>
+                  {win.adherencePercent !== null
+                    ? tProgress(locale, 'progress.tdee.withinTarget', {
+                        percent: pctFmt(win.adherencePercent),
+                      })
+                    : tProgress(locale, 'progress.tdee.avgKcal', {
+                        kcal: intFmt(win.averageCalories),
+                      })}
+                </Text>
+                {win.adherencePercent !== null ? (
+                  <Text style={[styles.tdeeTileSub, { color: theme.muted }]}>
+                    {tProgress(locale, 'progress.tdee.avgKcal', {
+                      kcal: intFmt(win.averageCalories),
+                    })}
+                  </Text>
+                ) : null}
+                <Text style={[styles.tdeeTileSub, { color: theme.muted }]}>
+                  {tProgress(locale, 'progress.tdee.daysLogged', {
+                    count: win.loggedDays,
+                    total: win.windowDays,
+                  })}
+                </Text>
+              </>
+            ) : (
+              <Text style={[styles.tdeeTileSub, { color: theme.muted }]}>
+                {tProgress(locale, 'progress.tdee.noLogs')}
+              </Text>
+            )}
+          </View>
+        ))}
+      </View>
+
+      {report.status === 'READY' &&
+      report.estimatedTdeeKcal !== null &&
+      report.weeklyWeightDeltaKg !== null &&
+      suggestion ? (
+        <>
+          <View style={[styles.tdeeStatsRow, { borderTopColor: theme.border }]}>
+            <View style={styles.tdeeStatCell}>
+              <Text style={[styles.tdeeTileLabel, { color: theme.muted }]}>
+                {tProgress(locale, 'progress.tdee.observedTdee')}
+              </Text>
+              <Text
+                testID="tdee-observed-value"
+                style={[styles.tdeeStatValue, { color: theme.text }]}
+              >
+                {intFmt(report.estimatedTdeeKcal)} kcal
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.tdeeStatCell,
+                {
+                  borderLeftWidth: 1,
+                  borderLeftColor: theme.border,
+                  paddingLeft: 12,
+                },
+              ]}
+            >
+              <Text style={[styles.tdeeTileLabel, { color: theme.muted }]}>
+                {tProgress(locale, 'progress.tdee.weightTrend')}
+              </Text>
+              <Text
+                testID="tdee-weight-trend-value"
+                style={[styles.tdeeStatValue, { color: theme.text }]}
+              >
+                {tProgress(locale, 'progress.tdee.perWeek', {
+                  delta: formatLocaleSignedWeight(
+                    report.weeklyWeightDeltaKg,
+                    weightUnit,
+                    locale,
+                  ),
+                })}
+              </Text>
+            </View>
+          </View>
+
+          <View
+            testID="tdee-suggestion-box"
+            style={[styles.tdeeSuggestionBox, { backgroundColor: theme.soft }]}
+          >
+            <Text style={[styles.tdeeSuggestionLabel, { color: theme.muted }]}>
+              {tProgress(locale, 'progress.tdee.suggestionTitle', {
+                goal: goalLabel,
+              })}
+            </Text>
+            <Text style={[styles.tdeeSuggestionMain, { color: theme.text }]}>
+              {suggestion.direction === 'KEEP'
+                ? tProgress(locale, 'progress.tdee.suggestionKeep', {
+                    target: intFmt(suggestion.suggestedTargetCalories),
+                  })
+                : suggestion.direction === 'SET_INITIAL'
+                  ? tProgress(locale, 'progress.tdee.suggestionInitial', {
+                      target: intFmt(suggestion.suggestedTargetCalories),
+                    })
+                  : tProgress(locale, 'progress.tdee.suggestionDelta', {
+                      target: intFmt(suggestion.suggestedTargetCalories),
+                      delta: formatLocaleSignedKcal(
+                        suggestion.adjustmentKcal ?? 0,
+                        locale,
+                      ),
+                    })}
+            </Text>
+            {suggestion.cappedByMaxStep ? (
+              <Text style={[styles.tdeeTileSub, { color: theme.muted }]}>
+                {tProgress(locale, 'progress.tdee.cappedStep')}
+              </Text>
+            ) : null}
+            {suggestion.clampedToSafetyFloor ? (
+              <Text style={[styles.tdeeTileSub, { color: theme.warning }]}>
+                {tProgress(locale, 'progress.tdee.clampedFloor', {
+                  floor: intFmt(suggestion.safetyFloorKcal),
+                })}
+              </Text>
+            ) : null}
+            {appliedKcal !== null ? (
+              <Text
+                testID="tdee-applied-notice"
+                style={[styles.tdeeAppliedText, { color: theme.success }]}
+              >
+                {tProgress(locale, 'progress.tdee.appliedNotice', {
+                  kcal: intFmt(appliedKcal),
+                })}
+              </Text>
+            ) : null}
+            {canApply || onOpenGoalSettings ? (
+              <Row>
+                {canApply ? (
+                  <Button
+                    testID="tdee-apply-goal-btn"
+                    title={tProgress(locale, 'progress.tdee.applyGoal')}
+                    disabled={applying}
+                    onPress={() => {
+                      void handleApply();
+                    }}
+                  />
+                ) : null}
+                {onOpenGoalSettings ? (
+                  <Button
+                    testID="tdee-open-goals-btn"
+                    title={tProgress(locale, 'progress.tdee.openGoalSettings')}
+                    secondary
+                    onPress={onOpenGoalSettings}
+                  />
+                ) : null}
+              </Row>
+            ) : null}
+          </View>
+        </>
+      ) : (
+        <View
+          testID="tdee-insufficient-notice"
+          style={[styles.tdeeSuggestionBox, { backgroundColor: theme.soft }]}
+        >
+          <Text style={[styles.tdeeTileSub, { color: theme.muted }]}>
+            {tProgress(locale, 'progress.tdee.insufficientData', {
+              days: report.adherence30d.loggedDays,
+              weights: report.weighInDays30d,
+            })}
+          </Text>
+          {onOpenGoalSettings ? (
+            <Row>
+              <Button
+                testID="tdee-open-goals-btn"
+                title={tProgress(locale, 'progress.tdee.openGoalSettings')}
+                secondary
+                onPress={onOpenGoalSettings}
+              />
+            </Row>
+          ) : null}
+        </View>
+      )}
+
+      <View testID="tdee-disclaimer" style={styles.tdeeDisclaimerRow}>
+        <Icon name="info" size={14} color={theme.muted} />
+        <Text style={[styles.tdeeDisclaimerText, { color: theme.muted }]}>
+          {tProgress(locale, report.disclaimerKey)}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function TrainingStatsModal({
+  mode,
+  onClose,
+}: {
+  mode: 'WORKOUT' | 'MUSCLE';
+  onClose(): void;
+}) {
+  const t = useTranslation();
+  const c = useTheme();
+  const { data, isError, refetch } = useTraining();
+  const title = t(
+    mode === 'WORKOUT' ? 'progressStrengthVolume' : 'progressMuscleMap',
+  );
+  return (
+    <Modal visible animationType="slide" onRequestClose={onClose}>
+      <Page insetTop>
+        <View style={styles.statsModalHeader}>
+          <View style={styles.statsModalTitleWrap}>
+            <Text
+              accessibilityRole="header"
+              style={[styles.statsModalTitle, { color: c.text }]}
+            >
+              {title}
+            </Text>
+          </View>
+          <CircleAction icon="x" label={t('close')} onPress={onClose} />
+        </View>
+        {isError && (
+          <>
+            <Label>{t('statsReadFailed')}</Label>
+            <Button title={t('retry')} onPress={() => void refetch()} />
+          </>
+        )}
+        {data ? (
+          mode === 'WORKOUT' ? (
+            <WorkoutStatistics data={data} refresh={() => void refetch()} />
+          ) : (
+            <MuscleStatistics data={data} refresh={() => void refetch()} />
+          )
+        ) : (
+          !isError && <Label>{t('loading')}</Label>
+        )}
+      </Page>
+    </Modal>
+  );
+}
+
 export function ProgressOverview({
   locale,
   onOpenBody,
@@ -62,6 +416,8 @@ export function ProgressOverview({
   onOpenWater,
   onOpenActivity,
   onOpenPhotos,
+  onOpenWorkoutStats,
+  onOpenMuscleStats,
   weightUnit = 'kg',
   period: controlledPeriod,
   onPeriodChange,
@@ -71,10 +427,16 @@ export function ProgressOverview({
   reminderPrefs,
   reminderStatus = reminderPrefs.enabled ? 'unavailable' : 'off',
   onSaveReminders,
+  tdeeReport,
+  onApplyCalorieTarget,
+  onOpenGoalSettings,
 }: ProgressOverviewProps) {
   const theme = useTheme(),
     fr = locale === 'fr';
   const [detail, setDetail] = useState<'more' | 'week' | 'reminders' | null>(
+    null,
+  );
+  const [statsModal, setStatsModal] = useState<'WORKOUT' | 'MUSCLE' | null>(
     null,
   );
   const closeDetail = () => setDetail(null);
@@ -234,6 +596,15 @@ export function ProgressOverview({
         locale={locale}
         unit={weightUnit}
       />
+      {tdeeReport ? (
+        <TdeeAdherenceCard
+          report={tdeeReport}
+          locale={locale}
+          weightUnit={weightUnit}
+          onApplyCalorieTarget={onApplyCalorieTarget}
+          onOpenGoalSettings={onOpenGoalSettings}
+        />
+      ) : null}
       <TrackingShortcuts
         locale={locale}
         onOpenBody={onOpenBody}
@@ -241,6 +612,71 @@ export function ProgressOverview({
         onOpenWater={onOpenWater}
         onMore={() => setDetail('more')}
       />
+      <View
+        testID="progress-training-shortcuts"
+        style={[styles.trainingCard, { backgroundColor: theme.surface }]}
+      >
+        <Text
+          accessibilityRole="header"
+          style={[styles.trainingCardTitle, { color: theme.text }]}
+        >
+          {fr ? 'Entraînement & Force' : 'Training & Strength'}
+        </Text>
+        <View style={styles.trainingTiles}>
+          <Pressable
+            testID="progress-shortcut-workout-stats"
+            accessibilityRole="button"
+            accessibilityLabel={fr ? 'Force & Volume' : 'Strength & Volume'}
+            onPress={() => {
+              if (onOpenWorkoutStats) onOpenWorkoutStats();
+              else setStatsModal('WORKOUT');
+            }}
+            style={({ pressed }) => [
+              styles.trainingTile,
+              {
+                backgroundColor: theme.soft,
+                opacity: pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <Icon
+              name="chart-no-axes-column-increasing"
+              color={theme.accent}
+              size={24}
+            />
+            <Text style={[styles.trainingTileText, { color: theme.text }]}>
+              {fr ? 'Force & Volume' : 'Strength & Volume'}
+            </Text>
+          </Pressable>
+          <Pressable
+            testID="progress-shortcut-muscle-stats"
+            accessibilityRole="button"
+            accessibilityLabel={fr ? 'Carte musculaire' : 'Muscle map'}
+            onPress={() => {
+              if (onOpenMuscleStats) onOpenMuscleStats();
+              else setStatsModal('MUSCLE');
+            }}
+            style={({ pressed }) => [
+              styles.trainingTile,
+              {
+                backgroundColor: theme.soft,
+                opacity: pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <Icon name="dumbbell" color={theme.accent} size={24} />
+            <Text style={[styles.trainingTileText, { color: theme.text }]}>
+              {fr ? 'Carte musculaire' : 'Muscle map'}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+      {statsModal && (
+        <TrainingStatsModal
+          mode={statsModal}
+          onClose={() => setStatsModal(null)}
+        />
+      )}
       {reminderSavedNotice ? (
         <View
           testID="reminders-saved-notice"
@@ -704,5 +1140,153 @@ const styles = StyleSheet.create({
   timeChipText: {
     fontSize: typography.caption,
     fontWeight: '600',
+  },
+  trainingCard: {
+    borderRadius: 26,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    gap: 10,
+  },
+  trainingCardTitle: {
+    fontSize: 19,
+    letterSpacing: -0.55,
+    fontWeight: '700',
+    paddingHorizontal: 3,
+  },
+  trainingTiles: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  trainingTile: {
+    flex: 1,
+    minHeight: 74,
+    borderRadius: 18,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  trainingTileText: {
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: -0.25,
+    textAlign: 'center',
+  },
+  statsModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  statsModalTitleWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  statsModalTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.7,
+  },
+  tdeeCard: {
+    borderRadius: 26,
+    paddingHorizontal: 17,
+    paddingVertical: 16,
+    gap: 12,
+  },
+  tdeeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  tdeeTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    flexShrink: 1,
+  },
+  tdeeTitle: {
+    fontSize: 19,
+    letterSpacing: -0.55,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  tdeeGoalBadge: {
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  tdeeGoalText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  tdeeTilesRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  tdeeTile: {
+    flex: 1,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 3,
+  },
+  tdeeTileLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  tdeeTilePrimary: {
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  tdeeTileSub: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  tdeeStatsRow: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    paddingTop: 12,
+    gap: 8,
+  },
+  tdeeStatCell: {
+    flex: 1,
+    gap: 3,
+  },
+  tdeeStatValue: {
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
+  tdeeSuggestionBox: {
+    borderRadius: 16,
+    padding: 12,
+    gap: 6,
+  },
+  tdeeSuggestionLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  tdeeSuggestionMain: {
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.25,
+  },
+  tdeeAppliedText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  tdeeDisclaimerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  tdeeDisclaimerText: {
+    fontSize: 12,
+    fontWeight: '500',
+    flexShrink: 1,
   },
 });

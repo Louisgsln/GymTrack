@@ -123,7 +123,7 @@ export const groupsNotifsFr = {
   'groupsNotifs.notifications.prefsSubtitle':
     'Stockées localement sur votre appareil. Choisissez précisément ce que vous souhaitez recevoir.',
   'groupsNotifs.notifications.muteAll': 'Tout mettre en sourdine',
-  'groupsNotifs.notifications.quietHoursTitle': 'Heures calmes (UTC)',
+  'groupsNotifs.notifications.quietHoursTitle': 'Heures calmes (heure locale)',
   'groupsNotifs.notifications.quietStartLabel': 'Début (HH:MM)',
   'groupsNotifs.notifications.quietEndLabel': 'Fin (HH:MM)',
   'groupsNotifs.notifications.quietSave': 'Enregistrer les heures calmes',
@@ -271,7 +271,7 @@ export const groupsNotifsEn: Record<GroupsNotifsMessageKey, string> = {
   'groupsNotifs.notifications.prefsSubtitle':
     'Stored locally on your device. Choose exactly which updates you want to receive.',
   'groupsNotifs.notifications.muteAll': 'Mute all notifications',
-  'groupsNotifs.notifications.quietHoursTitle': 'Quiet hours (UTC)',
+  'groupsNotifs.notifications.quietHoursTitle': 'Quiet hours (local time)',
   'groupsNotifs.notifications.quietStartLabel': 'Start (HH:MM)',
   'groupsNotifs.notifications.quietEndLabel': 'End (HH:MM)',
   'groupsNotifs.notifications.quietSave': 'Save quiet hours',

@@ -4,7 +4,11 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { BoundSocialView } from '../src/features/social/ConnectedSocialView';
+import {
+  BoundSocialView,
+  decodePortableDiarySnapshot,
+  encodePortableDiarySnapshot,
+} from '../src/features/social/ConnectedSocialView';
 import { DiarySharingView } from '../src/features/social/DiarySharingView';
 import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import { usePreferences } from '../src/store/preferences';
@@ -570,6 +574,155 @@ describe('Wave 7 diary sharing, leaderboards & user comparison UI + i18n', () =>
       expect(updatedPrivacy.comparisonOptIn).toBe(true);
     } finally {
       s.close();
+    }
+  });
+
+  it('displays honest local-mode banners on DiarySharingView & LeaderboardsView and shares Sarah’s diary snapshot with Mehdi across separate local DBs (P0-07)', async () => {
+    // 1. Standalone LeaderboardsView in FR must explicitly label local leaderboard
+    const soloBoard = buildLeaderboard({
+      metric: 'WORKOUT_COUNT',
+      scope: 'GLOBAL',
+      viewerId: OWNER_ID,
+      participants: [
+        {
+          userId: OWNER_ID,
+          displayName: 'Sarah',
+          isFriend: true,
+          leaderboardOptIn: true,
+          workoutCount: 12,
+          totalVolumeKg: 18000,
+          loggingStreak: 5,
+          bestE1rmKg: 95,
+        },
+      ],
+    });
+    await mount(
+      <LeaderboardsView
+        locale="fr"
+        leaderboard={soloBoard}
+        viewerOptedIn={true}
+        onChangeScope={vi.fn()}
+        onChangeMetric={vi.fn()}
+      />,
+    );
+    expect(allText()).toContain(
+      'Classement local (en attente de synchronisation amis)',
+    );
+    expect(allText()).toContain(
+      'Mode local — la synchronisation multi-utilisateurs requiert un serveur Supabase connecté',
+    );
+
+    // 2. Sarah creates a shared diary in her local DB (with private note & medication that MUST NOT leak)
+    const sarahDb = await setup(':memory:', randomUUID());
+    const mehdiDb = await setup(':memory:', randomUUID());
+    try {
+      const slots = await sarahDb.nutritionCore.ensureDefaultMealSlots('fr');
+      await sarahDb.nutritionCore.quickAddNutrition({
+        diaryDate: '2026-09-05',
+        mealSlotId: slots[0]!.id,
+        label: 'Bol Skyr Myrtilles',
+        calories: 380,
+        protein: 32,
+        carbs: 44,
+        fat: 6,
+        note: 'PRIVATE_SARAH_NOTE_NEVER_LEAK',
+      });
+      const perm = await sarahDb.social.diarySharing.createPermission({
+        scope: 'ACCESS_LINK',
+        shareCalories: true,
+        shareMacros: true,
+        shareFoods: true,
+        shareWater: false,
+      });
+      const link = await sarahDb.social.diarySharing.createLink({
+        permissionId: perm.id,
+        label: 'Pour Mehdi',
+      });
+      const projected = await sarahDb.social.diarySharing.viewSharedDiary({
+        ownerRepo: sarahDb.social.repo,
+        viewerId: sarahDb.ownerId,
+        diaryDate: '2026-09-05',
+        isFriend: true,
+        isBlocked: false,
+        rawToken: link.rawToken,
+      });
+
+      const portableCode = encodePortableDiarySnapshot({
+        ownerName: 'Sarah',
+        snapshot: projected,
+        expiresAt: null,
+      });
+      expect(portableCode.startsWith('gt_diary_')).toBe(true);
+      expect(portableCode).not.toContain('PRIVATE_SARAH_NOTE_NEVER_LEAK');
+
+      // Tampered or expired snapshots are strictly rejected
+      expect(() =>
+        decodePortableDiarySnapshot(`${portableCode.slice(0, -1)}0`),
+      ).toThrow();
+      const expiredCode = encodePortableDiarySnapshot({
+        ownerName: 'Sarah',
+        snapshot: projected,
+        expiresAt: '2020-01-01T00:00:00.000Z',
+      });
+      expect(() =>
+        decodePortableDiarySnapshot(expiredCode, '2026-09-05T12:00:00.000Z'),
+      ).toThrow(/SHARE_LINK_EXPIRED/);
+
+      // 3. Mehdi (separate SQLite DB!) opens Sarah’s portable snapshot code and copies her meal
+      usePreferences.setState({ locale: 'fr' });
+      const client = createLocalQueryClient();
+      await mount(
+        <QueryClientProvider client={client}>
+          <BoundSocialView
+            social={mehdiDb.social}
+            initialSubTab="SHARING"
+            referenceDate="2026-09-05"
+          />
+        </QueryClientProvider>,
+      );
+
+      for (let i = 0; i < 30; i += 1) {
+        if (allText().includes(socialSharingFr['socialSharing.diary.title']))
+          break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+
+      // Honest local-mode banner visible in DiarySharingView
+      expect(allText()).toContain(
+        'Mode local — la synchronisation multi-utilisateurs requiert un serveur Supabase connecté',
+      );
+
+      await typeInto('Jeton du lien de partage', portableCode);
+      await tap('Ouvrir le journal partagé');
+
+      expect(allText()).toContain('Journal partagé de Sarah');
+      expect(allText()).toContain('Bol Skyr Myrtilles');
+      expect(allText()).not.toContain('PRIVATE_SARAH_NOTE_NEVER_LEAK');
+
+      // Copy Sarah's meal into Mehdi's own diary
+      const copyBtn = nodes('Pressable').find(
+        (n) =>
+          typeof n.props.testID === 'string' &&
+          n.props.testID.startsWith('copy-meal-'),
+      );
+      expect(copyBtn).toBeDefined();
+      await act(async () => {
+        await copyBtn!.props.onPress();
+      });
+
+      const mehdiDiary = await mehdiDb.nutritionCore.getDayDiary('2026-09-05');
+      const mehdiEntries = [
+        ...Object.values(mehdiDiary.entriesBySlot).flat(),
+        ...mehdiDiary.unassignedEntries,
+      ];
+      expect(mehdiEntries.some((e) => e.name === 'Bol Skyr Myrtilles')).toBe(
+        true,
+      );
+    } finally {
+      sarahDb.close();
+      mehdiDb.close();
     }
   });
 });

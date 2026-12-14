@@ -45,7 +45,7 @@ describe('phone step imports', () => {
       expect(phone).toMatchObject({
         steps: 5310,
         revision: 1,
-        externalEventId: 'orbit:steps:' + source + ':' + today,
+        externalEventId: 'steps:' + today,
       });
       system.clock.value = '2026-09-05T13:00:00.000Z';
       await upsertGarminSteps(repo, [sample(4210), sample(3250, yesterday)]);
@@ -81,10 +81,11 @@ describe('phone step imports', () => {
           phone!.id,
         ]),
       ).toHaveLength(2);
-      expect((await health.getDayActivitySummary(today)).totalSteps).toBe(0);
+      // P1-16: a 0-step phone reading must NOT overwrite existing positive steps (Garmin/manual)
+      expect((await health.getDayActivitySummary(today)).totalSteps).toBe(4210);
       expect(
         await health.getDailyAggregate(today, { allowRecompute: false }),
-      ).toMatchObject({ steps: 0, deduplicatedExerciseCalories: 0 });
+      ).toMatchObject({ steps: 4210, deduplicatedExerciseCalories: 0 });
       await health.deleteStepEntry(phone!.id);
       expect(await upsertPhoneSteps(repo, source, [sample(6040)])).toEqual([]);
       expect((await readPhoneDay(repo, source, today))?.deletedAt).toBeTruthy();

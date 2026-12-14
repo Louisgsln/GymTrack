@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as RN from 'react-native';
 import { Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { RestTimer } from './RestTimer';
@@ -27,15 +28,23 @@ import { GroupEditor } from './GroupEditor';
 import { circuitSequence, groupLabels } from './supersets';
 import { WorkoutSummary } from './WorkoutSummary';
 import { ExerciseDetails, ExerciseDetailsButton } from './ExerciseDetails';
+import { PlateCalculator } from '../calculators/PlateCalculator';
 import { triggerHaptic } from '../../utils/haptics';
 
 type TrainingState = Awaited<ReturnType<TrainingService['state']>>;
 
+const useSafeWindowWidth =
+  'useWindowDimensions' in RN && typeof RN.useWindowDimensions === 'function'
+    ? () => RN.useWindowDimensions().width
+    : () => 393;
+
 type ActiveModal =
   | null
   | { kind: 'picker' }
+  | { kind: 'replacePicker'; itemId: string }
   | { kind: 'options' }
   | { kind: 'review' }
+  | { kind: 'plateCalculator'; initialWeightKg?: number; targetSetId?: string }
   | { kind: 'exerciseDetails'; exercise: Exercise };
 
 const TRAINING_QUERY_KEYS: ActionQueryKeys = [['training']];
@@ -311,7 +320,12 @@ export function ActiveWorkout({
   const c = useTheme();
   const [guided, setGuided] = useState(false);
   const effort = usePreferences((s) => s.effort);
-  const [gridWidth, setGridWidth] = useState(0);
+  const windowWidth = useSafeWindowWidth();
+  const [measuredGridWidth, setMeasuredGridWidth] = useState<number | null>(
+    null,
+  );
+  const gridWidth =
+    measuredGridWidth ?? Math.max(0, Math.round(windowWidth - 68));
   const [invalidRows, setInvalidRows] = useState<Record<string, boolean>>({});
 
   const workoutRecords = useMemo(
@@ -441,10 +455,21 @@ export function ActiveWorkout({
   );
 
   const pickerOpen = activeModal?.kind === 'picker';
+  const replacePickerItemId =
+    activeModal?.kind === 'replacePicker' ? activeModal.itemId : null;
   const optionsOpen = activeModal?.kind === 'options';
   const reviewOpen = activeModal?.kind === 'review';
+  const plateCalcModal =
+    activeModal?.kind === 'plateCalculator' ? activeModal : null;
   const detailsExercise =
     activeModal?.kind === 'exerciseDetails' ? activeModal.exercise : null;
+  const openPlateForSet = useCallback((weightKg: number, setId: string) => {
+    setActiveModal({
+      kind: 'plateCalculator',
+      initialWeightKg: weightKg > 0 ? weightKg : undefined,
+      targetSetId: setId,
+    });
+  }, []);
   const failure = (error || edits.error) && (
     <Card>
       <Label>{t('error')}</Label>
@@ -484,7 +509,7 @@ export function ActiveWorkout({
         // Keep the full set history below the inputs if an effort column needs the room.
         const showPrevious =
           trackingType === 'WEIGHT_REPS' &&
-          gridWidth >= (effort === 'OFF' ? 264 : 310);
+          gridWidth >= (effort === 'OFF' ? 264 : 295);
         return (
           <Card key={item.id}>
             <View
@@ -528,6 +553,20 @@ export function ActiveWorkout({
                 />
               )}
               <IconButton
+                name="refresh-cw"
+                color={c.accent}
+                size={18}
+                label={
+                  exercise
+                    ? `${t('replaceExercise')} · ${exerciseName}`
+                    : t('replaceExercise')
+                }
+                disabled={pending}
+                onPress={() =>
+                  setActiveModal({ kind: 'replacePicker', itemId: item.id })
+                }
+              />
+              <IconButton
                 name="trash"
                 color={c.muted}
                 size={18}
@@ -570,7 +609,10 @@ export function ActiveWorkout({
               testID={`set-grid-${item.id}`}
               onLayout={
                 itemIndex === 0 || guided
-                  ? (e) => setGridWidth(Math.round(e.nativeEvent.layout.width))
+                  ? (e) =>
+                      setMeasuredGridWidth(
+                        Math.round(e.nativeEvent.layout.width),
+                      )
                   : undefined
               }
             >
@@ -591,6 +633,7 @@ export function ActiveWorkout({
                         showPrevious={showPrevious}
                         previous={data.performance.previousBySetId[set.id]}
                         trackingType={trackingType}
+                        onOpenPlateCalculator={openPlateForSet}
                         {...{
                           set,
                           index,
@@ -699,6 +742,30 @@ export function ActiveWorkout({
         />
       </Sheet>
       <Sheet
+        fixedBody
+        title={t('replaceExercise')}
+        visible={replacePickerItemId !== null}
+        onClose={closeModal}
+      >
+        {failure}
+        {replacePickerItemId && (
+          <ExercisePicker
+            inModal
+            exercises={data.exercises}
+            onAddMany={async (ids) => {
+              const target = ids[0];
+              if (target) {
+                await training.replaceExercise(replacePickerItemId, target);
+              }
+            }}
+            onAddedSingle={closeModal}
+            training={training}
+            run={pickerRun}
+            pending={pending}
+          />
+        )}
+      </Sheet>
+      <Sheet
         title={optionsLabel}
         visible={optionsOpen}
         onClose={() => {
@@ -751,6 +818,13 @@ export function ActiveWorkout({
             )
           }
         />
+        <Button
+          testID="workout-options-plate-calculator"
+          title={t('plateCalculator')}
+          secondary
+          disabled={pending}
+          onPress={() => setActiveModal({ kind: 'plateCalculator' })}
+        />
         <WorkoutRecords
           records={workoutRecords}
           exercises={data.exercises}
@@ -794,7 +868,28 @@ export function ActiveWorkout({
         />
       )}
       {detailsExercise && (
-        <ExerciseDetails exercise={detailsExercise} onClose={closeModal} />
+        <ExerciseDetails
+          exercise={detailsExercise}
+          trainingData={data}
+          onClose={closeModal}
+        />
+      )}
+      {plateCalcModal && (
+        <PlateCalculator
+          initialWeightKg={plateCalcModal.initialWeightKg}
+          onApplyWeightKg={
+            plateCalcModal.targetSetId
+              ? (weightKg) => {
+                  const targetSetId = plateCalcModal.targetSetId!;
+                  void run(
+                    () => training.updateSet(targetSetId, { weightKg }),
+                    `${targetSetId}-weightKg`,
+                  );
+                }
+              : undefined
+          }
+          onClose={closeModal}
+        />
       )}
     </RestTimer>
   );

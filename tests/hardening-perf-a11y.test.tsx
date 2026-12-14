@@ -189,11 +189,11 @@ describe('§193 Performance, pagination caps, aggregate rebuilds & global search
   it('seeds 120 workouts, 200 diary entries, and 50 exercises in SQLite v18 and enforces pagination caps and responsive rebuilds/search', async () => {
     const s = await setup();
     try {
-      // Confirm SQLite v19 migration and §175 composite indexes exist
+      // Confirm SQLite v20 migration and §175 composite indexes exist
       const migrations = await s.db.all<{ version: number }>(
         'SELECT version FROM schema_migrations ORDER BY version ASC',
       );
-      expect(migrations[migrations.length - 1]?.version).toBe(19);
+      expect(migrations[migrations.length - 1]?.version).toBe(20);
 
       const indexes = await s.db.all<{ name: string }>(
         "SELECT name FROM sqlite_master WHERE type = 'index'",

@@ -9,8 +9,15 @@ import { loadSecureStoreModule } from './secureStoreModule';
 
 export type OAuthProviderKind = Exclude<AuthProviderKind, 'EMAIL'>;
 
+export interface OAuthIdTokenProvider {
+  isProviderAvailable(provider: OAuthProviderKind): boolean;
+  getIdToken(provider: OAuthProviderKind): Promise<string>;
+}
+
 export interface AuthTransport {
   isConfigured(): boolean;
+  getAvailableOAuthProviders?(): readonly OAuthProviderKind[];
+  isOAuthProviderAvailable?(provider: OAuthProviderKind): boolean;
   validateStoredSession?(session: AuthSession): Promise<void>;
   signUpWithEmail(email: string, password: string): Promise<AuthSession>;
   signInWithEmail(email: string, password: string): Promise<AuthSession>;
@@ -37,6 +44,26 @@ export interface SupabaseAuthTransportConfig {
   anonKey?: string;
   fetchFn?: typeof fetch;
   now?: () => number;
+  oauthIdTokenProvider?: OAuthIdTokenProvider | null;
+}
+
+const ALL_OAUTH_PROVIDERS: readonly OAuthProviderKind[] = ['APPLE', 'GOOGLE'];
+
+/**
+ * Checks which native OAuth providers can actually supply a signed `idToken`
+ * before exposing Apple/Google buttons in the UI (avoids systematic CONFIG_REQUIRED errors).
+ */
+export function resolveAvailableOAuthProviders(
+  provider?: OAuthIdTokenProvider | null,
+): OAuthProviderKind[] {
+  if (!provider) return [];
+  return ALL_OAUTH_PROVIDERS.filter((kind) => {
+    try {
+      return provider.isProviderAvailable(kind);
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** In-memory SecureSessionStore suitable for tests and non-native fallback. */
@@ -513,8 +540,13 @@ export function createSupabaseAuthTransport(
       : null;
   const fetchImpl = config?.fetchFn ?? globalThis.fetch;
   const now = config?.now ?? Date.now;
+  const oauthIdTokenProvider = config?.oauthIdTokenProvider ?? null;
 
   const isConfigured = (): boolean => Boolean(baseUrl && anonKey);
+  const getAvailableOAuthProviders = (): readonly OAuthProviderKind[] =>
+    isConfigured() ? resolveAvailableOAuthProviders(oauthIdTokenProvider) : [];
+  const isOAuthProviderAvailable = (provider: OAuthProviderKind): boolean =>
+    getAvailableOAuthProviders().includes(provider);
 
   const requireConfig = (): { url: string; key: string } => {
     if (!baseUrl || !anonKey) {
@@ -575,6 +607,8 @@ export function createSupabaseAuthTransport(
 
   return {
     isConfigured,
+    getAvailableOAuthProviders,
+    isOAuthProviderAvailable,
 
     async signUpWithEmail(
       email: string,
@@ -667,15 +701,23 @@ export function createSupabaseAuthTransport(
       if (provider !== 'APPLE' && provider !== 'GOOGLE') {
         throw new DomainError('AUTH_PROVIDER_UNSUPPORTED');
       }
-      const trimmedToken = idToken?.trim() ?? '';
-      if (!trimmedToken) {
+      let resolvedToken = idToken?.trim() ?? '';
+      if (
+        !resolvedToken &&
+        oauthIdTokenProvider?.isProviderAvailable(provider)
+      ) {
+        resolvedToken = (
+          await oauthIdTokenProvider.getIdToken(provider)
+        ).trim();
+      }
+      if (!resolvedToken) {
         throw new DomainError('CONFIG_REQUIRED');
       }
       const data = await request<GoTrueSessionPayload>(
         '/auth/v1/token?grant_type=id_token',
         {
           provider: provider.toLowerCase(),
-          id_token: trimmedToken,
+          id_token: resolvedToken,
         },
         'oauth',
       );

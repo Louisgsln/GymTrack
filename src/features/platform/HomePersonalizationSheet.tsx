@@ -20,6 +20,8 @@ export interface HomePersonalizationSheetProps {
   locale: 'fr' | 'en';
   visible: boolean;
   preferences: HomePreferences;
+  /** When true (rendered inside `<Sheet>`), omits the duplicate inner header and Close button. */
+  embeddedInSheet?: boolean;
   onSave(patch: HomePreferencesPatch): Promise<void> | void;
   onClose(): void;
 }
@@ -37,6 +39,7 @@ export function HomePersonalizationSheet({
   locale,
   visible,
   preferences,
+  embeddedInSheet = false,
   onSave,
   onClose,
 }: HomePersonalizationSheetProps) {
@@ -57,10 +60,29 @@ export function HomePersonalizationSheet({
   );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [prevVisible, setPrevVisible] = useState(visible);
+  const [prevPreferences, setPrevPreferences] = useState(preferences);
+
+  if (visible !== prevVisible || preferences !== prevPreferences) {
+    setPrevVisible(visible);
+    setPrevPreferences(preferences);
+    setCardOrder(activeHomeCardOrder(preferences.cardOrder));
+    setHiddenCards(preferences.hiddenCards.filter((id) => id !== 'STREAKS'));
+    setCompactMode(preferences.compactMode);
+    setSaveError(null);
+  }
 
   if (!visible) {
     return null;
   }
+
+  const handleClose = () => {
+    setCardOrder(activeHomeCardOrder(preferences.cardOrder));
+    setHiddenCards(preferences.hiddenCards.filter((id) => id !== 'STREAKS'));
+    setCompactMode(preferences.compactMode);
+    setSaveError(null);
+    onClose();
+  };
 
   const moveCard = (index: number, delta: -1 | 1) => {
     const targetIndex = index + delta;
@@ -104,16 +126,18 @@ export function HomePersonalizationSheet({
     }
   };
 
-  return (
-    <Card>
-      <Row>
-        <Label large>{t('platform.homePrefs.title')}</Label>
-        <Button
-          title={t('platform.homePrefs.close')}
-          secondary
-          onPress={onClose}
-        />
-      </Row>
+  const content = (
+    <>
+      {!embeddedInSheet ? (
+        <Row>
+          <Label large>{t('platform.homePrefs.title')}</Label>
+          <Button
+            title={t('platform.homePrefs.close')}
+            secondary
+            onPress={handleClose}
+          />
+        </Row>
+      ) : null}
 
       <Label muted>{t('platform.homePrefs.subtitle')}</Label>
 
@@ -261,11 +285,19 @@ export function HomePersonalizationSheet({
           }}
         />
       </Row>
-    </Card>
+    </>
   );
+
+  if (embeddedInSheet) {
+    return <View style={styles.embeddedContainer}>{content}</View>;
+  }
+  return <Card>{content}</Card>;
 }
 
 const styles = StyleSheet.create({
+  embeddedContainer: {
+    gap: spacing.sm,
+  },
   section: {
     gap: spacing.sm,
   },

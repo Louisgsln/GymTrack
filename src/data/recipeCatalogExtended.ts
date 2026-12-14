@@ -26,6 +26,7 @@ export type ExtendedAllergen =
 
 export interface ExtendedIngredientSpec {
   name: string;
+  nameFr?: string;
   normalizedName: string;
   quantity: number;
   unit: GroceryUnit;
@@ -55,6 +56,1244 @@ export interface ExtendedRecipeSpec {
   instructionsEn: readonly string[];
 }
 
+export interface CanonicalIngredientEntry {
+  canonicalKey: string;
+  nameEn: string;
+  nameFr: string;
+  aliases: readonly string[];
+}
+
+const LOOKUP_INVARIANT_WORDS = new Set<string>([
+  'ananas',
+  'asparagus',
+  'chia',
+  'cocoa',
+  'couscous',
+  'feta',
+  'frais',
+  'houmous',
+  'hummus',
+  'jus',
+  'mais',
+  'milk',
+  'noix',
+  'oats',
+  'pasta',
+  'pois',
+  'quinoa',
+  'radis',
+  'rice',
+  'riz',
+  'tofu',
+  'tuna',
+]);
+
+function singularizeLookupWord(word: string): string {
+  if (word.length <= 3 || LOOKUP_INVARIANT_WORDS.has(word)) {
+    return word;
+  }
+  if (word.endsWith('ies') && word.length > 4) {
+    return `${word.slice(0, -3)}y`;
+  }
+  if (word.endsWith('eaux') && word.length > 4) {
+    return word.slice(0, -1);
+  }
+  if (word.endsWith('oes') && word.length > 4) {
+    return word.slice(0, -2);
+  }
+  if (
+    (word.endsWith('ches') ||
+      word.endsWith('shes') ||
+      word.endsWith('xes') ||
+      word.endsWith('zes')) &&
+    word.length > 4
+  ) {
+    return word.slice(0, -2);
+  }
+  if (
+    word.endsWith('s') &&
+    !word.endsWith('ss') &&
+    !word.endsWith('us') &&
+    !word.endsWith('is')
+  ) {
+    return word.slice(0, -1);
+  }
+  return word;
+}
+
+export function normalizeIngredientLookupKey(raw: string): string {
+  const folded = raw
+    .trim()
+    .toLowerCase()
+    .replace(/œ/g, 'oe')
+    .replace(/æ/g, 'ae')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+  if (!folded) return '';
+  return folded
+    .split(/\s+/)
+    .map((word) => singularizeLookupWord(word))
+    .join(' ');
+}
+
+/**
+ * Canonical bilingual EN↔FR ingredient lexicon covering 100% of the 64 curated
+ * GymTrack recipes plus common supermarket/pantry synonyms so French grocery
+ * lists stay 100% localized and FR pantry stock subtracts accurately (P1-10).
+ */
+export const CANONICAL_INGREDIENT_LEXICON: readonly CanonicalIngredientEntry[] =
+  [
+    {
+      canonicalKey: 'almond butter',
+      nameEn: 'Almond butter',
+      nameFr: 'Purée d’amandes',
+      aliases: [
+        'Almond butter',
+        'Purée d’amandes',
+        'Puree d amandes',
+        'Puree d amande',
+        'Beurre d amande',
+        'Beurre d amandes',
+      ],
+    },
+    {
+      canonicalKey: 'apple',
+      nameEn: 'Apple',
+      nameFr: 'Pomme',
+      aliases: ['Apple', 'Apples', 'Pomme', 'Pommes'],
+    },
+    {
+      canonicalKey: 'arugula',
+      nameEn: 'Arugula',
+      nameFr: 'Roquette',
+      aliases: ['Arugula', 'Rocket', 'Roquette'],
+    },
+    {
+      canonicalKey: 'salmon',
+      nameEn: 'Atlantic salmon',
+      nameFr: 'Filet de saumon',
+      aliases: [
+        'Atlantic salmon',
+        'Atlantic salmon fillet',
+        'Salmon',
+        'Salmon fillet',
+        'Saumon',
+        'Saumon atlantique',
+        'Filet de saumon',
+        'Pave de saumon',
+      ],
+    },
+    {
+      canonicalKey: 'avocado',
+      nameEn: 'Avocado',
+      nameFr: 'Avocat',
+      aliases: [
+        'Avocado',
+        'Avocados',
+        'Ripe avocado',
+        'Avocat',
+        'Avocats',
+        'Avocat mur',
+      ],
+    },
+    {
+      canonicalKey: 'potato',
+      nameEn: 'Potato',
+      nameFr: 'Pommes de terre',
+      aliases: [
+        'Baby potatoes',
+        'Boiled potato',
+        'Potato',
+        'Potatoes',
+        'Pomme de terre',
+        'Pommes de terre',
+        'Pommes de terre grenaille',
+      ],
+    },
+    {
+      canonicalKey: 'spinach',
+      nameEn: 'Fresh baby spinach',
+      nameFr: 'Épinards frais',
+      aliases: [
+        'Baby spinach',
+        'Fresh baby spinach',
+        'Spinach',
+        'Epinard',
+        'Epinards',
+        'Epinards frais',
+        'Jeunes pousses d epinards',
+        'Jeunes pousses d epinard',
+      ],
+    },
+    {
+      canonicalKey: 'sweet potato',
+      nameEn: 'Sweet potato',
+      nameFr: 'Patate douce',
+      aliases: [
+        'Sweet potato',
+        'Baked sweet potato',
+        'Patate douce',
+        'Patates douces',
+      ],
+    },
+    {
+      canonicalKey: 'banana',
+      nameEn: 'Banana',
+      nameFr: 'Banane',
+      aliases: ['Banana', 'Bananas', 'Banane', 'Bananes'],
+    },
+    {
+      canonicalKey: 'basil pesto',
+      nameEn: 'Basil pesto',
+      nameFr: 'Pesto au basilic',
+      aliases: ['Basil pesto', 'Pesto', 'Pesto basilic', 'Pesto au basilic'],
+    },
+    {
+      canonicalKey: 'bell pepper',
+      nameEn: 'Bell peppers',
+      nameFr: 'Poivron rouge',
+      aliases: [
+        'Bell peppers',
+        'Bell pepper',
+        'Red bell pepper',
+        'Poivron',
+        'Poivrons',
+        'Poivron rouge',
+      ],
+    },
+    {
+      canonicalKey: 'blueberry',
+      nameEn: 'Fresh blueberries',
+      nameFr: 'Myrtilles fraîches',
+      aliases: [
+        'Blueberries',
+        'Fresh blueberries',
+        'Blueberry',
+        'Myrtille',
+        'Myrtilles',
+        'Myrtilles fraiches',
+      ],
+    },
+    {
+      canonicalKey: 'broccoli',
+      nameEn: 'Broccoli florets',
+      nameFr: 'Brocoli',
+      aliases: [
+        'Broccoli florets',
+        'Steamed broccoli',
+        'Broccoli',
+        'Brocoli',
+        'Brocolis',
+        'Fleurettes de brocoli',
+        'Brocoli vapeur',
+      ],
+    },
+    {
+      canonicalKey: 'rice cake',
+      nameEn: 'Brown rice cakes',
+      nameFr: 'Galettes de riz complet',
+      aliases: [
+        'Brown rice cakes',
+        'Puffed rice cakes',
+        'Rice cakes',
+        'Galette de riz',
+        'Galettes de riz',
+        'Galettes de riz complet',
+        'Galettes de riz souffle',
+      ],
+    },
+    {
+      canonicalKey: 'buckwheat flakes',
+      nameEn: 'Buckwheat flakes',
+      nameFr: 'Flocons de sarrasin',
+      aliases: [
+        'Buckwheat flakes',
+        'Flocon de sarrasin',
+        'Flocons de sarrasin',
+      ],
+    },
+    {
+      canonicalKey: 'buckwheat flour',
+      nameEn: 'Buckwheat flour',
+      nameFr: 'Farine de sarrasin',
+      aliases: ['Buckwheat flour', 'Farine de sarrasin'],
+    },
+    {
+      canonicalKey: 'buckwheat groats',
+      nameEn: 'Toasted buckwheat groats',
+      nameFr: 'Graines de sarrasin grillées',
+      aliases: [
+        'Toasted buckwheat groats',
+        'Buckwheat groats',
+        'Sarrasin grille',
+        'Graines de sarrasin grillees',
+        'Kasha',
+      ],
+    },
+    {
+      canonicalKey: 'mushroom',
+      nameEn: 'Button mushrooms',
+      nameFr: 'Champignons de Paris',
+      aliases: [
+        'Button mushrooms',
+        'Mushrooms',
+        'Mushroom',
+        'Champignon',
+        'Champignons',
+        'Champignons de Paris',
+      ],
+    },
+    {
+      canonicalKey: 'canned tuna',
+      nameEn: 'Canned tuna in water',
+      nameFr: 'Thon au naturel',
+      aliases: [
+        'Canned tuna in water',
+        'Canned tuna in water (drained)',
+        'Canned tuna',
+        'Tuna',
+        'Thon',
+        'Thon au naturel',
+        'Thon en boite',
+        'Thon nature',
+      ],
+    },
+    {
+      canonicalKey: 'carrot',
+      nameEn: 'Carrots',
+      nameFr: 'Carottes',
+      aliases: [
+        'Carrots',
+        'Carrot',
+        'Fresh carrot',
+        'Carotte',
+        'Carottes',
+        'Carotte fraiche',
+      ],
+    },
+    {
+      canonicalKey: 'cherry tomato',
+      nameEn: 'Cherry tomatoes',
+      nameFr: 'Tomates cerises',
+      aliases: [
+        'Cherry tomatoes',
+        'Cherry tomato',
+        'Tomate cerise',
+        'Tomates cerises',
+      ],
+    },
+    {
+      canonicalKey: 'chia seeds',
+      nameEn: 'Chia seeds',
+      nameFr: 'Graines de chia',
+      aliases: ['Chia seeds', 'Chia', 'Graine de chia', 'Graines de chia'],
+    },
+    {
+      canonicalKey: 'chicken breast',
+      nameEn: 'Chicken breast',
+      nameFr: 'Blanc de poulet',
+      aliases: [
+        'Chicken breast',
+        'Chicken breasts',
+        'Grilled chicken breast',
+        'Blanc de poulet',
+        'Blancs de poulet',
+        'Filet de poulet',
+        'Filets de poulet',
+        'Escalope de poulet',
+        'Blanc de poulet grille',
+        'Poulet',
+      ],
+    },
+    {
+      canonicalKey: 'hummus',
+      nameEn: 'Classic hummus',
+      nameFr: 'Houmous',
+      aliases: [
+        'Classic chickpea hummus',
+        'Classic hummus',
+        'Hummus',
+        'Houmous',
+        'Houmous classique',
+        'Houmous de pois chiches',
+      ],
+    },
+    {
+      canonicalKey: 'coconut oil',
+      nameEn: 'Coconut oil',
+      nameFr: 'Huile de coco',
+      aliases: ['Coconut oil', 'Huile de coco'],
+    },
+    {
+      canonicalKey: 'cod fillet',
+      nameEn: 'Cod fillet',
+      nameFr: 'Filet de cabillaud',
+      aliases: [
+        'Cod fillet',
+        'Cod',
+        'Cabillaud',
+        'Filet de cabillaud',
+        'Dos de cabillaud',
+      ],
+    },
+    {
+      canonicalKey: 'beetroot',
+      nameEn: 'Cooked beetroot',
+      nameFr: 'Betterave cuite',
+      aliases: ['Cooked beetroot', 'Beetroot', 'Betterave', 'Betterave cuite'],
+    },
+    {
+      canonicalKey: 'black beans',
+      nameEn: 'Cooked black beans',
+      nameFr: 'Haricots noirs cuits',
+      aliases: [
+        'Cooked black beans',
+        'Black beans',
+        'Haricot noir',
+        'Haricots noirs',
+        'Haricots noirs cuits',
+      ],
+    },
+    {
+      canonicalKey: 'brown rice',
+      nameEn: 'Brown rice',
+      nameFr: 'Riz complet',
+      aliases: [
+        'Cooked brown rice',
+        'Dry brown rice',
+        'Brown rice',
+        'Riz complet',
+        'Riz complet cuit',
+        'Riz complet cru',
+      ],
+    },
+    {
+      canonicalKey: 'bulgur',
+      nameEn: 'Cooked bulgur',
+      nameFr: 'Boulgour',
+      aliases: ['Cooked bulgur', 'Bulgur', 'Boulgour', 'Boulgour cuit'],
+    },
+    {
+      canonicalKey: 'chickpeas',
+      nameEn: 'Cooked chickpeas',
+      nameFr: 'Pois chiches',
+      aliases: [
+        'Cooked chickpeas',
+        'Chickpeas',
+        'Pois chiche',
+        'Pois chiches',
+        'Pois chiches cuits',
+      ],
+    },
+    {
+      canonicalKey: 'green lentils',
+      nameEn: 'Green lentils',
+      nameFr: 'Lentilles vertes',
+      aliases: [
+        'Cooked green lentils',
+        'Dry green lentils',
+        'Green lentils',
+        'Lentille verte',
+        'Lentilles vertes',
+        'Lentilles vertes cuites',
+      ],
+    },
+    {
+      canonicalKey: 'leek',
+      nameEn: 'Cooked leek',
+      nameFr: 'Poireau',
+      aliases: ['Cooked leek', 'Leek', 'Leeks', 'Poireau', 'Poireaux'],
+    },
+    {
+      canonicalKey: 'mussels',
+      nameEn: 'Cooked mussels',
+      nameFr: 'Moules',
+      aliases: [
+        'Cooked mussels',
+        'Mussels',
+        'Moule',
+        'Moules',
+        'Moules cuites',
+      ],
+    },
+    {
+      canonicalKey: 'polenta',
+      nameEn: 'Cooked polenta',
+      nameFr: 'Polenta',
+      aliases: ['Cooked polenta', 'Polenta', 'Polenta cuite'],
+    },
+    {
+      canonicalKey: 'quinoa',
+      nameEn: 'Quinoa',
+      nameFr: 'Quinoa',
+      aliases: [
+        'Cooked quinoa',
+        'Dry quinoa',
+        'Quinoa',
+        'Quinoa cuit',
+        'Quinoa cru',
+      ],
+    },
+    {
+      canonicalKey: 'red lentils',
+      nameEn: 'Red lentils',
+      nameFr: 'Lentilles corail',
+      aliases: [
+        'Cooked red lentils',
+        'Dry red lentils',
+        'Red lentils',
+        'Lentille corail',
+        'Lentilles corail',
+        'Lentilles corail cuites',
+      ],
+    },
+    {
+      canonicalKey: 'shrimp',
+      nameEn: 'Peeled shrimp',
+      nameFr: 'Crevettes décortiquées',
+      aliases: [
+        'Cooked shrimp',
+        'Peeled shrimp',
+        'Shrimp',
+        'Crevette',
+        'Crevettes',
+        'Crevettes decortiquees',
+        'Crevettes cuites',
+      ],
+    },
+    {
+      canonicalKey: 'white rice',
+      nameEn: 'Cooked white rice',
+      nameFr: 'Riz blanc',
+      aliases: [
+        'Cooked white rice',
+        'White rice',
+        'Riz blanc',
+        'Riz blanc cuit',
+        'Riz',
+      ],
+    },
+    {
+      canonicalKey: 'basmati rice',
+      nameEn: 'Basmati rice',
+      nameFr: 'Riz basmati',
+      aliases: [
+        'Dry basmati rice',
+        'Basmati rice',
+        'Riz basmati',
+        'Riz basmati cru',
+        'Riz basmati cuit',
+      ],
+    },
+    {
+      canonicalKey: 'cottage cheese',
+      nameEn: 'Cottage cheese',
+      nameFr: 'Cottage cheese',
+      aliases: [
+        'Cottage cheese',
+        'Low-fat cottage cheese',
+        'Cottage cheese allege',
+        'Fromage cottage',
+      ],
+    },
+    {
+      canonicalKey: 'crushed tomatoes',
+      nameEn: 'Crushed tomatoes',
+      nameFr: 'Tomates concassées',
+      aliases: [
+        'Crushed tomatoes',
+        'Tomate concassee',
+        'Tomates concassees',
+        'Pulpe de tomate',
+      ],
+    },
+    {
+      canonicalKey: 'cucumber',
+      nameEn: 'Cucumber',
+      nameFr: 'Concombre',
+      aliases: ['Cucumber', 'Cucumbers', 'Concombre', 'Concombres'],
+    },
+    {
+      canonicalKey: 'dark chocolate',
+      nameEn: 'Dark chocolate 70%',
+      nameFr: 'Chocolat noir 70 %',
+      aliases: [
+        'Dark chocolate 70%',
+        'Dark chocolate',
+        'Chocolat noir',
+        'Chocolat noir 70',
+      ],
+    },
+    {
+      canonicalKey: 'soba noodles',
+      nameEn: 'Dry soba noodles',
+      nameFr: 'Nouilles soba',
+      aliases: [
+        'Dry soba noodles',
+        'Soba noodles',
+        'Nouille soba',
+        'Nouilles soba',
+        'Soba',
+      ],
+    },
+    {
+      canonicalKey: 'edamame',
+      nameEn: 'Shelled edamame',
+      nameFr: 'Edamame',
+      aliases: [
+        'Edamame cooked',
+        'Shelled edamame',
+        'Edamame',
+        'Edamames',
+        'Feves edamame',
+      ],
+    },
+    {
+      canonicalKey: 'egg white',
+      nameEn: 'Egg whites',
+      nameFr: 'Blancs d’œufs',
+      aliases: [
+        'Egg whites',
+        'Liquid egg whites',
+        'Blanc d oeuf',
+        'Blancs d oeufs',
+        'Blancs d oeuf liquides',
+      ],
+    },
+    {
+      canonicalKey: 'eggplant',
+      nameEn: 'Eggplant cooked',
+      nameFr: 'Aubergine',
+      aliases: ['Eggplant cooked', 'Eggplant', 'Aubergine', 'Aubergines'],
+    },
+    {
+      canonicalKey: 'lean beef',
+      nameEn: 'Extra-lean beef (5% fat)',
+      nameFr: 'Bœuf haché 5 % MG',
+      aliases: [
+        'Extra-lean beef (5% fat)',
+        'Lean ground beef 5%',
+        'Ground beef',
+        'Boeuf hache',
+        'Boeuf hache 5',
+        'Boeuf hache 5 mg',
+        'Steak hache 5',
+        'Viande hachee 5',
+      ],
+    },
+    {
+      canonicalKey: 'olive oil',
+      nameEn: 'Extra-virgin olive oil',
+      nameFr: 'Huile d’olive',
+      aliases: [
+        'Extra-virgin olive oil',
+        'Olive oil',
+        'Huile d olive',
+        'Huile d olive vierge extra',
+      ],
+    },
+    {
+      canonicalKey: 'firm tofu',
+      nameEn: 'Firm tofu',
+      nameFr: 'Tofu ferme',
+      aliases: ['Firm tofu', 'Tofu', 'Tofu ferme', 'Tofu nature'],
+    },
+    {
+      canonicalKey: 'flank steak',
+      nameEn: 'Flank steak grilled',
+      nameFr: 'Bavette de bœuf',
+      aliases: [
+        'Flank steak grilled',
+        'Flank steak',
+        'Bavette',
+        'Bavette de boeuf',
+        'Steak de boeuf',
+      ],
+    },
+    {
+      canonicalKey: 'honey',
+      nameEn: 'Honey',
+      nameFr: 'Miel',
+      aliases: ['Flower honey', 'Honey', 'Miel', 'Miel de fleurs'],
+    },
+    {
+      canonicalKey: 'mango',
+      nameEn: 'Fresh mango',
+      nameFr: 'Mangue',
+      aliases: ['Fresh mango', 'Mango', 'Mangue', 'Mangue fraiche'],
+    },
+    {
+      canonicalKey: 'mozzarella',
+      nameEn: 'Fresh mozzarella',
+      nameFr: 'Mozzarella fraîche',
+      aliases: ['Fresh mozzarella', 'Mozzarella', 'Mozzarella fraiche'],
+    },
+    {
+      canonicalKey: 'pear',
+      nameEn: 'Fresh pear',
+      nameFr: 'Poire',
+      aliases: ['Fresh pear', 'Pear', 'Poire', 'Poires'],
+    },
+    {
+      canonicalKey: 'pineapple',
+      nameEn: 'Fresh pineapple',
+      nameFr: 'Ananas frais',
+      aliases: ['Fresh pineapple', 'Pineapple', 'Ananas', 'Ananas frais'],
+    },
+    {
+      canonicalKey: 'raspberry',
+      nameEn: 'Raspberries',
+      nameFr: 'Framboises',
+      aliases: [
+        'Fresh raspberries',
+        'Raspberries',
+        'Raspberry',
+        'Framboise',
+        'Framboises',
+        'Framboises fraiches',
+      ],
+    },
+    {
+      canonicalKey: 'strawberry',
+      nameEn: 'Fresh strawberries',
+      nameFr: 'Fraises',
+      aliases: [
+        'Fresh strawberries',
+        'Strawberries',
+        'Strawberry',
+        'Fraise',
+        'Fraises',
+        'Fraises fraiches',
+      ],
+    },
+    {
+      canonicalKey: 'tomato',
+      nameEn: 'Tomatoes',
+      nameFr: 'Tomates',
+      aliases: ['Fresh tomato', 'Tomatoes', 'Tomato', 'Tomate', 'Tomates'],
+    },
+    {
+      canonicalKey: 'fromage blanc',
+      nameEn: 'Fromage blanc 0%',
+      nameFr: 'Fromage blanc 0 %',
+      aliases: ['Fromage blanc 0%', 'Fromage blanc', 'Fromage blanc 0'],
+    },
+    {
+      canonicalKey: 'emmental',
+      nameEn: 'Grated Emmental',
+      nameFr: 'Emmental râpé',
+      aliases: ['Grated Emmental', 'Emmental', 'Emmental rape', 'Fromage rape'],
+    },
+    {
+      canonicalKey: 'feta',
+      nameEn: 'Greek feta cheese',
+      nameFr: 'Feta',
+      aliases: ['Greek feta cheese', 'Feta', 'Feta cheese', 'Fromage feta'],
+    },
+    {
+      canonicalKey: 'asparagus',
+      nameEn: 'Green asparagus',
+      nameFr: 'Asperges vertes',
+      aliases: [
+        'Green asparagus',
+        'Asparagus',
+        'Asperge',
+        'Asperges',
+        'Asperges vertes',
+      ],
+    },
+    {
+      canonicalKey: 'green beans',
+      nameEn: 'Green beans',
+      nameFr: 'Haricots verts',
+      aliases: [
+        'Green beans',
+        'Green beans cooked',
+        'Haricot vert',
+        'Haricots verts',
+        'Haricots verts cuits',
+      ],
+    },
+    {
+      canonicalKey: 'green olives',
+      nameEn: 'Green olives',
+      nameFr: 'Olives vertes',
+      aliases: ['Green olives', 'Olives', 'Olive verte', 'Olives vertes'],
+    },
+    {
+      canonicalKey: 'hazelnuts',
+      nameEn: 'Hazelnuts',
+      nameFr: 'Noisettes',
+      aliases: ['Hazelnuts', 'Hazelnut', 'Noisette', 'Noisettes'],
+    },
+    {
+      canonicalKey: 'cooked ham',
+      nameEn: 'Lean cooked ham',
+      nameFr: 'Jambon blanc dégraissé',
+      aliases: [
+        'Lean cooked ham',
+        'Cooked ham',
+        'Ham',
+        'Jambon',
+        'Jambon blanc',
+        'Jambon blanc degraisse',
+        'Jambon cuit',
+      ],
+    },
+    {
+      canonicalKey: 'ground turkey',
+      nameEn: 'Lean ground turkey',
+      nameFr: 'Dinde hachée maigre',
+      aliases: [
+        'Lean ground turkey',
+        'Ground turkey',
+        'Dinde hachee',
+        'Dinde hachee maigre',
+      ],
+    },
+    {
+      canonicalKey: 'coconut milk',
+      nameEn: 'Light coconut milk',
+      nameFr: 'Lait de coco léger',
+      aliases: [
+        'Light coconut milk',
+        'Coconut milk',
+        'Lait de coco',
+        'Lait de coco leger',
+      ],
+    },
+    {
+      canonicalKey: 'light cream',
+      nameEn: 'Light cream 15%',
+      nameFr: 'Crème liquide légère 15 %',
+      aliases: [
+        'Light cream 15%',
+        'Light cream',
+        'Creme liquide',
+        'Creme legere',
+        'Creme liquide legere 15',
+        'Creme fraiche legere',
+      ],
+    },
+    {
+      canonicalKey: 'dates',
+      nameEn: 'Medjool dates',
+      nameFr: 'Dattes Medjool',
+      aliases: ['Medjool dates', 'Dates', 'Datte', 'Dattes', 'Dattes Medjool'],
+    },
+    {
+      canonicalKey: 'peanut butter',
+      nameEn: 'Natural peanut butter',
+      nameFr: 'Beurre de cacahuète',
+      aliases: [
+        'Natural peanut butter',
+        'Peanut butter',
+        'Beurre de cacahuete',
+        'Beurre de cacahuetes',
+        'Puree de cacahuete',
+      ],
+    },
+    {
+      canonicalKey: 'pea protein',
+      nameEn: 'Pea protein isolate',
+      nameFr: 'Protéine de pois',
+      aliases: [
+        'Pea protein isolate',
+        'Pea protein',
+        'Proteine de pois',
+        'Isolat de proteine de pois',
+      ],
+    },
+    {
+      canonicalKey: 'greek yogurt',
+      nameEn: 'Plain Greek yogurt 0%',
+      nameFr: 'Yaourt grec 0 %',
+      aliases: [
+        'Plain Greek yogurt 0%',
+        'Greek yogurt',
+        'Yaourt grec',
+        'Yaourt grec 0',
+      ],
+    },
+    {
+      canonicalKey: 'corn cakes',
+      nameEn: 'Plain corn cakes',
+      nameFr: 'Galettes de maïs',
+      aliases: [
+        'Plain corn cakes',
+        'Corn cakes',
+        'Galette de mais',
+        'Galettes de mais',
+      ],
+    },
+    {
+      canonicalKey: 'seitan',
+      nameEn: 'Plain seitan',
+      nameFr: 'Seitan nature',
+      aliases: ['Plain seitan', 'Seitan', 'Seitan nature'],
+    },
+    {
+      canonicalKey: 'skyr',
+      nameEn: 'Plain skyr',
+      nameFr: 'Skyr nature',
+      aliases: ['Plain skyr', 'Skyr', 'Skyr nature'],
+    },
+    {
+      canonicalKey: 'tempeh',
+      nameEn: 'Plain tempeh',
+      nameFr: 'Tempeh nature',
+      aliases: ['Plain tempeh', 'Tempeh', 'Tempeh nature'],
+    },
+    {
+      canonicalKey: 'pork tenderloin',
+      nameEn: 'Pork tenderloin cooked',
+      nameFr: 'Filet mignon de porc',
+      aliases: [
+        'Pork tenderloin cooked',
+        'Pork tenderloin',
+        'Filet mignon de porc',
+        'Filet mignon',
+      ],
+    },
+    {
+      canonicalKey: 'gnocchi',
+      nameEn: 'Potato gnocchi',
+      nameFr: 'Gnocchis de pomme de terre',
+      aliases: [
+        'Potato gnocchi',
+        'Gnocchi',
+        'Gnocchis',
+        'Gnocchis de pomme de terre',
+      ],
+    },
+    {
+      canonicalKey: 'pumpkin seeds',
+      nameEn: 'Pumpkin seeds',
+      nameFr: 'Graines de courge',
+      aliases: ['Pumpkin seeds', 'Graine de courge', 'Graines de courge'],
+    },
+    {
+      canonicalKey: 'trout',
+      nameEn: 'Rainbow trout',
+      nameFr: 'Truite arc-en-ciel',
+      aliases: [
+        'Rainbow trout',
+        'Trout',
+        'Truite',
+        'Truite arc en ciel',
+        'Filet de truite',
+      ],
+    },
+    {
+      canonicalKey: 'rapeseed oil',
+      nameEn: 'Rapeseed oil',
+      nameFr: 'Huile de colza',
+      aliases: ['Rapeseed oil', 'Canola oil', 'Huile de colza'],
+    },
+    {
+      canonicalKey: 'almonds',
+      nameEn: 'Raw almonds',
+      nameFr: 'Amandes nature',
+      aliases: [
+        'Raw almonds',
+        'Almonds',
+        'Amande',
+        'Amandes',
+        'Amandes nature',
+      ],
+    },
+    {
+      canonicalKey: 'rolled oats',
+      nameEn: 'Rolled oats',
+      nameFr: 'Flocons d’avoine',
+      aliases: [
+        'Rolled oats',
+        'Oats',
+        'Flocons d avoine',
+        'Flocon d avoine',
+        'Flocons d’avoine',
+        'Avoine',
+      ],
+    },
+    {
+      canonicalKey: 'sea bream',
+      nameEn: 'Sea bream cooked',
+      nameFr: 'Filet de dorade',
+      aliases: [
+        'Sea bream cooked',
+        'Sea bream',
+        'Dorade',
+        'Daurade',
+        'Filet de dorade',
+      ],
+    },
+    {
+      canonicalKey: 'semi skimmed milk',
+      nameEn: 'Semi-skimmed milk',
+      nameFr: 'Lait demi-écrémé',
+      aliases: [
+        'Semi-skimmed milk',
+        'Semi skimmed milk',
+        'Lait demi ecreme',
+        'Lait demi-écrémé',
+        'Lait 1 2 ecreme',
+      ],
+    },
+    {
+      canonicalKey: 'whole milk',
+      nameEn: 'Whole milk',
+      nameFr: 'Lait entier',
+      aliases: ['Whole milk', 'Lait entier'],
+    },
+    {
+      canonicalKey: 'oat milk',
+      nameEn: 'Oat milk',
+      nameFr: 'Boisson avoine',
+      aliases: ['Oat milk', 'Lait d avoine', 'Boisson avoine'],
+    },
+    {
+      canonicalKey: 'turkey breast',
+      nameEn: 'Turkey breast cooked',
+      nameFr: 'Blanc de dinde',
+      aliases: [
+        'Sliced turkey breast',
+        'Turkey breast cooked',
+        'Turkey breast',
+        'Blanc de dinde',
+        'Escalope de dinde',
+        'Filet de dinde',
+        'Dinde',
+      ],
+    },
+    {
+      canonicalKey: 'smoked salmon',
+      nameEn: 'Smoked salmon',
+      nameFr: 'Saumon fumé',
+      aliases: ['Smoked salmon', 'Saumon fume'],
+    },
+    {
+      canonicalKey: 'sweet corn',
+      nameEn: 'Sweet corn',
+      nameFr: 'Maïs doux',
+      aliases: ['Sweet corn', 'Sweet corn kernels', 'Mais', 'Mais doux'],
+    },
+    {
+      canonicalKey: 'tahini',
+      nameEn: 'Tahini',
+      nameFr: 'Tahini (purée de sésame)',
+      aliases: ['Tahini', 'Tahin', 'Puree de sesame', 'Tahini puree de sesame'],
+    },
+    {
+      canonicalKey: 'sesame oil',
+      nameEn: 'Toasted sesame oil',
+      nameFr: 'Huile de sésame grillé',
+      aliases: [
+        'Toasted sesame oil',
+        'Sesame oil',
+        'Huile de sesame',
+        'Huile de sesame grille',
+      ],
+    },
+    {
+      canonicalKey: 'almond milk',
+      nameEn: 'Unsweetened almond drink',
+      nameFr: 'Boisson amande sans sucre',
+      aliases: [
+        'Unsweetened almond drink',
+        'Almond milk',
+        'Almond drink',
+        'Lait d amande',
+        'Boisson amande',
+        'Boisson amande sans sucre',
+      ],
+    },
+    {
+      canonicalKey: 'cocoa powder',
+      nameEn: 'Unsweetened cocoa powder',
+      nameFr: 'Cacao en poudre non sucré',
+      aliases: [
+        'Unsweetened cocoa powder',
+        'Cocoa powder',
+        'Cacao',
+        'Cacao en poudre',
+        'Cacao en poudre non sucre',
+      ],
+    },
+    {
+      canonicalKey: 'whey protein',
+      nameEn: 'Vanilla whey protein',
+      nameFr: 'Protéine whey vanille',
+      aliases: [
+        'Vanilla whey protein',
+        'Vanilla whey protein powder',
+        'Whey protein isolate',
+        'Whey protein',
+        'Whey',
+        'Whey vanille',
+        'Proteine whey',
+        'Proteine whey vanille',
+        'Isolat de whey',
+      ],
+    },
+    {
+      canonicalKey: 'veal cutlet',
+      nameEn: 'Veal cutlet',
+      nameFr: 'Escalope de veau',
+      aliases: ['Veal cutlet', 'Veal', 'Escalope de veau', 'Veau'],
+    },
+    {
+      canonicalKey: 'walnuts',
+      nameEn: 'Walnuts',
+      nameFr: 'Cerneaux de noix',
+      aliases: ['Walnuts', 'Walnut', 'Noix', 'Cerneaux de noix'],
+    },
+    {
+      canonicalKey: 'egg',
+      nameEn: 'Whole eggs',
+      nameFr: 'Œufs entiers',
+      aliases: [
+        'Whole egg',
+        'Whole eggs',
+        'Egg',
+        'Eggs',
+        'Oeuf',
+        'Oeufs',
+        'Oeuf entier',
+        'Oeufs entiers',
+      ],
+    },
+    {
+      canonicalKey: 'whole wheat bread',
+      nameEn: 'Whole wheat bread',
+      nameFr: 'Pain complet',
+      aliases: ['Whole wheat bread', 'Whole-wheat bread', 'Pain complet'],
+    },
+    {
+      canonicalKey: 'whole wheat pasta',
+      nameEn: 'Whole-wheat pasta',
+      nameFr: 'Pâtes complètes',
+      aliases: [
+        'Whole wheat pasta cooked',
+        'Whole-wheat pasta (dry)',
+        'Whole-wheat pasta',
+        'Whole wheat pasta',
+        'Pate complete',
+        'Pates completes',
+        'Pates completes cuites',
+      ],
+    },
+    {
+      canonicalKey: 'whole wheat tortilla',
+      nameEn: 'Whole wheat tortilla',
+      nameFr: 'Tortilla complète',
+      aliases: [
+        'Whole wheat tortilla',
+        'Whole-wheat tortilla',
+        'Tortilla',
+        'Tortilla complete',
+        'Wrap complet',
+      ],
+    },
+    {
+      canonicalKey: 'onion',
+      nameEn: 'Yellow onion',
+      nameFr: 'Oignon jaune',
+      aliases: [
+        'Yellow onion',
+        'Onion',
+        'Onions',
+        'Oignon',
+        'Oignons',
+        'Oignon jaune',
+      ],
+    },
+    {
+      canonicalKey: 'zucchini',
+      nameEn: 'Zucchini',
+      nameFr: 'Courgette',
+      aliases: [
+        'Zucchini',
+        'Zucchini cooked',
+        'Courgette',
+        'Courgettes',
+        'Courgette cuite',
+      ],
+    },
+  ];
+
+const EXACT_FR_BY_LOOKUP = new Map<string, string>();
+const CANONICAL_KEY_BY_LOOKUP = new Map<string, string>();
+
+for (const entry of CANONICAL_INGREDIENT_LEXICON) {
+  const canonicalLookup = normalizeIngredientLookupKey(entry.canonicalKey);
+  if (canonicalLookup) {
+    EXACT_FR_BY_LOOKUP.set(canonicalLookup, entry.nameFr);
+    CANONICAL_KEY_BY_LOOKUP.set(canonicalLookup, entry.canonicalKey);
+  }
+  const frLookup = normalizeIngredientLookupKey(entry.nameFr);
+  if (frLookup) {
+    EXACT_FR_BY_LOOKUP.set(frLookup, entry.nameFr);
+    CANONICAL_KEY_BY_LOOKUP.set(frLookup, entry.canonicalKey);
+  }
+  const enLookup = normalizeIngredientLookupKey(entry.nameEn);
+  if (enLookup) {
+    EXACT_FR_BY_LOOKUP.set(enLookup, entry.nameFr);
+    CANONICAL_KEY_BY_LOOKUP.set(enLookup, entry.canonicalKey);
+  }
+  for (const alias of entry.aliases) {
+    const aliasLookup = normalizeIngredientLookupKey(alias);
+    if (aliasLookup) {
+      if (!EXACT_FR_BY_LOOKUP.has(aliasLookup)) {
+        EXACT_FR_BY_LOOKUP.set(aliasLookup, entry.nameFr);
+      }
+      CANONICAL_KEY_BY_LOOKUP.set(aliasLookup, entry.canonicalKey);
+    }
+  }
+}
+
+export function hasCanonicalIngredientTranslation(rawName: string): boolean {
+  const lookup = normalizeIngredientLookupKey(rawName);
+  return lookup.length > 0 && EXACT_FR_BY_LOOKUP.has(lookup);
+}
+
+/**
+ * Return the canonical French display name for a curated ingredient (or the
+ * original trimmed string when unknown or already custom).
+ */
+export function getIngredientFrName(rawName: string): string {
+  const lookup = normalizeIngredientLookupKey(rawName);
+  if (!lookup) return rawName.trim();
+  return EXACT_FR_BY_LOOKUP.get(lookup) ?? rawName.trim();
+}
+
+/**
+ * Localize an ingredient display name for `'fr'` or `'en'`.
+ */
+export function localizeIngredientName(
+  rawName: string,
+  locale: 'fr' | 'en',
+): string {
+  if (locale === 'fr') {
+    return getIngredientFrName(rawName);
+  }
+  return rawName.trim();
+}
+
+/**
+ * Resolve a bilingual canonical matching key so EN & FR equivalents
+ * (e.g. `Rolled oats` ↔ `Flocons d'avoine`, `Chicken breast` ↔ `Blanc de poulet`)
+ * share one identity during grocery aggregation, manual-item merging, and
+ * pantry stock subtraction/scoring.
+ */
+export function getCanonicalIngredientKey(rawName: string): string {
+  const lookup = normalizeIngredientLookupKey(rawName);
+  if (!lookup) return rawName.trim().toLowerCase();
+  return CANONICAL_KEY_BY_LOOKUP.get(lookup) ?? lookup;
+}
+
 function ing(
   name: string,
   quantity: number,
@@ -69,6 +1308,7 @@ function ing(
 ): ExtendedIngredientSpec {
   return {
     name,
+    nameFr: getIngredientFrName(name),
     normalizedName: name.toLowerCase(),
     quantity,
     unit,

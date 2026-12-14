@@ -1,4 +1,10 @@
-import { useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Alert, StyleSheet, TextInput, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { AppText } from '../../components/AppText';
@@ -52,16 +58,71 @@ export function RoutineEditor({
       ['routines', id],
       ['routineShare', id],
     ]);
-  const updateRoutine = (
-    patch: { name: string } | { notes: string },
-    key: string,
-  ) =>
-    run(() => routines.update(id, patch), key, [
-      ['routines'],
-      ['routineShare', id],
-      ['programs'],
-      ['today'],
-    ]);
+  const updateRoutine = useCallback(
+    (patch: { name: string } | { notes: string }, key: string) =>
+      run(() => routines.update(id, patch), key, [
+        ['routines'],
+        ['routineShare', id],
+        ['programs'],
+        ['today'],
+      ]),
+    [id, routines, run],
+  );
+  const updateRoutineRef = useRef(updateRoutine);
+  useLayoutEffect(() => {
+    updateRoutineRef.current = updateRoutine;
+  }, [updateRoutine]);
+  const debounceTimers = useRef<
+    Partial<Record<'name' | 'notes', ReturnType<typeof setTimeout>>>
+  >({});
+  const pendingEdits = useRef<
+    Partial<Record<'name' | 'notes', { name: string } | { notes: string }>>
+  >({});
+  const cancelDebounced = useCallback((field: 'name' | 'notes') => {
+    const timer = debounceTimers.current[field];
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      delete debounceTimers.current[field];
+    }
+    delete pendingEdits.current[field];
+  }, []);
+  const flushField = useCallback((field: 'name' | 'notes') => {
+    const timer = debounceTimers.current[field];
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      delete debounceTimers.current[field];
+    }
+    const patch = pendingEdits.current[field];
+    if (patch !== undefined) {
+      delete pendingEdits.current[field];
+      void updateRoutineRef.current(patch, field);
+    }
+  }, []);
+  const flushAll = useCallback(() => {
+    flushField('name');
+    flushField('notes');
+  }, [flushField]);
+  const scheduleSave = useCallback(
+    (field: 'name' | 'notes', patch: { name: string } | { notes: string }) => {
+      const existing = debounceTimers.current[field];
+      if (existing !== undefined) clearTimeout(existing);
+      pendingEdits.current[field] = patch;
+      debounceTimers.current[field] = setTimeout(() => {
+        delete debounceTimers.current[field];
+        const latest = pendingEdits.current[field];
+        if (latest !== undefined) {
+          delete pendingEdits.current[field];
+          void updateRoutineRef.current(latest, field);
+        }
+      }, 300);
+    },
+    [],
+  );
+  useEffect(() => () => flushAll(), [flushAll]);
+  const handleClose = useCallback(() => {
+    flushAll();
+    onClose();
+  }, [flushAll, onClose]);
   const [invalid, setInvalid] = useState<Record<string, boolean>>({});
   const [dialog, setDialog] = useState<'picker' | 'order' | null>(null);
   const closeDialog = () => setDialog(null);
@@ -108,7 +169,7 @@ export function RoutineEditor({
     <>
       <PlanningHeader
         title={t('editRoutine')}
-        onBack={onClose}
+        onBack={handleClose}
         disabled={blocked}
       >
         <CircleAction
@@ -116,7 +177,7 @@ export function RoutineEditor({
           primary
           label={t('close')}
           disabled={blocked}
-          onPress={onClose}
+          onPress={handleClose}
         />
       </PlanningHeader>
       {error && (
@@ -142,9 +203,12 @@ export function RoutineEditor({
           selectTextOnFocus
           maxLength={160}
           onChangeText={(name) => {
-            onValidity('name', !!name.trim());
-            if (name.trim()) void updateRoutine({ name }, 'name');
+            const valid = !!name.trim();
+            onValidity('name', valid);
+            if (valid) scheduleSave('name', { name });
+            else cancelDebounced('name');
           }}
+          onBlur={() => flushField('name')}
         />
         <View style={[styles.notes, { borderTopColor: c.border }]}>
           <Icon name="notebook" color={c.muted} size={17} />
@@ -158,8 +222,9 @@ export function RoutineEditor({
             style={[styles.noteInput, { color: c.text }]}
             maxLength={10000}
             onChangeText={(notes) => {
-              void updateRoutine({ notes }, 'notes');
+              scheduleSave('notes', { notes });
             }}
+            onBlur={() => flushField('notes')}
           />
         </View>
       </View>

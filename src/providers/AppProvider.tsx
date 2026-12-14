@@ -14,6 +14,7 @@ import { createLocalQueryClient } from './localQueryClient';
 import { watchSessionRefresh } from './sessionRefresh';
 import { bootstrap, type Services } from '../services/bootstrap';
 import { finishAccountSetup } from '../services/accountEntry';
+import { clearRegisteredCompanionSnapshot } from '../services/gdpr';
 import { usePreferences } from '../store/preferences';
 import { DomainError, reportError } from '../utils/errors';
 import { useTranslation } from '../i18n/useTranslation';
@@ -122,6 +123,9 @@ export function AppProvider({
           const next = await bootstrap({
             initialLocale: usePreferences.getState().locale,
           });
+          if (!next.authSync.auth.getState().session) {
+            void clearRegisteredCompanionSnapshot();
+          }
           initialization = Promise.resolve(next);
           usePreferences.setState(next.preferences);
           setQueryClient(createLocalQueryClient());
@@ -160,17 +164,53 @@ export function AppProvider({
   useEffect(() => {
     if (services?.entryStage !== 'ready' || !account?.isCloudConfigured())
       return;
-    const backup = () => {
+    let active = true;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const isDeviceOnline = () =>
+      typeof navigator === 'undefined' || navigator.onLine !== false;
+
+    const runAutoSync = () => {
+      if (!active || !isDeviceOnline() || !account.isCloudConfigured()) return;
       void account
-        .backupCompletedProfile()
-        .catch((error: unknown) => reportError('profile.backup', error));
+        .syncNow()
+        .then((summary) => {
+          if (
+            active &&
+            summary &&
+            (summary.pull.rowsApplied > 0 || summary.pull.conflictsDetected > 0)
+          ) {
+            void queryClientRef.current.invalidateQueries();
+          }
+        })
+        .catch((error: unknown) => reportError('account.autosync', error));
     };
-    if (AppState.currentState === 'active') backup();
+
+    const scheduleDebouncedSync = () => {
+      if (!active || !isDeviceOnline()) return;
+      if (debounceTimer !== null) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        runAutoSync();
+      }, 2_000);
+    };
+
+    if (AppState.currentState === 'active') runAutoSync();
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') backup();
+      if (state === 'active') runAutoSync();
     });
-    return () => subscription.remove();
-  }, [account, services?.entryStage]);
+    const unsubscribeWrites = services.subscribeSyncWrites(() => {
+      scheduleDebouncedSync();
+    });
+    return () => {
+      active = false;
+      if (debounceTimer !== null) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      unsubscribeWrites();
+      subscription.remove();
+    };
+  }, [account, services]);
 
   const sessionValue = useMemo(
     () => ({ finishSetup, reloadAccount }),

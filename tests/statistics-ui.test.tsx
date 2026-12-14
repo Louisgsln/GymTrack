@@ -8,13 +8,18 @@ import {
 } from '@tanstack/react-query';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import History from '../app/history';
-import { WeeklyChart } from '../src/features/statistics/WeeklyChart';
+import {
+  WeeklyChart,
+  computeChartScale,
+} from '../src/features/statistics/WeeklyChart';
 import { setup, exerciseInput } from './helpers/database';
 import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import { usePreferences } from '../src/store/preferences';
 import { fr, en } from '../src/i18n/messages';
 import { Card } from '../src/components/ui';
 import { ExercisePicker } from '../src/features/training/ExercisePicker';
+import { WorkoutRecords } from '../src/features/training/PerformanceView';
+import { ProgressOverview } from '../src/features/progress/ProgressOverview';
 
 it('creates an exercise with validated secondary muscles, deduplicates its primary and clears the optional draft', async () => {
   await act(async () => {
@@ -116,6 +121,17 @@ it('shows primary/secondary/combined muscle work and partial volume offline with
     `${fr.muscleVolume}\u202f: 600 kg·rep`,
   );
   await tap(fr.muscleCombined);
+  // Default Combined mode weights secondary sets at 0.5x (P3-01)
+  expect(muscleCard('chest')).toContain(`${fr.muscleSets}\u202f: 1,5`);
+  expect(muscleCard('chest')).toContain(
+    `${fr.muscleVolumeCoverage}\u202f: 1/1,5`,
+  );
+  expect(muscleCard('chest')).toContain(`${fr.muscleFrequency}\u202f: 2`);
+  expect(text()).toContain(fr.muscleWeightHalfHint);
+  // Toggle to 1x secondary weighting
+  const weightFullBtn = root!.root.findByProps({ testID: 'muscle-weight-1' });
+  await act(async () => weightFullBtn.props.onPress());
+  await settle();
   expect(muscleCard('chest')).toContain(`${fr.muscleSets}\u202f: 2`);
   expect(muscleCard('chest')).toContain(
     `${fr.muscleVolumeCoverage}\u202f: 1/2`,
@@ -414,14 +430,17 @@ it('renders explicit empty states and paginates long graphs without changing the
     nodes('View')
       .filter((n) => n.props.accessible && n.props.accessibilityLabel)
       .map((n) => n.props.accessibilityLabel as string);
-  expect(labels()).toHaveLength(12);
+  expect(labels()).toHaveLength(13);
   const latest = labels();
   await tap(fr.statsOlderWeeks);
-  expect(labels()).toHaveLength(12);
+  expect(labels()).toHaveLength(13);
   expect(labels()).not.toEqual(latest);
   await tap(fr.statsNewerWeeks);
   expect(labels()).toEqual(latest);
   expect(button(fr.statsNewerWeeks).props.disabled).toBe(true);
+  await tap('3M');
+  expect(labels().length).toBeGreaterThanOrEqual(13);
+  expect(button(fr.statsOlderWeeks).props.disabled).toBe(true);
   await tap('ALL');
   expect(labels()).toHaveLength(1);
   expect(button(fr.statsOlderWeeks).props.disabled).toBe(true);
@@ -535,4 +554,173 @@ it('renders a compact SVG WeeklyChart and WCAG-accessible MuscleMap chips with c
   await act(async () => clearBtn.props.onPress());
   await settle();
   expect(muscleCards()).toHaveLength(2);
+
+  // P2-05: clearing search input directly syncs selectedMuscle back to null on MuscleMap
+  await act(async () => chestChip.props.onPress());
+  await settle();
+  const search = nodes('TextInput').find(
+    (n) => n.props.accessibilityLabel === fr.muscleSearch,
+  )!;
+  await act(async () => search.props.onChangeText(''));
+  await settle();
+  expect(
+    root!.root.find(
+      (n) =>
+        String(n.type) === 'Pressable' &&
+        n.props.testID === 'muscle-chip-chest',
+    ).props.accessibilityState.selected,
+  ).toBe(false);
+});
+
+it('searches and displays French exercise labels in WorkoutStatistics and WorkoutRecords PRs (P1-03)', async () => {
+  const bench = await services.training.createExercise({
+    name: 'Barbell Bench Press',
+    aliases: ['Développé couché barre'],
+    source: 'GYMTRACK',
+    primaryMuscle: 'chest',
+    secondaryMuscles: ['triceps'],
+    equipment: 'barbell',
+    trackingType: 'WEIGHT_REPS',
+    instructions: '',
+    defaultRestSeconds: 90,
+  });
+  const { workout } = await session('2026-09-02', bench.id, 80);
+  await mount();
+
+  // Displayed in FR (not canonical EN name) and searchable in FR without accents
+  expect(text()).toContain('Développé couché barre');
+  const search = nodes('TextInput').find(
+    (n) => n.props.accessibilityLabel === fr.statsFindExercise,
+  )!;
+  await act(async () => search.props.onChangeText('developpe couche'));
+  expect(text()).not.toContain(fr.statsNoMatch);
+  expect(text()).toContain('Développé couché barre');
+
+  // Non-provisional WorkoutRecords (History PRs) also displays FR exercise label
+  const state = await services.training.state();
+  await act(async () => root!.unmount());
+  root = undefined;
+  await act(async () => {
+    root = create(
+      <QueryClientProvider client={client}>
+        <WorkoutRecords
+          records={state.performance.recordsByWorkoutId[workout.id] ?? []}
+          exercises={state.exercises}
+        />
+      </QueryClientProvider>,
+    );
+  });
+  await settle();
+  expect(text()).toContain('Développé couché barre');
+  expect(text()).not.toContain('Barbell Bench Press');
+});
+
+it('exposes direct Orbit shortcuts for Strength & Volume and Muscle Map on ProgressOverview (P1-08)', async () => {
+  const onOpenWorkoutStats = vi.fn();
+  const onOpenMuscleStats = vi.fn();
+  const overview = await services.healthProgress.buildProgressOverview({
+    referenceDate: '2026-09-08',
+    periodDays: 30,
+  });
+  const weeklyDigest =
+    await services.healthProgress.buildWeeklyDigest('2026-09-08');
+  await act(async () => {
+    root = create(
+      <QueryClientProvider client={client}>
+        <ProgressOverview
+          locale="fr"
+          overview={overview}
+          weeklyDigest={weeklyDigest}
+          foodGroupInsights={[]}
+          reminderPrefs={{ enabled: false }}
+          onOpenWorkoutStats={onOpenWorkoutStats}
+          onOpenMuscleStats={onOpenMuscleStats}
+        />
+      </QueryClientProvider>,
+    );
+  });
+  await settle();
+
+  const strengthBtn = root!.root.findByProps({
+    testID: 'progress-shortcut-workout-stats',
+  });
+  const muscleBtn = root!.root.findByProps({
+    testID: 'progress-shortcut-muscle-stats',
+  });
+  await act(async () => strengthBtn.props.onPress());
+  await act(async () => muscleBtn.props.onPress());
+  expect(onOpenWorkoutStats).toHaveBeenCalledOnce();
+  expect(onOpenMuscleStats).toHaveBeenCalledOnce();
+});
+
+it('renders 13 weeks on 3M, tappable bars with selected callout, and smart zoomed scale for tight progressions (P2-06)', async () => {
+  const tightPoints = Array.from({ length: 13 }, (_, idx) => {
+    const day = String(idx + 1).padStart(2, '0');
+    return {
+      start: `2026-06-${day}`,
+      end: `2026-06-${day}`,
+      value: idx < 3 ? 80 + idx * 2.5 : 85,
+    };
+  });
+
+  // Smart scale zooms tightly clustered progressions (+2.5 kg clearly visible)
+  const autoScale = computeChartScale(tightPoints);
+  expect(autoScale.canZoom).toBe(true);
+  expect(autoScale.zoomed).toBe(true);
+  expect(autoScale.domainMin).toBeGreaterThan(70);
+  expect(autoScale.domainMin).toBeLessThan(80);
+  expect(autoScale.domainMax).toBe(85);
+
+  const zeroScale = computeChartScale(tightPoints, false);
+  expect(zeroScale.zoomed).toBe(false);
+  expect(zeroScale.domainMin).toBe(0);
+
+  await act(async () => {
+    root = create(
+      <QueryClientProvider client={client}>
+        <WeeklyChart
+          title="1RM estimé"
+          points={tightPoints}
+          format={(v) => (v === null ? '—' : `${v} kg`)}
+        />
+      </QueryClientProvider>,
+    );
+  });
+  await settle();
+
+  // All 13 weeks visible on page 1 without truncating week 1
+  const bars = nodes('Pressable').filter(
+    (n) =>
+      typeof n.props.testID === 'string' &&
+      n.props.testID.startsWith('weekly-chart-bar-'),
+  );
+  expect(bars).toHaveLength(13);
+  expect(button(fr.statsOlderWeeks).props.disabled).toBe(true);
+
+  // Tapping week 2 updates the selected callout with exact value (82.5 kg)
+  const week2Bar = root!.root.findByProps({
+    testID: 'weekly-chart-bar-2026-06-02',
+  });
+  await act(async () => week2Bar.props.onPress());
+  await settle();
+  const callout = root!.root.findByProps({ testID: 'weekly-chart-selected' });
+  expect(renderedText(callout)).toContain('82.5 kg');
+
+  // Toggle between smart zoomed scale and 0-based scale
+  const scaleToggle = root!.root.findByProps({
+    testID: 'weekly-chart-scale-toggle',
+  });
+  expect(scaleToggle.props.accessibilityState.selected).toBe(true);
+  expect(
+    renderedText(root!.root.findByProps({ testID: 'weekly-chart-range' })),
+  ).toContain('→ 85 kg');
+  await act(async () => scaleToggle.props.onPress());
+  await settle();
+  expect(
+    root!.root.findByProps({ testID: 'weekly-chart-scale-toggle' }).props
+      .accessibilityState.selected,
+  ).toBe(false);
+  expect(
+    renderedText(root!.root.findByProps({ testID: 'weekly-chart-range' })),
+  ).toBe('85 kg');
 });

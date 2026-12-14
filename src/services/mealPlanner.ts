@@ -26,12 +26,18 @@ import {
   type RecipeIngredient,
 } from '../types/nutritionAdvanced';
 import {
+  getCanonicalIngredientKey,
+  localizeIngredientName,
+  normalizeIngredientLookupKey,
+} from '../data/recipeLibrary';
+import {
   mealPlanBudgetLevelSchema,
   mealPlanDaySchema,
   mealPlanIngredientSchema,
   mealPlanMealSchema,
   mealPlanSchema,
   mealPlanStatusSchema,
+  pantryItemSchema,
   type GroceryCategory,
   type MealPlan,
   type MealPlanBudgetLevel,
@@ -212,6 +218,16 @@ export interface SwapMealPlanMealResult {
   plan: MealPlanDetails;
 }
 
+export interface AssignRecipeToMealPlanInput {
+  planId: string;
+  dayId: string;
+  slotKey: string;
+  recipe: RecipeLibraryItem;
+  mealIdToReplace?: string;
+  servings?: number;
+  locale?: 'fr' | 'en';
+}
+
 export interface LogMealFromPlanInput {
   mealId: string;
   diaryDate?: string;
@@ -362,16 +378,22 @@ function recipeLibraryItemToCandidate(
     proteinPerServing: values.proteinG ?? 0,
     carbsPerServing: values.carbsG ?? 0,
     fatPerServing: values.fatG ?? 0,
-    ingredients: item.ingredients.map((ingredient) =>
-      mealPlanIngredientSchema.parse({
-        name: ingredient.name,
-        normalizedName: ingredient.normalizedName,
+    ingredients: item.ingredients.map((ingredient) => {
+      const localizedName = localizeIngredientName(ingredient.name, locale);
+      const normalizedName =
+        locale === 'fr'
+          ? normalizeIngredientLookupKey(localizedName) ||
+            ingredient.normalizedName
+          : ingredient.normalizedName;
+      return mealPlanIngredientSchema.parse({
+        name: localizedName,
+        normalizedName,
         quantity: ingredient.quantity,
         unit: ingredient.unit,
         category: ingredient.category,
         ...(ingredient.foodId ? { foodId: ingredient.foodId } : {}),
-      }),
-    ),
+      });
+    }),
   };
 }
 
@@ -774,11 +796,140 @@ async function loadPlanDetailsInTx(
   };
 }
 
+const HISTORICAL_MEMORY_DAYS = 21;
+
+function diffDiaryDays(laterIso: string, earlierIso: string): number {
+  const [y1, m1, d1] = laterIso.split('-').map(Number);
+  const [y2, m2, d2] = earlierIso.split('-').map(Number);
+  const ms1 = Date.UTC(y1!, m1! - 1, d1!);
+  const ms2 = Date.UTC(y2!, m2! - 1, d2!);
+  return Math.round((ms1 - ms2) / 86_400_000);
+}
+
+/**
+ * Load recency-weighted penalties for recipes used in active meal plans during
+ * the 2–3 weeks strictly preceding `startDate` so consecutive weekly plans stay
+ * varied instead of repeating Week 1 forever (P1-09).
+ */
+async function loadRecentHistoricalPenalties(
+  tx: SqlConnection,
+  ownerId: string,
+  startDate: string,
+): Promise<Map<string, number>> {
+  const windowStart = shiftDiaryDate(startDate, -HISTORICAL_MEMORY_DAYS);
+  const [planRows, dayRows, mealRows] = await Promise.all([
+    tx.all<{ payload: string }>(
+      'SELECT payload FROM meal_plans WHERE owner_id = ?',
+      [ownerId],
+    ),
+    tx.all<{ payload: string }>(
+      'SELECT payload FROM meal_plan_days WHERE owner_id = ?',
+      [ownerId],
+    ),
+    tx.all<{ payload: string }>(
+      'SELECT payload FROM meal_plan_meals WHERE owner_id = ?',
+      [ownerId],
+    ),
+  ]);
+
+  const activePlanIds = new Set<string>();
+  for (const row of planRows) {
+    const plan = mealPlanSchema.parse(JSON.parse(row.payload));
+    if (!plan.deletedAt) {
+      activePlanIds.add(plan.id);
+    }
+  }
+  if (activePlanIds.size === 0) return new Map();
+
+  const recentDayDates = new Map<string, string>();
+  for (const row of dayRows) {
+    const day = mealPlanDaySchema.parse(JSON.parse(row.payload));
+    if (
+      day.deletedAt ||
+      !activePlanIds.has(day.mealPlanId) ||
+      day.diaryDate < windowStart ||
+      day.diaryDate >= startDate
+    ) {
+      continue;
+    }
+    recentDayDates.set(day.id, day.diaryDate);
+  }
+  if (recentDayDates.size === 0) return new Map();
+
+  const penalties = new Map<string, number>();
+  for (const row of mealRows) {
+    const meal = mealPlanMealSchema.parse(JSON.parse(row.payload));
+    if (meal.deletedAt) continue;
+    const diaryDate = recentDayDates.get(meal.mealPlanDayId);
+    if (!diaryDate) continue;
+
+    const daysAgo = diffDiaryDays(startDate, diaryDate);
+    if (daysAgo <= 0 || daysAgo > HISTORICAL_MEMORY_DAYS) continue;
+
+    const weight = daysAgo <= 7 ? 0.85 : daysAgo <= 14 ? 0.48 : 0.24;
+    const candidateKey =
+      meal.sourceType === 'USER_RECIPE'
+        ? `user:${meal.sourceId}`
+        : `lib:${meal.sourceId}`;
+    const prev = penalties.get(candidateKey) ?? 0;
+    penalties.set(candidateKey, Math.min(3.0, prev + weight));
+  }
+
+  return penalties;
+}
+
+/**
+ * Load canonical ingredient keys currently stocked in `pantry_items` (quantity > 0)
+ * so recipes reusing available pantry stock earn a score bonus (P1-09).
+ */
+async function loadActivePantryCanonicalKeys(
+  tx: SqlConnection,
+  ownerId: string,
+): Promise<Set<string>> {
+  const rows = await tx.all<{ payload: string }>(
+    'SELECT payload FROM pantry_items WHERE owner_id = ?',
+    [ownerId],
+  );
+  const keys = new Set<string>();
+  for (const row of rows) {
+    const item = pantryItemSchema.parse(JSON.parse(row.payload));
+    if (item.deletedAt || item.quantity <= 0) continue;
+    const byName = getCanonicalIngredientKey(item.name);
+    if (byName) keys.add(byName);
+    const byNorm = getCanonicalIngredientKey(item.normalizedName);
+    if (byNorm) keys.add(byNorm);
+  }
+  return keys;
+}
+
+function computePantryBonus(
+  candidate: PlannerCandidate,
+  pantryKeys: ReadonlySet<string>,
+): number {
+  if (pantryKeys.size === 0 || candidate.ingredients.length === 0) {
+    return 0;
+  }
+  const uniqueKeys = new Set<string>();
+  for (const ingredient of candidate.ingredients) {
+    const key = getCanonicalIngredientKey(ingredient.name);
+    if (key) uniqueKeys.add(key);
+  }
+  if (uniqueKeys.size === 0) return 0;
+
+  let matched = 0;
+  for (const key of uniqueKeys) {
+    if (pantryKeys.has(key)) matched += 1;
+  }
+  if (matched === 0) return 0;
+  return (matched / uniqueKeys.size) * 0.32;
+}
+
 /**
  * Deterministically generate and persist a multi-day meal plan offline (§113–§115).
  * Selects eligible curated and owner recipes, scales servings (`0.5..3.0` in `0.25` steps)
- * to fit daily targets (with training-day calorie bump), recalculates every meal's nutrients
- * and ingredients proportionally, and writes plan + days + meals atomically.
+ * to fit daily targets (with training-day calorie bump), penalizes recipes recently used
+ * in the prior 2–3 weeks, boosts recipes reusing stocked pantry ingredients, recalculates
+ * every meal's nutrients and ingredients proportionally, and writes plan + days + meals atomically.
  */
 export async function generateMealPlan(
   db: Database,
@@ -799,14 +950,18 @@ export async function generateMealPlan(
   const layout = SLOT_LAYOUTS[parsed.mealsPerDay]!;
 
   return db.transaction(async (tx) => {
-    const candidates = await loadEligibleCandidates(tx, ownerId, {
-      budgetLevel: parsed.budgetLevel,
-      maxPrepMinutes: parsed.maxPrepMinutes,
-      dietaryPreferences: parsed.dietaryPreferences,
-      allergensExcluded: parsed.allergensExcluded,
-      includeUserRecipes,
-      locale,
-    });
+    const [candidates, historicalPenalties, pantryKeys] = await Promise.all([
+      loadEligibleCandidates(tx, ownerId, {
+        budgetLevel: parsed.budgetLevel,
+        maxPrepMinutes: parsed.maxPrepMinutes,
+        dietaryPreferences: parsed.dietaryPreferences,
+        allergensExcluded: parsed.allergensExcluded,
+        includeUserRecipes,
+        locale,
+      }),
+      loadRecentHistoricalPenalties(tx, ownerId, parsed.startDate),
+      loadActivePantryCanonicalKeys(tx, ownerId),
+    ]);
 
     if (candidates.length === 0) {
       throw new DomainError('NO_ELIGIBLE_RECIPES');
@@ -907,8 +1062,15 @@ export async function generateMealPlan(
               ? 0.45
               : 0;
           const repeatPenalty = (usageCounts.get(candidate.id) ?? 0) * 0.22;
+          const historyPenalty = historicalPenalties.get(candidate.id) ?? 0;
+          const pantryBonus = computePantryBonus(candidate, pantryKeys);
           const score =
-            error + sameDayPenalty + prevSlotPenalty + repeatPenalty;
+            error +
+            sameDayPenalty +
+            prevSlotPenalty +
+            repeatPenalty +
+            historyPenalty -
+            pantryBonus;
 
           if (
             score < bestScore - 1e-9 ||
@@ -1231,6 +1393,132 @@ export async function swapMealPlanMeal(
 
     return {
       meal: updatedMeal,
+      day: updatedDay,
+      plan: updatedPlan,
+    };
+  });
+}
+
+/**
+ * Insert or replace a curated/external recipe into a specific day & slot of an
+ * active meal plan, rescaling servings and recalculating nutrients/ingredients
+ * atomically (P1-09: real `handleUseRecipeInPlan` action).
+ */
+export async function assignRecipeToMealPlanSlot(
+  db: Database,
+  repo: EntityRepository,
+  ownerId: string,
+  input: AssignRecipeToMealPlanInput,
+): Promise<SwapMealPlanMealResult> {
+  assertOwner(repo, ownerId);
+  const locale = input.locale ?? 'fr';
+
+  return db.transaction(async (tx) => {
+    const plan = await getLiveMealPlan(repo, input.planId, tx);
+    const detailsBefore = await loadPlanDetailsInTx(repo, plan.id, tx);
+    const dayEntry = detailsBefore.days.find(
+      (entry) => entry.day.id === input.dayId,
+    );
+    if (!dayEntry) {
+      throw new DomainError('MEAL_PLAN_NOT_FOUND');
+    }
+
+    const normalizedSlot = normalizeMealSlotKey(input.slotKey) || 'LUNCH';
+    const candidate = recipeLibraryItemToCandidate(input.recipe, locale);
+
+    const existingMeal =
+      (input.mealIdToReplace
+        ? dayEntry.meals.find((meal) => meal.id === input.mealIdToReplace)
+        : undefined) ??
+      dayEntry.meals.find(
+        (meal) => normalizeMealSlotKey(meal.slotKey) === normalizedSlot,
+      );
+
+    let chosenServings = input.servings;
+    if (
+      chosenServings === undefined ||
+      !Number.isFinite(chosenServings) ||
+      chosenServings <= 0
+    ) {
+      const existingValues = existingMeal
+        ? nutrientsToNutrientValues(existingMeal.nutrients)
+        : undefined;
+      const targetCalories =
+        existingValues?.calories && existingValues.calories > 0
+          ? existingValues.calories
+          : (dayEntry.day.targetCalories ?? plan.targetCalories) /
+            Math.max(plan.mealsPerDay, 1);
+      const targetProteinG =
+        existingValues?.proteinG !== undefined
+          ? existingValues.proteinG
+          : plan.targetProteinG / Math.max(plan.mealsPerDay, 1);
+      chosenServings = pickBestServingForSlot(
+        candidate,
+        targetCalories,
+        targetProteinG,
+      ).servings;
+    }
+
+    const scaledNutrients = scaleNutrients(
+      candidate.nutrientsPerServing,
+      chosenServings,
+    );
+    const scaledIngredients = scaleCandidateIngredients(
+      candidate,
+      chosenServings,
+    );
+
+    const savedMeal = existingMeal
+      ? await repo.save(
+          'meal_plan_meals',
+          mealPlanMealSchema.parse({
+            ...existingMeal,
+            slotKey: normalizedSlot,
+            title: candidate.title,
+            sourceType: candidate.sourceType,
+            sourceId: candidate.sourceId,
+            servings: chosenServings,
+            ...(candidate.prepMinutes !== undefined
+              ? { prepMinutes: candidate.prepMinutes }
+              : { prepMinutes: undefined }),
+            nutrients: scaledNutrients,
+            ingredients: scaledIngredients,
+            loggedDiaryEntryId: null,
+            loggedAt: null,
+          }),
+          tx,
+        )
+      : await repo.save(
+          'meal_plan_meals',
+          mealPlanMealSchema.parse({
+            ...repo.base(),
+            mealPlanDayId: dayEntry.day.id,
+            mealPlanId: plan.id,
+            position: dayEntry.meals.length,
+            slotKey: normalizedSlot,
+            title: candidate.title,
+            sourceType: candidate.sourceType,
+            sourceId: candidate.sourceId,
+            servings: chosenServings,
+            ...(candidate.prepMinutes !== undefined
+              ? { prepMinutes: candidate.prepMinutes }
+              : {}),
+            nutrients: scaledNutrients,
+            ingredients: scaledIngredients,
+            loggedDiaryEntryId: null,
+            loggedAt: null,
+            deletedAt: null,
+          }),
+          tx,
+        );
+
+    const updatedPlan = await loadPlanDetailsInTx(repo, plan.id, tx);
+    const updatedDay = updatedPlan.days.find(
+      (entry) => entry.day.id === dayEntry.day.id,
+    )!;
+
+    return {
+      meal: savedMeal,
       day: updatedDay,
       plan: updatedPlan,
     };

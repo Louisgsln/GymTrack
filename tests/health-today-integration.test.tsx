@@ -11,6 +11,7 @@ import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import { BoundTodayView } from '../src/features/today/ConnectedTodayView';
 import { BoundProgressView } from '../src/features/progress/ConnectedProgressView';
 import { fr } from '../src/i18n/messages';
+import { healthActivityFr } from '../src/i18n/healthActivity';
 import { progressFr } from '../src/i18n/progress';
 import { todayFr } from '../src/i18n/today';
 import { usePreferences } from '../src/store/preferences';
@@ -628,6 +629,180 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
     } finally {
       s.close();
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('P0-03: mounts FastingCard in Progress FASTING sub-tab and lets active fast be managed from TodayDashboard', async () => {
+    const s = await setup();
+    try {
+      const progressClient = createLocalQueryClient();
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={progressClient}>
+            <BoundProgressView
+              referenceDate="2026-09-05"
+              initialTab="OVERVIEW"
+              healthProgress={s.healthProgress}
+            />
+          </QueryClientProvider>,
+        );
+      });
+
+      await waitFor(
+        () => Boolean(findButton(fr.progressSubFasting)),
+        'FASTING sub-tab visible in Progress',
+      );
+      await tap(fr.progressSubFasting);
+      await waitFor(
+        () =>
+          allText().includes(healthActivityFr['healthActivity.fasting.title']),
+        'FastingCard rendered in Progress',
+      );
+
+      // Opt-in non-medical fasting and start a 16:8 fast
+      await tap(healthActivityFr['healthActivity.fasting.acknowledge']);
+      await tap(healthActivityFr['healthActivity.fasting.toggleEnable']);
+      await tap(healthActivityFr['healthActivity.fasting.savePlan']);
+      await waitFor(
+        () =>
+          findButton(healthActivityFr['healthActivity.fasting.startButton'])
+            ?.props.disabled === false,
+        'Start fast button enabled after saving plan',
+      );
+      await tap(healthActivityFr['healthActivity.fasting.startButton']);
+      await waitFor(
+        () =>
+          allText().includes(
+            healthActivityFr['healthActivity.fasting.activeTitle'],
+          ),
+        'Active fast displayed in FastingCard',
+      );
+
+      expect(await s.healthProgress.getActiveFast()).not.toBeNull();
+
+      // Switch to Today and verify FastingCard is activable from Today when an active fast exists
+      await act(async () => {
+        root!.unmount();
+      });
+      root = undefined;
+
+      const todayClient = createLocalQueryClient();
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={todayClient}>
+            <BoundTodayView
+              todayDate="2026-09-05"
+              healthProgress={s.healthProgress}
+              nutritionCore={s.nutritionCore}
+              nutritionAdvanced={s.nutritionAdvanced}
+              training={s.training}
+            />
+          </QueryClientProvider>,
+        );
+      });
+
+      await waitFor(
+        () =>
+          root!.root.findAllByProps({ testID: 'today-fasting-open' }).length >
+          0,
+        'Active fasting card openable on TodayDashboard',
+      );
+
+      await act(async () => {
+        await root!.root
+          .findByProps({ testID: 'today-fasting-open' })
+          .props.onPress();
+      });
+      await flush(3);
+
+      await waitFor(
+        () =>
+          Boolean(
+            findButton(
+              healthActivityFr['healthActivity.fasting.completeButton'],
+            ),
+          ),
+        'FastingCard controls mounted in Today fasting sheet',
+      );
+
+      await tap(healthActivityFr['healthActivity.fasting.completeButton']);
+      await waitFor(
+        () =>
+          root!.root.findAllByProps({ testID: 'today-card-FASTING' }).length ===
+          0,
+        'Active fasting card hidden on Today after completing fast',
+      );
+      expect(await s.healthProgress.getActiveFast()).toBeNull();
+    } finally {
+      s.close();
+    }
+  });
+
+  it('P1-14 & P3-12: exposes weekly training streak on BoundTodayView across rest days and toggles freeze persistently', async () => {
+    const s = await setup();
+    const client = createLocalQueryClient();
+    try {
+      await s.authSync.completeOnboarding({
+        displayName: 'Lucas',
+        weeklySessions: 4,
+      });
+
+      // Log 4 workouts in week 1 and 2 workouts in week 2, then evaluate Today on a rest day (Sunday)
+      const sessionDates = [
+        '2026-08-24',
+        '2026-08-25',
+        '2026-08-27',
+        '2026-08-28',
+        '2026-08-31',
+        '2026-09-01',
+      ];
+      for (let i = 0; i < sessionDates.length; i += 1) {
+        s.clock.value = `${sessionDates[i]}T12:00:00.000Z`;
+        const w = await s.training.start(`Séance ${i + 1}`);
+        await s.training.finish(w.id);
+      }
+
+      const restSunday = '2026-09-06';
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={client}>
+            <BoundTodayView
+              todayDate={restSunday}
+              healthProgress={s.healthProgress}
+              nutritionCore={s.nutritionCore}
+              nutritionAdvanced={s.nutritionAdvanced}
+              training={s.training}
+            />
+          </QueryClientProvider>,
+        );
+      });
+
+      await waitFor(
+        () =>
+          root!.root.findAllByProps({ testID: 'today-training-streak' })
+            .length > 0,
+        'Weekly training streak visible on TodayDashboard on a rest day',
+      );
+      const streakNode = root!.root.findByProps({
+        testID: 'today-training-streak',
+      });
+      expect(renderedText(streakNode)).toContain('2 semaines de régularité');
+      expect(renderedText(streakNode)).toContain('2/4 cette sem.');
+      expect(renderedText(streakNode)).toContain('Repos protégé');
+
+      // Toggle streak freeze on Today -> persists freeze and shows active label
+      await tap(todayFr['today.streak.freezeToggleOn']);
+      await waitFor(
+        () => allText().includes(todayFr['today.streak.freezeActive']),
+        'Streak freeze activated from Today',
+      );
+    } finally {
+      await act(async () => {
+        root?.unmount();
+      });
+      root = undefined;
+      client.clear();
+      s.close();
     }
   });
 });

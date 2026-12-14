@@ -17,6 +17,7 @@ import {
   deletePantryItem,
   exportGroceryListPortable,
   exportGroceryListText,
+  formatStructuredChecklist,
   generateGroceryListFromMealPlan,
   getGroceryListWithItems,
   groupGroceryItemsByCategory,
@@ -25,11 +26,19 @@ import {
   listGroceryLists,
   listPantryItems,
   mergeCompatibleQuantities,
+  mergeManualItem,
   normalizeIngredientName,
+  restoreGroceryItem,
   toggleGroceryItemChecked,
   toggleGroceryItemInPantry,
+  transferCheckedToPantry,
   upsertPantryItem,
 } from '../src/services/groceryList';
+import {
+  assignRecipeToMealPlanSlot,
+  generateMealPlan,
+} from '../src/services/mealPlanner';
+import { getRecipeLibraryItem } from '../src/services/recipeLibrary';
 import {
   groceryCategories,
   type GroceryCategory,
@@ -767,6 +776,200 @@ describe('Pantry CRUD, expiring items & SQLite disk reopen persistence (§121)',
       expect(reopenedMilk?.expiresOn).toBe('2026-09-08');
     } finally {
       sys2.close();
+    }
+  });
+
+  it('subtracts FR pantry stock ("Flocons d\'avoine") from recipe-generated FR grocery list and outputs 100% French names (P1-10)', async () => {
+    const sys = await setup();
+    try {
+      const plan = await generateMealPlan(sys.db, sys.repo, sys.ownerId, {
+        name: 'Plan FR Courses',
+        startDate: '2026-10-12',
+        daysCount: 1,
+        targetCalories: 2000,
+        targetProteinG: 140,
+        targetCarbsG: 200,
+        targetFatG: 65,
+        mealsPerDay: 3,
+        locale: 'fr',
+      });
+
+      // Force Berry Protein Oatmeal (Rolled oats 70g) into Day 1 Breakfast
+      const oatmeal = getRecipeLibraryItem('lib-protein-oatmeal-berries')!;
+      const assigned = await assignRecipeToMealPlanSlot(
+        sys.db,
+        sys.repo,
+        sys.ownerId,
+        {
+          planId: plan.plan.id,
+          dayId: plan.days[0]!.day.id,
+          slotKey: 'BREAKFAST',
+          recipe: oatmeal,
+          servings: 2,
+          locale: 'fr',
+        },
+      );
+      expect(assigned.meal.ingredients.map((i) => i.name)).toContain(
+        'Flocons d’avoine',
+      );
+
+      // Put 50 g of "Flocons d'avoine" (straight ASCII apostrophe!) in FR pantry
+      // Recipe needs 140 g -> remaining grocery quantity must be 90 g
+      await upsertPantryItem(sys.db, sys.repo, sys.ownerId, {
+        name: "Flocons d'avoine",
+        quantity: 50,
+        unit: 'g',
+        category: 'GRAINS',
+      });
+
+      const list = await generateGroceryListFromMealPlan(
+        sys.db,
+        sys.repo,
+        sys.ownerId,
+        {
+          mealPlanId: plan.plan.id,
+          locale: 'fr',
+        },
+      );
+
+      const oatsItem = list.items.find((i) => i.name === 'Flocons d’avoine');
+      expect(oatsItem).toBeDefined();
+      expect(oatsItem!.quantity).toBe(90);
+      expect(oatsItem!.unit).toBe('g');
+      expect(oatsItem!.alreadyInPantry).toBe(false);
+
+      // Zero untranslated English recipe ingredient names
+      expect(list.items.map((i) => i.name)).not.toContain('Rolled oats');
+      expect(list.items.map((i) => i.name)).not.toContain('Semi-skimmed milk');
+      expect(list.items.map((i) => i.name)).not.toContain('Chicken breast');
+    } finally {
+      sys.close();
+    }
+  });
+
+  it('merges manual duplicate items (mergeManualItem), restores deleted items, transfers checked items to pantry, and exports structured checklist (P2-12, P3-10)', async () => {
+    const sys = await setup();
+    try {
+      const list = await createGroceryList(sys.db, sys.repo, sys.ownerId, {
+        name: 'Courses Samedi',
+        startDate: '2026-10-17',
+        endDate: '2026-10-23',
+        items: [
+          {
+            name: 'Blanc de poulet',
+            quantity: 400,
+            unit: 'g',
+            category: 'PROTEIN',
+          },
+          {
+            name: 'Banane',
+            quantity: 4,
+            unit: 'piece',
+            category: 'PRODUCE',
+          },
+        ],
+      });
+
+      // Adding duplicate (even in EN synonym or different compatible mass unit) merges cleanly
+      const mergedChicken = await mergeManualItem(
+        sys.db,
+        sys.repo,
+        sys.ownerId,
+        list.list.id,
+        {
+          name: 'Chicken breast',
+          quantity: 0.6,
+          unit: 'kg',
+          category: 'PROTEIN',
+          note: 'Bio',
+        },
+      );
+      expect(mergedChicken.quantity).toBe(1);
+      expect(mergedChicken.unit).toBe('kg');
+      expect(mergedChicken.note).toBe('Bio');
+
+      const afterMerge = await getGroceryListWithItems(
+        sys.repo,
+        sys.ownerId,
+        list.list.id,
+      );
+      expect(afterMerge.items).toHaveLength(2);
+
+      // Soft-delete + restore (Undo)
+      const banana = afterMerge.items.find((i) => i.name === 'Banane')!;
+      await deleteGroceryItem(sys.db, sys.repo, sys.ownerId, banana.id);
+      expect(
+        (await getGroceryListWithItems(sys.repo, sys.ownerId, list.list.id))
+          .items,
+      ).toHaveLength(1);
+      await restoreGroceryItem(sys.db, sys.repo, sys.ownerId, banana.id);
+      expect(
+        (await getGroceryListWithItems(sys.repo, sys.ownerId, list.list.id))
+          .items,
+      ).toHaveLength(2);
+
+      // Check chicken, keep banana unchecked
+      await toggleGroceryItemChecked(
+        sys.db,
+        sys.repo,
+        sys.ownerId,
+        mergedChicken.id,
+        true,
+      );
+
+      // Structured Markdown checklist export (P3-10)
+      const beforeTransfer = await getGroceryListWithItems(
+        sys.repo,
+        sys.ownerId,
+        list.list.id,
+      );
+      const structuredMd = formatStructuredChecklist(
+        beforeTransfer.list,
+        beforeTransfer.items,
+        'fr',
+      );
+      expect(structuredMd).toContain(
+        '# Courses Samedi (2026-10-17 -> 2026-10-23)',
+      );
+      expect(structuredMd).toContain('Progression : 1/2 cochés');
+      expect(structuredMd).toContain('## Protéines');
+      expect(structuredMd).toContain('- [x] Blanc de poulet — 1 kg · Bio');
+      expect(structuredMd).toContain('- [ ] Banane — 4 pièce(s)');
+
+      // Pre-seed 500 g of Blanc de poulet in pantry, then transfer checked 1 kg -> 1.5 kg!
+      await upsertPantryItem(sys.db, sys.repo, sys.ownerId, {
+        name: 'Blanc de poulet',
+        quantity: 500,
+        unit: 'g',
+        category: 'PROTEIN',
+      });
+
+      const transfer = await transferCheckedToPantry(
+        sys.db,
+        sys.repo,
+        sys.ownerId,
+        list.list.id,
+      );
+      expect(transfer.transferredCount).toBe(1);
+      expect(transfer.removedItemIds).toEqual([mergedChicken.id]);
+
+      const pantryAfter = await listPantryItems(sys.repo, sys.ownerId);
+      const chickenPantry = pantryAfter.find(
+        (p) => p.name === 'Blanc de poulet',
+      );
+      expect(chickenPantry).toBeDefined();
+      expect(chickenPantry!.quantity).toBe(1.5);
+      expect(chickenPantry!.unit).toBe('kg');
+
+      // Checked item moved out of grocery list, unchecked Banane remains
+      const listAfter = await getGroceryListWithItems(
+        sys.repo,
+        sys.ownerId,
+        list.list.id,
+      );
+      expect(listAfter.items.map((i) => i.name)).toEqual(['Banane']);
+    } finally {
+      sys.close();
     }
   });
 });

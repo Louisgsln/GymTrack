@@ -36,6 +36,7 @@ export function ExercisePicker(props: ExerciseLibraryProps) {
   const [instructions, setInstructions] = useState('');
   const [created, setCreated] = useState<Exercise | null>(null);
   const creating = useRef(false);
+  const addingCreated = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -50,17 +51,41 @@ export function ExercisePicker(props: ExerciseLibraryProps) {
   const closeDetails = () => {
     setCreated(null);
   };
+  const addCreatedExercise = () => {
+    if (!activeDetails || addingCreated.current || locked) return;
+    addingCreated.current = true;
+    const exerciseId = activeDetails.id;
+    const addRequestId = training.newExerciseId();
+    void run(async () => {
+      try {
+        await props.onAddMany([exerciseId], addRequestId);
+        if (mounted.current) {
+          setCreated(null);
+          setCreateOpen(false);
+          props.onAddedSingle?.();
+        }
+      } finally {
+        addingCreated.current = false;
+      }
+    }, `add-created-${exerciseId}`);
+  };
   if (inModal && activeDetails) {
     return (
       <ScrollView
         testID="exercise-picker-modal-content"
-        contentContainerStyle={{ paddingBottom: 22 }}
+        contentContainerStyle={{ paddingBottom: 22, gap: 10 }}
         keyboardShouldPersistTaps="handled"
       >
         <ExerciseDetails
           inline
           exercise={activeDetails}
           onClose={closeDetails}
+        />
+        <Button
+          testID="add-created-exercise"
+          title={t('addCreatedExercise')}
+          disabled={locked}
+          onPress={addCreatedExercise}
         />
       </ScrollView>
     );
@@ -246,7 +271,12 @@ export function ExercisePicker(props: ExerciseLibraryProps) {
         </>
       )}
       {!inModal && activeDetails && (
-        <ExerciseDetails exercise={activeDetails} onClose={closeDetails} />
+        <ExerciseDetails
+          exercise={activeDetails}
+          onClose={closeDetails}
+          onAdd={addCreatedExercise}
+          disabled={locked}
+        />
       )}
     </>
   );

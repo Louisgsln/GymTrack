@@ -20,6 +20,7 @@ import {
   mapTheMealDbMealToRecipe,
   searchExternalRecipes,
   TheMealDbRecipeClient,
+  translateFrenchRecipeQuery,
 } from '../src/services/externalRecipeDb';
 import { setup } from './helpers/database';
 import { renderedText } from './helpers/renderedText';
@@ -350,5 +351,101 @@ describe('Extended Recipe Library (60+ FR/EN recipes) & Live TheMealDB Connector
       await importBtn!.props.onPress();
     });
     expect(onImportExternalRecipe).toHaveBeenCalledWith(sample);
+  });
+
+  it('translates French queries for TheMealDB and surfaces honest English/estimated-macros metadata (P1-10)', async () => {
+    expect(translateFrenchRecipeQuery('poulet')).toEqual({
+      query: 'poulet',
+      translatedQuery: 'chicken',
+      wasTranslated: true,
+    });
+    expect(translateFrenchRecipeQuery('saumon')).toEqual({
+      query: 'saumon',
+      translatedQuery: 'salmon',
+      wasTranslated: true,
+    });
+    expect(translateFrenchRecipeQuery('pâtes')).toEqual({
+      query: 'pâtes',
+      translatedQuery: 'pasta',
+      wasTranslated: true,
+    });
+    expect(translateFrenchRecipeQuery('bœuf')).toEqual({
+      query: 'bœuf',
+      translatedQuery: 'beef',
+      wasTranslated: true,
+    });
+    expect(translateFrenchRecipeQuery('riz')).toEqual({
+      query: 'riz',
+      translatedQuery: 'rice',
+      wasTranslated: true,
+    });
+    expect(translateFrenchRecipeQuery('teriyaki')).toEqual({
+      query: 'teriyaki',
+      translatedQuery: 'teriyaki',
+      wasTranslated: false,
+    });
+
+    const requestedUrls: string[] = [];
+    const fetchFn = vi.fn(async (url: string) => {
+      requestedUrls.push(url);
+      return jsonResponse({
+        meals: [
+          {
+            idMeal: '52999',
+            strMeal: 'Lemon Herb Chicken',
+            strCategory: 'Chicken',
+            strArea: 'French',
+            strInstructions: 'Season chicken.\nRoast until cooked.',
+            strIngredient1: 'Chicken Breast',
+            strMeasure1: '300g',
+          },
+        ],
+      });
+    });
+
+    const res = await searchExternalRecipes('poulet', { fetchFn });
+    expect(requestedUrls[0]).toContain('/search.php?s=chicken');
+    expect(res.status).toBe('OK');
+    expect(res.translatedQuery).toBe('chicken');
+    expect(res.sourceLanguage).toBe('en');
+    expect(res.macrosEstimated).toBe(true);
+    expect(res.recipes[0]?.sourceLanguage).toBe('en');
+    expect(res.recipes[0]?.macrosEstimated).toBe(true);
+    expect(res.recipes[0]?.descriptionFr).toContain('macros estimées');
+
+    // UI shows honest external EN + estimated macros notice and translated query
+    const onSearchExternalRecipes = vi.fn(async () => res);
+    await act(async () => {
+      root = create(
+        React.createElement(RecipeLibraryView, {
+          recipes: RECIPE_LIBRARY_ITEMS,
+          locale: 'fr',
+          onSearchExternalRecipes,
+        }),
+      );
+    });
+    const nodes = (type: string) =>
+      root!.root.findAll((n) => String(n.type) === type);
+    const searchInput = nodes('TextInput').find(
+      (n) =>
+        n.props.accessibilityLabel ===
+        'Rechercher une recette ou un ingrédient',
+    );
+    await act(async () => {
+      searchInput!.props.onChangeText('poulet');
+    });
+    const onlineBtn = nodes('Pressable').find(
+      (n) => n.props.accessibilityLabel === 'Rechercher en ligne (TheMealDB)',
+    );
+    await act(async () => {
+      await onlineBtn!.props.onPress();
+    });
+
+    const visibleText = nodes('Text')
+      .map((n) => renderedText(n))
+      .join('\n');
+    expect(visibleText).toContain('Source externe anglophone (TheMealDB)');
+    expect(visibleText).toContain('Macros estimées');
+    expect(visibleText).toContain('« poulet » → « chicken »');
   });
 });

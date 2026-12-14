@@ -12,10 +12,19 @@ import {
 } from '../src/features/platform/ShareCardModal';
 import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
 import { platformEn, platformFr, tPlatform } from '../src/i18n/platform';
-import type {
-  GlobalSearchResultItem,
-  SearchEngineProvider,
+import {
+  SqliteGlobalSearchProvider,
+  type GlobalSearchResultItem,
+  type SearchEngineProvider,
 } from '../src/services/globalSearch';
+import { resolveGlobalSearchNavigation } from '../app/(tabs)/index';
+import { canAccessAccountRoutes } from '../app/_layout';
+import Profile from '../app/(tabs)/profile';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createLocalQueryClient } from '../src/providers/localQueryClient';
+import { usePreferences } from '../src/store/preferences';
+import { palettes } from '../src/theme/colors';
+import { setup, startWithSet, mealPlanInput } from './helpers/database';
 import type { ParsedDeepLink } from '../src/services/personalization';
 import {
   createDefaultHomePreferencesValues,
@@ -23,7 +32,79 @@ import {
   type SearchHistoryRecord,
 } from '../src/types/ecosystemPlatform';
 
+const routerPushMock = vi.fn();
+const routerNavigateMock = vi.fn();
+let mockProfileServices: Record<string, unknown> | null = null;
+
+vi.mock('expo-router', () => ({
+  router: {
+    push: (...args: unknown[]) => routerPushMock(...args),
+    navigate: (...args: unknown[]) => routerNavigateMock(...args),
+    replace: vi.fn(),
+    back: vi.fn(),
+    canGoBack: () => true,
+  },
+  Stack: Object.assign(() => null, {
+    Protected: () => null,
+    Screen: () => null,
+  }),
+}));
+
+vi.mock('expo-splash-screen', () => ({
+  preventAutoHideAsync: vi.fn(async () => {}),
+  hideAsync: vi.fn(async () => {}),
+}));
+
+vi.mock('expo-font', () => ({
+  useFonts: () => [true, null],
+}));
+
+vi.mock('expo-status-bar', () => ({
+  StatusBar: () => null,
+}));
+
+vi.mock('../src/theme/fontAssets', () => ({
+  fontAssets: {},
+}));
+
+vi.mock('../src/features/platform/shareCardFile', () => ({
+  shareCardFile: vi.fn(),
+}));
+
+vi.mock('../src/features/platform/CompanionSync', () => ({
+  CompanionSync: () => null,
+}));
+
+vi.mock('../src/features/integrations/GarminAutoSync', () => ({
+  StepAutoSync: () => null,
+}));
+
+vi.mock('../src/features/integrations/GarminRow', () => ({
+  GarminRow: () => null,
+}));
+
+vi.mock('../src/features/integrations/PhoneStepsRow', () => ({
+  PhoneStepsRow: () => null,
+}));
+
+vi.mock('../src/features/profile/ProfileAvatar', () => ({
+  ProfileAvatar: () => null,
+}));
+
+vi.mock('../src/providers/AppProvider', () => ({
+  AppProvider: ({ children }: { children?: React.ReactNode }) => children,
+  useServices: () => {
+    if (!mockProfileServices) throw new Error('USE_BOUND_VIEWS');
+    return mockProfileServices;
+  },
+  useAppSession: () => ({
+    reloadAccount: vi.fn(async () => {}),
+  }),
+}));
+
 vi.mock('react-native', () => ({
+  Alert: { alert: vi.fn() },
+  Appearance: { setColorScheme: vi.fn() },
   Modal: 'Modal',
   Text: 'Text',
   Image: 'Image',
@@ -31,7 +112,7 @@ vi.mock('react-native', () => ({
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
   Pressable: 'Pressable',
-  StyleSheet: { create: (value: unknown) => value },
+  StyleSheet: { create: (value: unknown) => value, absoluteFill: {} },
   useColorScheme: () => 'dark',
 }));
 
@@ -285,6 +366,33 @@ describe('ShareCardModal UI (§239)', () => {
     expect(allText()).toContain('Le partage a échoué. Réessayez.');
     expect(allText()).not.toContain('Réessaie.');
   });
+
+  it('renders Orbit dark theme SVG when user preference is dark (P2-15)', async () => {
+    const prevTheme = usePreferences.getState().theme;
+    const payloads: ShareCardExportPayload[] = [];
+    try {
+      usePreferences.setState({ theme: 'dark' });
+      await mount(
+        <ShareCardModal
+          locale="fr"
+          visible
+          input={{
+            kind: 'STREAK',
+            title: 'Orbit',
+            streakDays: 14,
+          }}
+          onShare={(payload) => void payloads.push(payload)}
+          onClose={vi.fn()}
+        />,
+      );
+      await tap('Partager la carte');
+      expect(payloads).toHaveLength(1);
+      expect(payloads[0]?.svg).toContain(`fill="${palettes.dark.background}"`);
+      expect(payloads[0]?.svg).toContain(`fill="${palettes.dark.primary}"`);
+    } finally {
+      usePreferences.setState({ theme: prevTheme });
+    }
+  });
 });
 
 describe('HomePersonalizationSheet UI (§235)', () => {
@@ -451,5 +559,229 @@ describe('DevCommandPalette UI (§242)', () => {
     expect(jumped).toHaveLength(1);
     expect(jumped[0]?.route).toBe('diary');
     expect(jumped[0]?.params).toEqual({ date: '2026-09-05' });
+  });
+});
+
+describe('Wave 2 Global Search routes/params/FR catalog, modal polish & guest profile route (P1-15, P2-14, P2-22)', () => {
+  it('returns French recipe titleFr, off-fr frProducts, exact routes (/meal-plan, /history), and forwards params through GlobalSearchModal', async () => {
+    const sys = await setup();
+    try {
+      const { workout } = await startWithSet(sys);
+      await sys.training.editWorkout(workout.id, {
+        title: 'Séance Jambes Force',
+      });
+      await sys.training.finish(workout.id);
+
+      await sys.db.transaction(async (tx) => {
+        await sys.repo.save(
+          'meal_plans',
+          mealPlanInput(sys.repo, { name: 'Plan Sèche Printemps' }),
+          tx,
+        );
+      });
+
+      const provider = new SqliteGlobalSearchProvider(
+        sys.db,
+        sys.repo,
+        sys.ownerId,
+      );
+
+      // 1. Curated recipe in FR locale shows titleFr and routes to /meal-plan with params
+      const recipeGroups = await provider.search({
+        query: 'poulet',
+        domains: ['RECIPES'],
+        locale: 'fr',
+      });
+      expect(recipeGroups).toHaveLength(1);
+      const firstRecipe = recipeGroups[0]!.items[0]!;
+      expect(firstRecipe.route).toBe('/meal-plan');
+      expect(firstRecipe.params?.entityId).toBe(firstRecipe.id);
+      expect(firstRecipe.params?.section).toBe('recipes');
+      // Verify title is French (not raw English titleEn when French differs)
+      expect(firstRecipe.title.toLowerCase()).toContain('poulet');
+
+      // 2. WORKOUTS route to /history with params
+      const workoutGroups = await provider.search({
+        query: 'jambes',
+        domains: ['WORKOUTS'],
+        locale: 'fr',
+      });
+      expect(workoutGroups[0]?.items[0]?.route).toBe('/history');
+      expect(workoutGroups[0]?.items[0]?.params?.entityId).toBe(workout.id);
+
+      // 3. MEAL_PLANS route to /meal-plan with params
+      const planGroups = await provider.search({
+        query: 'printemps',
+        domains: ['MEAL_PLANS'],
+        locale: 'fr',
+      });
+      expect(planGroups[0]?.items[0]?.route).toBe('/meal-plan');
+      expect(planGroups[0]?.items[0]?.params?.section).toBe('planner');
+
+      // 4. FOODS includes French OFF-FR products (frProducts)
+      const foodGroups = await provider.search({
+        query: 'madrange',
+        domains: ['FOODS'],
+        locale: 'fr',
+      });
+      expect(foodGroups).toHaveLength(1);
+      expect(foodGroups[0]?.items.some((item) => item.badge === 'OFF_FR')).toBe(
+        true,
+      );
+
+      // 5. GlobalSearchModal selects a RECIPES result and resolves /meal-plan + params
+      const selected: GlobalSearchResultItem[] = [];
+      await mount(
+        <GlobalSearchModal
+          locale="fr"
+          visible
+          embeddedInSheet
+          provider={provider}
+          domains={['RECIPES']}
+          debounceMs={0}
+          onSelectResult={(item) => void selected.push(item)}
+          onClose={vi.fn()}
+        />,
+      );
+      // embeddedInSheet omits duplicate inner title and Close button
+      expect(
+        findPressable(platformFr['platform.search.close']),
+      ).toBeUndefined();
+
+      await typeInto(platformFr['platform.search.inputLabel'], 'poulet');
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      await tap(firstRecipe.title);
+      expect(selected).toHaveLength(1);
+      const navTarget = resolveGlobalSearchNavigation(selected[0]!, 'poulet');
+      expect(navTarget).toEqual({
+        pathname: '/meal-plan',
+        params: expect.objectContaining({
+          entityId: firstRecipe.id,
+          section: 'recipes',
+          query: 'poulet',
+        }),
+      });
+    } finally {
+      sys.close();
+    }
+  });
+
+  it('omits duplicate headers/close buttons when embeddedInSheet and resets unsaved draft on cancel (P2-14)', async () => {
+    const initialPrefs: HomePreferences = {
+      id: '33333333-3333-4333-8333-333333333334',
+      ownerId: OWNER_ID,
+      revision: 1,
+      createdAt: '2026-09-05T12:00:00.000Z',
+      updatedAt: '2026-09-05T12:00:00.000Z',
+      ...createDefaultHomePreferencesValues(),
+      compactMode: false,
+      deletedAt: null,
+    };
+    const onSave = vi.fn();
+    const onClose = vi.fn();
+
+    await mount(
+      <HomePersonalizationSheet
+        locale="fr"
+        visible
+        embeddedInSheet
+        preferences={initialPrefs}
+        onSave={onSave}
+        onClose={onClose}
+      />,
+    );
+
+    // No duplicate inner Close button or inner title when rendered inside <Sheet>
+    expect(
+      findPressable(platformFr['platform.homePrefs.close']),
+    ).toBeUndefined();
+    expect(allText()).not.toContain(platformFr['platform.homePrefs.title']);
+
+    // Mutate compact mode draft, then close without saving
+    await tap(platformFr['platform.homePrefs.compactOff']);
+    expect(allText()).toContain(platformFr['platform.homePrefs.compactOn']);
+
+    // Close and reopen -> draft must be reset back to saved preferences (compactOff)
+    await act(async () => {
+      root!.update(
+        <HomePersonalizationSheet
+          locale="fr"
+          visible={false}
+          embeddedInSheet
+          preferences={initialPrefs}
+          onSave={onSave}
+          onClose={onClose}
+        />,
+      );
+    });
+    await act(async () => {
+      root!.update(
+        <HomePersonalizationSheet
+          locale="fr"
+          visible
+          embeddedInSheet
+          preferences={initialPrefs}
+          onSave={onSave}
+          onClose={onClose}
+        />,
+      );
+    });
+    expect(allText()).toContain(platformFr['platform.homePrefs.compactOff']);
+    expect(onSave).not.toHaveBeenCalled();
+
+    // ShareCardModal embeddedInSheet also omits duplicate Close button & title
+    await mount(
+      <ShareCardModal
+        locale="fr"
+        visible
+        embeddedInSheet
+        input={{ kind: 'STREAK', title: 'Orbit', streakDays: 13 }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(
+      findPressable(platformFr['platform.shareCard.close']),
+    ).toBeUndefined();
+    expect(allText()).not.toContain(platformFr['platform.shareCard.title']);
+  });
+
+  it('authorizes guest profile navigation to /account/login in ready stage and blocks it once authenticated (P2-22)', async () => {
+    expect(canAccessAccountRoutes('welcome', false)).toBe(true);
+    expect(canAccessAccountRoutes('ready', false)).toBe(true);
+    expect(canAccessAccountRoutes('ready', true)).toBe(false);
+    expect(canAccessAccountRoutes('onboarding', true)).toBe(false);
+
+    // Mount Profile in guest mode (session === null) and tap Sign In -> navigates to /account/login
+    const sys = await setup();
+    const client = createLocalQueryClient();
+    routerPushMock.mockClear();
+    mockProfileServices = {
+      authSync: sys.authSync,
+      ecosystemPlatform: sys.ecosystemPlatform,
+      garmin: undefined,
+      phoneSteps: undefined,
+    };
+    try {
+      await mount(
+        <QueryClientProvider client={client}>
+          <Profile />
+        </QueryClientProvider>,
+      );
+      const loginBtn = nodes('Pressable').find(
+        (n) => n.props.testID === 'profile-login',
+      );
+      expect(loginBtn).toBeDefined();
+      await act(async () => {
+        await loginBtn!.props.onPress();
+      });
+      expect(routerPushMock).toHaveBeenCalledWith('/account/login');
+    } finally {
+      mockProfileServices = null;
+      client.clear();
+      sys.close();
+    }
   });
 });

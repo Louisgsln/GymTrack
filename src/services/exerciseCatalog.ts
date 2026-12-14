@@ -2,47 +2,123 @@ import { z } from 'zod';
 import { exerciseCatalog } from '../features/training/catalog';
 import type { EntityRepository } from '../repositories/entities';
 import { exerciseSchema } from '../types/entities';
+import { sha256Hex } from '../utils/sha256';
 
-// Bound the JSON crossing the native SQLite bridge. Each batch is two writes
-// regardless of its size, and still emits one sync operation per exercise.
+// Bound the JSON crossing the native SQLite bridge. Each batch is one write
+// (or two when `enqueueSync` is explicitly requested).
 const batchSize = 64;
 
-/** Entire version and receipt commit together; retries never overwrite existing definitions. */
-export function installExerciseCatalog(repo: EntityRepository) {
+export interface InstallExerciseCatalogOptions {
+  /**
+   * Static `GYMTRACK` catalog exercises are deterministic per `(ownerId, canonicalKey)`
+   * and stay local by default so fresh accounts do not enqueue 924 outbox ops on day 0.
+   * Set `true` only when a caller explicitly needs static catalog rows in `sync_queue`.
+   */
+  enqueueSync?: boolean;
+}
+
+export function canonicalExerciseCatalogKey(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+/** Deterministic RFC 4122 UUIDv5 formatted from SHA-256 over `(ownerId, canonicalCatalogKey)`. */
+export function deterministicExerciseId(ownerId: string, name: string): string {
+  const canonicalKey = canonicalExerciseCatalogKey(name);
+  const hex = sha256Hex(
+    `gymtrack:uuidv5:exercise_catalog:${ownerId.trim().toLowerCase()}:${canonicalKey}`,
+  );
+  const variant = ((parseInt(hex.slice(16, 17), 16) & 0x3) | 0x8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * Installs or upgrades the static exercise catalog atomically using canonical-key diffing
+ * and deterministic UUIDv5 identifiers so multiple devices never create duplicates.
+ */
+export function installExerciseCatalog(
+  repo: EntityRepository,
+  options?: InstallExerciseCatalogOptions,
+) {
+  const enqueueSync = options?.enqueueSync === true;
   return repo.db.transaction(async (tx) => {
     const key = `exercise_catalog:${repo.ownerId}:v1`;
     const receipt = await tx.first<{ value: string }>(
       'SELECT value FROM local_settings WHERE key=?',
       [key],
     );
-    const ids = receipt
+    const receiptIds = receipt
       ? z
           .array(z.uuid())
           .min(1)
           .max(exerciseCatalog.length)
           .refine((value) => new Set(value).size === value.length)
           .parse(JSON.parse(receipt.value))
-      : [];
-    if (ids.length === exerciseCatalog.length) return ids;
+      : null;
 
-    // This is an insert-only subset of EntityRepository.save. UUID collisions
-    // must abort the whole transaction, never overwrite someone's own exercise.
-    while (ids.length < exerciseCatalog.length) {
-      const batch = exerciseCatalog
-        .slice(ids.length, ids.length + batchSize)
-        .map((definition) => {
-          const exercise = exerciseSchema.parse({
-            ...repo.base(),
-            ...definition,
-          });
-          ids.push(exercise.id);
-          return {
-            operationId: repo.runtime.id(),
-            id: exercise.id,
-            updatedAt: exercise.updatedAt,
-            payload: JSON.stringify(exercise),
-          };
+    const existingRows = await tx.all<{ id: string; name: string | null }>(
+      `SELECT id, json_extract(payload, '$.name') AS name
+       FROM exercises
+       WHERE owner_id = ? AND json_extract(payload, '$.source') = 'GYMTRACK'`,
+      [repo.ownerId],
+    );
+    const existingByKey = new Map<string, string>();
+    for (const row of existingRows) {
+      if (typeof row.name === 'string' && row.name.trim().length > 0) {
+        const canonKey = canonicalExerciseCatalogKey(row.name);
+        if (!existingByKey.has(canonKey)) {
+          existingByKey.set(canonKey, row.id);
+        }
+      }
+    }
+
+    const resolvedIds: string[] = [];
+    const missing: {
+      definition: (typeof exerciseCatalog)[number];
+      id: string;
+    }[] = [];
+
+    for (const definition of exerciseCatalog) {
+      const canonKey = canonicalExerciseCatalogKey(definition.name);
+      const existingId = existingByKey.get(canonKey);
+      if (existingId) {
+        resolvedIds.push(existingId);
+      } else {
+        const id = deterministicExerciseId(repo.ownerId, definition.name);
+        resolvedIds.push(id);
+        missing.push({ definition, id });
+      }
+    }
+
+    const receiptMatches =
+      receiptIds !== null &&
+      receiptIds.length === resolvedIds.length &&
+      receiptIds.every((id, index) => id === resolvedIds[index]);
+
+    if (missing.length === 0 && receiptMatches) {
+      return resolvedIds;
+    }
+
+    // Insert-only subset of EntityRepository.save. UUID collisions must abort
+    // the whole transaction, never overwrite someone's own exercise.
+    for (let offset = 0; offset < missing.length; offset += batchSize) {
+      const batch = missing.slice(offset, offset + batchSize).map((item) => {
+        const exercise = exerciseSchema.parse({
+          ...repo.base(),
+          ...item.definition,
+          id: item.id,
         });
+        return {
+          operationId: repo.runtime.id(),
+          id: exercise.id,
+          updatedAt: exercise.updatedAt,
+          payload: JSON.stringify(exercise),
+        };
+      });
       const params = [repo.ownerId, JSON.stringify(batch)];
       await tx.run(
         `INSERT INTO exercises(id,owner_id,revision,payload,updated_at)
@@ -50,20 +126,23 @@ export function installExerciseCatalog(repo: EntityRepository) {
          FROM json_each(?) ORDER BY key`,
         params,
       );
-      await tx.run(
-        `INSERT INTO sync_queue(operation_id,owner_id,entity_type,entity_id,operation,payload,base_revision,created_at,next_attempt_at)
-         SELECT json_extract(value,'$.operationId'),?,'exercises',json_extract(value,'$.id'),'UPSERT',
-                json_extract(value,'$.payload'),0,json_extract(value,'$.updatedAt'),json_extract(value,'$.updatedAt')
-         FROM json_each(?) ORDER BY key`,
-        params,
-      );
+      if (enqueueSync) {
+        await tx.run(
+          `INSERT INTO sync_queue(operation_id,owner_id,entity_type,entity_id,operation,payload,base_revision,created_at,next_attempt_at)
+           SELECT json_extract(value,'$.operationId'),?,'exercises',json_extract(value,'$.id'),'UPSERT',
+                  json_extract(value,'$.payload'),0,json_extract(value,'$.updatedAt'),json_extract(value,'$.updatedAt')
+           FROM json_each(?) ORDER BY key`,
+          params,
+        );
+      }
     }
+
     await tx.run(
       receipt
         ? 'UPDATE local_settings SET value=? WHERE key=?'
         : 'INSERT INTO local_settings(value,key) VALUES (?,?)',
-      [JSON.stringify(ids), key],
+      [JSON.stringify(resolvedIds), key],
     );
-    return ids;
+    return resolvedIds;
   });
 }

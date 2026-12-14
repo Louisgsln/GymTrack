@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  getCanonicalIngredientKey,
+  localizeIngredientName,
+} from '../data/recipeLibrary';
 import type { Database, SqlConnection } from '../database/connection';
 import { tGrocery } from '../i18n/grocery';
 import { EntityRepository } from '../repositories/entities';
@@ -66,6 +70,13 @@ export interface GenerateGroceryListInput {
   mealPlanId: string;
   name?: string;
   excludePantry?: boolean;
+  locale?: 'fr' | 'en';
+}
+
+export interface TransferCheckedToPantryResult {
+  transferredCount: number;
+  pantryItems: PantryItem[];
+  removedItemIds: string[];
 }
 
 export interface AddGroceryItemInput {
@@ -580,7 +591,12 @@ export function groupGroceryItemsByCategory(
   for (const category of groceryCategories) {
     const categoryItems = buckets
       .get(category)!
-      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+      .sort(
+        (a, b) =>
+          Number(a.checked) - Number(b.checked) ||
+          a.name.localeCompare(b.name) ||
+          a.id.localeCompare(b.id),
+      );
     if (includeEmpty || categoryItems.length > 0) {
       groups.push({ category, items: categoryItems });
     }
@@ -639,20 +655,25 @@ export async function generateGroceryListFromMealPlan(
       );
 
     // 1. Aggregate ingredients across all active planned meals, merging only compatible units
+    //    and matching bilingual EN↔FR canonical ingredient keys (P1-10)
     const buckets = new Map<string, AggregatedIngredientBucket>();
     for (const meal of activeMeals) {
       for (const ingredient of meal.ingredients) {
+        const displayName = input.locale
+          ? localizeIngredientName(ingredient.name.trim(), input.locale)
+          : ingredient.name.trim();
         const normalizedName = resolveNormalizedName(
-          ingredient.name,
-          ingredient.normalizedName,
+          displayName,
+          input.locale === 'fr' ? undefined : ingredient.normalizedName,
         );
+        const canonicalKey = getCanonicalIngredientKey(ingredient.name);
         const dimension = getUnitDimension(ingredient.unit);
-        const key = `${normalizedName}::${dimension}`;
+        const key = `${canonicalKey}::${dimension}`;
         const existing = buckets.get(key);
 
         if (!existing) {
           buckets.set(key, {
-            name: ingredient.name.trim(),
+            name: displayName,
             normalizedName,
             category: ingredient.category,
             dimension,
@@ -675,17 +696,14 @@ export async function generateGroceryListFromMealPlan(
       }
     }
 
-    // 2. Build compatible pantry stock pool keyed by `${normalizedName}::${dimension}`
+    // 2. Build compatible pantry stock pool keyed by `${canonicalKey}::${dimension}`
     const pantryItems = await queryActivePantryItems(repo, tx);
     const pantryPool = new Map<string, QuantityWithUnit>();
     for (const pantry of pantryItems) {
       if (pantry.quantity <= 0) continue;
-      const normalizedName = resolveNormalizedName(
-        pantry.name,
-        pantry.normalizedName,
-      );
+      const canonicalKey = getCanonicalIngredientKey(pantry.name);
       const dimension = getUnitDimension(pantry.unit);
-      const key = `${normalizedName}::${dimension}`;
+      const key = `${canonicalKey}::${dimension}`;
       const existing = pantryPool.get(key);
       if (!existing) {
         pantryPool.set(
@@ -868,7 +886,12 @@ export async function getGroceryListWithItems(
   };
 }
 
-export async function addGroceryItem(
+/**
+ * Add a manual grocery item, automatically merging its quantity into an existing
+ * active item in the list when the bilingual canonical ingredient name and unit
+ * dimension match (P2-12).
+ */
+export async function mergeManualItem(
   db: Database,
   repo: EntityRepository,
   ownerId: string,
@@ -879,11 +902,66 @@ export async function addGroceryItem(
 
   return db.transaction(async (tx) => {
     await getLiveGroceryList(repo, groceryListId, tx);
-    const normalizedName = resolveNormalizedName(input.name);
+    const trimmedName = input.name.trim();
+    const normalizedName = resolveNormalizedName(trimmedName);
+    const incomingCanonical = getCanonicalIngredientKey(trimmedName);
+    const incomingDimension = getUnitDimension(input.unit);
+
+    const existingItems = await queryActiveGroceryItems(
+      repo,
+      groceryListId,
+      tx,
+    );
+    const duplicate = existingItems.find(
+      (item) =>
+        getCanonicalIngredientKey(item.name) === incomingCanonical &&
+        getUnitDimension(item.unit) === incomingDimension,
+    );
+
+    if (duplicate) {
+      const mergedQty = mergeCompatibleQuantities(
+        { quantity: duplicate.quantity, unit: duplicate.unit },
+        { quantity: input.quantity, unit: input.unit },
+      );
+      if (mergedQty.compatible) {
+        const incomingNote = input.note?.trim();
+        let mergedNote = duplicate.note;
+        if (incomingNote) {
+          if (!mergedNote) {
+            mergedNote = incomingNote;
+          } else if (!mergedNote.includes(incomingNote)) {
+            mergedNote = `${mergedNote} · ${incomingNote}`.slice(0, 1000);
+          }
+        }
+        const mergedSourceMealIds =
+          input.sourceMealIds && input.sourceMealIds.length > 0
+            ? [
+                ...new Set([
+                  ...(duplicate.sourceMealIds ?? []),
+                  ...input.sourceMealIds,
+                ]),
+              ]
+            : duplicate.sourceMealIds;
+
+        const updatedEntity = groceryItemSchema.parse({
+          ...duplicate,
+          quantity: mergedQty.merged.quantity,
+          unit: mergedQty.merged.unit,
+          checked: input.checked ?? false,
+          alreadyInPantry: input.alreadyInPantry ?? false,
+          ...(mergedSourceMealIds !== undefined
+            ? { sourceMealIds: mergedSourceMealIds }
+            : {}),
+          ...(mergedNote !== undefined ? { note: mergedNote } : {}),
+        });
+        return repo.save('grocery_items', updatedEntity, tx);
+      }
+    }
+
     const entity = groceryItemSchema.parse({
       ...repo.base(),
       groceryListId,
-      name: input.name.trim(),
+      name: trimmedName,
       normalizedName,
       quantity: roundQuantity(input.quantity),
       unit: input.unit,
@@ -896,6 +974,16 @@ export async function addGroceryItem(
     });
     return repo.save('grocery_items', entity, tx);
   });
+}
+
+export async function addGroceryItem(
+  db: Database,
+  repo: EntityRepository,
+  ownerId: string,
+  groceryListId: string,
+  input: AddGroceryItemInput,
+): Promise<GroceryItem> {
+  return mergeManualItem(db, repo, ownerId, groceryListId, input);
 }
 
 export async function toggleGroceryItemChecked(
@@ -963,6 +1051,150 @@ export async function deleteGroceryItem(
   });
 }
 
+/** Restore a soft-deleted grocery item (Undo banner support, P2-12). */
+export async function restoreGroceryItem(
+  db: Database,
+  repo: EntityRepository,
+  ownerId: string,
+  groceryItemId: string,
+): Promise<GroceryItem> {
+  assertOwner(repo, ownerId);
+
+  return db.transaction(async (tx) => {
+    let existing: GroceryItem;
+    try {
+      existing = await repo.get('grocery_items', groceryItemId, tx);
+    } catch (error) {
+      if (error instanceof DomainError && error.code === 'NOT_FOUND') {
+        throw new DomainError('GROCERY_ITEM_NOT_FOUND');
+      }
+      throw error;
+    }
+    return repo.save(
+      'grocery_items',
+      {
+        ...existing,
+        deletedAt: null,
+      },
+      tx,
+    );
+  });
+}
+
+/**
+ * Move all checked grocery items from a grocery list into `pantry_items`,
+ * merging compatible quantities into existing pantry stock (bilingual EN↔FR)
+ * and removing the transferred items from the grocery list atomically (P2-12).
+ */
+export async function transferCheckedToPantry(
+  db: Database,
+  repo: EntityRepository,
+  ownerId: string,
+  groceryListId: string,
+  options: { removeFromList?: boolean } = {},
+): Promise<TransferCheckedToPantryResult> {
+  assertOwner(repo, ownerId);
+  const removeFromList = options.removeFromList ?? true;
+
+  return db.transaction(async (tx) => {
+    await getLiveGroceryList(repo, groceryListId, tx);
+    const items = await queryActiveGroceryItems(repo, groceryListId, tx);
+    const checkedItems = items.filter((item) => item.checked);
+
+    if (checkedItems.length === 0) {
+      return { transferredCount: 0, pantryItems: [], removedItemIds: [] };
+    }
+
+    const activePantry = await queryActivePantryItems(repo, tx);
+    const pantryByKey = new Map<string, PantryItem>();
+    for (const pantry of activePantry) {
+      const key = `${getCanonicalIngredientKey(pantry.name)}::${getUnitDimension(pantry.unit)}`;
+      pantryByKey.set(key, pantry);
+    }
+
+    const savedPantryById = new Map<string, PantryItem>();
+    const removedItemIds: string[] = [];
+    const deletedAt = repo.runtime.now();
+
+    for (const item of checkedItems) {
+      const canonicalKey = getCanonicalIngredientKey(item.name);
+      const dimension = getUnitDimension(item.unit);
+      const key = `${canonicalKey}::${dimension}`;
+      const existingPantry = pantryByKey.get(key);
+
+      let savedPantry: PantryItem;
+      if (existingPantry) {
+        const merged = mergeCompatibleQuantities(
+          { quantity: existingPantry.quantity, unit: existingPantry.unit },
+          { quantity: item.quantity, unit: item.unit },
+        );
+        const nextQty = merged.compatible
+          ? merged.merged
+          : { quantity: existingPantry.quantity, unit: existingPantry.unit };
+        savedPantry = await repo.save(
+          'pantry_items',
+          pantryItemSchema.parse({
+            ...existingPantry,
+            quantity: nextQty.quantity,
+            unit: nextQty.unit,
+            deletedAt: null,
+          }),
+          tx,
+        );
+      } else {
+        const canonicalQty = canonicalizeQuantity({
+          quantity: item.quantity,
+          unit: item.unit,
+        });
+        savedPantry = await repo.save(
+          'pantry_items',
+          pantryItemSchema.parse({
+            ...repo.base(),
+            name: item.name.trim(),
+            normalizedName: resolveNormalizedName(item.name),
+            quantity: canonicalQty.quantity,
+            unit: canonicalQty.unit,
+            category: item.category,
+            deletedAt: null,
+          }),
+          tx,
+        );
+      }
+
+      pantryByKey.set(key, savedPantry);
+      savedPantryById.set(savedPantry.id, savedPantry);
+
+      if (removeFromList) {
+        await repo.save(
+          'grocery_items',
+          {
+            ...item,
+            deletedAt,
+          },
+          tx,
+        );
+        removedItemIds.push(item.id);
+      } else {
+        await repo.save(
+          'grocery_items',
+          {
+            ...item,
+            checked: false,
+            alreadyInPantry: true,
+          },
+          tx,
+        );
+      }
+    }
+
+    return {
+      transferredCount: checkedItems.length,
+      pantryItems: [...savedPantryById.values()],
+      removedItemIds,
+    };
+  });
+}
+
 export async function deleteGroceryList(
   db: Database,
   repo: EntityRepository,
@@ -994,9 +1226,10 @@ function formatQuantityForText(quantity: number): string {
 }
 
 /**
- * Format a grocery list as a clean grouped plain-text checklist with `[ ]` / `[x]` checkboxes (§123).
+ * Format a grocery list as a structured Markdown/text checklist grouped by aisle,
+ * merging compatible duplicate quantities and displaying checkboxes + progress (P3-10).
  */
-export function exportGroceryListText(
+export function formatStructuredChecklist(
   list: GroceryList,
   items: readonly GroceryItem[],
   locale: 'fr' | 'en' = 'fr',
@@ -1007,13 +1240,59 @@ export function exportGroceryListText(
       : list.startDate
         ? ` (${list.startDate})`
         : '';
-  const lines: string[] = [`${list.name}${headerRange}`];
+  const lines: string[] = [`# ${list.name}${headerRange}`];
 
-  const groups = groupGroceryItemsByCategory(items, { includeEmpty: false });
+  // Merge duplicate items that share canonical ingredient, unit dimension, checked & pantry flags
+  const mergedItems: GroceryItem[] = [];
+  const mergedByKey = new Map<string, GroceryItem>();
+  for (const item of items) {
+    if (item.deletedAt) continue;
+    const key = [
+      item.category,
+      getCanonicalIngredientKey(item.name),
+      getUnitDimension(item.unit),
+      item.checked ? '1' : '0',
+      item.alreadyInPantry ? '1' : '0',
+    ].join('::');
+    const existing = mergedByKey.get(key);
+    if (!existing) {
+      const copy: GroceryItem = { ...item };
+      mergedByKey.set(key, copy);
+      mergedItems.push(copy);
+    } else {
+      const merged = mergeCompatibleQuantities(
+        { quantity: existing.quantity, unit: existing.unit },
+        { quantity: item.quantity, unit: item.unit },
+      );
+      if (merged.compatible) {
+        existing.quantity = merged.merged.quantity;
+        existing.unit = merged.merged.unit;
+        if (item.note && existing.note !== item.note) {
+          existing.note = existing.note
+            ? `${existing.note} · ${item.note}`
+            : item.note;
+        }
+      } else {
+        mergedItems.push({ ...item });
+      }
+    }
+  }
+
+  const groups = groupGroceryItemsByCategory(mergedItems, {
+    includeEmpty: false,
+  });
   if (groups.length === 0) {
     lines.push('', tGrocery(locale, 'grocery.share.emptyChecklist'));
     return lines.join('\n');
   }
+
+  const checkedCount = mergedItems.filter((i) => i.checked).length;
+  lines.push(
+    tGrocery(locale, 'grocery.share.progressLine', {
+      checked: checkedCount,
+      total: mergedItems.length,
+    }),
+  );
 
   for (const group of groups) {
     lines.push('');
@@ -1033,6 +1312,17 @@ export function exportGroceryListText(
   }
 
   return lines.join('\n');
+}
+
+/**
+ * Format a grocery list as a clean grouped plain-text/Markdown checklist with `[ ]` / `[x]` checkboxes (§123, P3-10).
+ */
+export function exportGroceryListText(
+  list: GroceryList,
+  items: readonly GroceryItem[],
+  locale: 'fr' | 'en' = 'fr',
+): string {
+  return formatStructuredChecklist(list, items, locale);
 }
 
 /**
@@ -1190,10 +1480,12 @@ export async function upsertPantryItem(
       existing = await getLivePantryItem(repo, input.id, tx);
     } else {
       const current = await queryActivePantryItems(repo, tx);
+      const canonicalInput = getCanonicalIngredientKey(input.name);
       existing =
         current.find(
           (item) =>
-            item.normalizedName === normalizedName &&
+            (item.normalizedName === normalizedName ||
+              getCanonicalIngredientKey(item.name) === canonicalInput) &&
             getUnitDimension(item.unit) === inputDimension,
         ) ?? null;
     }

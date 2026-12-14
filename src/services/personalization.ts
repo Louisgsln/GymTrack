@@ -1,6 +1,7 @@
 import { APP_NAME } from '../constants/brand';
 import { webFontFaces } from '../theme/webTypography';
 import { palettes } from '../theme/colors';
+import { usePreferences } from '../store/preferences';
 import { z } from 'zod';
 import type { Database } from '../database/connection';
 import type { EntityRepository } from '../repositories/entities';
@@ -529,10 +530,30 @@ export function buildShareCard(input: BuildShareCardInput): ShareCardData {
   };
 }
 
+export type ShareCardThemeMode = 'light' | 'dark';
+
+export function resolveActiveShareCardTheme(
+  override?: ShareCardThemeMode,
+): ShareCardThemeMode {
+  if (override === 'light' || override === 'dark') {
+    return override;
+  }
+  const preference = usePreferences.getState().theme;
+  if (preference === 'dark') return 'dark';
+  if (preference === 'light') return 'light';
+  return 'light';
+}
+
 /**
  * Render a clean, XML-safe SVG representation of a `ShareCardData` (§239).
+ * Respects the active Orbit theme (`light` `#F0F5FF`/`#204DF4` or `dark` `#09132D`/`#204DF4`).
  */
-export function renderShareCardSvg(card: ShareCardData): string {
+export function renderShareCardSvg(
+  card: ShareCardData,
+  themeMode?: ShareCardThemeMode,
+): string {
+  const resolvedMode = resolveActiveShareCardTheme(themeMode);
+  const palette = palettes[resolvedMode];
   const safeBadge = escapeXml(card.badge);
   const safeTitle = escapeXml(card.title);
   const safeSubtitle = card.subtitle ? escapeXml(card.subtitle) : '';
@@ -547,28 +568,28 @@ export function renderShareCardSvg(card: ShareCardData): string {
       const x = 36 + col * 180;
       const y = 165 + row * 78;
       return [
-        `<rect x="${x}" y="${y}" width="164" height="64" rx="10" fill="${palettes.light.surface}" />`,
-        `<text x="${x + 14}" y="${y + 24}" fill="${palettes.light.muted}" font-family="Manrope, sans-serif" font-size="12">${escapeXml(stat.label)}</text>`,
-        `<text x="${x + 14}" y="${y + 48}" fill="${palettes.light.text}" font-family="Manrope, sans-serif" font-size="18" font-weight="700">${escapeXml(stat.value)}</text>`,
+        `<rect x="${x}" y="${y}" width="164" height="64" rx="12" fill="${palette.surface}" stroke="${palette.border}" stroke-width="1" />`,
+        `<text x="${x + 14}" y="${y + 24}" fill="${palette.muted}" font-family="Manrope, sans-serif" font-size="12">${escapeXml(stat.label)}</text>`,
+        `<text x="${x + 14}" y="${y + 48}" fill="${palette.text}" font-family="Manrope, sans-serif" font-size="18" font-weight="700">${escapeXml(stat.value)}</text>`,
       ].join('');
     })
     .join('');
 
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="600" height="360" role="img" aria-label="${safeTitle}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="600" height="360" role="img" aria-label="${safeTitle}" data-theme="${resolvedMode}">`,
     '<defs><style>' + webFontFaces(true) + '</style></defs>',
-    `<rect width="600" height="360" rx="20" fill="${palettes.light.background}" />`,
-    `<rect x="36" y="30" width="150" height="28" rx="14" fill="${palettes.light.accent}" />`,
-    `<text x="50" y="49" fill="${palettes.light.accentText}" font-family="Manrope, sans-serif" font-size="12" font-weight="700">${safeBadge}</text>`,
+    `<rect width="600" height="360" rx="20" fill="${palette.background}" />`,
+    `<rect x="36" y="30" width="162" height="28" rx="14" fill="${palette.primary}" />`,
+    `<text x="50" y="49" fill="${palette.onPrimary}" font-family="Manrope, sans-serif" font-size="12" font-weight="700">${safeBadge}</text>`,
     safeDate
-      ? `<text x="564" y="49" text-anchor="end" fill="${palettes.light.muted}" font-family="Manrope, sans-serif" font-size="13">${safeDate}</text>`
+      ? `<text x="564" y="49" text-anchor="end" fill="${palette.muted}" font-family="Manrope, sans-serif" font-size="13">${safeDate}</text>`
       : '',
-    `<text x="36" y="100" fill="${palettes.light.text}" font-family="Manrope, sans-serif" font-size="28" font-weight="700">${safeTitle}</text>`,
+    `<text x="36" y="100" fill="${palette.text}" font-family="Manrope, sans-serif" font-size="28" font-weight="700">${safeTitle}</text>`,
     safeSubtitle
-      ? `<text x="36" y="130" fill="${palettes.light.muted}" font-family="Manrope, sans-serif" font-size="15">${safeSubtitle}</text>`
+      ? `<text x="36" y="130" fill="${palette.muted}" font-family="Manrope, sans-serif" font-size="15">${safeSubtitle}</text>`
       : '',
     statBlocks,
-    `<text x="36" y="334" fill="${palettes.light.muted}" font-family="Manrope, sans-serif" font-size="13" font-weight="600">${safeFooter}</text>`,
+    `<text x="36" y="334" fill="${palette.muted}" font-family="Manrope, sans-serif" font-size="13" font-weight="600">${safeFooter}</text>`,
     `</svg>`,
   ]
     .filter(Boolean)

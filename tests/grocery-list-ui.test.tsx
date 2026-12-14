@@ -327,6 +327,78 @@ describe('GroceryListView UI', () => {
     );
     expect(allText()).toContain('Cart exported via Partner Market.');
   });
+
+  it('supports 1-hand supermarket UX: moves checked items to In cart, 44x44 delete button with Undo banner, delete list confirmation, and transfer to pantry (P2-12)', async () => {
+    const onDeleteItem = vi.fn().mockResolvedValue(undefined);
+    const onUndoDeleteItem = vi.fn().mockResolvedValue(undefined);
+    const onDeleteList = vi.fn().mockResolvedValue(undefined);
+    const onTransferCheckedToPantry = vi.fn().mockResolvedValue(undefined);
+
+    const mixedItems: GroceryItem[] = [
+      {
+        ...SAMPLE_ITEMS[0]!,
+        checked: false,
+      },
+      {
+        ...SAMPLE_ITEMS[1]!,
+        checked: true,
+        alreadyInPantry: false,
+      },
+    ];
+
+    await mount(
+      <GroceryListView
+        list={SAMPLE_LIST}
+        items={mixedItems}
+        locale="fr"
+        onDeleteItem={onDeleteItem}
+        onUndoDeleteItem={onUndoDeleteItem}
+        onDeleteList={onDeleteList}
+        onTransferCheckedToPantry={onTransferCheckedToPantry}
+      />,
+    );
+
+    const text = allText();
+    expect(text).toContain('Dans le panier (1)');
+    // Unchecked Chicken Breast appears above Dans le panier section containing checked Basmati Rice
+    expect(text.indexOf('Chicken Breast — 1.5 kg')).toBeLessThan(
+      text.indexOf('Dans le panier (1)'),
+    );
+    expect(text.indexOf('Dans le panier (1)')).toBeLessThan(
+      text.indexOf('Basmati Rice — 500 g'),
+    );
+
+    // Delete item button must satisfy 44x44 touch target
+    const deleteBtn = nodes('Pressable').find(
+      (n) => n.props.testID === `grocery-delete-item-${mixedItems[0]!.id}`,
+    );
+    expect(deleteBtn).toBeDefined();
+    expect(deleteBtn!.props.style).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ minWidth: 44, minHeight: 44 }),
+      ]),
+    );
+
+    // Tap delete -> shows Undo banner -> tap Annuler calls onUndoDeleteItem
+    await tap('Supprimer Chicken Breast');
+    expect(onDeleteItem).toHaveBeenCalledWith(mixedItems[0]!.id);
+    expect(allText()).toContain('Article « Chicken Breast » supprimé.');
+    await tap('Annuler');
+    expect(onUndoDeleteItem).toHaveBeenCalledWith(mixedItems[0]);
+
+    // Transfer checked items to pantry
+    await tap('Transférer les achats cochés au garde-manger (1)');
+    expect(onTransferCheckedToPantry).toHaveBeenCalledWith(SAMPLE_LIST.id);
+
+    // Two-step confirmation for deleting the list
+    await tap('Supprimer la liste');
+    expect(onDeleteList).not.toHaveBeenCalled();
+    expect(allText()).toContain(
+      'Supprimer définitivement cette liste de courses ?',
+    );
+    await tap('Confirmer la suppression');
+    expect(onDeleteList).toHaveBeenCalledWith(SAMPLE_LIST.id);
+  });
 });
 
 describe('PantryView UI', () => {

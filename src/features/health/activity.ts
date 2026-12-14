@@ -165,54 +165,120 @@ export function assertValidStepCount(steps: number): number {
   return steps;
 }
 
-export function phoneStepsEventId(source: PhoneStepSource, diaryDate: string) {
-  return 'orbit:steps:' + source + ':' + diaryDate;
+export function phoneStepsEventId(_source: PhoneStepSource, diaryDate: string) {
+  return 'steps:' + diaryDate;
 }
 
-/** Other events from these providers may be partial, so check the exact ID. */
+/** Other events from these providers may be partial, so check the unified or legacy daily total ID. */
 export function isPhoneStepTotal(
   entry: StepEntry,
 ): entry is StepEntry & { source: PhoneStepSource } {
+  if (entry.source !== 'APPLE_HEALTH' && entry.source !== 'HEALTH_CONNECT') {
+    return false;
+  }
   return (
-    (entry.source === 'APPLE_HEALTH' || entry.source === 'HEALTH_CONNECT') &&
-    entry.externalEventId === phoneStepsEventId(entry.source, entry.diaryDate)
+    entry.externalEventId ===
+      phoneStepsEventId(entry.source, entry.diaryDate) ||
+    entry.externalEventId ===
+      `orbit:steps:${entry.source}:${entry.diaryDate}` ||
+    entry.externalEventId ===
+      `${entry.source.toLowerCase()}:steps:${entry.diaryDate}`
+  );
+}
+
+function compareWholeDayPreference(a: StepEntry, b: StepEntry): number {
+  return (
+    Number(isPhoneStepTotal(a)) - Number(isPhoneStepTotal(b)) ||
+    a.updatedAt.localeCompare(b.updatedAt) ||
+    a.revision - b.revision ||
+    a.id.localeCompare(b.id)
   );
 }
 
 /**
  * Apple Health or Health Connect can already include Garmin. Count one whole-day
- * reading, even if it is zero, preferring a phone aggregate and then Garmin.
- * Without a whole-day reading retain the existing per-event deduplication.
+ * reading, preferring a phone aggregate and then Garmin — while NEVER allowing
+ * a 0-step phone reading to overwrite a positive manual step entry on the same day.
+ * Without an applicable whole-day reading, retain per-event deduplication.
  */
 export function selectedStepEntries(
   entries: readonly StepEntry[],
 ): StepEntry[] {
-  const latest = new Map<string, StepEntry>();
-  const dayKey = (entry: StepEntry) => entry.ownerId + ':' + entry.diaryDate;
+  const byDay = new Map<
+    string,
+    {
+      phoneTotals: StepEntry[];
+      garminTotals: StepEntry[];
+      perEvent: Map<string, StepEntry>;
+    }
+  >();
+
   for (const entry of entries) {
     if (entry.deletedAt) continue;
-    const day = dayKey(entry);
-    const key =
-      entry.source === 'GARMIN' || isPhoneStepTotal(entry)
-        ? day
-        : entry.externalEventId
-          ? day + ':' + entry.source + ':' + entry.externalEventId
-          : day + ':' + entry.id;
-    const previous = latest.get(key);
-    if (
-      !previous ||
-      (Number(isPhoneStepTotal(entry)) - Number(isPhoneStepTotal(previous)) ||
-        entry.updatedAt.localeCompare(previous.updatedAt) ||
-        entry.revision - previous.revision ||
-        entry.id.localeCompare(previous.id)) > 0
-    ) {
-      latest.set(key, entry);
+    const day = entry.ownerId + ':' + entry.diaryDate;
+    let bucket = byDay.get(day);
+    if (!bucket) {
+      bucket = { phoneTotals: [], garminTotals: [], perEvent: new Map() };
+      byDay.set(day, bucket);
+    }
+    if (isPhoneStepTotal(entry)) {
+      bucket.phoneTotals.push(entry);
+    } else if (entry.source === 'GARMIN') {
+      bucket.garminTotals.push(entry);
+    } else {
+      const key = entry.externalEventId
+        ? day + ':' + entry.source + ':' + entry.externalEventId
+        : day + ':' + entry.id;
+      const previous = bucket.perEvent.get(key);
+      if (!previous || compareWholeDayPreference(entry, previous) > 0) {
+        bucket.perEvent.set(key, entry);
+      }
     }
   }
-  return [...latest.values()].filter((entry) => {
-    const total = latest.get(dayKey(entry));
-    return !total || total === entry;
-  });
+
+  const pickBest = (list: StepEntry[]): StepEntry | undefined => {
+    let best: StepEntry | undefined;
+    for (const candidate of list) {
+      if (!best || compareWholeDayPreference(candidate, best) > 0) {
+        best = candidate;
+      }
+    }
+    return best;
+  };
+
+  const result: StepEntry[] = [];
+  for (const bucket of byDay.values()) {
+    const perEventEntries = [...bucket.perEvent.values()];
+    const hasPositiveManual = perEventEntries.some(
+      (entry) => entry.source === 'MANUAL_CARDIO' && entry.steps > 0,
+    );
+    const bestPhone = pickBest(bucket.phoneTotals);
+    const bestGarmin = pickBest(bucket.garminTotals);
+
+    // Never overwrite a positive manual step entry with a 0-step phone reading.
+    const phoneUsable =
+      bestPhone && !(bestPhone.steps === 0 && hasPositiveManual)
+        ? bestPhone
+        : undefined;
+
+    if (phoneUsable) {
+      result.push(phoneUsable);
+    } else if (bestPhone && bestPhone.steps === 0 && hasPositiveManual) {
+      // A 0-step phone reading was suppressed to protect positive manual steps;
+      // keep a positive Garmin reading if present, otherwise retain the manual entry.
+      if (bestGarmin && bestGarmin.steps > 0) {
+        result.push(bestGarmin);
+      } else {
+        result.push(...perEventEntries);
+      }
+    } else if (bestGarmin) {
+      result.push(bestGarmin);
+    } else {
+      result.push(...perEventEntries);
+    }
+  }
+
+  return result;
 }
 
 /**

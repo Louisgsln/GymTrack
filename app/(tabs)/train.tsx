@@ -4,7 +4,6 @@ import { Page, Label, Button } from '../../src/components/ui';
 import { useTraining } from '../../src/hooks/useTraining';
 import { useAction } from '../../src/hooks/useAction';
 import { useTranslation } from '../../src/i18n/useTranslation';
-import { ThemeOverride } from '../../src/theme/useTheme';
 import { ActiveWorkout } from '../../src/features/training/ActiveWorkout';
 import { TrainingHome } from '../../src/features/training/TrainingHome';
 
@@ -14,14 +13,12 @@ export default function Train() {
     { run, pending, error } = useAction();
   if (data?.active)
     return (
-      <ThemeOverride mode="dark">
-        <ActiveWorkout
-          key={data.active.id}
-          workout={data.active}
-          {...{ data, training }}
-          onMinimize={() => router.navigate('/')}
-        />
-      </ThemeOverride>
+      <ActiveWorkout
+        key={data.active.id}
+        workout={data.active}
+        {...{ data, training }}
+        onMinimize={() => router.navigate('/')}
+      />
     );
   return (
     <Page>

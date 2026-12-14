@@ -15,56 +15,19 @@ export function WorkoutMedia({
   workoutId,
   disabled = false,
   compact = false,
+  hideWhenEmpty = false,
   onPendingChange,
 }: {
   workoutId: string;
   compact?: boolean;
   disabled?: boolean;
-  onPendingChange?(value: boolean): void;
-}) {
-  return (
-    <Attachments
-      parentId={workoutId}
-      scope="workout"
-      compact={compact}
-      disabled={disabled}
-      onPendingChange={onPendingChange}
-    />
-  );
-}
-export function ExerciseMedia({
-  exerciseId,
-  onPendingChange,
-}: {
-  exerciseId: string;
-  onPendingChange?(value: boolean): void;
-}) {
-  return (
-    <Attachments
-      parentId={exerciseId}
-      scope="exercise"
-      onPendingChange={onPendingChange}
-    />
-  );
-}
-function Attachments({
-  parentId,
-  scope,
-  compact = false,
-  disabled = false,
-  onPendingChange,
-}: {
-  parentId: string;
-  scope: 'workout' | 'exercise';
-  compact?: boolean;
-  disabled?: boolean;
+  hideWhenEmpty?: boolean;
   onPendingChange?(value: boolean): void;
 }) {
   const t = useTranslation();
   const c = useTheme();
   const services = useServices();
-  const mediaService =
-    scope === 'workout' ? services.workoutMedia : services.exerciseMedia;
+  const mediaService = services.workoutMedia;
   const client = useQueryClient();
   const [error, setError] = useState<MessageKey | null>(null);
   const [pending, setPending] = useState(false);
@@ -72,11 +35,8 @@ function Attachments({
   const [viewed, setViewed] = useState<string | null>(null);
   const lastAction = useRef<(() => Promise<unknown>) | null>(null);
   const query = useQuery<Awaited<ReturnType<typeof mediaService.list>>>({
-    queryKey: [
-      scope === 'workout' ? 'workoutMedia' : 'exerciseMedia',
-      parentId,
-    ],
-    queryFn: () => mediaService.list(parentId),
+    queryKey: ['workoutMedia', workoutId],
+    queryFn: () => mediaService.list(workoutId),
   });
   const run = async (action: () => Promise<unknown>) => {
     if (busy.current || disabled) return;
@@ -89,7 +49,7 @@ function Attachments({
       await action();
       lastAction.current = null;
     } catch (cause) {
-      reportError(`${scope}-media`, cause);
+      reportError('workout-media', cause);
       const code = cause instanceof DomainError ? cause.code : null;
       setError(
         code === 'MEDIA_TOO_LARGE'
@@ -102,10 +62,7 @@ function Attachments({
       );
     } finally {
       await client.invalidateQueries({
-        queryKey: [
-          scope === 'workout' ? 'workoutMedia' : 'exerciseMedia',
-          parentId,
-        ],
+        queryKey: ['workoutMedia', workoutId],
       });
       setPending(false);
       busy.current = false;
@@ -114,8 +71,46 @@ function Attachments({
   };
   const selected = query.data?.items.find((row) => row.media.id === viewed);
   const addMedia = () => {
-    void run(() => mediaService.select(parentId));
+    void run(() => mediaService.select(workoutId));
   };
+
+  const isEmptyClean =
+    !pending &&
+    !error &&
+    !query.isError &&
+    !query.isPending &&
+    !query.data?.recoveryFailed &&
+    !query.data?.cleanupPending &&
+    (query.data?.items.length ?? 0) === 0;
+
+  if (hideWhenEmpty && !compact && isEmptyClean) {
+    return (
+      <Pressable
+        testID={`workout-media-add-discreet-${workoutId}`}
+        accessibilityRole="button"
+        accessibilityLabel={t('addWorkoutMedia')}
+        disabled={disabled}
+        onPress={addMedia}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          alignSelf: 'flex-start',
+          gap: 6,
+          paddingVertical: 6,
+          paddingHorizontal: 10,
+          borderRadius: 12,
+          backgroundColor: c.soft,
+          opacity: disabled ? 0.45 : pressed ? 0.65 : 1,
+        })}
+      >
+        <Icon name="photo" color={c.accent} size={15} />
+        <AppText style={{ fontSize: 13, fontWeight: '600', color: c.accent }}>
+          {t('addWorkoutMedia')}
+        </AppText>
+      </Pressable>
+    );
+  }
+
   const Container = compact ? Fragment : Card;
   return (
     <Container>
@@ -150,9 +145,7 @@ function Attachments({
         </Pressable>
       ) : (
         <>
-          <Label large>
-            {t(scope === 'workout' ? 'workoutMedia' : 'exerciseMedia')}
-          </Label>
+          <Label large>{t('workoutMedia')}</Label>
           <Label muted>{t('mediaLocalHelp')}</Label>
           <Button
             title={t('addWorkoutMedia')}

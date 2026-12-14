@@ -57,7 +57,10 @@ export interface FoodSearchProps {
   onQuickLog?: (food: CanonicalFoodItem) => Promise<void> | void;
   onToggleFavorite?: (food: CanonicalFoodItem) => Promise<void> | void;
   onCreateFood?: (prefillBarcode?: string) => void;
+  onEditFood?: (food: CanonicalFoodItem) => void;
   onLoadMore?: () => Promise<void> | void;
+  addedCount?: number;
+  onFinishMultiAdd?: () => void;
   onClose?: () => void;
   cameraAdapter?: BarcodeCameraAdapter;
 }
@@ -90,7 +93,10 @@ export function FoodSearch({
   onQuickLog,
   onToggleFavorite,
   onCreateFood,
+  onEditFood,
   onLoadMore,
+  addedCount,
+  onFinishMultiAdd,
   onClose,
   cameraAdapter,
 }: FoodSearchProps) {
@@ -122,6 +128,8 @@ export function FoodSearch({
   const [barcodeError, setBarcodeError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [quickLoggingId, setQuickLoggingId] = useState<string | null>(null);
+  const [localAddedCount, setLocalAddedCount] = useState(0);
+  const resolvedAddedCount = addedCount ?? localAddedCount;
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
@@ -212,6 +220,9 @@ export function FoodSearch({
     setQuickLoggingId(food.id);
     try {
       await onQuickLog(food);
+      if (addedCount === undefined) {
+        setLocalAddedCount((prev) => prev + 1);
+      }
     } catch {
       setActionError(t('nutrition.errorGeneric'));
     } finally {
@@ -326,7 +337,7 @@ export function FoodSearch({
             placeholder={placeholder}
             placeholderTextColor={c.muted}
             autoFocus={!initialScannerOpen}
-            autoCorrect={false}
+            autoCorrect
             autoCapitalize="none"
             autoComplete="off"
             value={query}
@@ -402,6 +413,47 @@ export function FoodSearch({
           );
         })}
       </View>
+      {resolvedAddedCount > 0 && (
+        <View
+          testID="food-search-multi-add-bar"
+          accessibilityLiveRegion="polite"
+          style={[
+            s.multiAddBar,
+            { backgroundColor: c.soft, borderColor: c.accent },
+          ]}
+        >
+          <View style={s.multiAddSummary}>
+            <Icon name="check" size={16} color={c.accent} />
+            <Text style={[s.multiAddCount, { color: c.text }]}>
+              {t('nutrition.search.multiAddCount', {
+                count: resolvedAddedCount,
+              })}
+            </Text>
+          </View>
+          <Pressable
+            testID="food-search-finish-multi-add"
+            accessibilityRole="button"
+            accessibilityLabel={t('nutrition.search.multiAddFinish')}
+            onPress={() => {
+              if (onFinishMultiAdd) {
+                onFinishMultiAdd();
+              } else if (onClose) {
+                onClose();
+              } else {
+                setLocalAddedCount(0);
+              }
+            }}
+            style={({ pressed }) => [
+              s.multiAddFinish,
+              { backgroundColor: c.primary, opacity: pressed ? 0.75 : 1 },
+            ]}
+          >
+            <Text style={[s.multiAddFinishLabel, { color: c.onPrimary }]}>
+              {t('nutrition.search.multiAddFinish')}
+            </Text>
+          </Pressable>
+        </View>
+      )}
       {scannerOpen && (
         <BarcodeScannerModal
           visible
@@ -501,29 +553,56 @@ export function FoodSearch({
       )}
       {showResults && (
         <View style={[s.list, { backgroundColor: c.surface }]}>
-          {displayedFoods.map((food, i) => (
-            <FoodResult
-              key={food.id}
-              locale={locale}
-              food={food}
-              divider={i > 0}
-              favorite={favoriteSet.has(food.id)}
-              busy={quickLoggingId !== null}
-              onSelect={() => onSelectFood(food)}
-              onFavorite={
-                onToggleFavorite
-                  ? async () => {
-                      try {
-                        await onToggleFavorite(food);
-                      } catch {
-                        setActionError(t('nutrition.errorGeneric'));
-                      }
-                    }
-                  : undefined
-              }
-              onAdd={onQuickLog ? () => void handleQuickLog(food) : undefined}
-            />
-          ))}
+          {displayedFoods.map((food, i) => {
+            const canEditCustom = Boolean(
+              onEditFood && food.provider === 'CUSTOM',
+            );
+            return (
+              <View key={food.id}>
+                <FoodResult
+                  locale={locale}
+                  food={food}
+                  divider={i > 0}
+                  favorite={favoriteSet.has(food.id)}
+                  busy={quickLoggingId !== null}
+                  onSelect={() => onSelectFood(food)}
+                  onFavorite={
+                    onToggleFavorite
+                      ? async () => {
+                          try {
+                            await onToggleFavorite(food);
+                          } catch {
+                            setActionError(t('nutrition.errorGeneric'));
+                          }
+                        }
+                      : undefined
+                  }
+                  onAdd={
+                    onQuickLog ? () => void handleQuickLog(food) : undefined
+                  }
+                />
+                {canEditCustom && (
+                  <View style={s.customEditRow}>
+                    <Pressable
+                      testID={`food-edit-${food.id}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${t('nutrition.search.editCustomFood')} · ${food.name}`}
+                      onPress={() => onEditFood?.(food)}
+                      style={({ pressed }) => [
+                        s.customEditButton,
+                        { backgroundColor: c.soft, opacity: pressed ? 0.7 : 1 },
+                      ]}
+                    >
+                      <Icon name="pencil" size={14} color={c.accent} />
+                      <Text style={[s.customEditLabel, { color: c.accent }]}>
+                        {t('nutrition.search.editCustomFood')}
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+            );
+          })}
         </View>
       )}
       {showFooterLoader && loader}
@@ -686,6 +765,49 @@ const s = StyleSheet.create({
     paddingHorizontal: 6,
   },
   list: { borderRadius: 22, overflow: 'hidden' },
+  multiAddBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingLeft: 14,
+    paddingRight: 8,
+    paddingVertical: 6,
+    minHeight: 46,
+  },
+  multiAddSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 1,
+  },
+  multiAddCount: { fontSize: 14, fontWeight: '700' },
+  multiAddFinish: {
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    minHeight: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  multiAddFinishLabel: { fontSize: 13, fontWeight: '800' },
+  customEditRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+    marginTop: -6,
+  },
+  customEditButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    minHeight: 32,
+    borderRadius: 12,
+  },
+  customEditLabel: { fontSize: 12, fontWeight: '700' },
   note: { fontSize: 13, fontWeight: '500', lineHeight: 19 },
   empty: { gap: 10, paddingVertical: 12 },
 });

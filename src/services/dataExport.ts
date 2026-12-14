@@ -1,11 +1,12 @@
 import { webFontFaces } from '../theme/webTypography';
 import { palettes } from '../theme/colors';
 import { APP_NAME } from '../constants/brand';
-import type { Database } from '../database/connection';
+import type { Database, SqlConnection } from '../database/connection';
 import type { EntityRepository } from '../repositories/entities';
-import { SYNCABLE_ENTITY_ORDER } from '../types/authSync';
-import type { EntityType } from '../types/entities';
+import { isPullOnlyEntityType, SYNCABLE_ENTITY_ORDER } from '../types/authSync';
+import { schemas, type Entities, type EntityType } from '../types/entities';
 import { DomainError } from '../utils/errors';
+import { localDay } from '../features/history/dates';
 
 export const SENSITIVE_HEALTH_EXPORT_TABLES: readonly EntityType[] = [
   'optional_medication_logs',
@@ -24,6 +25,8 @@ const PRIVATE_NOTE_SET = new Set<EntityType>(PRIVATE_NOTE_EXPORT_TABLES);
 export interface ExportUserDataJsonOptions {
   includeSensitiveHealth?: boolean;
   includePrivateNotes?: boolean;
+  /** When true, also embeds unmodified static `GYMTRACK` catalog exercises (default false to keep exports compact). */
+  includeStaticCatalogExercises?: boolean;
   nowIso?: string;
 }
 
@@ -61,6 +64,8 @@ export async function exportUserDataJson(
 
   const includeSensitiveHealth = options?.includeSensitiveHealth === true;
   const includePrivateNotes = options?.includePrivateNotes === true;
+  const includeStaticCatalogExercises =
+    options?.includeStaticCatalogExercises === true;
   const exportedAt = options?.nowIso ?? new Date().toISOString();
 
   const excludedTables: EntityType[] = [];
@@ -86,6 +91,14 @@ export async function exportUserDataJson(
     for (const row of rows) {
       const parsed = JSON.parse(row.payload) as Record<string, unknown>;
       if (isRecordDeleted(parsed)) {
+        continue;
+      }
+      if (
+        table === 'exercises' &&
+        !includeStaticCatalogExercises &&
+        parsed.source === 'GYMTRACK' &&
+        (typeof parsed.revision !== 'number' || parsed.revision <= 1)
+      ) {
         continue;
       }
       if (table === 'food_diary_entries' && !includePrivateNotes) {
@@ -118,8 +131,394 @@ export async function exportUserDataJson(
 
 export function serializeUserDataExportJson(
   exportPayload: UserDataExportJson,
+  options?: { pretty?: boolean },
 ): string {
-  return JSON.stringify(exportPayload, null, 2);
+  return options?.pretty
+    ? JSON.stringify(exportPayload, null, 2)
+    : JSON.stringify(exportPayload);
+}
+
+const SYNCABLE_TABLE_SET = new Set<string>(SYNCABLE_ENTITY_ORDER);
+
+const FOREIGN_ID_FIELDS: readonly string[] = [
+  'exerciseId',
+  'workoutId',
+  'workoutExerciseId',
+  'folderId',
+  'routineId',
+  'routineExerciseId',
+  'programId',
+  'supersetGroupId',
+  'mealSlotId',
+  'foodId',
+  'savedMealId',
+  'recipeId',
+  'measurementTypeId',
+  'fastingPlanId',
+  'planId',
+  'mealPlanId',
+  'mealPlanDayId',
+  'groceryListId',
+  'groupId',
+  'groupPostId',
+  'postId',
+  'permissionId',
+  'accessLinkId',
+];
+
+export interface ImportExportedDataOptions {
+  /** Whether to restore sensitive health tables if present in the JSON (default true). */
+  includeSensitiveHealth?: boolean;
+  /** Whether to restore private notes tables/fields if present in the JSON (default true). */
+  includePrivateNotes?: boolean;
+}
+
+export interface ImportExportedDataResult {
+  importedCount: number;
+  skippedCount: number;
+  importedByTable: Partial<Record<EntityType, number>>;
+}
+
+function remapForeignRefs(
+  record: Record<string, unknown>,
+  idMap: ReadonlyMap<string, string>,
+): Record<string, unknown> {
+  let mutated = false;
+  const copy: Record<string, unknown> = { ...record };
+  for (const field of FOREIGN_ID_FIELDS) {
+    const val = copy[field];
+    if (typeof val === 'string') {
+      const mapped = idMap.get(val);
+      if (mapped && mapped !== val) {
+        copy[field] = mapped;
+        mutated = true;
+      }
+    }
+  }
+  return mutated ? copy : record;
+}
+
+async function ensureExerciseExistsForImport(
+  repo: EntityRepository,
+  exerciseId: string,
+  tx: SqlConnection,
+): Promise<void> {
+  const existing = await tx.first<{ owner_id: string }>(
+    'SELECT owner_id FROM exercises WHERE id = ?',
+    [exerciseId],
+  );
+  if (existing && existing.owner_id === repo.ownerId) return;
+  if (existing && existing.owner_id !== repo.ownerId) return;
+  const now = repo.runtime.now();
+  await repo.save(
+    'exercises',
+    {
+      id: exerciseId,
+      ownerId: repo.ownerId,
+      revision: 1,
+      createdAt: now,
+      updatedAt: now,
+      name: 'Imported Exercise',
+      primaryMuscle: 'full_body',
+      secondaryMuscles: [],
+      equipment: 'other',
+      trackingType: 'WEIGHT_REPS',
+      instructions: '',
+      defaultRestSeconds: 90,
+      source: 'IMPORTED',
+    },
+    tx,
+  );
+}
+
+/**
+ * Restores all domains present in a GymTrack GDPR JSON export atomically in
+ * FK-safe order (`SYNCABLE_ENTITY_ORDER`): workouts, sets, routines, folders,
+ * programs, nutrition diary, meal slots, custom foods, recipes, saved meals,
+ * nutrition goals, weight entries, body measurements, water logs, step/activity
+ * entries, daily completions, fasting, meal plans, grocery lists, pantry, etc.
+ * Pull-only billing tables (`subscriptions`, `entitlements`) are strictly ignored.
+ */
+export async function importExportedData(
+  db: Database,
+  repo: EntityRepository,
+  ownerId: string,
+  rawOrPayload: string | UserDataExportJson,
+  options?: ImportExportedDataOptions,
+): Promise<ImportExportedDataResult> {
+  assertOwner(repo, ownerId);
+
+  let parsedPayload: unknown;
+  if (typeof rawOrPayload === 'string') {
+    try {
+      parsedPayload = JSON.parse(rawOrPayload);
+    } catch {
+      throw new DomainError('IMPORT_VALIDATION_FAILED');
+    }
+  } else {
+    parsedPayload = rawOrPayload;
+  }
+
+  if (
+    !parsedPayload ||
+    typeof parsedPayload !== 'object' ||
+    Array.isArray(parsedPayload)
+  ) {
+    throw new DomainError('IMPORT_VALIDATION_FAILED');
+  }
+
+  const envelope = parsedPayload as Record<string, unknown>;
+  if (
+    envelope.schemaVersion !== 1 ||
+    !envelope.data ||
+    typeof envelope.data !== 'object' ||
+    Array.isArray(envelope.data)
+  ) {
+    throw new DomainError('IMPORT_VALIDATION_FAILED');
+  }
+
+  const rawData = envelope.data as Record<string, unknown>;
+  for (const key of Object.keys(rawData)) {
+    if (!SYNCABLE_TABLE_SET.has(key)) {
+      throw new DomainError('IMPORT_VALIDATION_FAILED');
+    }
+    if (!Array.isArray(rawData[key])) {
+      throw new DomainError('IMPORT_VALIDATION_FAILED');
+    }
+  }
+
+  const includeSensitiveHealth = options?.includeSensitiveHealth !== false;
+  const includePrivateNotes = options?.includePrivateNotes !== false;
+
+  // Validate every record against its Zod schema before touching SQLite.
+  const validatedByTable = new Map<EntityType, Record<string, unknown>[]>();
+  for (const table of SYNCABLE_ENTITY_ORDER) {
+    if (isPullOnlyEntityType(table)) continue;
+    if (SENSITIVE_HEALTH_SET.has(table) && !includeSensitiveHealth) continue;
+    if (PRIVATE_NOTE_SET.has(table) && !includePrivateNotes) continue;
+
+    const list = rawData[table];
+    if (!Array.isArray(list) || list.length === 0) continue;
+
+    const schema = schemas[table];
+    const records: Record<string, unknown>[] = [];
+    for (const rawItem of list) {
+      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+        throw new DomainError('IMPORT_VALIDATION_FAILED');
+      }
+      const candidate: Record<string, unknown> = {
+        ...(rawItem as Record<string, unknown>),
+        ownerId,
+        revision: 1,
+      };
+      if (table === 'food_diary_entries' && !includePrivateNotes) {
+        delete candidate.note;
+      }
+      const parsed = schema.safeParse(candidate);
+      if (!parsed.success) {
+        throw new DomainError('IMPORT_VALIDATION_FAILED');
+      }
+      records.push(parsed.data as Record<string, unknown>);
+    }
+    validatedByTable.set(table, records);
+  }
+
+  let importedCount = 0;
+  let skippedCount = 0;
+  const importedByTable: Partial<Record<EntityType, number>> = {};
+
+  await db.transaction(async (tx) => {
+    const idMap = new Map<string, string>();
+    const now = repo.runtime.now();
+
+    // Preload existing natural keys to avoid UNIQUE constraint collisions on
+    // re-import or restore onto an account with default slots/types/profile.
+    const existingActiveProfile = await tx.first<{ id: string }>(
+      `SELECT id FROM user_profiles WHERE owner_id = ? AND deleted_at IS NULL LIMIT 1`,
+      [ownerId],
+    );
+    const existingHomePrefs = await tx.first<{ id: string }>(
+      `SELECT id FROM home_preferences WHERE owner_id = ? AND deleted_at IS NULL LIMIT 1`,
+      [ownerId],
+    );
+    const existingActiveWorkout = await tx.first<{ id: string }>(
+      `SELECT id FROM workouts WHERE owner_id = ? AND status = 'ACTIVE' LIMIT 1`,
+      [ownerId],
+    );
+    const existingActiveFast = await tx.first<{ id: string }>(
+      `SELECT id FROM fasting_logs WHERE owner_id = ? AND status = 'ACTIVE' AND deleted_at IS NULL LIMIT 1`,
+      [ownerId],
+    );
+
+    const existingMealSlotsByKey = new Map<string, string>();
+    for (const row of await tx.all<{ id: string; payload: string }>(
+      `SELECT id, payload FROM meal_slots WHERE owner_id = ? AND deleted_at IS NULL`,
+      [ownerId],
+    )) {
+      const slot = JSON.parse(row.payload) as { key?: string };
+      if (slot.key) existingMealSlotsByKey.set(slot.key, row.id);
+    }
+
+    const existingMeasTypesByKey = new Map<string, string>();
+    for (const row of await tx.all<{ id: string; payload: string }>(
+      `SELECT id, payload FROM measurement_types WHERE owner_id = ? AND deleted_at IS NULL`,
+      [ownerId],
+    )) {
+      const mt = JSON.parse(row.payload) as { key?: string };
+      if (mt.key) existingMeasTypesByKey.set(mt.key, row.id);
+    }
+
+    const existingCompletionDates = new Set<string>(
+      (
+        await tx.all<{ diary_date: string }>(
+          `SELECT diary_date FROM daily_completions WHERE owner_id = ? AND deleted_at IS NULL`,
+          [ownerId],
+        )
+      ).map((r) => r.diary_date),
+    );
+
+    const existingOverrideDates = new Set<string>(
+      (
+        await tx.all<{ diary_date: string }>(
+          `SELECT diary_date FROM daily_nutrition_overrides WHERE owner_id = ? AND deleted_at IS NULL`,
+          [ownerId],
+        )
+      ).map((r) => r.diary_date),
+    );
+
+    let hasActiveProfile = Boolean(existingActiveProfile);
+    let hasHomePrefs = Boolean(existingHomePrefs);
+    let hasActiveWorkout = Boolean(existingActiveWorkout);
+    let hasActiveFast = Boolean(existingActiveFast);
+
+    for (const table of SYNCABLE_ENTITY_ORDER) {
+      const records = validatedByTable.get(table);
+      if (!records?.length) continue;
+
+      let tableImported = 0;
+      for (const rawRecord of records) {
+        const originalId = String(rawRecord.id);
+        let record = remapForeignRefs(rawRecord, idMap);
+
+        // Skip if this exact entity ID already exists for this owner
+        const existingRow = await tx.first<{ owner_id: string }>(
+          `SELECT owner_id FROM ${table} WHERE id = ?`,
+          [originalId],
+        );
+        if (existingRow) {
+          if (existingRow.owner_id === ownerId) {
+            skippedCount += 1;
+            continue;
+          }
+          // Owned by another owner in the same DB -> assign fresh UUID and record mapping
+          const newId = repo.runtime.id();
+          idMap.set(originalId, newId);
+          record = { ...record, id: newId };
+        }
+
+        // Handle singleton/natural-key unique indexes cleanly
+        if (table === 'user_profiles' && !record.deletedAt) {
+          if (hasActiveProfile) {
+            skippedCount += 1;
+            continue;
+          }
+          hasActiveProfile = true;
+        }
+        if (table === 'home_preferences' && !record.deletedAt) {
+          if (hasHomePrefs) {
+            skippedCount += 1;
+            continue;
+          }
+          hasHomePrefs = true;
+        }
+        if (table === 'meal_slots' && !record.deletedAt) {
+          const slotKey = typeof record.key === 'string' ? record.key : null;
+          if (slotKey && existingMealSlotsByKey.has(slotKey)) {
+            idMap.set(originalId, existingMealSlotsByKey.get(slotKey)!);
+            skippedCount += 1;
+            continue;
+          }
+          if (slotKey) existingMealSlotsByKey.set(slotKey, String(record.id));
+        }
+        if (table === 'measurement_types' && !record.deletedAt) {
+          const typeKey = typeof record.key === 'string' ? record.key : null;
+          if (typeKey && existingMeasTypesByKey.has(typeKey)) {
+            idMap.set(originalId, existingMeasTypesByKey.get(typeKey)!);
+            skippedCount += 1;
+            continue;
+          }
+          if (typeKey) existingMeasTypesByKey.set(typeKey, String(record.id));
+        }
+        if (table === 'daily_completions' && !record.deletedAt) {
+          const d =
+            typeof record.diaryDate === 'string' ? record.diaryDate : '';
+          if (d && existingCompletionDates.has(d)) {
+            skippedCount += 1;
+            continue;
+          }
+          if (d) existingCompletionDates.add(d);
+        }
+        if (table === 'daily_nutrition_overrides' && !record.deletedAt) {
+          const d =
+            typeof record.diaryDate === 'string' ? record.diaryDate : '';
+          if (d && existingOverrideDates.has(d)) {
+            skippedCount += 1;
+            continue;
+          }
+          if (d) existingOverrideDates.add(d);
+        }
+        if (table === 'workouts' && record.status === 'ACTIVE') {
+          if (hasActiveWorkout) {
+            record = {
+              ...record,
+              status: 'FINISHED',
+              finishedAt: record.finishedAt ?? record.updatedAt ?? now,
+              restEndsAt: null,
+            };
+          } else {
+            hasActiveWorkout = true;
+          }
+        }
+        if (
+          table === 'fasting_logs' &&
+          record.status === 'ACTIVE' &&
+          !record.deletedAt
+        ) {
+          if (hasActiveFast) {
+            record = {
+              ...record,
+              status: 'COMPLETED',
+              endedAt: record.endedAt ?? record.updatedAt ?? now,
+            };
+          } else {
+            hasActiveFast = true;
+          }
+        }
+
+        // Ensure referenced static catalog exercises (excluded from compact JSON) exist before inserting child rows
+        if (
+          (table === 'workout_exercises' || table === 'routine_exercises') &&
+          typeof record.exerciseId === 'string'
+        ) {
+          await ensureExerciseExistsForImport(repo, record.exerciseId, tx);
+        }
+
+        await repo.save(table, record as unknown as Entities[typeof table], tx);
+        tableImported += 1;
+        importedCount += 1;
+      }
+
+      if (tableImported > 0) {
+        importedByTable[table] = tableImported;
+      }
+    }
+  });
+
+  return {
+    importedCount,
+    skippedCount,
+    importedByTable,
+  };
 }
 
 const FORMULA_INJECTION_PREFIX = /^[=+\-@\t\r]/;
@@ -273,7 +672,7 @@ export async function exportWorkoutsCsv(
 
   const rows: unknown[][] = [];
   for (const workout of activeWorkouts) {
-    const workoutDate = workout.startedAt.slice(0, 10);
+    const workoutDate = localDay(workout.startedAt);
     const items = (weByWorkout.get(workout.id) ?? []).sort(
       (a, b) => a.position - b.position,
     );
@@ -415,7 +814,7 @@ export async function generatePrintableReportHtml(
   const rangeWorkouts = workouts
     .filter((w) => {
       if (w.status !== 'FINISHED') return false;
-      const d = w.startedAt.slice(0, 10);
+      const d = localDay(w.startedAt);
       return d >= startDate && d <= endDate;
     })
     .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
@@ -451,7 +850,7 @@ export async function generatePrintableReportHtml(
     totalCompletedSets += workoutSetsCount;
     totalVolumeKg += workoutVolume;
     return {
-      date: workout.startedAt.slice(0, 10),
+      date: localDay(workout.startedAt),
       title: workout.title,
       setsCount: workoutSetsCount,
       volumeKg: round1(workoutVolume),

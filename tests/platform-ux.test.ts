@@ -37,6 +37,12 @@ import {
   saveHomePreferences,
 } from '../src/services/personalization';
 import {
+  buildShareCardFileName,
+  prepareShareCardImageAsset,
+} from '../src/features/platform/shareCardFile';
+import { palettes } from '../src/theme/colors';
+import { usePreferences } from '../src/store/preferences';
+import {
   ANALYTICS_EVENTS,
   BACKGROUND_JOB_TYPES,
   DEEP_LINK_ROUTES,
@@ -606,6 +612,33 @@ describe('Wave 8 Platform UX — Personalization, Allergens, Share Cards, Deep L
     const optedInSvg = renderShareCardSvg(optedInCard);
     expect(optedInSvg).toContain('78.4 kg');
     expect(optedInSvg).toContain('2350 kcal');
+
+    // P2-15: Orbit Light & Dark theme support + clean PNG/SVG share filenames
+    const lightSvg = renderShareCardSvg(defaultCard, 'light');
+    expect(lightSvg).toContain(`fill="${palettes.light.background}"`);
+    expect(lightSvg).toContain(`fill="${palettes.light.primary}"`);
+    expect(lightSvg).toContain('data-theme="light"');
+
+    const darkSvg = renderShareCardSvg(defaultCard, 'dark');
+    expect(darkSvg).toContain(`fill="${palettes.dark.background}"`);
+    expect(darkSvg).toContain(`fill="${palettes.dark.primary}"`);
+    expect(darkSvg).toContain('data-theme="dark"');
+
+    // Respects active Orbit theme from preferences when themeMode is omitted
+    const prevTheme = usePreferences.getState().theme;
+    try {
+      usePreferences.setState({ theme: 'dark' });
+      const activeDarkSvg = renderShareCardSvg(defaultCard);
+      expect(activeDarkSvg).toContain(`fill="${palettes.dark.background}"`);
+      expect(activeDarkSvg).toContain('data-theme="dark"');
+    } finally {
+      usePreferences.setState({ theme: prevTheme });
+    }
+
+    expect(
+      buildShareCardFileName(defaultCard, 'png', 'dark', 1700000000000),
+    ).toBe('orbit-workout-upper-body-push-pull-dark-1700000000000.png');
+    expect(typeof prepareShareCardImageAsset).toBe('function');
   });
 
   it('parses and builds deep links across all 6 routes and rejects invalid URLs with INVALID_DEEP_LINK (§240)', () => {

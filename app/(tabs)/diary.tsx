@@ -1,15 +1,40 @@
-import { useIsFocused, useLocalSearchParams } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useCallback, useRef, type ComponentRef } from 'react';
 import type { ScrollView } from 'react-native';
 import { isValidDiaryDate } from '../../src/features/nutrition/diaryOperations';
 import { Page } from '../../src/components/ui';
-import { ConnectedDiaryView } from '../../src/features/nutrition/ConnectedDiaryView';
+import {
+  ConnectedDiaryView,
+  type NutritionSectionTab,
+} from '../../src/features/nutrition/ConnectedDiaryView';
+
+function parseInitialSection(section?: string): NutritionSectionTab {
+  switch (section) {
+    case 'analytics':
+      return 'ANALYTICS';
+    case 'goals':
+      return 'GOALS';
+    case 'meals':
+    case 'recipes':
+    case 'meals-recipes':
+      return 'MEALS_RECIPES';
+    case 'smart-log':
+      return 'SMART_LOG';
+    case 'sharing':
+      return 'SHARING';
+    default:
+      return 'DIARY';
+  }
+}
 
 export default function Diary() {
   const isFocused = useIsFocused();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const resetScroll = useCallback(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, []);
+  const openMealPlan = useCallback(() => {
+    router.navigate('/meal-plan');
   }, []);
   const { section, action, date, scanRequest } = useLocalSearchParams<{
     section?: string;
@@ -22,7 +47,7 @@ export default function Diary() {
       ? action
       : undefined;
   const initialDate = date && isValidDiaryDate(date) ? date : undefined;
-  const initialSection = section === 'analytics' ? 'ANALYTICS' : 'DIARY';
+  const initialSection = parseInitialSection(section);
   return (
     <Page scrollRef={scrollRef}>
       <ConnectedDiaryView
@@ -35,6 +60,7 @@ export default function Diary() {
         ].join(':')}
         includeRemoteSearch={true}
         onOpenFoodPage={resetScroll}
+        onOpenPlan={openMealPlan}
         {...{ initialSection, initialDate, initialAction }}
       />
     </Page>

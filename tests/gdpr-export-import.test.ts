@@ -5,9 +5,11 @@ import {
   exportUserDataJson,
   exportWorkoutsCsv,
   generatePrintableReportHtml,
+  importExportedData,
   sanitizeCsvCell,
   serializeUserDataExportJson,
 } from '../src/services/dataExport';
+import { localDay } from '../src/features/history/dates';
 import {
   commitNutritionImport,
   commitWorkoutImport,
@@ -17,6 +19,7 @@ import {
 } from '../src/services/dataImport';
 import {
   DATA_RETENTION_POLICY,
+  consumePendingDatabaseDeletion,
   hasConsent,
   listActiveConsents,
   localDeletionReceiptKey,
@@ -24,6 +27,7 @@ import {
   requestAccountDeletion,
   revokeConsent,
 } from '../src/services/gdpr';
+import { sha256Hex } from '../src/utils/sha256';
 import {
   STORAGE_BUCKET_POLICIES,
   UnconfiguredSignedUrlProvider,
@@ -843,6 +847,9 @@ describe('Account Deletion (§181)', () => {
           `workout-finalized:${system.ownerId}:${randomUUID()}`,
           `account-migration:${randomUUID()}:${system.ownerId}`,
           `food-favorites:${system.ownerId}`,
+          `orbit.steps.APPLE_HEALTH.${system.ownerId}`,
+          `orbit.steps.HEALTH_CONNECT.${system.ownerId}`,
+          `orbit.steps.APPLE_HEALTH.${otherOwnerId}`,
           `nutrition-op:${otherOwnerId}:${system.ownerId}`,
           `water-prefs:${otherOwnerId}`,
         ]) {
@@ -877,6 +884,8 @@ describe('Account Deletion (§181)', () => {
       expect(await system.repo.list('workouts')).toHaveLength(1);
 
       // Local-only deletion without cloudDeleter -> PENDING_CLOUD_CONFIG
+      const clearCompanionSnapshot = vi.fn(async () => undefined);
+      const deleteDatabase = vi.fn(async () => undefined);
       const localResult = await requestAccountDeletion(
         system.db,
         system.ownerId,
@@ -884,11 +893,17 @@ describe('Account Deletion (§181)', () => {
           confirmed: true,
           confirmationPhrase: '  delete  ',
           nowIso: '2026-09-05T14:00:00.000Z',
+          clearCompanionSnapshot,
+          deleteDatabase,
         },
       );
       expect(localResult.localStatus).toBe('DELETED');
       expect(localResult.cloudPurgeStatus).toBe('PENDING_CLOUD_CONFIG');
       expect(localResult.totalLocalRowsDeleted).toBeGreaterThan(15);
+      expect(clearCompanionSnapshot).toHaveBeenCalledTimes(1);
+      expect(deleteDatabase).toHaveBeenCalledTimes(1);
+      expect(consumePendingDatabaseDeletion(system.ownerId)).toBe(true);
+      expect(consumePendingDatabaseDeletion(system.ownerId)).toBe(false);
 
       // Verify all owner tables are empty
       expect(await system.repo.list('workouts')).toHaveLength(0);
@@ -931,17 +946,21 @@ describe('Account Deletion (§181)', () => {
         ),
       ).toEqual([
         { key: `nutrition-op:${otherOwnerId}:${system.ownerId}` },
+        { key: `orbit.steps.APPLE_HEALTH.${otherOwnerId}` },
         { key: `water-prefs:${otherOwnerId}` },
       ]);
 
-      // Local deletion receipt recorded
+      // Anonymized deletion receipt recorded with SHA-256 hash only (no raw ownerId in key or value)
+      const receiptKey = localDeletionReceiptKey(system.ownerId);
+      expect(receiptKey).not.toContain(system.ownerId);
       const receiptRow = await system.db.first<{ value: string }>(
         `SELECT value FROM local_settings WHERE key = ?`,
-        [localDeletionReceiptKey(system.ownerId)],
+        [receiptKey],
       );
       expect(receiptRow).not.toBeNull();
+      expect(receiptRow!.value).not.toContain(system.ownerId);
       expect(JSON.parse(receiptRow!.value)).toMatchObject({
-        ownerId: system.ownerId,
+        ownerIdHash: sha256Hex(system.ownerId),
         localStatus: 'DELETED',
         cloudPurgeStatus: 'PENDING_CLOUD_CONFIG',
       });
@@ -968,6 +987,183 @@ describe('Account Deletion (§181)', () => {
       expect(cloudResult.cloudPurgeStatus).toBe('DELETED');
     } finally {
       system.close();
+    }
+  });
+});
+
+describe('Compact GDPR Export, Local CSV Dates & Full-Domain JSON Restore (P2-25, P1-20)', () => {
+  it('excludes static GYMTRACK catalog exercises, serializes compact JSON by default, uses localDay in workouts CSV, and restores all domains via importExportedData', async () => {
+    const source = await setup();
+    const target = await setup(':memory:', randomUUID());
+    try {
+      // Seed static GYMTRACK exercise (should be excluded) + custom exercise (kept) + modified GYMTRACK (kept)
+      const staticEx = await source.db.transaction((tx) =>
+        source.repo.save(
+          'exercises',
+          {
+            ...source.repo.base(),
+            ...exerciseInput,
+            trackingType: 'WEIGHT_REPS' as const,
+            name: 'Static Catalog Bench',
+            source: 'GYMTRACK',
+          },
+          tx,
+        ),
+      );
+      const modifiedStatic = await source.db.transaction(async (tx) => {
+        const created = await source.repo.save(
+          'exercises',
+          {
+            ...source.repo.base(),
+            ...exerciseInput,
+            trackingType: 'WEIGHT_REPS' as const,
+            name: 'Catalog Squat',
+            source: 'GYMTRACK',
+          },
+          tx,
+        );
+        return source.repo.save(
+          'exercises',
+          { ...created, instructions: 'Custom user cue' },
+          tx,
+        );
+      });
+      const customEx = await source.training.createExercise({
+        ...exerciseInput,
+        name: 'Custom Cable Fly',
+        source: 'CUSTOM',
+      });
+
+      // Seed multi-domain data: workout, routine + folder, program, diary, recipe, nutrition goal, weight, measurement, water, steps
+      source.clock.value = '2026-09-05T23:30:00.000Z';
+      const workout = await source.training.start('Late Night Push');
+      await source.training.addExercise(workout.id, staticEx.id);
+      const set = (await source.training.state()).sets[0]!;
+      await source.training.updateSet(set.id, { weightKg: 90, reps: 6 });
+      await source.training.completeSet(set.id, true);
+      await source.training.finish(workout.id);
+
+      const folder = await source.routineFolders.create('Hypertrophy');
+      const routine = await source.routines.create('Upper A', folder.id);
+      await source.routines.addExercise(routine.id, customEx.id);
+      const program = await source.programs.create('12 Week Block');
+      await source.programs.addRoutine(program.id, routine.id);
+
+      await source.nutrition.quickAdd({
+        diaryDate: '2026-09-05',
+        meal: 'Dinner',
+        name: 'Salmon Bowl',
+        nutrients: {
+          energy_kcal: { value: 640, unit: 'kcal' },
+          protein: { value: 44, unit: 'g' },
+        },
+      });
+      await source.nutritionAdvanced.createRecipe({
+        name: 'Protein Pancakes',
+        totalServings: 2,
+        ingredients: [
+          {
+            foodName: 'Oats',
+            servingDescription: '100 g',
+            servings: 1,
+            gramWeight: 100,
+            nutrients: {
+              energy_kcal: { value: 380, unit: 'kcal' },
+              protein: { value: 13, unit: 'g' },
+            },
+          },
+        ],
+      });
+      await source.nutritionAdvanced.saveNutritionGoal({
+        mode: 'GRAMS',
+        targetCalories: 2400,
+        proteinG: 170,
+        carbsG: 260,
+        fatG: 75,
+      });
+      await source.healthProgress.logWeight({
+        diaryDate: '2026-09-05',
+        weightKg: 78.4,
+      });
+      const waistType = await source.healthProgress.createMeasurementType({
+        label: 'Waist',
+        key: 'waist',
+        unit: 'cm',
+      });
+      await source.healthProgress.logMeasurement({
+        measurementTypeId: waistType.id,
+        diaryDate: '2026-09-05',
+        valueCanonical: 81.5,
+      });
+      await source.healthProgress.logWater({
+        diaryDate: '2026-09-05',
+        amountMl: 750,
+      });
+      await source.healthProgress.logSteps({
+        diaryDate: '2026-09-05',
+        steps: 9400,
+      });
+
+      // 1. Export JSON excludes unmodified static GYMTRACK exercise, keeps custom & modified
+      const exported = await exportUserDataJson(source.db, source.ownerId);
+      const exportedExNames = (exported.data.exercises ?? []).map(
+        (e) => e.name,
+      );
+      expect(exportedExNames).not.toContain('Static Catalog Bench');
+      expect(exportedExNames).toContain('Custom Cable Fly');
+      expect(exportedExNames).toContain(modifiedStatic.name);
+
+      // 2. Compact JSON by default (no pretty indentation newlines)
+      const compactJson = serializeUserDataExportJson(exported);
+      const prettyJson = serializeUserDataExportJson(exported, {
+        pretty: true,
+      });
+      expect(compactJson.includes('\n')).toBe(false);
+      expect(compactJson.length).toBeLessThan(prettyJson.length);
+
+      // 3. exportWorkoutsCsv uses localDay(workout.startedAt)
+      const csv = await exportWorkoutsCsv(source.repo, source.ownerId);
+      expect(csv).toContain(localDay(workout.startedAt));
+
+      // 4. Full-domain restore into a fresh owner DB via importExportedData
+      const restored = await importExportedData(
+        target.db,
+        target.repo,
+        target.ownerId,
+        compactJson,
+      );
+      expect(restored.importedCount).toBeGreaterThanOrEqual(15);
+      expect(await target.routines.list()).toHaveLength(1);
+      expect(await target.programs.list()).toHaveLength(1);
+      expect((await target.training.state()).history).toHaveLength(1);
+      expect((await target.training.state()).sets).toHaveLength(1);
+      expect(await target.repo.list('food_diary_entries')).toHaveLength(1);
+      expect(await target.repo.list('recipes')).toHaveLength(1);
+      expect(await target.repo.list('recipe_ingredients')).toHaveLength(1);
+      expect(await target.repo.list('nutrition_goals')).toHaveLength(1);
+      expect(await target.repo.list('weight_entries')).toHaveLength(1);
+      expect(await target.repo.list('measurement_types')).toHaveLength(1);
+      expect(await target.repo.list('measurement_entries')).toHaveLength(1);
+      expect(await target.repo.list('water_logs')).toHaveLength(1);
+      expect(await target.repo.list('step_entries')).toHaveLength(1);
+
+      // Re-importing the exact same payload is idempotent (no duplicate rows)
+      const secondRun = await importExportedData(
+        target.db,
+        target.repo,
+        target.ownerId,
+        compactJson,
+      );
+      expect(secondRun.importedCount).toBe(0);
+      expect(secondRun.skippedCount).toBe(restored.importedCount);
+
+      // Rejects invalid schema / unknown tables cleanly
+      await expect(
+        importExportedData(target.db, target.repo, target.ownerId, '{"bad":1}'),
+      ).rejects.toMatchObject({ code: 'IMPORT_VALIDATION_FAILED' });
+    } finally {
+      source.close();
+      target.close();
     }
   });
 });

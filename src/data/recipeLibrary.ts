@@ -13,7 +13,26 @@ import {
 } from '../types/planningPhotos';
 import { scaleNutrients } from '../features/nutrition/diaryOperations';
 import { sumItemNutrients } from '../features/nutrition/recipes';
-import { EXTENDED_RAW_RECIPES } from './recipeCatalogExtended';
+import {
+  CANONICAL_INGREDIENT_LEXICON,
+  EXTENDED_RAW_RECIPES,
+  getCanonicalIngredientKey,
+  getIngredientFrName,
+  hasCanonicalIngredientTranslation,
+  localizeIngredientName,
+  normalizeIngredientLookupKey,
+  type CanonicalIngredientEntry,
+} from './recipeCatalogExtended';
+
+export {
+  CANONICAL_INGREDIENT_LEXICON,
+  getCanonicalIngredientKey,
+  getIngredientFrName,
+  hasCanonicalIngredientTranslation,
+  localizeIngredientName,
+  normalizeIngredientLookupKey,
+  type CanonicalIngredientEntry,
+};
 
 export const RECIPE_LIBRARY_DIETARY_TAGS = [
   'high_protein',
@@ -43,6 +62,7 @@ export type RecipeLibraryAllergen = (typeof RECIPE_LIBRARY_ALLERGENS)[number];
 
 interface RawIngredientSpec {
   name: string;
+  nameFr?: string;
   normalizedName: string;
   quantity: number;
   unit: GroceryUnit;

@@ -25,6 +25,8 @@ export interface SyncStatusSummary {
   syncing: number;
   conflict: number;
   permanentError: number;
+  /** Number of outbox operations halted by `MAX_RETRIES_EXCEEDED` and eligible for manual retry. */
+  failedCount?: number;
   synced: number;
   openConflicts: number;
   lastSyncedAt: string | null;
@@ -150,6 +152,7 @@ export async function getSyncStatusSummary(
   let syncing = 0;
   let conflict = 0;
   let permanentError = 0;
+  let failedCount = 0;
   let synced = 0;
 
   for (const row of queueRows) {
@@ -165,6 +168,9 @@ export async function getSyncStatusSummary(
         conflict += count;
       } else {
         permanentError += count;
+        if (row.error_code === 'MAX_RETRIES_EXCEEDED') {
+          failedCount += count;
+        }
       }
     }
   }
@@ -195,10 +201,47 @@ export async function getSyncStatusSummary(
     syncing,
     conflict,
     permanentError,
+    failedCount,
     synced,
     openConflicts: Number(openConflictRow?.count ?? 0),
     lastSyncedAt,
   };
+}
+
+/**
+ * Resets all `MAX_RETRIES_EXCEEDED` outbox operations for `ownerId` back to `PENDING`
+ * so the user can retry failed cloud syncs cleanly.
+ */
+export async function retryFailedOperations(
+  db: Database,
+  ownerId: string,
+  options?: { now?: () => string },
+): Promise<number> {
+  const nowIso = (options?.now ?? (() => new Date().toISOString()))();
+  return db.transaction(async (tx) => {
+    const countRow = await tx.first<{ count: number }>(
+      `SELECT COUNT(*) AS count
+       FROM sync_queue
+       WHERE owner_id = ?
+         AND status = 'ERROR'
+         AND error_code = 'MAX_RETRIES_EXCEEDED'`,
+      [ownerId],
+    );
+    const count = Number(countRow?.count ?? 0);
+    if (count === 0) return 0;
+    await tx.run(
+      `UPDATE sync_queue
+       SET status = 'PENDING',
+           retry_count = 0,
+           error_code = NULL,
+           next_attempt_at = ?
+       WHERE owner_id = ?
+         AND status = 'ERROR'
+         AND error_code = 'MAX_RETRIES_EXCEEDED'`,
+      [nowIso, ownerId],
+    );
+    return count;
+  });
 }
 
 export function deriveSyncDisplayStatus(params: {
@@ -267,6 +310,34 @@ export async function compactSyncedOperations(
   });
 }
 
+function isIdempotentDefaultSeedCollision(
+  entityType: EntityType,
+  baseRevision: number,
+  localRevision: number,
+  localPayload: Record<string, unknown>,
+  remoteRow: RemoteEntityRow,
+): boolean {
+  if (baseRevision !== 0 || localRevision !== 1) return false;
+  const remotePayload = remoteRow.payload;
+  if (entityType === 'meal_slots' || entityType === 'measurement_types') {
+    return (
+      localPayload.isDefault === true &&
+      remotePayload.isDefault === true &&
+      typeof localPayload.key === 'string' &&
+      localPayload.key === remotePayload.key
+    );
+  }
+  if (entityType === 'exercises') {
+    return (
+      localPayload.source === 'GYMTRACK' &&
+      remotePayload.source === 'GYMTRACK' &&
+      typeof localPayload.name === 'string' &&
+      localPayload.name === remotePayload.name
+    );
+  }
+  return false;
+}
+
 async function recordPushConflict(
   db: Database,
   ownerId: string,
@@ -279,7 +350,7 @@ async function recordPushConflict(
   },
   transport: Pick<BidirectionalSyncTransport, 'getRemoteEntity'>,
   detectedAt: string,
-): Promise<void> {
+): Promise<'ADOPTED' | 'RECORDED'> {
   let remoteRow: RemoteEntityRow | null = null;
   try {
     remoteRow = await transport.getRemoteEntity({
@@ -291,7 +362,7 @@ async function recordPushConflict(
     remoteRow = null;
   }
 
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const localRow = await tx.first<{ revision: number; payload: string }>(
       `SELECT revision, payload FROM ${op.entity_type} WHERE id = ? AND owner_id = ?`,
       [op.entity_id, ownerId],
@@ -304,6 +375,45 @@ async function recordPushConflict(
       (typeof localPayload.revision === 'number'
         ? localPayload.revision
         : op.base_revision + 1);
+
+    const matchedRemote = remoteRow;
+    if (
+      matchedRemote &&
+      isIdempotentDefaultSeedCollision(
+        op.entity_type,
+        op.base_revision,
+        localRevision,
+        localPayload,
+        matchedRemote,
+      )
+    ) {
+      const remoteUpdatedAt =
+        typeof matchedRemote.payload.updatedAt === 'string'
+          ? matchedRemote.payload.updatedAt
+          : matchedRemote.updatedAt;
+      await tx.run(
+        `INSERT INTO ${op.entity_type}(id, owner_id, revision, payload, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           revision = excluded.revision,
+           payload = excluded.payload,
+           updated_at = excluded.updated_at`,
+        [
+          matchedRemote.id,
+          ownerId,
+          matchedRemote.revision,
+          JSON.stringify(matchedRemote.payload),
+          remoteUpdatedAt,
+        ],
+      );
+      await tx.run(
+        `UPDATE sync_queue
+         SET status = 'SYNCED', error_code = NULL
+         WHERE operation_id = ? AND owner_id = ?`,
+        [op.operation_id, ownerId],
+      );
+      return 'ADOPTED' as const;
+    }
 
     await upsertSyncConflict(tx, {
       operationId: op.operation_id,
@@ -318,6 +428,7 @@ async function recordPushConflict(
       resolvedAt: null,
       resolution: null,
     });
+    return 'RECORDED' as const;
   });
 }
 
@@ -354,7 +465,7 @@ async function pushOutbox(
   );
   for (const op of unrecordedConflicts) {
     if (!isSyncableEntityType(op.entity_type)) continue;
-    await recordPushConflict(
+    const outcome = await recordPushConflict(
       db,
       ownerId,
       {
@@ -367,6 +478,9 @@ async function pushOutbox(
       transport,
       now(),
     );
+    if (outcome === 'ADOPTED' && flushReport.conflicts > 0) {
+      flushReport.conflicts -= 1;
+    }
   }
 
   return flushReport;

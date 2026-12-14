@@ -251,9 +251,13 @@ describe('ConflictResolver UI', () => {
     );
 
     const text = allText();
-    expect(text).toContain('workouts · 33333333');
+    expect(text).toContain('Workout · Local Push Session');
+    expect(text).not.toContain('workouts · 33333333');
+    expect(text).not.toContain('33333333');
     expect(text).toContain('Local v2 · Remote v2');
     expect(text).toContain('Changed fields (2)');
+    expect(text).toContain('Title');
+    expect(text).toContain('Notes');
     expect(text).toContain('Local: Local Push Session');
     expect(text).toContain('Remote: Remote Upper Push');
 
@@ -281,7 +285,7 @@ describe('ConflictResolver UI', () => {
     );
 
     await tap('Merge');
-    await tap('Use remote (title)');
+    await tap('Use remote (Title)');
     await tap('Apply Merge');
 
     expect(onResolve).toHaveBeenCalledTimes(1);
@@ -311,5 +315,53 @@ describe('ConflictResolver UI', () => {
     expect(findButton('Keep Local')!.props.disabled).toBe(false);
     expect(findButton('Keep Remote')!.props.disabled).toBe(true);
     expect(findButton('Merge')!.props.disabled).toBe(true);
+  });
+
+  it('P2-21: translates SQL tables to human labels in FR, hides raw UUIDs, and formats structured objects cleanly without raw JSON', async () => {
+    const diaryConflict: SyncConflictRecord = {
+      operationId: '44444444-4444-4444-8444-444444444444',
+      ownerId: '22222222-2222-4222-8222-222222222222',
+      entityType: 'food_diary_entries',
+      entityId: '55555555-5555-4555-8555-555555555555',
+      localRevision: 3,
+      remoteRevision: 4,
+      localPayload: {
+        id: '55555555-5555-4555-8555-555555555555',
+        ownerId: '22222222-2222-4222-8222-222222222222',
+        revision: 3,
+        foodSnapshot: { name: 'Poulet rôti', brand: 'Ferme' },
+        nutrients: { energy_kcal: { value: 320, unit: 'kcal' } },
+        quantity: 150,
+      },
+      remotePayload: {
+        id: '55555555-5555-4555-8555-555555555555',
+        ownerId: '22222222-2222-4222-8222-222222222222',
+        revision: 4,
+        foodSnapshot: { name: 'Poulet rôti', brand: 'Bio' },
+        nutrients: { energy_kcal: { value: 360, unit: 'kcal' } },
+        quantity: 180,
+      },
+      detectedAt: '2026-09-05T12:10:00.000Z',
+      resolvedAt: null,
+      resolution: null,
+    };
+
+    await mount(
+      <ConflictResolver
+        locale="fr"
+        conflicts={[diaryConflict]}
+        onResolve={vi.fn()}
+      />,
+    );
+
+    const text = allText();
+    expect(text).toContain('Entrée alimentaire · Poulet rôti');
+    expect(text).not.toContain('food_diary_entries');
+    expect(text).not.toContain('55555555');
+    expect(text).not.toContain('{"name"');
+    expect(text).toContain('Quantité');
+    expect(text).toContain('Valeurs nutritionnelles');
+    expect(text).toContain('320 kcal');
+    expect(text).toContain('360 kcal');
   });
 });

@@ -1,15 +1,39 @@
 import { renderedText } from './helpers/renderedText';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import React from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthScreen } from '../src/features/auth/AuthScreen';
+import { BoundAccountView } from '../src/features/auth/ConnectedAccountView';
 import { LocalMigrationPrompt } from '../src/features/auth/LocalMigrationPrompt';
 import { authEn, authFr, tAuth } from '../src/i18n/auth';
 import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
+import { createDeviceAuthTransport } from '../src/providers/deviceAuth';
+import { createLocalQueryClient } from '../src/providers/localQueryClient';
+import { createMemorySessionStore } from '../src/providers/supabaseAuth';
 import type { LocalMigrationCandidates } from '../src/services/accountMigration';
+import { AuthService, AUTH_SESSION_STORAGE_KEY } from '../src/services/auth';
+import { createAuthSyncServices } from '../src/services/authSync';
 import { SYNCABLE_ENTITY_ORDER, type AuthState } from '../src/types/authSync';
 import type { EntityType } from '../src/types/entities';
 import { DomainError } from '../src/utils/errors';
+import { setup } from './helpers/database';
+
+vi.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'sha256' },
+  digestStringAsync: async (algorithm: string, value: string) =>
+    createHash(algorithm).update(value).digest('hex'),
+  getRandomBytesAsync: async (size: number) => randomBytes(size),
+  randomUUID,
+}));
+
+vi.mock('../src/providers/AppProvider', () => ({
+  useServices: () => {
+    throw new Error('USE_BOUND_VIEW');
+  },
+  useAppSession: () => ({ reloadAccount: async () => undefined }),
+}));
 
 vi.mock('react-native', () => ({
   Modal: 'Modal',
@@ -379,5 +403,147 @@ describe('LocalMigrationPrompt UI (§10, §167)', () => {
 
     await tap(authFr['auth.migration.keepSeparateCta']);
     expect(onKeepSeparate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('P1-19: BoundAccountView device-to-cloud migration, local recovery & honest OAuth notice', () => {
+  async function flush(turns = 5) {
+    for (let i = 0; i < turns; i += 1) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+    }
+  }
+
+  it('migrates local device-account data into a Cloud account and shows local recovery controls for device sessions', async () => {
+    const deviceAccountId = randomUUID();
+    const cloudAccountId = randomUUID();
+    const deviceSys = await setup(':memory:', deviceAccountId);
+    const cloudSys = await setup(':memory:', cloudAccountId);
+    const qc = createLocalQueryClient();
+
+    try {
+      const workout = await deviceSys.training.start('Device Push');
+      await deviceSys.training.finish(workout.id);
+
+      const sessionStore = createMemorySessionStore({
+        [AUTH_SESSION_STORAGE_KEY]: JSON.stringify({
+          accountId: cloudAccountId,
+          email: 'cloud@example.com',
+          provider: 'EMAIL',
+          accessToken: 'cloud-access',
+          refreshToken: 'cloud-refresh',
+          expiresAt: '2027-01-01T00:00:00.000Z',
+          emailVerified: true,
+        }),
+      });
+      const auth = new AuthService({
+        localOwnerId: deviceAccountId,
+        sessionStore,
+        transport: {
+          isConfigured: () => true,
+          signUpWithEmail: vi.fn(),
+          signInWithEmail: vi.fn(),
+          requestPasswordReset: vi.fn(),
+          signInWithOAuth: vi.fn(),
+          refreshSession: vi.fn(),
+          signOut: vi.fn(async () => undefined),
+        },
+        now: () => '2026-09-15T12:00:00.000Z',
+      });
+      const authSync = createAuthSyncServices(cloudSys.repo, {
+        auth,
+        sessionStore,
+      });
+
+      await mount(
+        <QueryClientProvider client={qc}>
+          <BoundAccountView
+            authSync={authSync}
+            locale="fr"
+            asModal={false}
+            autoPromptMigration
+            localMigrationSources={[
+              {
+                db: deviceSys.db,
+                ownerId: deviceAccountId,
+                sourceKind: 'DEVICE_ACCOUNT',
+              },
+            ]}
+          />
+        </QueryClientProvider>,
+      );
+      await flush();
+
+      expect(allText()).toContain(authFr['auth.migration.title']);
+      await tap(authFr['auth.migration.confirmCta']);
+      await flush();
+
+      const migrated = await cloudSys.repo.get('workouts', workout.id);
+      expect(migrated.title).toBe('Device Push');
+      expect(migrated.ownerId).toBe(cloudAccountId);
+    } finally {
+      qc.clear();
+      deviceSys.close();
+      cloudSys.close();
+    }
+  });
+
+  it('generates a local recovery code for an active device session and surfaces honest notice when OAuth is unconfigured', async () => {
+    const store = createMemorySessionStore();
+    const deviceTransport = createDeviceAuthTransport(store);
+    const created = await deviceTransport.signUpWithEmail(
+      'local-user@example.com',
+      'DevicePass123',
+    );
+    await store.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(created));
+
+    const sys = await setup(
+      ':memory:',
+      created.accountId as `${string}-${string}-${string}-${string}-${string}`,
+    );
+    const qc = createLocalQueryClient();
+    try {
+      const auth = new AuthService({
+        localOwnerId: created.accountId,
+        sessionStore: store,
+        transport: deviceTransport,
+      });
+      const authSync = createAuthSyncServices(sys.repo, {
+        auth,
+        authTransport: deviceTransport,
+        sessionStore: store,
+      });
+
+      await mount(
+        <QueryClientProvider client={qc}>
+          <BoundAccountView
+            authSync={authSync}
+            sessionStore={store}
+            deviceAccountIds={[]}
+            deviceAuthTransport={deviceTransport}
+            locale="fr"
+            asModal={false}
+          />
+        </QueryClientProvider>,
+      );
+      for (let i = 0; i < 30; i += 1) {
+        if (allText().includes('Récupération du compte local')) break;
+        await flush(1);
+      }
+
+      expect(allText()).toContain('Récupération du compte local');
+      await tap('Générer un code de récupération local');
+      await flush(10);
+
+      const codeNode = root!.root.findAllByProps({
+        testID: 'device-recovery-code-value',
+      })[0];
+      expect(codeNode).toBeDefined();
+      expect(renderedText(codeNode!)).toMatch(/^[A-Z2-9]{4}(-[A-Z2-9]{4}){5}$/);
+    } finally {
+      qc.clear();
+      sys.close();
+    }
   });
 });

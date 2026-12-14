@@ -32,6 +32,233 @@ export interface MobileExportDeliveryResult {
   bytes: number;
 }
 
+export interface MobileImportFileResult {
+  status: 'PICKED' | 'CANCELLED' | 'UNAVAILABLE';
+  filename?: string;
+  content?: string;
+  bytes?: number;
+}
+
+export interface MobileImportFileDeps {
+  pickDocument?: (options: {
+    type: string[];
+    copyToCacheDirectory: boolean;
+  }) => Promise<{
+    canceled?: boolean;
+    assets?: readonly { uri?: string; name?: string; size?: number }[] | null;
+  }>;
+  readFileText?: (uri: string) => Promise<string>;
+}
+
+export interface PrintableReportSummarySection {
+  title: string;
+  stats: { label: string; value: string }[];
+  note?: string;
+}
+
+export interface PrintableReportSummary {
+  title: string;
+  metaLines: string[];
+  privacyNote: string | null;
+  sections: PrintableReportSummarySection[];
+  fallbackText: string | null;
+  bytes: number;
+}
+
+const MAX_INLINE_TEXTINPUT_CHARS = 50_000;
+
+function decodeHtmlEntities(raw: string): string {
+  return raw
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'");
+}
+
+function stripHtmlTags(raw: string): string {
+  return decodeHtmlEntities(raw.replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Extracts a human-readable structured summary from a generated printable HTML report
+ * so users never see raw `<!DOCTYPE html>` or CSS rules before sharing.
+ */
+export function summarizePrintableReportHtml(
+  html: string,
+  locale: 'fr' | 'en',
+): PrintableReportSummary {
+  const bytes = html.length;
+  const cleaned = html
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ');
+
+  const h1Match = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(cleaned);
+  const titleTagMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(cleaned);
+  const title =
+    stripHtmlTags(h1Match?.[1] ?? titleTagMatch?.[1] ?? '') ||
+    (locale === 'fr' ? 'Rapport imprimable' : 'Printable Report');
+
+  const metaLines: string[] = [];
+  const metaRegex =
+    /<p[^>]*class=["'][^"']*meta[^"']*["'][^>]*>([\s\S]*?)<\/p>/gi;
+  let metaMatch: RegExpExecArray | null;
+  while ((metaMatch = metaRegex.exec(cleaned)) !== null) {
+    const line = stripHtmlTags(metaMatch[1] ?? '');
+    if (line) metaLines.push(line);
+  }
+
+  const privacyMatch =
+    /<div[^>]*class=["'][^"']*privacy[^"']*["'][^>]*>([\s\S]*?)<\/div>/i.exec(
+      cleaned,
+    );
+  const privacyNote = privacyMatch
+    ? stripHtmlTags(privacyMatch[1] ?? '') || null
+    : null;
+
+  const sections: PrintableReportSummarySection[] = [];
+  const sectionRegex = /<section[^>]*>([\s\S]*?)<\/section>/gi;
+  let sectionMatch: RegExpExecArray | null;
+  while ((sectionMatch = sectionRegex.exec(cleaned)) !== null) {
+    const block = sectionMatch[1] ?? '';
+    const h2Match = /<h2[^>]*>([\s\S]*?)<\/h2>/i.exec(block);
+    const sectionTitle = stripHtmlTags(h2Match?.[1] ?? '');
+    const stats: { label: string; value: string }[] = [];
+    const statRegex =
+      /<div[^>]*class=["'][^"']*stat[^"']*["'][^>]*>\s*<span[^>]*>([\s\S]*?)<\/span>\s*<strong[^>]*>([\s\S]*?)<\/strong>\s*<\/div>/gi;
+    let statMatch: RegExpExecArray | null;
+    while ((statMatch = statRegex.exec(block)) !== null) {
+      const label = stripHtmlTags(statMatch[1] ?? '');
+      const value = stripHtmlTags(statMatch[2] ?? '');
+      if (label && value) stats.push({ label, value });
+    }
+    const mutedMatch =
+      /<p[^>]*class=["'][^"']*muted[^"']*["'][^>]*>([\s\S]*?)<\/p>/i.exec(
+        block,
+      );
+    const note = mutedMatch ? stripHtmlTags(mutedMatch[1] ?? '') : undefined;
+    if (sectionTitle || stats.length > 0 || note) {
+      sections.push({
+        title: sectionTitle,
+        stats,
+        ...(note ? { note } : {}),
+      });
+    }
+  }
+
+  let fallbackText: string | null = null;
+  if (sections.length === 0 && metaLines.length === 0) {
+    const bodyMatch = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(cleaned);
+    const plain = stripHtmlTags(bodyMatch?.[1] ?? cleaned);
+    fallbackText = plain ? plain.slice(0, 240) : null;
+  }
+
+  return {
+    title,
+    metaLines,
+    privacyNote,
+    sections,
+    fallbackText,
+    bytes,
+  };
+}
+
+function formatByteSize(bytes: number, locale: 'fr' | 'en'): string {
+  if (bytes >= 1024 * 1024) {
+    const mb = (bytes / (1024 * 1024)).toFixed(1);
+    return locale === 'fr' ? `${mb.replace('.', ',')} Mo` : `${mb} MB`;
+  }
+  if (bytes >= 1024) {
+    const kb = (bytes / 1024).toFixed(1);
+    return locale === 'fr' ? `${kb.replace('.', ',')} Ko` : `${kb} KB`;
+  }
+  return locale === 'fr' ? `${bytes} o` : `${bytes} B`;
+}
+
+/**
+ * Picks a JSON or CSV file via optional dynamic `expo-document-picker` + `expo-file-system`,
+ * falling back cleanly to `'UNAVAILABLE'` when running in Node/Vitest or Expo Go without the module.
+ */
+export async function pickMobileImportFile(
+  format: ImportFormat,
+  deps?: MobileImportFileDeps,
+): Promise<MobileImportFileResult> {
+  const mimeTypes =
+    format === 'GYMTRACK_JSON'
+      ? ['application/json', 'text/plain', '*/*']
+      : ['text/csv', 'text/comma-separated-values', 'text/plain', '*/*'];
+
+  try {
+    let pickFn = deps?.pickDocument;
+    if (!pickFn) {
+      const expo = await import('expo');
+      const nativePicker = expo.requireOptionalNativeModule?.<{
+        getDocumentAsync?: MobileImportFileDeps['pickDocument'];
+      }>('ExpoDocumentPicker');
+      if (typeof nativePicker?.getDocumentAsync === 'function') {
+        pickFn = nativePicker.getDocumentAsync.bind(nativePicker);
+      }
+    }
+    if (!pickFn) {
+      return { status: 'UNAVAILABLE' };
+    }
+
+    const picked = await pickFn({
+      type: mimeTypes,
+      copyToCacheDirectory: true,
+    });
+    if (picked?.canceled || !picked?.assets || picked.assets.length === 0) {
+      return { status: 'CANCELLED' };
+    }
+
+    const asset = picked.assets[0];
+    if (!asset?.uri) {
+      return { status: 'CANCELLED' };
+    }
+
+    let content: string | null = null;
+    if (deps?.readFileText) {
+      content = await deps.readFileText(asset.uri);
+    } else {
+      try {
+        const fs = await import('expo-file-system');
+        if (fs?.File) {
+          const fileObj = new fs.File(asset.uri) as {
+            text?: () => Promise<string>;
+          };
+          if (typeof fileObj.text === 'function') {
+            content = await fileObj.text();
+          }
+        }
+      } catch {
+        // Fallback to fetch(uri) below
+      }
+      if (content === null && typeof globalThis.fetch === 'function') {
+        const response = await globalThis.fetch(asset.uri);
+        content = await response.text();
+      }
+    }
+
+    if (typeof content !== 'string') {
+      return { status: 'UNAVAILABLE' };
+    }
+
+    return {
+      status: 'PICKED',
+      filename:
+        asset.name ??
+        (format === 'GYMTRACK_JSON' ? 'backup.json' : 'import.csv'),
+      content,
+      bytes: asset.size ?? content.length,
+    };
+  } catch {
+    return { status: 'UNAVAILABLE' };
+  }
+}
+
 function sanitizeExportFilename(raw: string): string {
   return (
     raw.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 120) ||
@@ -159,6 +386,9 @@ export interface ExportImportViewProps {
   onShareFile?: (
     input: MobileExportFileInput,
   ) => Promise<MobileExportDeliveryResult> | MobileExportDeliveryResult;
+  onPickImportFile?: (
+    format: ImportFormat,
+  ) => Promise<MobileImportFileResult> | MobileImportFileResult;
   onExportJson(options: {
     includeSensitiveHealth: boolean;
     includePrivateNotes: boolean;
@@ -201,6 +431,7 @@ export function ExportImportView({
   defaultEndDate = '2026-09-05',
   isSubmitting = false,
   onShareFile,
+  onPickImportFile,
   onExportJson,
   onExportDiaryCsv,
   onExportWorkoutsCsv,
@@ -231,6 +462,12 @@ export function ExportImportView({
   const [importFormat, setImportFormat] =
     useState<ImportFormat>('NUTRITION_CSV');
   const [importText, setImportText] = useState('');
+  const [pickedImportFile, setPickedImportFile] = useState<{
+    filename: string;
+    content: string;
+    bytes: number;
+  } | null>(null);
+  const [importFileNotice, setImportFileNotice] = useState<string | null>(null);
   const [importPreview, setImportPreview] =
     useState<ImportPreviewSummary | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -240,6 +477,11 @@ export function ExportImportView({
   const busy = isSubmitting || busyLocal;
 
   const shareFile = onShareFile ?? deliverMobileExportFile;
+  const pickImportFile = onPickImportFile ?? pickMobileImportFile;
+  const effectiveImportPayload = pickedImportFile?.content ?? importText;
+  const reportSummary = reportHtmlPreview
+    ? summarizePrintableReportHtml(reportHtmlPreview, locale)
+    : null;
 
   const runExport = async (
     spec: {
@@ -341,6 +583,53 @@ export function ExportImportView({
     }
   };
 
+  const handlePickImportFile = async () => {
+    if (busy) return;
+    setImportError(null);
+    setImportSuccess(null);
+    setImportFileNotice(null);
+    setImportPreview(null);
+    setBusyLocal(true);
+    try {
+      const picked = await pickImportFile(importFormat);
+      if (picked.status === 'PICKED' && typeof picked.content === 'string') {
+        const bytes = picked.bytes ?? picked.content.length;
+        const filename =
+          picked.filename ??
+          (importFormat === 'GYMTRACK_JSON' ? 'backup.json' : 'import.csv');
+        setPickedImportFile({
+          filename,
+          content: picked.content,
+          bytes,
+        });
+        if (picked.content.length <= MAX_INLINE_TEXTINPUT_CHARS) {
+          setImportText(picked.content);
+        } else {
+          setImportText('');
+        }
+        setImportFileNotice(
+          locale === 'fr'
+            ? `Fichier chargé : ${filename} (${formatByteSize(bytes, locale)})`
+            : `File loaded: ${filename} (${formatByteSize(bytes, locale)})`,
+        );
+      } else if (picked.status === 'UNAVAILABLE') {
+        setImportFileNotice(
+          locale === 'fr'
+            ? 'Sélecteur de fichiers natif indisponible dans cet environnement : collez le contenu ci-dessous.'
+            : 'Native file picker is unavailable in this environment: paste the payload below.',
+        );
+      }
+    } catch {
+      setImportFileNotice(
+        locale === 'fr'
+          ? 'Sélecteur de fichiers natif indisponible : collez le contenu ci-dessous.'
+          : 'Native file picker unavailable: paste the payload below.',
+      );
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
   const handlePreviewImport = async () => {
     if (busy) return;
     setImportError(null);
@@ -350,7 +639,7 @@ export function ExportImportView({
     try {
       const preview = await onPreviewImport({
         format: importFormat,
-        rawText: importText,
+        rawText: effectiveImportPayload,
       });
       setImportPreview(preview);
     } catch {
@@ -371,7 +660,7 @@ export function ExportImportView({
     try {
       const result = await onConfirmImport({
         format: importFormat,
-        rawText: importText,
+        rawText: effectiveImportPayload,
       });
       const count = result?.importedCount ?? importPreview.validCount;
       setImportSuccess(t('privacy.import.commitSuccess', { count }));
@@ -586,8 +875,9 @@ export function ExportImportView({
             {reportError}
           </Text>
         ) : null}
-        {reportHtmlPreview ? (
+        {reportHtmlPreview && reportSummary ? (
           <View
+            testID="report-structured-preview"
             style={[
               styles.previewBox,
               { borderColor: theme.accent, backgroundColor: theme.background },
@@ -609,8 +899,77 @@ export function ExportImportView({
                 {reportStatus}
               </Text>
             ) : null}
+            <Text
+              style={{
+                color: theme.text,
+                fontSize: typography.body,
+                fontWeight: '700',
+              }}
+            >
+              {reportSummary.title}
+            </Text>
+            {reportSummary.metaLines.map((line, idx) => (
+              <Text
+                key={`meta-${idx}`}
+                style={{ color: theme.muted, fontSize: typography.caption }}
+              >
+                {line}
+              </Text>
+            ))}
+            {reportSummary.privacyNote ? (
+              <Text
+                style={{ color: theme.muted, fontSize: typography.caption }}
+              >
+                {reportSummary.privacyNote}
+              </Text>
+            ) : null}
+            {reportSummary.sections.map((sec, idx) => (
+              <View
+                key={`sec-${idx}`}
+                style={[
+                  styles.reportSection,
+                  { borderColor: theme.border, backgroundColor: theme.raised },
+                ]}
+              >
+                {sec.title ? (
+                  <Text
+                    style={{
+                      color: theme.text,
+                      fontSize: typography.caption,
+                      fontWeight: '700',
+                    }}
+                  >
+                    {sec.title}
+                  </Text>
+                ) : null}
+                {sec.stats.map((stat, sIdx) => (
+                  <Text
+                    key={`stat-${idx}-${sIdx}`}
+                    style={{ color: theme.text, fontSize: typography.caption }}
+                  >
+                    {`${stat.label} : ${stat.value}`}
+                  </Text>
+                ))}
+                {sec.note ? (
+                  <Text
+                    style={{ color: theme.muted, fontSize: typography.caption }}
+                  >
+                    {sec.note}
+                  </Text>
+                ) : null}
+              </View>
+            ))}
+            {reportSummary.fallbackText ? (
+              <Text
+                style={{ color: theme.muted, fontSize: typography.caption }}
+              >
+                {reportSummary.fallbackText}
+              </Text>
+            ) : null}
             <Text style={{ color: theme.muted, fontSize: typography.caption }}>
-              {reportHtmlPreview.slice(0, 240)}
+              {locale === 'fr'
+                ? `Document HTML prêt (${formatByteSize(reportSummary.bytes, locale)})`
+                : `HTML document ready (${formatByteSize(reportSummary.bytes, locale)})`}
             </Text>
             <Button
               secondary
@@ -638,6 +997,8 @@ export function ExportImportView({
                 accessibilityState={{ selected }}
                 onPress={() => {
                   setImportFormat(fmt);
+                  setPickedImportFile(null);
+                  setImportFileNotice(null);
                   setImportPreview(null);
                   setImportError(null);
                   setImportSuccess(null);
@@ -664,11 +1025,56 @@ export function ExportImportView({
           })}
         </Row>
 
+        <Row>
+          <Button
+            testID="import-pick-file"
+            secondary
+            disabled={busy}
+            title={
+              importFormat === 'GYMTRACK_JSON'
+                ? locale === 'fr'
+                  ? 'Choisir un fichier JSON'
+                  : 'Choose a JSON file'
+                : locale === 'fr'
+                  ? 'Choisir un fichier CSV'
+                  : 'Choose a CSV file'
+            }
+            onPress={() => {
+              void handlePickImportFile();
+            }}
+          />
+          {pickedImportFile ? (
+            <Button
+              testID="import-clear-file"
+              secondary
+              disabled={busy}
+              title={locale === 'fr' ? 'Retirer le fichier' : 'Clear file'}
+              onPress={() => {
+                setPickedImportFile(null);
+                setImportFileNotice(null);
+                setImportText('');
+                setImportPreview(null);
+              }}
+            />
+          ) : null}
+        </Row>
+
+        {importFileNotice ? (
+          <Text
+            testID="import-file-notice"
+            style={{ color: theme.accent, fontSize: typography.caption }}
+          >
+            {importFileNotice}
+          </Text>
+        ) : null}
+
         <Field
           label={t('privacy.import.payloadLabel')}
           placeholder={t('privacy.import.payloadPlaceholder')}
           value={importText}
           onChangeText={(value) => {
+            setPickedImportFile(null);
+            setImportFileNotice(null);
             setImportText(value);
             setImportPreview(null);
             setImportError(null);
@@ -773,6 +1179,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.sm,
     padding: spacing.md,
+    gap: spacing.xs,
+  },
+  reportSection: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
     gap: spacing.xs,
   },
 });

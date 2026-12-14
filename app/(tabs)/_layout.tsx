@@ -1,9 +1,15 @@
 import { router, Tabs, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { memo, useEffect, useState } from 'react';
+import * as RN from 'react-native';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '../../src/components/AppText';
 import { Icon } from '../../src/components/Icon';
+import {
+  formatWorkoutTime,
+  remainingSeconds,
+} from '../../src/features/training/calculations';
 import { useTraining } from '../../src/hooks/useTraining';
 import { tMineral } from '../../src/i18n/mineralCopy';
 import { useTranslation } from '../../src/i18n/useTranslation';
@@ -29,19 +35,107 @@ export function isOnTrainTab(pathname: string | null | undefined): boolean {
   return pathname === '/train' || pathname.startsWith('/train/');
 }
 
+const FloatingWorkoutClock = memo(function FloatingWorkoutClock({
+  startedAt,
+  restEndsAt,
+  restLabel,
+  color,
+}: {
+  startedAt?: string;
+  restEndsAt?: string | null;
+  restLabel: string;
+  color: string;
+}) {
+  const startMs = startedAt ? Date.parse(startedAt) : Number.NaN;
+  const hasStart = Number.isFinite(startMs);
+  const restEndMs = restEndsAt ? Date.parse(restEndsAt) : Number.NaN;
+  const hasRest = Number.isFinite(restEndMs);
+  const shouldTick = hasStart || hasRest;
+  const [nowMs, setNowMs] = useState(Date.now);
+
+  useEffect(() => {
+    if (!shouldTick) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    const appState =
+      'AppState' in RN &&
+      RN.AppState &&
+      typeof RN.AppState.addEventListener === 'function'
+        ? RN.AppState
+        : null;
+    const subscription = appState
+      ? appState.addEventListener('change', (state) => {
+          if (state === 'active') setNowMs(Date.now());
+        })
+      : null;
+    return () => {
+      clearInterval(id);
+      subscription?.remove();
+    };
+  }, [shouldTick]);
+
+  if (!shouldTick) return null;
+
+  const elapsed = hasStart
+    ? formatWorkoutTime(Math.max(0, Math.floor((nowMs - startMs) / 1000)))
+    : null;
+  const restSec =
+    hasRest && restEndsAt
+      ? remainingSeconds(restEndsAt, new Date(nowMs).toISOString())
+      : 0;
+  const restText =
+    restSec > 0 ? `${restLabel} ${formatWorkoutTime(restSec)}` : null;
+
+  if (!elapsed && !restText) return null;
+
+  return (
+    <View style={styles.clockCluster}>
+      {elapsed ? (
+        <AppText
+          testID="floating-banner-elapsed"
+          numberOfLines={1}
+          style={[
+            styles.clockText,
+            { color, fontFamily: fontFace('700', true) },
+          ]}
+        >
+          {elapsed}
+        </AppText>
+      ) : null}
+      {restText ? (
+        <View testID="floating-banner-rest" style={styles.restPill}>
+          <AppText
+            numberOfLines={1}
+            style={[
+              styles.restPillText,
+              { color, fontFamily: fontFace('700', true) },
+            ]}
+          >
+            {restText}
+          </AppText>
+        </View>
+      ) : null}
+    </View>
+  );
+});
+
 export function ActiveWorkoutFloatingBanner({
   workoutTitle,
+  startedAt,
+  restEndsAt,
   locale,
   bottomOffset,
   onPress,
 }: {
   workoutTitle: string;
+  startedAt?: string;
+  restEndsAt?: string | null;
   locale: 'fr' | 'en';
   bottomOffset: number;
   onPress: () => void;
 }) {
   const c = useTheme();
   const cta = tMineral(locale, 'mineral.tabs.continueWorkout');
+  const restLabel = locale === 'fr' ? 'Repos' : 'Rest';
   return (
     <View
       pointerEvents="box-none"
@@ -78,6 +172,12 @@ export function ActiveWorkoutFloatingBanner({
             </AppText>
           ) : null}
         </View>
+        <FloatingWorkoutClock
+          startedAt={startedAt}
+          restEndsAt={restEndsAt}
+          restLabel={restLabel}
+          color={c.accentText}
+        />
         <Icon name="arrow-right" color={c.accentText} size={18} />
       </Pressable>
     </View>
@@ -163,6 +263,8 @@ export default function TabNavigation() {
       {showResumeBanner && activeWorkout ? (
         <ActiveWorkoutFloatingBanner
           workoutTitle={activeWorkout.title}
+          startedAt={activeWorkout.startedAt}
+          restEndsAt={activeWorkout.restEndsAt}
           locale={locale}
           bottomOffset={70 + insets.bottom}
           onPress={() => router.push('/train')}
@@ -205,5 +307,24 @@ const styles = StyleSheet.create({
   bannerSubtitle: {
     fontSize: 12,
     opacity: 0.88,
+  },
+  clockCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  clockText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  restPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  restPillText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

@@ -32,6 +32,17 @@ export const ADMIN_WEB_TABS = [
 
 export type AdminWebTab = (typeof ADMIN_WEB_TABS)[number];
 export type AdminWebLocale = 'en' | 'fr';
+export type AdminWebTheme = 'light' | 'dark';
+export const ADMIN_THEME_STORAGE_KEY = 'gymtrack_web_theme';
+
+function persistAdminStorageValue(key: string, value: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage failures in private browsing or test environments
+  }
+}
 
 interface AdminCopy {
   appTitle: string;
@@ -39,6 +50,9 @@ interface AdminCopy {
   defaultActor: string;
   roleLabel: string;
   localeGroupLabel: string;
+  themeToggleLabel: string;
+  lightThemeLabel: string;
+  darkThemeLabel: string;
   navLabel: string;
   tablistLabel: string;
   accessDeniedHeading: string;
@@ -195,6 +209,9 @@ const ADMIN_COPY: Readonly<Record<AdminWebLocale, AdminCopy>> = {
     defaultActor: 'Admin',
     roleLabel: 'Role',
     localeGroupLabel: 'Language',
+    themeToggleLabel: 'Toggle light and dark theme',
+    lightThemeLabel: 'Light theme',
+    darkThemeLabel: 'Dark theme',
     navLabel: 'Admin sections',
     tablistLabel: 'Admin navigation tabs',
     accessDeniedHeading: 'Access Denied — Admin Role Required',
@@ -364,6 +381,9 @@ const ADMIN_COPY: Readonly<Record<AdminWebLocale, AdminCopy>> = {
     defaultActor: 'Administrateur',
     roleLabel: 'Rôle',
     localeGroupLabel: 'Langue',
+    themeToggleLabel: 'Basculer entre thème clair et sombre',
+    lightThemeLabel: 'Thème clair',
+    darkThemeLabel: 'Thème sombre',
     navLabel: 'Sections d’administration',
     tablistLabel: 'Onglets de navigation admin',
     accessDeniedHeading: 'Accès refusé — Rôle administrateur requis',
@@ -569,7 +589,9 @@ export interface AdminWebAppProps {
   actorRole: AdminRole | null;
   initialTab?: AdminWebTab;
   locale?: AdminWebLocale;
+  theme?: AdminWebTheme;
   onLocaleChange?: (locale: AdminWebLocale) => void;
+  onThemeChange?: (theme: AdminWebTheme) => void;
   foods?: readonly AdminFoodItemRow[];
   foodOverrides?: readonly AdminFoodOverride[];
   foodReports?: readonly FoodReport[];
@@ -686,7 +708,9 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
     actorRole,
     initialTab,
     locale: initialLocale = 'en',
+    theme: initialTheme = 'light',
     onLocaleChange,
+    onThemeChange,
     foods = [],
     foodOverrides = [],
     foodReports = [],
@@ -708,14 +732,24 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
 
   const normalizedInitialLocale: AdminWebLocale =
     initialLocale === 'fr' ? 'fr' : 'en';
+  const normalizedInitialTheme: AdminWebTheme =
+    initialTheme === 'dark' ? 'dark' : 'light';
   const [localeOverride, setLocaleOverride] = useState<{
     base: AdminWebLocale;
     value: AdminWebLocale;
+  } | null>(null);
+  const [themeOverride, setThemeOverride] = useState<{
+    base: AdminWebTheme;
+    value: AdminWebTheme;
   } | null>(null);
   const locale: AdminWebLocale =
     localeOverride && localeOverride.base === normalizedInitialLocale
       ? localeOverride.value
       : normalizedInitialLocale;
+  const theme: AdminWebTheme =
+    themeOverride && themeOverride.base === normalizedInitialTheme
+      ? themeOverride.value
+      : normalizedInitialTheme;
 
   const t = ADMIN_COPY[locale];
 
@@ -768,6 +802,16 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
       document.documentElement.lang = nextLocale;
     }
     onLocaleChange?.(nextLocale);
+  };
+
+  const toggleTheme = () => {
+    const nextTheme: AdminWebTheme = theme === 'dark' ? 'light' : 'dark';
+    setThemeOverride({ base: normalizedInitialTheme, value: nextTheme });
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.theme = nextTheme;
+    }
+    persistAdminStorageValue(ADMIN_THEME_STORAGE_KEY, nextTheme);
+    onThemeChange?.(nextTheme);
   };
 
   // Audit log filter state
@@ -904,6 +948,15 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
             {t.signedInAs} {actorLabel ?? actorId ?? t.defaultActor} ·{' '}
             {t.roleLabel}: <strong>{actorRole}</strong>
           </p>
+          <button
+            type="button"
+            data-testid="admin-theme-toggle"
+            aria-label={t.themeToggleLabel}
+            aria-pressed={theme === 'dark'}
+            onClick={toggleTheme}
+          >
+            {theme === 'dark' ? t.lightThemeLabel : t.darkThemeLabel}
+          </button>
           <div role="group" aria-label={t.localeGroupLabel}>
             <button
               type="button"

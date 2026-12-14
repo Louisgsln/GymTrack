@@ -534,4 +534,62 @@ describe('BoundProgressView medication wiring', () => {
       s.close();
     }
   });
+
+  it('P0-03: exposes opt-in MEDICATION sub-tab from Progress overview and switches between Doses and Side effects', async () => {
+    const s = await setup(':memory:', randomUUID());
+    try {
+      usePreferences.setState({ locale: 'en' });
+      const aiSmartHealth = createAiSmartHealthServices(
+        s.repo,
+        s.nutritionCore.catalog,
+      );
+      const client = createLocalQueryClient();
+      await mount(
+        <QueryClientProvider client={client}>
+          <BoundProgressView
+            referenceDate="2026-09-05"
+            initialTab="OVERVIEW"
+            healthProgress={s.healthProgress}
+            aiSmartHealth={aiSmartHealth}
+          />
+        </QueryClientProvider>,
+      );
+
+      for (let i = 0; i < 30; i += 1) {
+        if (findPressable(baseEn.progressSubMedication)) break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+
+      expect(findPressable(baseEn.progressSubFasting)).toBeDefined();
+      expect(findPressable(baseEn.progressSubMedication)).toBeDefined();
+
+      await tap(baseEn.progressSubMedication);
+      for (let i = 0; i < 30; i += 1) {
+        if (allText().includes(tMedication('en', 'medication.title'))) break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+      expect(allText()).toContain(tMedication('en', 'medication.title'));
+      expect(allText()).toContain(MEDICAL_SAFETY_DISCLAIMER_EN);
+
+      await tap(baseEn.medicationSubSideEffects);
+      for (let i = 0; i < 30; i += 1) {
+        if (
+          allText().includes(tMedication('en', 'medication.sideEffects.title'))
+        )
+          break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+      expect(allText()).toContain(
+        tMedication('en', 'medication.sideEffects.title'),
+      );
+    } finally {
+      s.close();
+    }
+  });
 });

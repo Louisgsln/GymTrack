@@ -39,7 +39,13 @@ const mockState = vi.hoisted(() => ({
   fontScale: 1,
   pathname: '/',
   searchParams: {} as Record<string, string | undefined>,
-  activeWorkout: null as { id: string; title: string } | null,
+  cloudConfigured: false,
+  activeWorkout: null as {
+    id: string;
+    title: string;
+    startedAt?: string;
+    restEndsAt?: string | null;
+  } | null,
   routerPush: vi.fn(),
   routerReplace: vi.fn(),
   routerBack: vi.fn(),
@@ -125,7 +131,7 @@ vi.mock('../src/providers/AppProvider', () => ({
   useServices: () => ({
     authSync: {
       ownerId: 'owner-1',
-      isCloudConfigured: () => false,
+      isCloudConfigured: () => mockState.cloudConfigured,
       getUserProfile: mockState.getUserProfile,
       inspectLocalMigrationCandidates: vi.fn(async () => ({})),
       auth: {
@@ -250,6 +256,7 @@ beforeEach(() => {
   mockState.fontScale = 1;
   mockState.pathname = '/';
   mockState.searchParams = {};
+  mockState.cloudConfigured = false;
   mockState.activeWorkout = null;
   mockState.capturedPanConfig = null;
   usePreferences.setState({
@@ -537,6 +544,72 @@ describe('Tab Bar 375 px & Floating Active Workout Banner', () => {
       ),
     ).toHaveLength(0);
   });
+
+  it('displays live elapsed clock and active rest countdown with 1s tick in ActiveWorkoutFloatingBanner (P3-02)', async () => {
+    vi.useFakeTimers();
+    try {
+      const now = new Date('2026-09-08T12:05:30.000Z');
+      vi.setSystemTime(now);
+      mockState.pathname = '/diary';
+      mockState.activeWorkout = {
+        id: 'w-2',
+        title: 'Upper Body',
+        startedAt: '2026-09-08T12:00:00.000Z',
+        restEndsAt: '2026-09-08T12:06:42.000Z',
+      };
+      await mount(<TabNavigation />);
+
+      expect(
+        renderedText(
+          root!.root.findByProps({ testID: 'floating-banner-elapsed' }),
+        ),
+      ).toBe('05:30');
+      expect(
+        renderedText(
+          root!.root.findByProps({ testID: 'floating-banner-rest' }),
+        ),
+      ).toBe('Repos 01:12');
+
+      // Isolated 1s tick updates both elapsed and rest countdown
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(
+        renderedText(
+          root!.root.findByProps({ testID: 'floating-banner-elapsed' }),
+        ),
+      ).toBe('05:31');
+      expect(
+        renderedText(
+          root!.root.findByProps({ testID: 'floating-banner-rest' }),
+        ),
+      ).toBe('Repos 01:11');
+
+      // EN label and hidden rest pill once rest has expired
+      await act(async () => {
+        usePreferences.setState({ locale: 'en' });
+      });
+      expect(
+        renderedText(
+          root!.root.findByProps({ testID: 'floating-banner-rest' }),
+        ),
+      ).toBe('Rest 01:11');
+
+      await act(async () => {
+        vi.advanceTimersByTime(72_000);
+      });
+      expect(
+        root!.root.findAll((n) => n.props.testID === 'floating-banner-rest'),
+      ).toHaveLength(0);
+      expect(
+        renderedText(
+          root!.root.findByProps({ testID: 'floating-banner-elapsed' }),
+        ),
+      ).toBe('06:43');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('Welcome & Account polish', () => {
@@ -653,5 +726,53 @@ describe('Welcome & Account polish', () => {
     expect(tMineral('en', 'mineral.tabs.continueWorkout')).toBe(
       'Continue workout',
     );
+  });
+
+  it('keeps discreet Continue on this device option accessible on Welcome and Account even when cloud is configured (P3-04)', async () => {
+    mockState.cloudConfigured = true;
+    await mount(<Welcome />);
+
+    const deviceBtn = root!.root.findByProps({
+      testID: 'welcome-device-mode',
+    });
+    expect(renderedText(deviceBtn)).toBe('Continuer sur cet appareil');
+    expect(
+      flattenStyle(deviceBtn.props.style).minHeight,
+    ).toBeGreaterThanOrEqual(44);
+
+    await act(async () => {
+      deviceBtn.props.onPress();
+    });
+    expect(mockState.routerPush).toHaveBeenCalledWith({
+      pathname: '/account/[mode]',
+      params: { mode: 'register', storage: 'device' },
+    });
+
+    // Account register screen with cloud configured shows discreet local-device toggle
+    mockState.searchParams = { mode: 'register' };
+    await mount(<AccountRoute />);
+    const switchStorage = root!.root.findByProps({
+      testID: 'auth-switch-storage',
+    });
+    expect(renderedText(switchStorage)).toBe('Continuer sur cet appareil');
+    expect(
+      root!.root.findAllByProps({ testID: 'auth-device-note' }),
+    ).toHaveLength(0);
+
+    await act(async () => {
+      switchStorage.props.onPress();
+    });
+    expect(root!.root.findByProps({ testID: 'auth-device-note' })).toBeTruthy();
+
+    // Direct entry with storage=device initializes in local device mode (EN parity)
+    await act(async () => {
+      usePreferences.setState({ locale: 'en' });
+    });
+    mockState.searchParams = { mode: 'register', storage: 'device' };
+    await mount(<AccountRoute />);
+    expect(root!.root.findByProps({ testID: 'auth-device-note' })).toBeTruthy();
+    expect(
+      renderedText(root!.root.findByProps({ testID: 'auth-switch-storage' })),
+    ).toBe('Sign in to an online account');
   });
 });

@@ -1078,4 +1078,124 @@ describe('unified search ranking, barcode validation/lookup, and food reports (�
       s.close();
     }
   });
+
+  it('P1-13: tolerates 1-2 char French typos, parses quantity+unit prefixes, ranks Oeuf entier #1, filters OFF-FR calorie anomalies, adds household portions, and fixes FR accents', async () => {
+    const s = await setup();
+    try {
+      // 1. Typo tolerance: jamon blanc, yagourt, frommage blanc
+      const typoHam = await searchFoods({
+        query: 'jamon blanc',
+        country: 'fr',
+        includeRemote: false,
+      });
+      expect(
+        typoHam.items.some((i) => i.food.name === 'Jambon blanc dégraissé'),
+      ).toBe(true);
+
+      const typoYogurt = await searchFoods({
+        query: 'yagourt',
+        country: 'fr',
+        includeRemote: false,
+      });
+      expect(
+        typoYogurt.items.some((i) =>
+          i.food.name.toLowerCase().includes('yaourt'),
+        ),
+      ).toBe(true);
+
+      const typoFromage = await searchFoods({
+        query: 'frommage blanc',
+        country: 'fr',
+        includeRemote: false,
+      });
+      expect(
+        typoFromage.items.some((i) =>
+          i.food.name.toLowerCase().includes('fromage blanc'),
+        ),
+      ).toBe(true);
+
+      // 2. Prefix quantity + unit parsing: "1 yaourt", "1 pot skyr", "2 tranches pain complet", "1 cuillère à soupe"
+      const oneYogurt = await searchFoods({
+        query: '1 yaourt',
+        country: 'fr',
+        includeRemote: false,
+      });
+      expect(oneYogurt.items[0]?.food.name.toLowerCase()).toContain('yaourt');
+
+      const onePotSkyr = await searchFoods({
+        query: '1 pot skyr',
+        country: 'fr',
+        includeRemote: false,
+      });
+      expect(onePotSkyr.items[0]?.food.externalId).toBe('skyr-plain');
+
+      const twoSlicesBread = await searchFoods({
+        query: '2 tranches pain complet',
+        country: 'fr',
+        includeRemote: false,
+      });
+      expect(twoSlicesBread.items[0]?.food.externalId).toBe(
+        'whole-wheat-bread',
+      );
+
+      const oneTbsp = await searchFoods({
+        query: '1 cuillère à soupe',
+        country: 'fr',
+        includeRemote: false,
+      });
+      expect(oneTbsp.items.length).toBeGreaterThan(0);
+      expect(
+        oneTbsp.items.some((i) =>
+          i.food.servings.some((srv) => srv.unit === 'tbsp'),
+        ),
+      ).toBe(true);
+
+      // 3. Singular "oeuf" ranks Oeuf entier (50 g) ahead of Oeuf (Intermarché) 100g
+      const eggSearch = await searchFoods({
+        query: 'oeuf',
+        country: 'fr',
+        includeRemote: false,
+      });
+      expect(eggSearch.items[0]?.food.externalId).toBe('whole-egg');
+      expect(eggSearch.items[0]?.food.servings[0]?.gramWeight).toBe(50);
+
+      // 4. OFF-FR absurd calorie anomaly filtered (fresh "Pomme" > 120 kcal/100g excluded)
+      const appleSearch = await searchFoods({
+        query: 'pomme',
+        country: 'fr',
+        includeRemote: false,
+        limit: 15,
+      });
+      expect(
+        appleSearch.items.some(
+          (i) =>
+            i.food.name.toLowerCase() === 'pomme' &&
+            (i.food.nutrients.energy_kcal?.value ?? 0) > 120,
+        ),
+      ).toBe(false);
+
+      // 5. OFF-FR household portions injected (skyr 150 g, yaourt 125 g, verre 250 ml)
+      const skyrOff = await searchFoods({
+        query: 'skyr danone',
+        country: 'fr',
+        includeRemote: false,
+      });
+      const danoneSkyr = skyrOff.items.find(
+        (i) =>
+          i.food.provider === 'OPEN_FOOD_FACTS' && i.food.brand === 'Danone',
+      )?.food;
+      expect(danoneSkyr).toBeDefined();
+      expect(danoneSkyr!.servings.some((srv) => srv.gramWeight === 150)).toBe(
+        true,
+      );
+
+      // 6. French accents corrected in starter/extended catalog
+      const internalNames = INTERNAL_FOOD_CATALOG.map((f) => f.name);
+      expect(internalNames).toContain('Jambon blanc dégraissé');
+      expect(internalNames).toContain('Steak haché 5% MG cuit');
+      expect(internalNames).toContain('Pâtes complètes cuites');
+    } finally {
+      s.close();
+    }
+  });
 });

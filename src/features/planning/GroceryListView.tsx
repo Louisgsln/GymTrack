@@ -11,7 +11,7 @@ import {
 } from '../../providers/groceryProvider';
 import {
   exportGroceryListPortable,
-  exportGroceryListText,
+  formatStructuredChecklist,
   groupGroceryItemsByCategory,
   type AddGroceryItemInput,
 } from '../../services/groceryList';
@@ -44,6 +44,9 @@ export interface GroceryListViewProps {
   ) => Promise<void> | void;
   onAddItem?: (input: AddGroceryItemInput) => Promise<void> | void;
   onDeleteItem?: (itemId: string) => Promise<void> | void;
+  onUndoDeleteItem?: (item: GroceryItem) => Promise<void> | void;
+  onDeleteList?: (listId: string) => Promise<void> | void;
+  onTransferCheckedToPantry?: (listId: string) => Promise<void> | void;
   onShareChecklist?: (
     text: string,
     portableJson: string,
@@ -68,6 +71,9 @@ export function GroceryListView({
   onToggleInPantry,
   onAddItem,
   onDeleteItem,
+  onUndoDeleteItem,
+  onDeleteList,
+  onTransferCheckedToPantry,
   onShareChecklist,
   onExportToProvider,
 }: GroceryListViewProps) {
@@ -86,6 +92,11 @@ export function GroceryListView({
   const [noteInput, setNoteInput] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [lastDeletedItem, setLastDeletedItem] = useState<GroceryItem | null>(
+    null,
+  );
+  const [confirmDeleteList, setConfirmDeleteList] = useState(false);
   const [sharedPreview, setSharedPreview] = useState<string | null>(null);
   const [providerResult, setProviderResult] =
     useState<GroceryCartExportResult | null>(null);
@@ -105,12 +116,27 @@ export function GroceryListView({
     [activeItems, hidePantryItems],
   );
 
+  const uncheckedVisibleItems = useMemo(
+    () => visibleItems.filter((item) => !item.checked),
+    [visibleItems],
+  );
+
+  const checkedVisibleItems = useMemo(
+    () =>
+      visibleItems
+        .filter((item) => item.checked)
+        .sort(
+          (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+        ),
+    [visibleItems],
+  );
+
   const grouped = useMemo(
     () =>
-      groupGroceryItemsByCategory(visibleItems, {
+      groupGroceryItemsByCategory(uncheckedVisibleItems, {
         includeEmpty: showEmptyCategories,
       }),
-    [visibleItems, showEmptyCategories],
+    [uncheckedVisibleItems, showEmptyCategories],
   );
 
   const checkedCount = activeItems.filter((item) => item.checked).length;
@@ -148,10 +174,50 @@ export function GroceryListView({
     });
   };
 
-  const handleDelete = (itemId: string) => {
+  const handleDelete = (item: GroceryItem) => {
     if (!onDeleteItem) return;
     void runLocked(async () => {
-      await onDeleteItem(itemId);
+      await onDeleteItem(item.id);
+      setLastDeletedItem(item);
+      setActionFeedback(null);
+    });
+  };
+
+  const handleUndoDelete = () => {
+    if (!lastDeletedItem) return;
+    const itemToRestore = lastDeletedItem;
+    void runLocked(async () => {
+      if (onUndoDeleteItem) {
+        await onUndoDeleteItem(itemToRestore);
+      } else if (onAddItem) {
+        await onAddItem({
+          name: itemToRestore.name,
+          quantity: itemToRestore.quantity,
+          unit: itemToRestore.unit,
+          category: itemToRestore.category,
+          checked: itemToRestore.checked,
+          alreadyInPantry: itemToRestore.alreadyInPantry,
+          ...(itemToRestore.note ? { note: itemToRestore.note } : {}),
+        });
+      }
+      setLastDeletedItem(null);
+    });
+  };
+
+  const handleDeleteListConfirm = () => {
+    if (!list || !onDeleteList) return;
+    void runLocked(async () => {
+      await onDeleteList(list.id);
+      setConfirmDeleteList(false);
+    });
+  };
+
+  const handleTransferToPantry = () => {
+    if (!list || !onTransferCheckedToPantry || checkedCount === 0) return;
+    const count = checkedCount;
+    void runLocked(async () => {
+      await onTransferCheckedToPantry(list.id);
+      setActionFeedback(t('grocery.list.transferToPantrySuccess', { count }));
     });
   };
 
@@ -185,7 +251,7 @@ export function GroceryListView({
 
   const handleShare = () => {
     if (!list) return;
-    const text = exportGroceryListText(list, activeItems, locale);
+    const text = formatStructuredChecklist(list, activeItems, locale);
     const portableJson = exportGroceryListPortable(list, activeItems);
     setSharedPreview(text);
     if (!onShareChecklist) return;
@@ -267,7 +333,75 @@ export function GroceryListView({
               onPress={() => setHidePantryItems((prev) => !prev)}
             />
           ) : null}
+          {onTransferCheckedToPantry && checkedCount > 0 ? (
+            <Button
+              title={t('grocery.list.transferToPantry', {
+                count: checkedCount,
+              })}
+              disabled={busy}
+              onPress={handleTransferToPantry}
+            />
+          ) : null}
+          {onDeleteList && !confirmDeleteList ? (
+            <Button
+              title={t('grocery.list.deleteList')}
+              secondary
+              disabled={busy}
+              onPress={() => setConfirmDeleteList(true)}
+            />
+          ) : null}
         </Row>
+
+        {onDeleteList && confirmDeleteList ? (
+          <View
+            testID="grocery-delete-list-confirm-box"
+            style={[
+              styles.undoBanner,
+              { backgroundColor: c.background, borderColor: c.danger },
+            ]}
+          >
+            <Label>{t('grocery.list.deleteListPrompt')}</Label>
+            <Row>
+              <Button
+                title={t('grocery.list.deleteListConfirm')}
+                disabled={busy}
+                onPress={handleDeleteListConfirm}
+              />
+              <Button
+                title={t('grocery.list.deleteListCancel')}
+                secondary
+                disabled={busy}
+                onPress={() => setConfirmDeleteList(false)}
+              />
+            </Row>
+          </View>
+        ) : null}
+
+        {lastDeletedItem ? (
+          <View
+            testID="grocery-undo-banner"
+            style={[
+              styles.undoBanner,
+              { backgroundColor: c.background, borderColor: c.accent },
+            ]}
+          >
+            <Text style={[styles.undoText, { color: c.text }]}>
+              {t('grocery.list.undoDeleted', { name: lastDeletedItem.name })}
+            </Text>
+            <Button
+              title={t('grocery.list.undoButton')}
+              secondary
+              disabled={busy}
+              onPress={handleUndoDelete}
+            />
+          </View>
+        ) : null}
+
+        {actionFeedback ? (
+          <Text style={[styles.feedbackText, { color: c.accent }]}>
+            {actionFeedback}
+          </Text>
+        ) : null}
 
         {actionError ? (
           <Text style={[styles.errorText, { color: c.danger }]}>
@@ -290,152 +424,260 @@ export function GroceryListView({
         ) : null}
       </Card>
 
-      {/* Categorized Grocery Sections (up to 9 categories, §122) */}
-      {grouped.length === 0 ? (
+      {/* Categorized Grocery Sections (unchecked items first, §122, P2-12) */}
+      {grouped.length === 0 && checkedVisibleItems.length === 0 ? (
         <Card>
           <Label muted>{t('grocery.list.emptyItems')}</Label>
         </Card>
       ) : (
-        grouped.map((group) => (
-          <Card key={group.category}>
-            <View style={styles.sectionHeader}>
-              <Label large>{t(`grocery.category.${group.category}`)}</Label>
-              <Label muted>
-                {t('grocery.list.categoryCount', {
-                  count: group.items.length,
-                })}
-              </Label>
-            </View>
+        <>
+          {grouped.map((group) => (
+            <Card key={group.category}>
+              <View style={styles.sectionHeader}>
+                <Label large>{t(`grocery.category.${group.category}`)}</Label>
+                <Label muted>
+                  {t('grocery.list.categoryCount', {
+                    count: group.items.length,
+                  })}
+                </Label>
+              </View>
 
-            {group.items.map((item) => {
-              const qtyLabel = `${formatQty(item.quantity)} ${t(`grocery.unit.${item.unit}`)}`;
-              return (
-                <View
-                  key={item.id}
-                  style={[
-                    styles.itemRow,
-                    { backgroundColor: c.background, borderColor: c.border },
-                  ]}
-                >
-                  <Pressable
-                    accessibilityRole="checkbox"
-                    accessibilityLabel={t(
-                      item.checked
-                        ? 'grocery.list.uncheckItem'
-                        : 'grocery.list.checkItem',
-                      { name: item.name },
-                    )}
-                    accessibilityState={{
-                      checked: item.checked,
-                      disabled: busy || !onToggleChecked,
-                    }}
-                    disabled={busy || !onToggleChecked}
-                    onPress={() => handleToggleChecked(item)}
-                    style={styles.itemPressableMain}
+              {group.items.map((item) => {
+                const qtyLabel = `${formatQty(item.quantity)} ${t(`grocery.unit.${item.unit}`)}`;
+                return (
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.itemRow,
+                      { backgroundColor: c.background, borderColor: c.border },
+                    ]}
                   >
-                    <View
-                      style={[
-                        styles.checkboxBox,
-                        {
-                          borderColor: item.checked ? c.accent : c.border,
-                          backgroundColor: item.checked ? c.accent : c.surface,
-                        },
-                      ]}
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityLabel={t(
+                        item.checked
+                          ? 'grocery.list.uncheckItem'
+                          : 'grocery.list.checkItem',
+                        { name: item.name },
+                      )}
+                      accessibilityState={{
+                        checked: item.checked,
+                        disabled: busy || !onToggleChecked,
+                      }}
+                      disabled={busy || !onToggleChecked}
+                      onPress={() => handleToggleChecked(item)}
+                      style={styles.itemPressableMain}
                     >
-                      {item.checked ? (
-                        <Icon name="check" size={16} color={c.accentText} />
-                      ) : null}
-                    </View>
-                    <View style={styles.itemInfo}>
-                      <Text
+                      <View
                         style={[
-                          styles.itemTitle,
+                          styles.checkboxBox,
                           {
-                            color: item.checked ? c.muted : c.text,
-                            textDecorationLine: item.checked
-                              ? 'line-through'
-                              : 'none',
-                          },
-                        ]}
-                      >
-                        {item.name} — {qtyLabel}
-                      </Text>
-                      {item.alreadyInPantry ? (
-                        <Text style={[styles.badge, { color: c.accent }]}>
-                          {t('grocery.list.inPantryTag')}
-                        </Text>
-                      ) : null}
-                      {item.note ? (
-                        <Text style={[styles.metaText, { color: c.muted }]}>
-                          {item.note}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </Pressable>
-
-                  <View style={styles.itemCompactActions}>
-                    {onToggleInPantry ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={t(
-                          item.alreadyInPantry
-                            ? 'grocery.list.removeInPantry'
-                            : 'grocery.list.toggleInPantry',
-                          { name: item.name },
-                        )}
-                        accessibilityState={{
-                          selected: item.alreadyInPantry,
-                          disabled: busy,
-                        }}
-                        disabled={busy}
-                        onPress={() => handleToggleInPantry(item)}
-                        style={[
-                          styles.compactActionChip,
-                          {
-                            backgroundColor: item.alreadyInPantry
-                              ? c.soft
-                              : c.raised,
-                            borderColor: item.alreadyInPantry
+                            borderColor: item.checked ? c.accent : c.border,
+                            backgroundColor: item.checked
                               ? c.accent
-                              : c.border,
+                              : c.surface,
                           },
                         ]}
                       >
+                        {item.checked ? (
+                          <Icon name="check" size={16} color={c.accentText} />
+                        ) : null}
+                      </View>
+                      <View style={styles.itemInfo}>
                         <Text
                           style={[
-                            styles.compactActionText,
+                            styles.itemTitle,
                             {
-                              color: item.alreadyInPantry ? c.accent : c.text,
+                              color: item.checked ? c.muted : c.text,
+                              textDecorationLine: item.checked
+                                ? 'line-through'
+                                : 'none',
                             },
                           ]}
                         >
-                          {t('grocery.list.alreadyHave')}
+                          {item.name} — {qtyLabel}
                         </Text>
-                      </Pressable>
-                    ) : null}
-                    {onDeleteItem ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={t('grocery.list.deleteItem', {
-                          name: item.name,
-                        })}
-                        accessibilityState={{ disabled: busy }}
-                        disabled={busy}
-                        onPress={() => handleDelete(item.id)}
+                        {item.alreadyInPantry ? (
+                          <Text style={[styles.badge, { color: c.accent }]}>
+                            {t('grocery.list.inPantryTag')}
+                          </Text>
+                        ) : null}
+                        {item.note ? (
+                          <Text style={[styles.metaText, { color: c.muted }]}>
+                            {item.note}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </Pressable>
+
+                    <View style={styles.itemCompactActions}>
+                      {onToggleInPantry ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={t(
+                            item.alreadyInPantry
+                              ? 'grocery.list.removeInPantry'
+                              : 'grocery.list.toggleInPantry',
+                            { name: item.name },
+                          )}
+                          accessibilityState={{
+                            selected: item.alreadyInPantry,
+                            disabled: busy,
+                          }}
+                          disabled={busy}
+                          onPress={() => handleToggleInPantry(item)}
+                          style={[
+                            styles.compactActionChip,
+                            {
+                              backgroundColor: item.alreadyInPantry
+                                ? c.soft
+                                : c.raised,
+                              borderColor: item.alreadyInPantry
+                                ? c.accent
+                                : c.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.compactActionText,
+                              {
+                                color: item.alreadyInPantry ? c.accent : c.text,
+                              },
+                            ]}
+                          >
+                            {t('grocery.list.alreadyHave')}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                      {onDeleteItem ? (
+                        <Pressable
+                          testID={`grocery-delete-item-${item.id}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('grocery.list.deleteItem', {
+                            name: item.name,
+                          })}
+                          accessibilityState={{ disabled: busy }}
+                          disabled={busy}
+                          onPress={() => handleDelete(item)}
+                          style={[
+                            styles.compactIconBtn,
+                            {
+                              backgroundColor: c.raised,
+                              borderColor: c.border,
+                            },
+                          ]}
+                        >
+                          <Icon name="x" size={16} color={c.muted} />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
+                );
+              })}
+            </Card>
+          ))}
+
+          {checkedVisibleItems.length > 0 ? (
+            <Card>
+              <View
+                testID="grocery-in-cart-section"
+                style={styles.sectionHeader}
+              >
+                <Label large>
+                  {t('grocery.list.inCartTitle', {
+                    count: checkedVisibleItems.length,
+                  })}
+                </Label>
+                <Label muted>
+                  {t('grocery.list.categoryCount', {
+                    count: checkedVisibleItems.length,
+                  })}
+                </Label>
+              </View>
+
+              {checkedVisibleItems.map((item) => {
+                const qtyLabel = `${formatQty(item.quantity)} ${t(`grocery.unit.${item.unit}`)}`;
+                return (
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.itemRow,
+                      { backgroundColor: c.background, borderColor: c.border },
+                    ]}
+                  >
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityLabel={t('grocery.list.uncheckItem', {
+                        name: item.name,
+                      })}
+                      accessibilityState={{
+                        checked: true,
+                        disabled: busy || !onToggleChecked,
+                      }}
+                      disabled={busy || !onToggleChecked}
+                      onPress={() => handleToggleChecked(item)}
+                      style={styles.itemPressableMain}
+                    >
+                      <View
                         style={[
-                          styles.compactIconBtn,
-                          { backgroundColor: c.raised, borderColor: c.border },
+                          styles.checkboxBox,
+                          {
+                            borderColor: c.accent,
+                            backgroundColor: c.accent,
+                          },
                         ]}
                       >
-                        <Icon name="x" size={16} color={c.muted} />
-                      </Pressable>
-                    ) : null}
+                        <Icon name="check" size={16} color={c.accentText} />
+                      </View>
+                      <View style={styles.itemInfo}>
+                        <Text
+                          style={[
+                            styles.itemTitle,
+                            {
+                              color: c.muted,
+                              textDecorationLine: 'line-through',
+                            },
+                          ]}
+                        >
+                          {item.name} — {qtyLabel}
+                        </Text>
+                        <Text style={[styles.metaText, { color: c.muted }]}>
+                          {t(`grocery.category.${item.category}`)}
+                          {item.note ? ` · ${item.note}` : ''}
+                        </Text>
+                      </View>
+                    </Pressable>
+
+                    <View style={styles.itemCompactActions}>
+                      {onDeleteItem ? (
+                        <Pressable
+                          testID={`grocery-delete-item-${item.id}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('grocery.list.deleteItem', {
+                            name: item.name,
+                          })}
+                          accessibilityState={{ disabled: busy }}
+                          disabled={busy}
+                          onPress={() => handleDelete(item)}
+                          style={[
+                            styles.compactIconBtn,
+                            {
+                              backgroundColor: c.raised,
+                              borderColor: c.border,
+                            },
+                          ]}
+                        >
+                          <Icon name="x" size={16} color={c.muted} />
+                        </Pressable>
+                      ) : null}
+                    </View>
                   </View>
-                </View>
-              );
-            })}
-          </Card>
-        ))
+                );
+              })}
+            </Card>
+          ) : null}
+        </>
       )}
 
       {/* Add Custom Item Form */}
@@ -578,7 +820,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   compactActionChip: {
-    minHeight: 36,
+    minHeight: 44,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
     borderRadius: radius.pill,
@@ -591,12 +833,28 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   compactIconBtn: {
-    width: 36,
-    height: 36,
+    minWidth: 44,
+    minHeight: 44,
+    width: 44,
+    height: 44,
     borderRadius: radius.sm,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  undoBanner: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
+    gap: spacing.xs,
+  },
+  undoText: {
+    fontSize: typography.body,
+    fontWeight: '600',
+  },
+  feedbackText: {
+    fontSize: typography.body,
+    fontWeight: '600',
   },
   itemTitle: {
     fontSize: typography.body,

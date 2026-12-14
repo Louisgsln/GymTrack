@@ -62,7 +62,7 @@ describe('device step synchronization', () => {
     expect(requestAccess).not.toHaveBeenCalled();
     expect(readSteps).not.toHaveBeenCalled();
     await sync.connect();
-    expect(readSteps).toHaveBeenLastCalledWith('2025-12-28', today);
+    expect(readSteps).toHaveBeenLastCalledWith('2025-12-05', today);
     expect(sync.getSnapshot()).toMatchObject({
       connected: true,
       busy: false,
@@ -187,10 +187,8 @@ describe('device step synchronization', () => {
     readSteps.mockResolvedValueOnce([sample(0), sample(8142, yesterday)]);
     await sync.sync();
     expect(sync.getSnapshot().day).toMatchObject({ steps: 0, missing: false });
-    expect(await health.getDayActivitySummary(today)).toMatchObject({
-      totalSteps: 0,
-      phoneSource: 'APPLE_HEALTH',
-    });
+    // P1-16: a 0-step phone reading must NEVER overwrite existing positive steps (Garmin/manual)
+    expect((await health.getDayActivitySummary(today)).totalSteps).toBe(7612);
     expect((await health.getDayActivitySummary(yesterday)).totalSteps).toBe(
       8142,
     );
@@ -239,7 +237,7 @@ describe('device step synchronization', () => {
     expect(sync.nextSyncDelay()).toBe(0);
     readSteps.mockResolvedValueOnce([sample(13, '2026-01-04')]);
     await sync.sync(true);
-    expect(readSteps).toHaveBeenLastCalledWith('2025-12-29', '2026-01-04');
+    expect(readSteps).toHaveBeenLastCalledWith('2025-12-06', '2026-01-04');
     expect(sync.getSnapshot().day).toMatchObject({
       date: '2026-01-04',
       steps: 13,
@@ -319,7 +317,7 @@ describe('device step synchronization', () => {
   it('rejects duplicate and out-of-window days before partial imports', async () => {
     for (const invalid of [
       sample(7, today),
-      sample(4, '2025-12-27'),
+      sample(4, '2025-12-04'),
       sample(90, '2026-01-04'),
     ]) {
       readSteps.mockResolvedValueOnce([sample(3210), invalid]);

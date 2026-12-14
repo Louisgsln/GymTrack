@@ -50,6 +50,7 @@ export interface FoodDetailsProps {
   userAllergens?: string[];
   locale?: 'fr' | 'en';
   onToggleFavorite?: (food: CanonicalFoodItem) => Promise<void> | void;
+  onEditFood?: (food: CanonicalFoodItem) => void;
   onLog: (input: FoodDetailsLogInput) => Promise<void> | void;
   onClose?: () => void;
 }
@@ -125,6 +126,7 @@ export function FoodDetails({
   userAllergens,
   locale = 'fr',
   onToggleFavorite,
+  onEditFood,
   onLog,
   onClose,
 }: FoodDetailsProps) {
@@ -374,16 +376,39 @@ export function FoodDetails({
       </View>
 
       <View style={styles.identity}>
-        <Text style={[styles.name, { color: c.text }]}>{food.name}</Text>
-        <Text style={[styles.subtitle, { color: c.muted }]}>
-          {food.brand && (
-            <Text style={{ color: c.accent, fontWeight: '700' }}>
-              {food.brand}
+        <View style={styles.identityRow}>
+          <View style={styles.identityText}>
+            <Text style={[styles.name, { color: c.text }]}>{food.name}</Text>
+            <Text style={[styles.subtitle, { color: c.muted }]}>
+              {food.brand && (
+                <Text style={{ color: c.accent, fontWeight: '700' }}>
+                  {food.brand}
+                </Text>
+              )}
+              {food.brand ? '  ·  ' : null}
+              {t(`nutrition.quality.${food.qualityLabel}`)}
             </Text>
+          </View>
+          {onEditFood && food.provider === 'CUSTOM' && (
+            <Pressable
+              testID="food-details-edit"
+              accessibilityRole="button"
+              accessibilityLabel={`${t('nutrition.search.editCustomFood')} · ${food.name}`}
+              disabled={logging}
+              onPress={() => onEditFood(food)}
+              style={({ pressed }) => [
+                styles.editPill,
+                { backgroundColor: c.soft },
+                (logging || pressed) && styles.pressed,
+              ]}
+            >
+              <Icon name="pencil" size={15} color={c.accent} />
+              <Text style={[styles.editPillLabel, { color: c.accent }]}>
+                {t('nutrition.search.editCustomFood')}
+              </Text>
+            </Pressable>
           )}
-          {food.brand ? '  ·  ' : null}
-          {t(`nutrition.quality.${food.qualityLabel}`)}
-        </Text>
+        </View>
       </View>
 
       {allergenEvaluation.hasWarning && (
@@ -665,6 +690,23 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
   },
   identity: { gap: 5, paddingHorizontal: 2 },
+  identityRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  identityText: { flex: 1, minWidth: 0, gap: 5 },
+  editPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 38,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+  },
+  editPillLabel: { fontSize: 13, fontWeight: '700' },
   name: {
     fontWeight: '800',
     fontSize: 24,

@@ -3,6 +3,7 @@ import {
   aggregateEntryTotals,
   assertValidDiaryDate,
   getWeekDates,
+  shiftDiaryDate,
 } from '../features/nutrition/diaryOperations';
 import { computeUserStreaks } from '../features/progress/overview';
 import { EntityRepository } from '../repositories/entities';
@@ -10,6 +11,12 @@ import { getDayActivitySummary } from './activity';
 import { resolveDailyNutritionGoal } from './nutritionGoals';
 import { getDayWater, getWaterPrefs } from './water';
 import type { DeepLinkRoute } from '../types/ecosystemPlatform';
+import {
+  exerciseSchema,
+  workoutExerciseSchema,
+  workoutSchema,
+  workoutSetSchema,
+} from '../types/entities';
 import { diaryEntrySchema, type DiaryEntry } from '../types/nutrition';
 import { DomainError } from '../utils/errors';
 
@@ -55,10 +62,16 @@ export interface WatchSyncSnapshot {
   schemaVersion: 1;
   generatedAt: string;
   diaryDate: string;
+  previousDayDate?: string;
   activeWorkout: WatchActiveWorkoutSnapshot | null;
   nutrition: WatchNutritionSnapshot;
   hydration: WatchHydrationSnapshot;
   activity: WatchActivitySnapshot;
+  quickActions?: {
+    addWater250DeepLink: string;
+    restTimerDeepLink: string;
+    trainDeepLink: string;
+  };
 }
 
 export const WIDGET_SNAPSHOT_KINDS = [
@@ -98,7 +111,9 @@ export interface HydrationWidgetSnapshot {
 export interface WorkoutStreakWidgetSnapshot {
   kind: 'WORKOUT_STREAK';
   diaryDate: string;
+  validThroughDate?: string;
   currentTrainingStreakDays: number;
+  currentTrainingStreakWeeks?: number;
   longestTrainingStreakDays: number;
   currentLoggingStreakDays: number;
   longestLoggingStreakDays: number;
@@ -183,36 +198,62 @@ async function queryDiaryEntriesForDate(
 async function loadActiveWorkoutSnapshot(
   repo: EntityRepository,
 ): Promise<WatchActiveWorkoutSnapshot | null> {
-  const workouts = await repo.list('workouts');
-  const active = workouts
-    .filter((workout) => workout.status === 'ACTIVE')
-    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
-
-  if (!active) {
+  const activeRow = await repo.db.first<{ payload: string }>(
+    "SELECT payload FROM workouts WHERE owner_id = ? AND status = 'ACTIVE' ORDER BY started_at DESC LIMIT 1",
+    [repo.ownerId],
+  );
+  if (!activeRow) {
+    return null;
+  }
+  const active = workoutSchema.parse(JSON.parse(activeRow.payload));
+  if (active.status !== 'ACTIVE') {
     return null;
   }
 
-  const [allWorkoutExercises, allSets, allExercises] = await Promise.all([
-    repo.list('workout_exercises'),
-    repo.list('workout_sets'),
-    repo.list('exercises'),
-  ]);
-
-  const workoutExercises = allWorkoutExercises
-    .filter((item) => item.workoutId === active.id)
+  const weRows = await repo.db.all<{ payload: string }>(
+    'SELECT payload FROM workout_exercises WHERE owner_id = ? AND workout_id = ? ORDER BY rowid',
+    [repo.ownerId, active.id],
+  );
+  const workoutExercises = weRows
+    .map((row) => workoutExerciseSchema.parse(JSON.parse(row.payload)))
     .sort((a, b) => a.position - b.position);
 
-  const exerciseIdSet = new Set(workoutExercises.map((item) => item.id));
-  const liveSets = allSets.filter(
-    (set) => !set.deletedAt && exerciseIdSet.has(set.workoutExerciseId),
-  );
+  const workoutExerciseIds = workoutExercises.map((item) => item.id);
+  const uniqueExerciseIds = [
+    ...new Set(workoutExercises.map((item) => item.exerciseId)),
+  ];
+
+  const [liveSets, matchingExercises] = await Promise.all([
+    workoutExerciseIds.length > 0
+      ? repo.db
+          .all<{ payload: string }>(
+            `SELECT payload FROM workout_sets WHERE owner_id = ? AND workout_exercise_id IN (${workoutExerciseIds.map(() => '?').join(',')}) ORDER BY rowid`,
+            [repo.ownerId, ...workoutExerciseIds],
+          )
+          .then((rows) =>
+            rows
+              .map((row) => workoutSetSchema.parse(JSON.parse(row.payload)))
+              .filter((set) => !set.deletedAt),
+          )
+      : Promise.resolve([]),
+    uniqueExerciseIds.length > 0
+      ? repo.db
+          .all<{ payload: string }>(
+            `SELECT payload FROM exercises WHERE owner_id = ? AND id IN (${uniqueExerciseIds.map(() => '?').join(',')})`,
+            [repo.ownerId, ...uniqueExerciseIds],
+          )
+          .then((rows) =>
+            rows.map((row) => exerciseSchema.parse(JSON.parse(row.payload))),
+          )
+      : Promise.resolve([]),
+  ]);
 
   const completedSets = liveSets.filter(
     (set) => set.completedAt !== null,
   ).length;
   const totalSets = liveSets.length;
 
-  const exerciseById = new Map(allExercises.map((ex) => [ex.id, ex]));
+  const exerciseById = new Map(matchingExercises.map((ex) => [ex.id, ex]));
   let currentExerciseName: string | null = null;
   for (const we of workoutExercises) {
     const setsForWe = liveSets.filter((set) => set.workoutExerciseId === we.id);
@@ -284,6 +325,7 @@ export async function buildWatchSyncSnapshot(
     schemaVersion: 1,
     generatedAt: repo.runtime.now(),
     diaryDate,
+    previousDayDate: shiftDiaryDate(diaryDate, -1),
     activeWorkout,
     nutrition: {
       consumedCalories,
@@ -309,6 +351,11 @@ export async function buildWatchSyncSnapshot(
       activeMinutes: activitySummary.activeMinutes,
       deduplicatedExerciseCalories:
         activitySummary.deduplicatedExerciseCalories,
+    },
+    quickActions: {
+      addWater250DeepLink: 'gymtrack://water/add?ml=250',
+      restTimerDeepLink: 'gymtrack://train?action=rest',
+      trainDeepLink: 'gymtrack://train',
     },
   };
 }
@@ -406,7 +453,9 @@ export async function buildWidgetSnapshots(
   const workoutStreak: WorkoutStreakWidgetSnapshot = {
     kind: 'WORKOUT_STREAK',
     diaryDate,
+    validThroughDate: shiftDiaryDate(diaryDate, 1),
     currentTrainingStreakDays: streaks.training.currentDays,
+    currentTrainingStreakWeeks: streaks.trainingWeekly.currentWeeks,
     longestTrainingStreakDays: streaks.training.longestDays,
     currentLoggingStreakDays: streaks.logging.currentDays,
     longestLoggingStreakDays: streaks.logging.longestDays,
@@ -455,5 +504,81 @@ export async function buildWidgetSnapshots(
       QUICK_LOG_ACTIONS: quickLogActions,
     },
     list: [caloriesMacros, hydration, workoutStreak, quickLogActions],
+  };
+}
+
+export const COMPANION_SYNC_DEBOUNCE_MS = 1500;
+
+const COMPANION_RELEVANT_QUERY_ROOTS = new Set([
+  'training',
+  'today',
+  'diary',
+  'nutrition',
+  'nutrition-core',
+  'nutrition-goals',
+  'water',
+  'activity',
+  'steps',
+  'progress',
+  'streaks',
+  'health',
+  'workouts',
+  'ecosystem-platform',
+  'share-streak',
+]);
+
+export function isCompanionRelevantQueryKey(
+  queryKey: readonly unknown[],
+): boolean {
+  if (!Array.isArray(queryKey) || queryKey.length === 0) return false;
+  const root = String(queryKey[0] ?? '');
+  return COMPANION_RELEVANT_QUERY_ROOTS.has(root);
+}
+
+export interface CompanionDisplayState {
+  freshness: 'TODAY' | 'YESTERDAY' | 'STALE';
+  dayBadge: string | null;
+  preservesStreak: boolean;
+  preservesDailyMetrics: boolean;
+  preservesActiveWorkout: boolean;
+  streakDays: number;
+  streakWeeks: number;
+}
+
+/**
+ * Resolve how Watch / Widget surfaces render a persisted companion snapshot across midnight (P1-17):
+ * - Same day -> live `TODAY` metrics.
+ * - Next day (after 00:00) -> clean `YESTERDAY` ("Hier" / "Yesterday") state while preserving the streak
+ *   and any active late-night workout instead of blanking to "— Ouvrir Orbit".
+ * - Older than yesterday -> daily counters go stale, while the workout streak remains preserved.
+ */
+export function resolveCompanionDisplayState(
+  watch: WatchSyncSnapshot,
+  streakWidget: WorkoutStreakWidgetSnapshot | null | undefined,
+  referenceDate: string,
+  locale: 'fr' | 'en' = 'fr',
+): CompanionDisplayState {
+  assertValidDiaryDate(referenceDate);
+  const yesterday = shiftDiaryDate(referenceDate, -1);
+  const freshness: CompanionDisplayState['freshness'] =
+    watch.diaryDate === referenceDate
+      ? 'TODAY'
+      : watch.diaryDate === yesterday
+        ? 'YESTERDAY'
+        : 'STALE';
+
+  return {
+    freshness,
+    dayBadge:
+      freshness === 'YESTERDAY'
+        ? locale === 'fr'
+          ? 'Hier'
+          : 'Yesterday'
+        : null,
+    preservesStreak: streakWidget != null,
+    preservesDailyMetrics: freshness === 'TODAY' || freshness === 'YESTERDAY',
+    preservesActiveWorkout: watch.activeWorkout !== null,
+    streakDays: streakWidget?.currentTrainingStreakDays ?? 0,
+    streakWeeks: streakWidget?.currentTrainingStreakWeeks ?? 0,
   };
 }

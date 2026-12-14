@@ -733,4 +733,220 @@ describe('WebCompanionApp — semantic HTML, ARIA landmarks, keyboard nav & all 
     expect(renderedText()).toContain('Compagnon Web');
     expect(renderedText()).toContain('Synchronisation cloud non configurée');
   });
+
+  it('supports editable goals, recipe creation, and routine create/edit callbacks (P0-09)', async () => {
+    const onUpdateGoals = vi.fn();
+    const onCreateRecipe = vi.fn();
+    const onSaveRoutine = vi.fn();
+
+    await mount(
+      <WebCompanionApp
+        snapshot={snapshot}
+        initialRoute="diary"
+        onUpdateGoals={onUpdateGoals}
+        onCreateRecipe={onCreateRecipe}
+        onSaveRoutine={onSaveRoutine}
+      />,
+    );
+
+    const findByTestId = (testId: string) =>
+      root!.root.find((node) => node.props['data-testid'] === testId);
+
+    // 1. Update daily nutrition goals on diary route
+    await act(async () => {
+      findByTestId('toggle-goals-form').props.onClick();
+    });
+    await act(async () => {
+      findByTestId('goal-calories-input').props.onChange({
+        target: { value: '1950' },
+      });
+      findByTestId('goal-protein-input').props.onChange({
+        target: { value: '150' },
+      });
+      findByTestId('goal-carbs-input').props.onChange({
+        target: { value: '200' },
+      });
+      findByTestId('goal-fat-input').props.onChange({
+        target: { value: '60' },
+      });
+    });
+    await act(async () => {
+      await findByTestId('companion-goals-form').props.onSubmit({
+        preventDefault: vi.fn(),
+      });
+    });
+    expect(onUpdateGoals).toHaveBeenCalledWith({
+      mode: 'GRAMS',
+      targetCalories: 1950,
+      proteinG: 150,
+      carbsG: 200,
+      fatG: 60,
+    });
+
+    // 2. Create custom recipe on recipes route
+    const navButtons = root!.root.findByType('nav').findAllByType('button');
+    await act(async () => {
+      navButtons
+        .find((b) => b.props['data-route'] === 'recipes')!
+        .props.onClick();
+    });
+    await act(async () => {
+      findByTestId('toggle-recipe-form').props.onClick();
+    });
+    await act(async () => {
+      findByTestId('recipe-name-input').props.onChange({
+        target: { value: 'Skyr Berry Bowl' },
+      });
+      findByTestId('recipe-servings-input').props.onChange({
+        target: { value: '1' },
+      });
+      findByTestId('recipe-ingredient-name-input').props.onChange({
+        target: { value: 'Skyr Nature' },
+      });
+      findByTestId('recipe-ingredient-calories-input').props.onChange({
+        target: { value: '240' },
+      });
+      findByTestId('recipe-ingredient-protein-input').props.onChange({
+        target: { value: '25' },
+      });
+      findByTestId('recipe-ingredient-carbs-input').props.onChange({
+        target: { value: '22' },
+      });
+      findByTestId('recipe-ingredient-fat-input').props.onChange({
+        target: { value: '4' },
+      });
+    });
+    await act(async () => {
+      await findByTestId('companion-recipe-form').props.onSubmit({
+        preventDefault: vi.fn(),
+      });
+    });
+    expect(onCreateRecipe).toHaveBeenCalledWith({
+      name: 'Skyr Berry Bowl',
+      totalServings: 1,
+      ingredients: [
+        {
+          foodName: 'Skyr Nature',
+          servingDescription: '100 g',
+          servings: 1,
+          calories: 240,
+          protein: 25,
+          carbohydrates: 22,
+          fat: 4,
+        },
+      ],
+    });
+
+    // 3. Edit an existing routine on routines route
+    await act(async () => {
+      navButtons
+        .find((b) => b.props['data-route'] === 'routines')!
+        .props.onClick();
+    });
+    const existingRoutine = snapshot.routines.routines[0]!.routine;
+    await act(async () => {
+      findByTestId(`edit-routine-${existingRoutine.id}`).props.onClick();
+    });
+    await act(async () => {
+      findByTestId('routine-name-input').props.onChange({
+        target: { value: 'Upper A (Month 2)' },
+      });
+    });
+    await act(async () => {
+      await findByTestId('companion-routine-form').props.onSubmit({
+        preventDefault: vi.fn(),
+      });
+    });
+    expect(onSaveRoutine).toHaveBeenCalledWith({
+      id: existingRoutine.id,
+      name: 'Upper A (Month 2)',
+      notes: existingRoutine.notes,
+      folderId: existingRoutine.folderId,
+    });
+  });
+
+  it('supports 7/30/90-day report range selector with SVG trend charts and program editor on /routines (P2-20 & P3-13)', async () => {
+    const onReportRangeChange = vi.fn();
+    const onSaveProgram = vi.fn();
+    const routine = snapshot.routines.routines[0]!.routine;
+    const samplePrograms = [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        name: 'Upper / Lower 4j',
+        notes: 'Hypertrophie',
+        isActive: true,
+        routines: [
+          {
+            entryId: '22222222-2222-4222-8222-222222222222',
+            routineId: routine.id,
+            routineName: routine.name,
+            weekdays: [1, 4],
+          },
+        ],
+      },
+    ];
+
+    await mount(
+      <WebCompanionApp
+        snapshot={snapshot}
+        programs={samplePrograms}
+        initialRoute="reports"
+        locale="fr"
+        reportRangeDays={30}
+        onReportRangeChange={onReportRangeChange}
+        onSaveProgram={onSaveProgram}
+      />,
+    );
+
+    const findByTestId = (testId: string) =>
+      root!.root.find((node) => node.props['data-testid'] === testId);
+
+    // Reports: 7 j / 30 j / 90 j selector + SVG trend charts
+    expect(collectText(findByTestId('reports-range-7'))).toBe('7 j');
+    expect(collectText(findByTestId('reports-range-30'))).toBe('30 j');
+    expect(collectText(findByTestId('reports-range-90'))).toBe('90 j');
+    expect(findByTestId('reports-range-30').props['aria-pressed']).toBe(true);
+    expect(findByTestId('reports-weight-trend-svg')).toBeDefined();
+    expect(findByTestId('reports-volume-trend-svg')).toBeDefined();
+
+    await act(async () => {
+      findByTestId('reports-range-90').props.onClick();
+    });
+    expect(onReportRangeChange).toHaveBeenCalledWith(90);
+    expect(findByTestId('reports-range-90').props['aria-pressed']).toBe(true);
+
+    // Routines: view, edit, and create programs
+    const navButtons = root!.root.findByType('nav').findAllByType('button');
+    await act(async () => {
+      navButtons
+        .find((b) => b.props['data-route'] === 'routines')!
+        .props.onClick();
+    });
+    expect(renderedText()).toContain('Upper / Lower 4j');
+    expect(renderedText()).toContain('Actif');
+
+    await act(async () => {
+      findByTestId(`edit-program-${samplePrograms[0]!.id}`).props.onClick();
+    });
+    await act(async () => {
+      findByTestId('program-name-input').props.onChange({
+        target: { value: 'Upper / Lower 4j v2' },
+      });
+      findByTestId('program-notes-input').props.onChange({
+        target: { value: 'Phase force' },
+      });
+    });
+    await act(async () => {
+      await findByTestId('companion-program-form').props.onSubmit({
+        preventDefault: vi.fn(),
+      });
+    });
+    expect(onSaveProgram).toHaveBeenCalledWith({
+      id: samplePrograms[0]!.id,
+      name: 'Upper / Lower 4j v2',
+      notes: 'Phase force',
+      routineIds: [routine.id],
+      setActive: true,
+    });
+  });
 });

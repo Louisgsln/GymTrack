@@ -1212,6 +1212,54 @@ describe('supabase/functions/billing-webhook', () => {
         .idempotentDuplicate,
     ).toBe(true);
   });
+
+  it('P1-22: maps RevenueCat store payload accurately (PLAY_STORE / GOOGLE_PLAY / APP_STORE / MAC_APP_STORE / STRIPE)', async () => {
+    const cases: {
+      store?: string;
+      nestedStore?: string;
+      expected: string;
+    }[] = [
+      { store: 'PLAY_STORE', expected: 'PLAY_STORE' },
+      { store: 'GOOGLE_PLAY', expected: 'PLAY_STORE' },
+      { nestedStore: 'PLAY_STORE', expected: 'PLAY_STORE' },
+      { store: 'APP_STORE', expected: 'APP_STORE' },
+      { store: 'MAC_APP_STORE', expected: 'APP_STORE' },
+      { store: 'STRIPE', expected: 'STRIPE' },
+    ];
+
+    for (let i = 0; i < cases.length; i += 1) {
+      const tc = cases[i]!;
+      const bodyObj: Record<string, unknown> = {
+        eventId: `rc_store_${i}`,
+        ownerId: OWNER_UUID,
+        tier: 'PRO',
+        status: 'ACTIVE',
+        provider: 'REVENUECAT',
+        periodEnd: '2027-06-01T00:00:00.000Z',
+        ...(tc.store ? { store: tc.store } : {}),
+        ...(tc.nestedStore ? { event: { store: tc.nestedStore } } : {}),
+      };
+      const rawBody = JSON.stringify(bodyObj);
+      const signature = await computeHmacSha256Hex(rawBody, secret);
+
+      const res = await handleBillingWebhookRequest(
+        new Request('https://gymtrack.app/functions/v1/billing-webhook', {
+          method: 'POST',
+          headers: { 'x-gymtrack-signature': signature },
+          body: rawBody,
+        }),
+        { BILLING_WEBHOOK_SECRET: secret },
+        { persistBillingEvent: async () => ({ status: 'APPLIED' }) },
+      );
+
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as {
+        subscription: { billingProvider: string; rawProvider: string };
+      };
+      expect(json.subscription.rawProvider).toBe('REVENUECAT');
+      expect(json.subscription.billingProvider).toBe(tc.expected);
+    }
+  });
 });
 
 describe('supabase/functions/account-delete', () => {
@@ -1422,5 +1470,98 @@ describe('supabase/functions/account-delete', () => {
 
     expect(res.status).toBe(500);
     expect(statuses).toEqual(['REQUESTED', 'PROCESSING', 'FAILED']);
+  });
+
+  it('tolerates 404 / Bucket not found on unprovisioned Storage buckets (3 of 6) and completes deletion (P0-10)', async () => {
+    const missingBuckets = new Set<string>([
+      'meal-scan-temp',
+      'recipe-images',
+      'community-media',
+    ]);
+    const deletedFromBuckets: Record<string, string[]> = {};
+    const statuses: string[] = [];
+
+    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/storage/v1/object/list/')) {
+        const bucket = decodeURIComponent(
+          url.split('/storage/v1/object/list/')[1] ?? '',
+        );
+        if (bucket === 'meal-scan-temp') {
+          return new Response(
+            JSON.stringify({
+              statusCode: '404',
+              error: 'Bucket not found',
+              message: 'Bucket not found',
+            }),
+            { status: 400 },
+          );
+        }
+        if (missingBuckets.has(bucket)) {
+          return new Response('Bucket not found', { status: 404 });
+        }
+        return new Response(
+          JSON.stringify([{ id: `${bucket}-1`, name: 'item.jpg' }]),
+          { status: 200 },
+        );
+      }
+      if (init?.method === 'DELETE' && url.includes('/storage/v1/object/')) {
+        const bucket = decodeURIComponent(
+          url.split('/storage/v1/object/')[1] ?? '',
+        );
+        const body = JSON.parse(String(init.body ?? '{}')) as {
+          prefixes: string[];
+        };
+        deletedFromBuckets[bucket] = body.prefixes;
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+
+    const res = await handleAccountDeleteRequest(
+      new Request('https://gymtrack.app/functions/v1/account-delete', {
+        method: 'POST',
+        headers: { ...AUTH_HEADER, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirmed: true, confirmationPhrase: 'DELETE' }),
+      }),
+      {
+        SUPABASE_URL: 'https://proj.supabase.co',
+        SUPABASE_SERVICE_ROLE_KEY: 'svc-key',
+      },
+      {
+        verifyToken: async () => ({ ownerId: OWNER_UUID }),
+        rateLimiter: freshLimiter(),
+        fetchFn: mockFetch,
+        recordDeletionRequest: async (record) => {
+          statuses.push(record.status);
+        },
+        deleteAccountCascade: async () => ({ deletedUser: true }),
+      },
+    );
+
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      deleted: boolean;
+      status: string;
+      totalFilesPurged: number;
+      purgedBuckets: Record<AccountDeleteBucket, number>;
+    };
+    expect(json.deleted).toBe(true);
+    expect(json.status).toBe('COMPLETED');
+    expect(json.totalFilesPurged).toBe(3);
+    expect(json.purgedBuckets).toEqual({
+      avatars: 1,
+      'workout-media': 1,
+      'progress-photos': 1,
+      'meal-scan-temp': 0,
+      'recipe-images': 0,
+      'community-media': 0,
+    });
+    expect(Object.keys(deletedFromBuckets).sort()).toEqual([
+      'avatars',
+      'progress-photos',
+      'workout-media',
+    ]);
+    expect(statuses).toEqual(['REQUESTED', 'PROCESSING', 'COMPLETED']);
   });
 });

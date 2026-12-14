@@ -1,6 +1,13 @@
 import { WeightChart } from './WeightChart';
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Svg, {
+  Circle,
+  Defs,
+  LinearGradient,
+  Path,
+  Stop,
+} from 'react-native-svg';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tProgress, type ProgressKey } from '../../i18n/progress';
@@ -28,6 +35,440 @@ import {
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const WEIGHT_HISTORY_PAGE_SIZE = 30;
+export const MEASUREMENT_CHART_PERIODS = ['30D', '90D', 'ALL'] as const;
+export type MeasurementChartPeriod = (typeof MEASUREMENT_CHART_PERIODS)[number];
+
+const MEASUREMENT_PERIOD_DAYS: Record<
+  Exclude<MeasurementChartPeriod, 'ALL'>,
+  number
+> = {
+  '30D': 30,
+  '90D': 90,
+};
+
+export interface MeasurementSeriesPoint {
+  diaryDate: string;
+  dateMs: number;
+  value: number;
+  unitLabel: string;
+}
+
+export interface MeasurementSeriesSummary {
+  period: MeasurementChartPeriod;
+  points: MeasurementSeriesPoint[];
+  latest: MeasurementSeriesPoint | null;
+  first: MeasurementSeriesPoint | null;
+  delta: number | null;
+  spanDays: number;
+  min: number | null;
+  max: number | null;
+  unitLabel: string;
+}
+
+export function computeMeasurementSeries(
+  entries: readonly MeasurementEntry[],
+  options: {
+    measurementTypeId: string;
+    unit: MeasurementUnit;
+    period: MeasurementChartPeriod;
+    referenceDate: string;
+    measurementSystem?: 'metric' | 'imperial';
+  },
+): MeasurementSeriesSummary {
+  const {
+    measurementTypeId,
+    unit,
+    period,
+    referenceDate,
+    measurementSystem = 'metric',
+  } = options;
+
+  const startDate =
+    period === 'ALL'
+      ? null
+      : shiftDiaryDate(referenceDate, -(MEASUREMENT_PERIOD_DAYS[period] - 1));
+
+  const perDay = new Map<string, MeasurementEntry>();
+  for (const entry of entries) {
+    if (entry.deletedAt || entry.measurementTypeId !== measurementTypeId) {
+      continue;
+    }
+    if (entry.diaryDate > referenceDate) continue;
+    if (startDate !== null && entry.diaryDate < startDate) continue;
+
+    const existing = perDay.get(entry.diaryDate);
+    if (
+      !existing ||
+      entry.loggedAt > existing.loggedAt ||
+      (entry.loggedAt === existing.loggedAt && entry.id > existing.id)
+    ) {
+      perDay.set(entry.diaryDate, entry);
+    }
+  }
+
+  const defaultUnitLabel = measurementForDisplay(
+    1,
+    unit,
+    measurementSystem,
+  ).unitLabel;
+
+  const points: MeasurementSeriesPoint[] = [...perDay.values()]
+    .sort((a, b) => a.diaryDate.localeCompare(b.diaryDate))
+    .map((entry) => {
+      const display = measurementForDisplay(
+        entry.valueCanonical,
+        entry.unit,
+        measurementSystem,
+      );
+      return {
+        diaryDate: entry.diaryDate,
+        dateMs: Date.parse(entry.diaryDate + 'T00:00:00Z'),
+        value: display.value,
+        unitLabel: display.unitLabel,
+      };
+    });
+
+  if (points.length === 0) {
+    return {
+      period,
+      points: [],
+      latest: null,
+      first: null,
+      delta: null,
+      spanDays: 0,
+      min: null,
+      max: null,
+      unitLabel: defaultUnitLabel,
+    };
+  }
+
+  const first = points[0]!;
+  const latest = points[points.length - 1]!;
+  const values = points.map((p) => p.value);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const spanDays = Math.max(
+    0,
+    Math.round((latest.dateMs - first.dateMs) / 86_400_000),
+  );
+  const delta =
+    points.length >= 2
+      ? Math.round((latest.value - first.value) * 100) / 100
+      : null;
+
+  return {
+    period,
+    points,
+    latest,
+    first,
+    delta,
+    spanDays,
+    min,
+    max,
+    unitLabel: latest.unitLabel,
+  };
+}
+
+function formatLocaleSigned(
+  value: number,
+  unitLabel: string,
+  locale: 'fr' | 'en',
+): string {
+  const formatter = new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 1,
+  });
+  if (Math.abs(value) < 0.05) {
+    return `0 ${unitLabel}`;
+  }
+  const sign = value > 0 ? '+' : '−';
+  return `${sign}${formatter.format(Math.abs(value))} ${unitLabel}`;
+}
+
+function MeasurementTrendCard({
+  label,
+  locale,
+  period,
+  onPeriodChange,
+  series,
+}: {
+  label: string;
+  locale: 'fr' | 'en';
+  period: MeasurementChartPeriod;
+  onPeriodChange: (next: MeasurementChartPeriod) => void;
+  series: MeasurementSeriesSummary;
+}) {
+  const theme = useTheme();
+  const gradientId = 'measFill' + useId().replace(/[^a-zA-Z0-9]/g, '');
+
+  const numFormat = new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 1,
+  }).format;
+  const dateFormat = new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  }).format;
+
+  const deltaLabel = useMemo(() => {
+    if (series.delta === null) return null;
+    const formattedDelta = formatLocaleSigned(
+      series.delta,
+      series.unitLabel,
+      locale,
+    );
+    if (period === '30D' || period === '90D') {
+      return tProgress(locale, 'progress.body.chart.deltaWindow', {
+        delta: formattedDelta,
+        days: MEASUREMENT_PERIOD_DAYS[period],
+      });
+    }
+    if (series.spanDays > 0) {
+      return tProgress(locale, 'progress.body.chart.deltaWindow', {
+        delta: formattedDelta,
+        days: series.spanDays,
+      });
+    }
+    return tProgress(locale, 'progress.body.chart.deltaSinceStart', {
+      delta: formattedDelta,
+    });
+  }, [locale, period, series.delta, series.spanDays, series.unitLabel]);
+
+  const width = 320;
+  const height = 96;
+  const inset = 10;
+  const hasLine = series.points.length >= 2;
+  const first = series.first;
+  const latest = series.latest;
+
+  let linePath = '';
+  let areaPath = '';
+  const coords: { diaryDate: string; cx: number; cy: number }[] = [];
+
+  if (hasLine && first && latest) {
+    const low = series.min ?? latest.value;
+    const high = series.max ?? latest.value;
+    const mid = (low + high) / 2;
+    const dateSpan = Math.max(1, latest.dateMs - first.dateMs);
+    const valueSpan = Math.max(1, high - low);
+
+    const xOf = (p: MeasurementSeriesPoint) =>
+      inset + ((width - 2 * inset) * (p.dateMs - first.dateMs)) / dateSpan;
+    const yOf = (val: number) => 48 - ((val - mid) * 66) / valueSpan;
+
+    for (let i = 0; i < series.points.length; i += 1) {
+      const pt = series.points[i]!;
+      const cx = xOf(pt);
+      const cy = yOf(pt.value);
+      coords.push({ diaryDate: pt.diaryDate, cx, cy });
+      linePath += `${i === 0 ? 'M' : ' L'}${cx.toFixed(2)} ${cy.toFixed(2)}`;
+    }
+    areaPath = `${linePath} L${width - inset} ${height - 2} H${inset} Z`;
+  }
+
+  const lastCoord = coords[coords.length - 1];
+
+  return (
+    <View
+      testID="measurement-chart-card"
+      style={[
+        styles.measurementChartCard,
+        { backgroundColor: theme.raised, borderColor: theme.border },
+      ]}
+    >
+      <View style={styles.measurementChartHeader}>
+        <Text
+          style={[styles.measurementChartTitle, { color: theme.text }]}
+          numberOfLines={1}
+        >
+          {tProgress(locale, 'progress.body.chart.title', { label })}
+        </Text>
+        <View style={styles.measurementPeriods}>
+          {MEASUREMENT_CHART_PERIODS.map((option) => {
+            const selected = option === period;
+            const periodText = tProgress(
+              locale,
+              `progress.common.period.${option}` as ProgressKey,
+            );
+            return (
+              <Pressable
+                key={option}
+                testID={`measurement-period-${option}`}
+                accessibilityRole="button"
+                accessibilityLabel={tProgress(
+                  locale,
+                  'progress.body.chart.periodLabel',
+                  { period: periodText },
+                )}
+                accessibilityState={{ selected }}
+                onPress={() => onPeriodChange(option)}
+                style={[
+                  styles.measurementPeriodChip,
+                  {
+                    backgroundColor: selected ? theme.primary : theme.surface,
+                    borderColor: selected ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.measurementPeriodText,
+                    { color: selected ? theme.onPrimary : theme.muted },
+                  ]}
+                >
+                  {periodText}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      {latest ? (
+        <View style={styles.measurementHeadlineRow}>
+          <View style={styles.measurementLatestBlock}>
+            <Text style={[styles.measurementCaption, { color: theme.muted }]}>
+              {tProgress(locale, 'progress.body.chart.latest')}
+            </Text>
+            <Text
+              testID="measurement-chart-latest"
+              style={[styles.measurementLatestValue, { color: theme.text }]}
+            >
+              {numFormat(latest.value)} {latest.unitLabel}
+            </Text>
+          </View>
+          {deltaLabel ? (
+            <View
+              testID="measurement-chart-delta"
+              style={[
+                styles.measurementDeltaBadge,
+                { backgroundColor: theme.soft },
+              ]}
+            >
+              <Text
+                style={[styles.measurementDeltaText, { color: theme.accent }]}
+              >
+                {deltaLabel}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <Text style={[styles.measurementCaption, { color: theme.muted }]}>
+          {tProgress(locale, 'progress.body.chart.periodEmpty')}
+        </Text>
+      )}
+
+      {hasLine && first && latest && lastCoord ? (
+        <View style={styles.measurementPlotWrap}>
+          <View style={styles.measurementPlotBox}>
+            <Svg
+              testID="measurement-chart-svg"
+              viewBox={`0 0 ${width} ${height}`}
+              width="100%"
+              height="100%"
+              accessible={false}
+            >
+              <Defs>
+                <LinearGradient
+                  id={gradientId}
+                  x1="0%"
+                  y1="0%"
+                  x2="0%"
+                  y2="100%"
+                >
+                  <Stop
+                    offset="0%"
+                    stopColor={theme.accent}
+                    stopOpacity={0.32}
+                  />
+                  <Stop
+                    offset="100%"
+                    stopColor={theme.primary}
+                    stopOpacity={0.02}
+                  />
+                </LinearGradient>
+              </Defs>
+              <Path
+                d="M10 15H310 M10 48H310 M10 81H310"
+                stroke={theme.border}
+                strokeWidth={0.85}
+                strokeDasharray="3 5"
+              />
+              <Path d={areaPath} fill={`url(#${gradientId})`} />
+              <Path
+                testID="measurement-chart-line"
+                d={linePath}
+                fill="none"
+                stroke={theme.accent}
+                strokeWidth={2.6}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+              {coords.length <= 16 &&
+                coords.map((pt) => (
+                  <Circle
+                    key={pt.diaryDate}
+                    cx={pt.cx}
+                    cy={pt.cy}
+                    r={2.8}
+                    fill={theme.accent}
+                  />
+                ))}
+              <Circle
+                cx={lastCoord.cx}
+                cy={lastCoord.cy}
+                r={8.5}
+                fill={theme.accent}
+                fillOpacity={0.22}
+              />
+              <Circle
+                cx={lastCoord.cx}
+                cy={lastCoord.cy}
+                r={4.2}
+                fill={theme.accent}
+                stroke={theme.surface}
+                strokeWidth={1.6}
+              />
+            </Svg>
+          </View>
+          <View style={styles.measurementAxisRow}>
+            <Text style={[styles.measurementAxisText, { color: theme.muted }]}>
+              {dateFormat(first.dateMs)}
+            </Text>
+            {series.points.length >= 5 ? (
+              <Text
+                style={[styles.measurementAxisText, { color: theme.muted }]}
+              >
+                {dateFormat((first.dateMs + latest.dateMs) / 2)}
+              </Text>
+            ) : null}
+            <Text style={[styles.measurementAxisText, { color: theme.muted }]}>
+              {dateFormat(latest.dateMs)}
+            </Text>
+          </View>
+          {series.min !== null && series.max !== null ? (
+            <View style={styles.measurementAxisRow}>
+              <Text
+                style={[styles.measurementAxisText, { color: theme.muted }]}
+              >
+                Min. {numFormat(series.min)} {series.unitLabel}
+              </Text>
+              <Text
+                style={[styles.measurementAxisText, { color: theme.muted }]}
+              >
+                Max. {numFormat(series.max)} {series.unitLabel}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      ) : latest ? (
+        <Text style={[styles.measurementCaption, { color: theme.muted }]}>
+          {tProgress(locale, 'progress.body.chart.needTwo')}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
 
 export interface BodyMetricsViewProps {
   locale: 'fr' | 'en';
@@ -124,6 +565,8 @@ export function BodyMetricsView({
   const [customTypeLabel, setCustomTypeLabel] = useState('');
   const [customTypeUnit, setCustomTypeUnit] = useState<MeasurementUnit>('cm');
   const [measurementDate, setMeasurementDate] = useState(referenceDate);
+  const [measurementPeriod, setMeasurementPeriod] =
+    useState<MeasurementChartPeriod>('90D');
   const [measurementValueInput, setMeasurementValueInput] = useState('');
   const [measurementError, setMeasurementError] = useState<string | null>(null);
   const [pendingDeleteMeasurementId, setPendingDeleteMeasurementId] = useState<
@@ -164,6 +607,23 @@ export function BodyMetricsView({
           b.id.localeCompare(a.id),
       );
   }, [measurementEntries, resolvedSelectedType]);
+
+  const measurementSeries = useMemo(() => {
+    if (!resolvedSelectedType) return null;
+    return computeMeasurementSeries(measurementEntries, {
+      measurementTypeId: resolvedSelectedType.id,
+      unit: resolvedSelectedType.unit,
+      period: measurementPeriod,
+      referenceDate,
+      measurementSystem,
+    });
+  }, [
+    measurementEntries,
+    resolvedSelectedType,
+    measurementPeriod,
+    referenceDate,
+    measurementSystem,
+  ]);
 
   const handleSaveWeight = async () => {
     if (busy) return;
@@ -619,6 +1079,16 @@ export function BodyMetricsView({
               onPress={handleLogMeasurement}
             />
 
+            {selectedMeasurementEntries.length > 0 && measurementSeries ? (
+              <MeasurementTrendCard
+                label={resolvedSelectedType.label}
+                locale={locale}
+                period={measurementPeriod}
+                onPeriodChange={setMeasurementPeriod}
+                series={measurementSeries}
+              />
+            ) : null}
+
             <Label>
               {tProgress(locale, 'progress.body.measurementHistory')}
             </Label>
@@ -812,5 +1282,84 @@ const styles = StyleSheet.create({
   divider: {
     borderTopWidth: 1,
     marginVertical: spacing.xs,
+  },
+  measurementChartCard: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  measurementChartHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  measurementChartTitle: {
+    fontSize: typography.body,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  measurementPeriods: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+  },
+  measurementPeriodChip: {
+    minHeight: 34,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  measurementPeriodText: {
+    fontSize: typography.caption,
+    fontWeight: '700',
+  },
+  measurementHeadlineRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  measurementLatestBlock: {
+    gap: 2,
+  },
+  measurementLatestValue: {
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: -0.6,
+  },
+  measurementDeltaBadge: {
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  measurementDeltaText: {
+    fontSize: typography.caption,
+    fontWeight: '700',
+  },
+  measurementCaption: {
+    fontSize: typography.caption,
+    fontWeight: '500',
+  },
+  measurementPlotWrap: {
+    gap: 4,
+  },
+  measurementPlotBox: {
+    width: '100%',
+    aspectRatio: 320 / 96,
+  },
+  measurementAxisRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  measurementAxisText: {
+    fontSize: 12,
+    fontWeight: '500',
   },
 });

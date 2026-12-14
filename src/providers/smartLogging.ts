@@ -587,8 +587,11 @@ export interface CatalogMatchResult {
 export async function matchFoodInCatalog(
   query: string,
   catalogService?: FoodCatalogService,
+  options?: { locale?: 'fr' | 'en'; country?: string },
 ): Promise<CatalogMatchResult> {
   const candidates = buildSearchCandidates(query);
+  const resolvedCountry =
+    options?.country ?? (options?.locale === 'en' ? undefined : 'fr');
   for (const candidate of candidates) {
     let matches: CanonicalFoodItem[] = [];
     if (catalogService) {
@@ -596,6 +599,8 @@ export async function matchFoodInCatalog(
         query: candidate,
         limit: 5,
         includeRemote: false,
+        language: options?.locale,
+        country: resolvedCountry,
       });
       matches = response.items.map((item) => item.food);
     } else {
@@ -659,12 +664,19 @@ function scoreSingleQueryRank(
 ): number {
   const name = normalizeFoodSearchText(food.name);
   const aliases = (food.aliases ?? []).map(normalizeFoodSearchText);
-  if (name === normalizedQuery) return 100;
-  if (aliases.some((alias) => alias === normalizedQuery)) return 95;
-  if (name.startsWith(normalizedQuery)) return 85;
-  if (aliases.some((alias) => alias.startsWith(normalizedQuery))) return 80;
-  if (name.includes(normalizedQuery)) return 70;
-  if (aliases.some((alias) => alias.includes(normalizedQuery))) return 65;
+  const internalBonus =
+    food.provider === 'INTERNAL' && !food.externalId?.startsWith('ciqual-')
+      ? 6
+      : 0;
+  if (name === normalizedQuery) return 100 + internalBonus;
+  if (aliases.some((alias) => alias === normalizedQuery))
+    return 95 + internalBonus;
+  if (name.startsWith(normalizedQuery)) return 85 + internalBonus;
+  if (aliases.some((alias) => alias.startsWith(normalizedQuery)))
+    return 80 + internalBonus;
+  if (name.includes(normalizedQuery)) return 70 + internalBonus;
+  if (aliases.some((alias) => alias.includes(normalizedQuery)))
+    return 65 + internalBonus;
   return 50;
 }
 
@@ -868,6 +880,7 @@ export class LocalFoodTextParser implements FoodParsingProvider {
       const match = await matchFoodInCatalog(
         extracted.foodQuery,
         input.catalogService,
+        { locale: input.locale },
       );
 
       let confidence: number;

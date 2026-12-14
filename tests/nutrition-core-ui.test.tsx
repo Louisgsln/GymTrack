@@ -14,6 +14,7 @@ import { FoodDetails } from '../src/features/nutrition/FoodDetails';
 import { FoodCreator } from '../src/features/nutrition/FoodCreator';
 import { FoodSearch } from '../src/features/nutrition/FoodSearch';
 import { DiaryView } from '../src/features/nutrition/DiaryView';
+import { CircleAction } from '../src/components/mobile';
 import type {
   CanonicalFoodItem,
   DiaryEntry,
@@ -849,7 +850,7 @@ describe('FoodSearch UI', () => {
     await typeText(label, query);
     expect(onSearch).toHaveBeenLastCalledWith(query.trim());
     expect(onExpandSearch).not.toHaveBeenCalled();
-    expect(findField(label)?.props.autoCorrect).toBe(false);
+    expect(findField(label)?.props.autoCorrect).toBe(true);
     expect(allText()).toContain('Petit-déjeuner');
     expect(findButton('Affichage')).toBeUndefined();
     expect(root!.root.findAllByProps({ testID: 'food-layout' })).toHaveLength(
@@ -1897,5 +1898,191 @@ describe('DiaryView UI', () => {
 
     expect(allText()).toContain(nutritionCoreFr['nutrition.search.title']);
     expect(nodes('Modal').some((m) => m.props.visible === true)).toBe(true);
+  });
+
+  it('renders an Orbit headerAction button in the diary header when provided', async () => {
+    const onOpenTools = vi.fn();
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        todayDate="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={SAMPLE_ENTRIES}
+        locale="fr"
+        headerAction={
+          <CircleAction
+            icon="ellipsis"
+            label={nutritionCoreFr['nutrition.diary.tools']}
+            testID="diary-tools"
+            onPress={onOpenTools}
+          />
+        }
+        onChangeDate={vi.fn()}
+      />,
+    );
+
+    await tap(nutritionCoreFr['nutrition.diary.tools']);
+    expect(onOpenTools).toHaveBeenCalledTimes(1);
+  });
+
+  it('P2-08: keeps FoodSearch open on + Quick Log with basket counter and closes on Terminer', async () => {
+    const onQuickLogFood = vi.fn().mockResolvedValue(undefined);
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        todayDate="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={[]}
+        searchResults={[SAMPLE_FOOD, SECOND_FOOD]}
+        searchDebounceMs={0}
+        locale="fr"
+        onChangeDate={vi.fn()}
+        onQuickLogFood={onQuickLogFood}
+      />,
+    );
+
+    await tap(
+      `${nutritionCoreFr['nutrition.diary.slotAddFood']} · ${MEAL_SLOTS[0]!.label}`,
+    );
+    expect(allText()).toContain(nutritionCoreFr['nutrition.search.title']);
+
+    const quickAddOats = `${nutritionCoreFr['nutrition.search.quickLogLabel']} · ${SAMPLE_FOOD.name}`;
+    const quickAddChicken = `${nutritionCoreFr['nutrition.search.quickLogLabel']} · ${SECOND_FOOD.name}`;
+
+    // Log 4 items back-to-back without FoodSearch closing
+    await tap(quickAddOats);
+    await tap(quickAddChicken);
+    await tap(quickAddOats);
+    await tap(quickAddChicken);
+
+    expect(onQuickLogFood).toHaveBeenCalledTimes(4);
+    // Still inside FoodSearch with basket counter showing "4 ajouté(s)" and "Terminer"
+    expect(allText()).toContain(nutritionCoreFr['nutrition.search.title']);
+    expect(allText()).toContain(
+      tNutrition('fr', 'nutrition.search.multiAddCount', { count: 4 }),
+    );
+    expect(
+      findButton(nutritionCoreFr['nutrition.search.multiAddFinish']),
+    ).toBeDefined();
+
+    // Tapping Terminer returns to Diary
+    await tap(nutritionCoreFr['nutrition.search.multiAddFinish']);
+    expect(allText()).toContain('Mes repas');
+    expect(allText()).not.toContain(nutritionCoreFr['nutrition.search.title']);
+  });
+
+  it('P2-09: renders 1-tap inline Copier hier pill on empty meal slots only', async () => {
+    const onCopyFromYesterday = vi.fn().mockResolvedValue(undefined);
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        todayDate="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={SAMPLE_ENTRIES}
+        locale="fr"
+        onChangeDate={vi.fn()}
+        onCopyFromYesterday={onCopyFromYesterday}
+      />,
+    );
+
+    // Petit-déjeuner and Déjeuner have entries -> no inline pill; Dîner is empty -> inline pill shown
+    expect(
+      findButton(
+        `${nutritionCoreFr['nutrition.diary.copyYesterdayInline']} · Petit-déjeuner`,
+      ),
+    ).toBeUndefined();
+    const dinnerCopyBtn = findButton(
+      `${nutritionCoreFr['nutrition.diary.copyYesterdayInline']} · Dîner`,
+    );
+    expect(dinnerCopyBtn).toBeDefined();
+
+    await tap(
+      `${nutritionCoreFr['nutrition.diary.copyYesterdayInline']} · Dîner`,
+    );
+    expect(onCopyFromYesterday).toHaveBeenCalledExactlyOnceWith(
+      MEAL_SLOTS[2]!.id,
+    );
+  });
+
+  it('P1-11: displays Base + Activité budget breakdown and applies computeDisplayedCarbs in NET_CARBS mode', async () => {
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        todayDate="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={SAMPLE_ENTRIES}
+        calorieGoal={2400}
+        baseCalorieGoal={2000}
+        exerciseCaloriesAdded={400}
+        carbDisplayMode="NET_CARBS"
+        netCarbsRegion="US"
+        proteinGoalG={150}
+        carbsGoalG={200}
+        fatGoalG={70}
+        locale="fr"
+        onChangeDate={vi.fn()}
+      />,
+    );
+
+    const text = allText();
+    expect(text).toContain('Base 2000 + Activité 400 = 2400 kcal');
+    // SAMPLE_ENTRIES has 30g carbs and 5g fiber -> US Net Carbs = 25g
+    expect(text).toContain('25 / 200 g');
+    expect(text).toContain('Glucides nets (US)');
+  });
+
+  it('P3-07: opens pre-filled FoodCreator when editing a CUSTOM food from My Foods or FoodDetails', async () => {
+    const customFood: CanonicalFoodItem = {
+      ...SAMPLE_FOOD,
+      id: '00000000-0000-4000-8000-000000000999',
+      externalId: '00000000-0000-4000-8000-000000000999',
+      provider: 'CUSTOM',
+      qualityLabel: 'PERSONAL',
+      name: 'Granola Maison',
+    };
+    const onCreateCustomFood = vi.fn(async (input) => ({
+      ...customFood,
+      name: input.name,
+    }));
+
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        todayDate="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={[]}
+        myFoods={[customFood]}
+        searchResults={[customFood]}
+        locale="fr"
+        onChangeDate={vi.fn()}
+        onCreateCustomFood={onCreateCustomFood}
+      />,
+    );
+
+    await tap(
+      `${nutritionCoreFr['nutrition.diary.slotAddFood']} · ${MEAL_SLOTS[0]!.label}`,
+    );
+    await tap(nutritionCoreFr['nutrition.search.tab.MY_FOODS']);
+    await tap(
+      `${nutritionCoreFr['nutrition.search.editCustomFood']} · ${customFood.name}`,
+    );
+
+    expect(allText()).toContain(nutritionCoreFr['nutrition.creator.titleEdit']);
+    expect(
+      findField(nutritionCoreFr['nutrition.creator.name'])?.props.value,
+    ).toBe('Granola Maison');
+
+    await typeText(
+      nutritionCoreFr['nutrition.creator.name'],
+      'Granola Maison Protéiné',
+    );
+    await tap(nutritionCoreFr['nutrition.creator.submitEdit']);
+
+    expect(onCreateCustomFood).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: customFood.id,
+        name: 'Granola Maison Protéiné',
+      }),
+    );
   });
 });

@@ -25,6 +25,8 @@ export interface GlobalSearchModalProps {
   recentQueries?: readonly SearchHistoryRecord[];
   debounceMs?: number;
   domains?: readonly GlobalSearchDomain[];
+  /** When true (rendered inside `<Sheet>`), omits the duplicate inner header and Close button. */
+  embeddedInSheet?: boolean;
   onRecordHistory?(query: string): Promise<void> | void;
   onClearHistory?(): Promise<void> | void;
   onSelectResult(item: GlobalSearchResultItem): void;
@@ -48,6 +50,7 @@ export function GlobalSearchModal({
   recentQueries = [],
   debounceMs = 200,
   domains,
+  embeddedInSheet = false,
   onRecordHistory,
   onClearHistory,
   onSelectResult,
@@ -62,6 +65,16 @@ export function GlobalSearchModal({
   const [query, setQuery] = useState('');
   const [groups, setGroups] = useState<GlobalSearchResultGroup[]>([]);
   const [searching, setSearching] = useState(false);
+  const [prevVisible, setPrevVisible] = useState(visible);
+
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (!visible) {
+      setQuery('');
+      setGroups([]);
+      setSearching(false);
+    }
+  }
 
   const debounced = useMemo(
     () =>
@@ -70,13 +83,15 @@ export function GlobalSearchModal({
           text: string;
           engine: SearchEngineProvider;
           scopeDomains?: readonly GlobalSearchDomain[];
+          searchLocale: 'fr' | 'en';
         },
         GlobalSearchResultGroup[]
       >(
-        ({ text, engine, scopeDomains }, signal) =>
+        ({ text, engine, scopeDomains, searchLocale }, signal) =>
           engine.search({
             query: text,
             domains: scopeDomains,
+            locale: searchLocale,
             signal,
           }),
         debounceMs,
@@ -113,6 +128,7 @@ export function GlobalSearchModal({
         text: trimmed,
         engine: provider,
         scopeDomains: domains,
+        searchLocale: locale,
       });
       if (!outcome.aborted) {
         setGroups(outcome.data);
@@ -131,18 +147,28 @@ export function GlobalSearchModal({
     onSelectResult(item);
   };
 
+  const handleClose = () => {
+    debounced.cancel();
+    setQuery('');
+    setGroups([]);
+    setSearching(false);
+    onClose();
+  };
+
   const totalResults = groups.reduce((sum, g) => sum + g.items.length, 0);
 
-  return (
-    <Card>
-      <Row>
-        <Label large>{t('platform.search.title')}</Label>
-        <Button
-          title={t('platform.search.close')}
-          secondary
-          onPress={onClose}
-        />
-      </Row>
+  const content = (
+    <>
+      {!embeddedInSheet ? (
+        <Row>
+          <Label large>{t('platform.search.title')}</Label>
+          <Button
+            title={t('platform.search.close')}
+            secondary
+            onPress={handleClose}
+          />
+        </Row>
+      ) : null}
 
       <Field
         label={t('platform.search.inputLabel')}
@@ -272,11 +298,19 @@ export function GlobalSearchModal({
           ))}
         </View>
       )}
-    </Card>
+    </>
   );
+
+  if (embeddedInSheet) {
+    return <View style={styles.embeddedContainer}>{content}</View>;
+  }
+  return <Card>{content}</Card>;
 }
 
 const styles = StyleSheet.create({
+  embeddedContainer: {
+    gap: spacing.sm,
+  },
   section: {
     gap: spacing.sm,
   },

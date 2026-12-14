@@ -196,7 +196,12 @@ describe('SubscriptionView UI (§158–§160)', () => {
     expect(text).toContain('Server Verification Required');
     expect(text).toContain('Not configured');
     expect(text).toContain('Store Billing Not Configured');
-    expect(text).toContain('3 / 10 active');
+    expect(text).toContain('3 / 10 active · 7 included in beta');
+    expect(text).toContain('Included in beta');
+    expect(text).toContain('Included in beta / Future Pro plan');
+    expect(text).toContain('Included in beta / Future Pro+ plan');
+    expect(text).not.toContain('Requires higher plan tier');
+    expect(text).not.toContain('Locked');
     // Raw technical enums must never leak to end-users
     expect(text).not.toContain('FREE · Free');
     expect(text).not.toContain('(ACTIVE)');
@@ -314,5 +319,27 @@ describe('SubscriptionView UI (§158–§160)', () => {
     expect(allText()).toContain(
       subscriptionsFr['subscriptions.purchaseResult.UNAVAILABLE'],
     );
+  });
+
+  it('P1-22: labels unconfigured-billing features honestly in FR as Inclus en bêta while preserving KILL_SWITCH as Verrouillé', async () => {
+    const provider = new UnconfiguredBillingProvider();
+    const flags = buildFreeFlags();
+    flags.MEAL_SCAN = { enabled: false, reason: 'KILL_SWITCH' };
+
+    await mount(
+      <SubscriptionView
+        locale="fr"
+        subscription={FREE_SUBSCRIPTION}
+        featureFlags={flags}
+        billingProvider={provider}
+      />,
+    );
+
+    const text = allText();
+    expect(text).toContain('Inclus en bêta');
+    expect(text).toContain('Inclus en bêta / Offre Pro future');
+    expect(text).toContain('Verrouillé');
+    expect(text).toContain('Temporairement indisponible');
+    expect(text).not.toContain('Requiert une formule supérieure');
   });
 });

@@ -155,8 +155,9 @@ it('previews without writes, inserts before the working set and atomically persi
     });
     expect(await s.warmupCalculator.load('kg')).toEqual(config());
     expect(await s.warmupCalculator.load('lb')).toBeNull();
+    // 3 inserted warmup sets + 1 repositioned later set (working set edit coalesces under P1-23)
     expect(await s.db.all('SELECT * FROM sync_queue')).toHaveLength(
-      queue.length + 5,
+      queue.length + 4,
     );
     for (const id of ids) await s.training.completeSet(id, true);
     expect(

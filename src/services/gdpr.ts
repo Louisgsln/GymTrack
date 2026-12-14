@@ -7,6 +7,43 @@ import {
   type ConsentType,
 } from '../types/ecosystemPlatform';
 import { DomainError } from '../utils/errors';
+import { sha256Hex } from '../utils/sha256';
+
+let companionSnapshotCleaner: (() => Promise<void>) | null = null;
+const pendingDatabaseDeletions = new Set<string>();
+
+/** Register the native Watch/Widget snapshot cleaner (wired by CompanionSync). */
+export function registerCompanionSnapshotCleaner(
+  cleaner: (() => Promise<void>) | null,
+): void {
+  companionSnapshotCleaner = cleaner;
+}
+
+/** Best-effort purge of shared App Group / SharedPreferences companion snapshots. */
+export async function clearRegisteredCompanionSnapshot(): Promise<void> {
+  if (companionSnapshotCleaner) {
+    try {
+      await companionSnapshotCleaner();
+    } catch {
+      // Best-effort companion purge must never block logout or account deletion.
+    }
+    return;
+  }
+  try {
+    const expo = await import('expo');
+    const bridge = expo.requireOptionalNativeModule?.<{
+      clearSnapshot?(): Promise<void>;
+    }>('GymTrackCompanions');
+    await bridge?.clearSnapshot?.();
+  } catch {
+    // Node/test environment or build without native companion module.
+  }
+}
+
+/** Returns true once when `ownerId`'s isolated SQLite database file should be deleted after close. */
+export function consumePendingDatabaseDeletion(ownerId: string): boolean {
+  return pendingDatabaseDeletions.delete(ownerId);
+}
 
 export interface DataRetentionRule {
   readonly id:
@@ -257,6 +294,8 @@ export interface RequestAccountDeletionInput {
   confirmationPhrase: string;
   nowIso?: string;
   cloudDeleter?: CloudAccountDeleter;
+  clearCompanionSnapshot?: () => Promise<void>;
+  deleteDatabase?: () => Promise<void>;
 }
 
 export interface AccountDeletionResult {
@@ -292,13 +331,14 @@ export const LOCAL_OWNER_TABLES = [
 export const ACCOUNT_DELETION_CONFIRMATION_PHRASE = 'DELETE';
 
 export function localDeletionReceiptKey(ownerId: string): string {
-  return `account-deletion:${ownerId}`;
+  return `account-deletion:${sha256Hex(ownerId)}`;
 }
 
 /**
  * Atomically deletes all local owner rows across all 64 syncable tables (in reverse
- * FK-safe child-before-parent order) plus all local-only owner tables, records the
- * local deletion status receipt, and honestly reports cloud purge status (§181).
+ * FK-safe child-before-parent order) plus all local-only owner tables, purges
+ * owner-scoped `local_settings` (including `orbit.steps.<source>.<ownerId>`), clears
+ * Watch/Widget companion snapshots, and schedules isolated database file deletion (§181).
  */
 export async function requestAccountDeletion(
   db: Database,
@@ -316,6 +356,9 @@ export async function requestAccountDeletion(
   }
 
   const deletedAt = input.nowIso ?? new Date().toISOString();
+  const ownerIdHash = sha256Hex(ownerId);
+  const receiptKey = localDeletionReceiptKey(ownerId);
+  const legacyReceiptKey = `account-deletion:${ownerId}`;
   let cloudPurgeStatus: 'DELETED' | 'PENDING_CLOUD_CONFIG' =
     'PENDING_CLOUD_CONFIG';
 
@@ -323,8 +366,8 @@ export async function requestAccountDeletion(
   const prior =
     input.cloudDeleter &&
     (await db.first<{ done: number }>(
-      "SELECT 1 AS done FROM local_settings WHERE key=? AND json_extract(value,'$.cloudPurgeStatus')='DELETED'",
-      [localDeletionReceiptKey(ownerId)],
+      "SELECT 1 AS done FROM local_settings WHERE key IN (?, ?) AND json_extract(value,'$.cloudPurgeStatus')='DELETED'",
+      [receiptKey, legacyReceiptKey],
     ));
   if (input.cloudDeleter && !prior) {
     await input.cloudDeleter.deleteAccountData(ownerId);
@@ -360,12 +403,20 @@ export async function requestAccountDeletion(
       totalLocalRowsDeleted += count;
     }
 
-    // Keys are namespace:owner[:operation]. A request ID can equal a different
-    // owner's ID, so only consider the owner segment, plus migration targets.
+    // Keys are `namespace:owner[:operation]`, `account-migration:<src>:<owner>`,
+    // or `orbit.steps.<source>.<owner>`. A request ID can equal a different
+    // owner's ID, so only match the owner segment or explicit suffixes.
     const ownedSetting = `
       instr(substr(key, instr(key, ':')) || ':', ?) = 1
-      OR (key GLOB 'account-migration:*' AND substr(key, -length(?)) = ?)`;
-    const settingParams = [`:${ownerId}:`, `:${ownerId}`, `:${ownerId}`];
+      OR (key GLOB 'account-migration:*' AND substr(key, -length(?)) = ?)
+      OR (key GLOB 'orbit.steps.*' AND substr(key, -length(?)) = ?)`;
+    const settingParams = [
+      `:${ownerId}:`,
+      `:${ownerId}`,
+      `:${ownerId}`,
+      `.${ownerId}`,
+      `.${ownerId}`,
+    ];
     const settingsCountRow = await tx.first<{ count: number }>(
       `SELECT COUNT(*) AS count FROM local_settings WHERE ${ownedSetting}`,
       settingParams,
@@ -378,8 +429,9 @@ export async function requestAccountDeletion(
     tablesCleared.local_settings = settingsCount;
     totalLocalRowsDeleted += settingsCount;
 
+    // Store only an anonymized SHA-256 hash receipt (never the raw ownerId).
     const receiptPayload = JSON.stringify({
-      ownerId,
+      ownerIdHash,
       localStatus: 'DELETED',
       cloudPurgeStatus,
       deletedAt,
@@ -388,11 +440,20 @@ export async function requestAccountDeletion(
     await tx.run(
       `INSERT INTO local_settings(key, value) VALUES (?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      [localDeletionReceiptKey(ownerId), receiptPayload],
+      [receiptKey, receiptPayload],
     );
   });
 
   if (eraseMedia) await eraseMedia(ownerId);
+  if (input.clearCompanionSnapshot) {
+    await input.clearCompanionSnapshot();
+  } else {
+    await clearRegisteredCompanionSnapshot();
+  }
+  pendingDatabaseDeletions.add(ownerId);
+  if (input.deleteDatabase) {
+    await input.deleteDatabase();
+  }
   return {
     ownerId,
     localStatus: 'DELETED',

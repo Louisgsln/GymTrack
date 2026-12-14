@@ -661,6 +661,9 @@ async function type(label: string, value: string, index = 0) {
   await act(async () => {
     field.props.onChangeText(value);
   });
+  await act(async () => {
+    field.props.onBlur?.();
+  });
   await settle();
 }
 it('keeps the empty library uncluttered and lets the user cancel creation without saving', async () => {
@@ -881,15 +884,18 @@ it('shows previous performance offline in kg/lb and updates records through comp
       .findAll((node) => String(node.type) === 'Text')
       .map((node) => renderedText(node))
       .join('\n');
+  expect(text()).toContain('100 × 8');
+  expect(text()).not.toContain(fr.provisionalRecords);
+  await tap(`${fr.setOptions} · 1`);
   expect(text()).toContain('100 kg · 8');
   expect(text()).toContain('RPE 8.5');
-  expect(text()).not.toContain(fr.provisionalRecords);
   const queueBeforeUnits = await services.db.all('SELECT * FROM sync_queue');
   await act(async () => usePreferences.setState({ weightUnit: 'lb' }));
   expect(text()).toContain('220,46 lb');
   expect(await services.db.all('SELECT * FROM sync_queue')).toEqual(
     queueBeforeUnits,
   );
+  await tap(`${fr.setOptions} · 1`);
   await act(async () => usePreferences.setState({ weightUnit: 'kg' }));
   await type(`${fr.weight} (kg)`, '110');
   await type(fr.reps, '9');
@@ -1148,4 +1154,78 @@ it('keeps set actions and note edits local to the routine and revalidates after 
   expect(root.root.findAllByProps({ testID: 'routine-summary' })).toHaveLength(
     0,
   );
+});
+
+it('debounces rapid typing by 300ms and flushes immediately on blur in RoutineEditor, RoutineExerciseEditor and ProgramEditor (P2-01)', async () => {
+  const routine = await services.routines.create('Upper');
+  const exercise = await services.training.createExercise(exerciseInput);
+  await services.routines.addExercise(routine.id, exercise.id);
+  const program = await services.programs.create('Strength');
+
+  const updateRoutineSpy = vi.spyOn(services.routines, 'update');
+  const updateExSpy = vi.spyOn(services.routines, 'updateExercise');
+  const updateSetSpy = vi.spyOn(services.routines, 'updateSet');
+  const updateProgramSpy = vi.spyOn(services.programs, 'update');
+
+  await mount(<RoutineEditor id={routine.id} onClose={() => {}} />);
+
+  const findInput = (label: string) =>
+    root.root.findAll(
+      (node) =>
+        String(node.type) === 'TextInput' &&
+        node.props.accessibilityLabel === label,
+    )[0]!;
+
+  // Rapid typing into routine name, exercise notes, and reps without blur -> 0 immediate writes
+  const nameField = findInput(fr.routineName);
+  const exNotesField = findInput(fr.exerciseNotes);
+  const repsField = findInput(fr.reps);
+
+  await act(async () => {
+    nameField.props.onChangeText('Upp');
+    nameField.props.onChangeText('Upper B');
+    exNotesField.props.onChangeText('Slo');
+    exNotesField.props.onChangeText('Slow eccentric');
+    repsField.props.onChangeText('1');
+    repsField.props.onChangeText('10');
+  });
+  expect(updateRoutineSpy).not.toHaveBeenCalled();
+  expect(updateExSpy).not.toHaveBeenCalled();
+  expect(updateSetSpy).not.toHaveBeenCalled();
+
+  // Flush name immediately on blur without waiting 300ms
+  await act(async () => {
+    nameField.props.onBlur?.();
+  });
+  await settle();
+  expect(updateRoutineSpy).toHaveBeenCalledTimes(1);
+  expect(updateRoutineSpy).toHaveBeenCalledWith(routine.id, {
+    name: 'Upper B',
+  });
+
+  // Remaining debounced exercise note & reps flush once after 300ms
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  });
+  await settle();
+  expect(updateExSpy).toHaveBeenCalledTimes(1);
+  expect(updateSetSpy).toHaveBeenCalledTimes(1);
+
+  // ProgramEditor also debounces rapid typing and flushes on blur
+  await act(async () => root.unmount());
+  await mount(<ProgramEditor id={program.id} onClose={() => {}} />);
+  const programNameField = findInput(fr.programName);
+  await act(async () => {
+    programNameField.props.onChangeText('Power');
+    programNameField.props.onChangeText('Powerbuilding');
+  });
+  expect(updateProgramSpy).not.toHaveBeenCalled();
+  await act(async () => {
+    programNameField.props.onBlur?.();
+  });
+  await settle();
+  expect(updateProgramSpy).toHaveBeenCalledTimes(1);
+  expect(updateProgramSpy).toHaveBeenCalledWith(program.id, {
+    name: 'Powerbuilding',
+  });
 });

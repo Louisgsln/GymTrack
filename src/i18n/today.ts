@@ -37,6 +37,13 @@ export const todayFr = {
   'today.training.completedCount': '{count} séances terminées aujourd’hui',
   'today.training.completedCount.one': '{count} séance terminée aujourd’hui',
   'today.training.emptyState': 'Aucune séance enregistrée aujourd’hui.',
+  'today.streak.weeks': '{count} semaines de régularité',
+  'today.streak.weeks.one': '{count} semaine de régularité',
+  'today.streak.weekProgress': '{done}/{target} cette sem.',
+  'today.streak.restProtected': 'Repos protégé',
+  'today.streak.freezeActive': 'Gel actif',
+  'today.streak.freezeToggleOn': 'Geler la série',
+  'today.streak.freezeToggleOff': 'Reprendre la série',
 
   // Nutrition card (§12)
   'today.nutrition.title': 'Nutrition',
@@ -168,6 +175,13 @@ export const todayEn: Record<TodayMessageKey, string> = {
   'today.training.completedCount': '{count} workouts completed today',
   'today.training.completedCount.one': '{count} workout completed today',
   'today.training.emptyState': 'No workouts logged today.',
+  'today.streak.weeks': '{count} weeks streak',
+  'today.streak.weeks.one': '{count} week streak',
+  'today.streak.weekProgress': '{done}/{target} this wk',
+  'today.streak.restProtected': 'Rest protected',
+  'today.streak.freezeActive': 'Freeze active',
+  'today.streak.freezeToggleOn': 'Freeze streak',
+  'today.streak.freezeToggleOff': 'End freeze',
 
   // Nutrition card (§12)
   'today.nutrition.title': 'Nutrition',

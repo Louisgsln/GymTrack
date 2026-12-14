@@ -7,6 +7,7 @@ import {
   type MealSlot,
 } from '../types/nutrition';
 import { DomainError } from '../utils/errors';
+import { sha256Hex } from '../utils/sha256';
 
 const slotLabelSchema = z.string().trim().min(1).max(100);
 const slotKeySchema = z.string().trim().min(1).max(80);
@@ -137,14 +138,25 @@ function deriveUniqueSlotKey(
   return `CUSTOM_${Date.now()}`;
 }
 
+export function deterministicDefaultMealSlotId(
+  ownerId: string,
+  key: DefaultMealSlotKey,
+): string {
+  const hex = sha256Hex(
+    `gymtrack:uuidv5:meal_slot:${ownerId.trim().toLowerCase()}:${key}`,
+  );
+  const variant = ((parseInt(hex.slice(16, 17), 16) & 0x3) | 0x8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 export function mealSlotSeedReceiptKey(ownerId: string): string {
   return `meal-slots-seeded:${ownerId}:v1`;
 }
 
 /**
  * Idempotently seed the 4 default meal slots (`BREAKFAST`, `LUNCH`, `DINNER`, `SNACKS`).
- * Uses an atomic transaction with a `local_settings` receipt plus active-slot check so
- * concurrent or repeated calls never create duplicates.
+ * Uses deterministic UUIDv5 IDs per `(ownerId, key)` and an atomic transaction with a
+ * `local_settings` receipt so concurrent, repeated, or multi-device calls never duplicate.
  */
 export async function ensureDefaultMealSlots(
   db: Database,
@@ -160,19 +172,24 @@ export async function ensureDefaultMealSlots(
       'SELECT value FROM local_settings WHERE key = ?',
       [receiptKey],
     );
-    const existing = await listLiveMealSlots(repo, tx, true);
+    const allSlots = await repo.list('meal_slots', tx);
+    const existing = sortMealSlots(allSlots.filter((slot) => !slot.deletedAt));
     if (receipt) {
       return existing.filter((slot) => !slot.archived);
     }
 
-    const existingKeys = new Set(existing.map((slot) => slot.key));
+    const existingKeys = new Set(allSlots.map((slot) => slot.key));
+    const existingIds = new Set(allSlots.map((slot) => slot.id));
     let nextPosition =
       Math.max(-1, ...existing.map((slot) => slot.position)) + 1;
     const seededIds: string[] = [];
 
     for (const [index, key] of defaultMealSlotKeys.entries()) {
-      if (existingKeys.has(key)) {
-        const match = existing.find((slot) => slot.key === key);
+      const deterministicId = deterministicDefaultMealSlotId(ownerId, key);
+      if (existingKeys.has(key) || existingIds.has(deterministicId)) {
+        const match = existing.find(
+          (slot) => slot.key === key || slot.id === deterministicId,
+        );
         if (match) seededIds.push(match.id);
         continue;
       }
@@ -181,6 +198,7 @@ export async function ensureDefaultMealSlots(
         'meal_slots',
         {
           ...repo.base(),
+          id: deterministicId,
           key,
           label: defaultLabelForKey(key, locale),
           position,
@@ -191,6 +209,7 @@ export async function ensureDefaultMealSlots(
         tx,
       );
       existingKeys.add(key);
+      existingIds.add(created.id);
       seededIds.push(created.id);
     }
 

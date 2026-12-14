@@ -3,14 +3,25 @@ import { Share, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Label, Row } from '../../components/ui';
 import { APP_NAME } from '../../constants/brand';
+import {
+  mealPlannerFr,
+  tMealPlanner,
+  type MealPlannerKey,
+} from '../../i18n/mealPlanner';
+import { tGrocery } from '../../i18n/grocery';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
-import type {
-  AddGroceryItemInput,
-  UpsertPantryItemInput,
+import {
+  restoreGroceryItem,
+  transferCheckedToPantry,
+  type AddGroceryItemInput,
+  type UpsertPantryItemInput,
 } from '../../services/groceryList';
 import type { AuthSyncServices } from '../../services/authSync';
-import type { GenerateMealPlanInput } from '../../services/mealPlanner';
+import {
+  assignRecipeToMealPlanSlot,
+  type GenerateMealPlanInput,
+} from '../../services/mealPlanner';
 import { getActiveNutritionGoal } from '../../services/nutritionGoals';
 import type { PlanningPhotosServices } from '../../services/planningPhotos';
 import { createRecipe } from '../../services/recipes';
@@ -18,13 +29,19 @@ import {
   searchExternalRecipes,
   type ExternalRecipeLibraryItem,
 } from '../../services/externalRecipeDb';
-import type { RecipeLibraryItem } from '../../types/planningPhotos';
+import type {
+  GroceryItem,
+  RecipeLibraryItem,
+} from '../../types/planningPhotos';
 import { usePreferences } from '../../store/preferences';
 import { localDiaryDate } from '../nutrition/calculations';
 import { GroceryListView } from './GroceryListView';
 import { MealPlannerView } from './MealPlannerView';
 import { PantryView } from './PantryView';
-import { RecipeLibraryView } from './RecipeLibraryView';
+import {
+  RecipeLibraryView,
+  type InsertRecipeInPlanSelection,
+} from './RecipeLibraryView';
 
 export type PlanningSubTab = 'PLANNER' | 'RECIPES' | 'GROCERY' | 'PANTRY';
 
@@ -201,13 +218,14 @@ export function BoundPlanningView({
       const created = await planningPhotos.grocery.generateFromMealPlan({
         mealPlanId: planId,
         name: planName,
+        locale,
       });
       setSelectedGroceryListId(created.list.id);
       setBannerMessage(t('planningGroceryGenerated'));
       setSubTab('GROCERY');
       await invalidatePlanning();
     },
-    [invalidatePlanning, planningPhotos, t],
+    [invalidatePlanning, locale, planningPhotos, t],
   );
 
   const handleCreateEmptyGroceryList = useCallback(async () => {
@@ -249,6 +267,51 @@ export function BoundPlanningView({
       await invalidatePlanning();
     },
     [invalidatePlanning, planningPhotos],
+  );
+
+  const handleUndoDeleteGroceryItem = useCallback(
+    async (item: GroceryItem) => {
+      await restoreGroceryItem(
+        planningPhotos.db,
+        planningPhotos.repo,
+        planningPhotos.ownerId,
+        item.id,
+      );
+      await invalidatePlanning();
+    },
+    [invalidatePlanning, planningPhotos],
+  );
+
+  const handleDeleteGroceryList = useCallback(
+    async (listId: string) => {
+      await planningPhotos.grocery.deleteList(listId);
+      if (selectedGroceryListId === listId) {
+        setSelectedGroceryListId(null);
+      }
+      setBannerMessage(null);
+      await invalidatePlanning();
+    },
+    [invalidatePlanning, planningPhotos, selectedGroceryListId],
+  );
+
+  const handleTransferCheckedToPantry = useCallback(
+    async (listId: string) => {
+      const result = await transferCheckedToPantry(
+        planningPhotos.db,
+        planningPhotos.repo,
+        planningPhotos.ownerId,
+        listId,
+      );
+      if (result.transferredCount > 0) {
+        setBannerMessage(
+          tGrocery(locale, 'grocery.list.transferToPantrySuccess', {
+            count: result.transferredCount,
+          }),
+        );
+      }
+      await invalidatePlanning();
+    },
+    [invalidatePlanning, locale, planningPhotos],
   );
 
   const handleShareChecklist = useCallback(
@@ -366,16 +429,61 @@ export function BoundPlanningView({
   );
 
   const handleUseRecipeInPlan = useCallback(
-    (recipe: RecipeLibraryItem) => {
-      const title = locale === 'fr' ? recipe.titleFr : recipe.titleEn;
+    (_recipe: RecipeLibraryItem) => {
       setBannerMessage(
-        locale === 'fr'
-          ? `Recette « ${title} » prête pour votre plan repas.`
-          : `Recipe "${title}" ready for your meal plan.`,
+        tMealPlanner(locale, 'mealPlanner.library.noActivePlanNotice'),
       );
       setSubTab('PLANNER');
     },
     [locale],
+  );
+
+  const handleInsertRecipeInPlan = useCallback(
+    async (selection: InsertRecipeInPlanSelection) => {
+      const activePlanId = planningQuery.data?.activePlanDetails?.plan.id;
+      if (!activePlanId) {
+        setBannerMessage(
+          tMealPlanner(locale, 'mealPlanner.library.noActivePlanNotice'),
+        );
+        setSubTab('PLANNER');
+        return;
+      }
+      const result = await assignRecipeToMealPlanSlot(
+        planningPhotos.db,
+        planningPhotos.repo,
+        planningPhotos.ownerId,
+        {
+          planId: activePlanId,
+          dayId: selection.dayId,
+          slotKey: selection.slotKey,
+          recipe: selection.recipe,
+          mealIdToReplace: selection.mealId,
+          locale,
+        },
+      );
+      const title =
+        locale === 'fr' ? selection.recipe.titleFr : selection.recipe.titleEn;
+      const dayLabel = tMealPlanner(locale, 'mealPlanner.plan.dayLabel', {
+        day: result.day.day.dayIndex + 1,
+      });
+      const slotI18nKey = `mealPlanner.slot.${result.meal.slotKey}`;
+      const slotLabel = Object.prototype.hasOwnProperty.call(
+        mealPlannerFr,
+        slotI18nKey,
+      )
+        ? tMealPlanner(locale, slotI18nKey as MealPlannerKey)
+        : result.meal.slotKey;
+      setBannerMessage(
+        tMealPlanner(locale, 'mealPlanner.library.insertedInPlan', {
+          title,
+          day: dayLabel,
+          slot: slotLabel,
+        }),
+      );
+      setSubTab('PLANNER');
+      await invalidatePlanning();
+    },
+    [invalidatePlanning, locale, planningPhotos, planningQuery.data],
   );
 
   if (planningQuery.isPending && !planningQuery.data) {
@@ -453,8 +561,10 @@ export function BoundPlanningView({
         <RecipeLibraryView
           recipes={recipes}
           userAllergens={resolvedUserAllergens}
+          activePlan={data.activePlanDetails}
           locale={locale}
           onUseInPlan={handleUseRecipeInPlan}
+          onInsertRecipeInPlan={handleInsertRecipeInPlan}
           onSearchExternalRecipes={(q) => searchExternalRecipes(q)}
           onImportExternalRecipe={handleImportExternalRecipe}
         />
@@ -510,6 +620,9 @@ export function BoundPlanningView({
                 : undefined
             }
             onDeleteItem={handleDeleteGroceryItem}
+            onUndoDeleteItem={handleUndoDeleteGroceryItem}
+            onDeleteList={handleDeleteGroceryList}
+            onTransferCheckedToPantry={handleTransferCheckedToPantry}
             onShareChecklist={handleShareChecklist}
           />
         </View>

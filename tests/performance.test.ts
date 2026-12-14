@@ -102,7 +102,7 @@ it('rebuilds provisional records after edits, uncompletion, deletion and discard
     (await s.training.state()).performance.recordsByWorkoutId[prior.workout.id],
   ).toHaveLength(5);
 });
-it('matches previous sets by exercise identity, occurrence and type ordinal, preserving uncompleted holes', async () => {
+it('filters completed sets first and preserves continuity across working set types while keeping warmups separate (P1-05)', async () => {
   const exercise = await s.training.createExercise(exerciseInput);
   const prior = await session(
     exercise.id,
@@ -111,9 +111,11 @@ it('matches previous sets by exercise identity, occurrence and type ordinal, pre
       { type: 'WARMUP', weightKg: 20, rpe: 6 },
       { weightKg: 80, rpe: 8 },
       { weightKg: 90 },
+      { weightKg: 95, reps: 6 },
     ],
     false,
   );
+  // Mark the first working set uncompleted (skipped) so completed sets are [90, 95]
   await s.training.completeSet(prior.sets[1]!.id, false);
   const duplicate = await s.training.addExercise(prior.workout.id, exercise.id);
   const duplicateSet = (await s.training.state()).sets.find(
@@ -129,7 +131,12 @@ it('matches previous sets by exercise identity, occurrence and type ordinal, pre
   const current = await session(
     exercise.id,
     2,
-    [{}, {}, { type: 'WARMUP' }],
+    [
+      { type: 'FAILURE' },
+      { type: 'DROP_SET' },
+      { type: 'WARMUP' },
+      { type: 'BACKOFF' },
+    ],
     false,
   );
   const duplicateNow = await s.training.addExercise(
@@ -140,12 +147,14 @@ it('matches previous sets by exercise identity, occurrence and type ordinal, pre
     (set) => set.workoutExerciseId === duplicateNow.id,
   )!;
   const previous = (await s.training.state()).performance.previousBySetId;
-  expect(previous[current.sets[0]!.id]).toBeUndefined();
-  expect(previous[current.sets[1]!.id]?.set.weightKg).toBe(90);
+  // Completed working sets from prior are [90, 95] -> mapped continuously across FAILURE / DROP_SET
+  expect(previous[current.sets[0]!.id]?.set.weightKg).toBe(90);
+  expect(previous[current.sets[1]!.id]?.set.weightKg).toBe(95);
   expect(previous[current.sets[2]!.id]?.set).toMatchObject({
     weightKg: 20,
     rpe: 6,
   });
+  expect(previous[current.sets[3]!.id]).toBeUndefined();
   expect(previous[duplicateNowSet.id]?.set).toMatchObject({
     weightKg: 60,
     rpe: 7,

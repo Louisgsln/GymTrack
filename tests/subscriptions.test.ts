@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { migrate } from '../src/database/migrations';
 import {
   assertServerVerifiedGrant,
+  resolveBillingFeatureDisplayState,
   UnconfiguredBillingProvider,
   unconfiguredBillingProvider,
 } from '../src/providers/billing';
@@ -520,7 +521,29 @@ describe('Subscriptions, Feature Flags & Server-Verified Billing (§158–§160)
     const provider = new UnconfiguredBillingProvider();
     expect(provider.id).toBe('unconfigured');
     expect(provider.isConfigured()).toBe(false);
+    expect(provider.isPaywallEnforced()).toBe(false);
     expect(unconfiguredBillingProvider.isConfigured()).toBe(false);
+    expect(
+      resolveBillingFeatureDisplayState({
+        billingConfigured: false,
+        enabled: false,
+        reason: 'TIER_REQUIRED',
+      }),
+    ).toBe('BETA_INCLUDED');
+    expect(
+      resolveBillingFeatureDisplayState({
+        billingConfigured: false,
+        enabled: false,
+        reason: 'KILL_SWITCH',
+      }),
+    ).toBe('DISABLED');
+    expect(
+      resolveBillingFeatureDisplayState({
+        billingConfigured: true,
+        enabled: false,
+        reason: 'TIER_REQUIRED',
+      }),
+    ).toBe('DISABLED');
 
     const offerings = await provider.fetchOfferings();
     expect(offerings.status).toBe('CONFIG_REQUIRED');

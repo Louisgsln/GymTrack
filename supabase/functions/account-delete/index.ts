@@ -138,6 +138,46 @@ function isDirectoryEntry(entry: StorageListEntry): boolean {
   return entry.id === null;
 }
 
+function isBucketNotFoundText(text: string): boolean {
+  return /bucket\s+not\s+found/i.test(text);
+}
+
+async function isMissingStorageBucketResponse(res: Response): Promise<boolean> {
+  if (res.status === 404) {
+    return true;
+  }
+  if (res.status === 400) {
+    try {
+      const text = await res.text();
+      if (isBucketNotFoundText(text)) {
+        return true;
+      }
+      const parsed = JSON.parse(text) as {
+        statusCode?: string | number;
+        error?: string;
+        message?: string;
+      };
+      return (
+        String(parsed.statusCode ?? '') === '404' ||
+        isBucketNotFoundText(String(parsed.error ?? '')) ||
+        isBucketNotFoundText(String(parsed.message ?? ''))
+      );
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function isMissingStorageBucketError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return (
+    /_404$/.test(err.message) ||
+    /\b404\b/.test(err.message) ||
+    isBucketNotFoundText(err.message)
+  );
+}
+
 export function createDefaultPurgeStorageBucket(
   env: EnvRecord,
   fetchFn: typeof fetch,
@@ -187,6 +227,9 @@ export function createDefaultPurgeStorageBucket(
           },
         );
         if (!listRes.ok) {
+          if (await isMissingStorageBucketResponse(listRes)) {
+            return { deletedCount: 0 };
+          }
           throw new Error(`STORAGE_LIST_FAILED_${bucket}_${listRes.status}`);
         }
         const rawObjects = (await listRes.json()) as StorageListEntry[];
@@ -239,6 +282,9 @@ export function createDefaultPurgeStorageBucket(
         },
       );
       if (!delRes.ok) {
+        if (await isMissingStorageBucketResponse(delRes)) {
+          return { deletedCount };
+        }
         throw new Error(`STORAGE_DELETE_FAILED_${bucket}_${delRes.status}`);
       }
       deletedCount += batch.length;
@@ -387,9 +433,17 @@ export async function handleAccountDeleteRequest(
 
     let totalFilesPurged = 0;
     for (const bucket of ACCOUNT_DELETE_BUCKETS) {
-      const result = await purgeStorageBucket(ownerId, bucket);
-      purgedBuckets[bucket] = result.deletedCount;
-      totalFilesPurged += result.deletedCount;
+      try {
+        const result = await purgeStorageBucket(ownerId, bucket);
+        purgedBuckets[bucket] = result.deletedCount;
+        totalFilesPurged += result.deletedCount;
+      } catch (err) {
+        if (isMissingStorageBucketError(err)) {
+          purgedBuckets[bucket] = 0;
+          continue;
+        }
+        throw err;
+      }
     }
 
     const cascadeResult = await deleteAccountCascade(ownerId);

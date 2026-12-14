@@ -32,6 +32,7 @@ interface PhoneStatus {
   lastSyncAt?: string;
   day?: { date: string; steps?: number; excluded: boolean; missing: boolean };
 }
+export const PHONE_STEP_SYNC_WINDOW_DAYS = 30;
 const interval = 15 * 60 * 1000;
 
 export class PhoneStepSync {
@@ -161,10 +162,12 @@ export class PhoneStepSync {
         }
       }
       const end = localDiaryDate(this.now());
-      const start = shiftDiaryDate(end, -6);
+      const start = shiftDiaryDate(end, -(PHONE_STEP_SYNC_WINDOW_DAYS - 1));
       const daily = await bridge.readSteps(start, end);
       if (!current()) return;
-      const allowed = new Set(enumerateDateRange(start, end, 7));
+      const allowed = new Set(
+        enumerateDateRange(start, end, PHONE_STEP_SYNC_WINDOW_DAYS),
+      );
       if (
         !Array.isArray(daily) ||
         !daily.every((row) => allowed.delete(row.diaryDate))

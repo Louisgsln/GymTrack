@@ -9,13 +9,20 @@ import type { MessageKey } from '../../i18n/messages';
 import { useTheme } from '../../theme/useTheme';
 import { displayDay } from '../history/dates';
 import { fromKg } from '../training/calculations';
-import { muscles, matchesTaxonomy, taxonomyLabel } from '../training/taxonomy';
+import {
+  muscles,
+  matchesTaxonomy,
+  taxonomyLabel,
+  taxonomyValue,
+} from '../training/taxonomy';
 import type { StatisticsSource } from './model';
 import {
   buildMuscleStatistics,
   musclePeriods,
+  secondaryWeights,
   type MusclePeriod,
   type MuscleRole,
+  type SecondaryWeight,
 } from './muscles';
 import { useStatisticsClock } from './useStatisticsClock';
 
@@ -39,12 +46,17 @@ export function MuscleStatistics({
   const { now, update } = useStatisticsClock();
   const [period, setPeriod] = useState<MusclePeriod>('7D');
   const [role, setRole] = useState<MuscleRole>('primary');
+  const [secondaryWeight, setSecondaryWeight] = useState<SecondaryWeight>(0.5);
   const [search, setSearch] = useState(''),
     [page, setPage] = useState(0);
   const result = useMemo(
-    () => buildMuscleStatistics(data, period, now),
-    [data, period, now],
+    () => buildMuscleStatistics(data, period, now, { secondaryWeight }),
+    [data, period, now, secondaryWeight],
   );
+  const selectedMuscle = useMemo(() => {
+    const normalized = taxonomyValue(muscles, search);
+    return muscles.some((entry) => entry.id === normalized) ? normalized : null;
+  }, [search]);
   const rows = result.rows
     .filter(
       (r) => r[role].sets > 0 && matchesTaxonomy(muscles, r.muscle, search),
@@ -122,6 +134,9 @@ export function MuscleStatistics({
         <Label>{`${t('muscleWorkingSets')}${colon} ${number(result.workingSets)}`}</Label>
         <Label muted>{t('muscleRules')}</Label>
         <Label muted>{t('muscleSecondaryRules')}</Label>
+        {role === 'combined' && secondaryWeight === 0.5 && (
+          <Label muted>{t('muscleWeightHalfHint')}</Label>
+        )}
         <Label muted>{t('muscleDefinitionRules')}</Label>
       </View>
       <Row>
@@ -159,12 +174,64 @@ export function MuscleStatistics({
           );
         })}
       </Row>
+      {role === 'combined' && (
+        <View
+          testID="muscle-secondary-weight-row"
+          style={[styles.weightRow, { backgroundColor: c.soft }]}
+        >
+          <View style={styles.grow}>
+            <Label muted>{t('muscleSecondaryWeight')}</Label>
+          </View>
+          <View style={styles.weightButtons}>
+            {secondaryWeights.map((w) => {
+              const active = secondaryWeight === w;
+              const label =
+                w === 0.5 ? t('muscleWeightHalf') : t('muscleWeightFull');
+              return (
+                <Pressable
+                  key={w}
+                  testID={`muscle-weight-${w}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t('muscleSecondaryWeight')} ${label}`}
+                  accessibilityState={{ selected: active }}
+                  onPress={() => {
+                    setSecondaryWeight(w);
+                    setPage(0);
+                  }}
+                  style={({ pressed }) => [
+                    styles.weightPill,
+                    {
+                      backgroundColor: active ? c.accent : c.surface,
+                      opacity: pressed ? 0.75 : 1,
+                    },
+                  ]}
+                >
+                  <AppText
+                    style={{
+                      color: active ? c.accentText : c.text,
+                      fontSize: 13,
+                      fontWeight: '700',
+                    }}
+                  >
+                    {label}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      )}
       <MuscleMap
         rows={result.rows}
         role={role}
         locale={locale}
+        selectedMuscle={selectedMuscle}
         onSelect={(id) => {
-          setSearch(taxonomyLabel(muscles, id, locale));
+          setSearch(id ? taxonomyLabel(muscles, id, locale) : '');
+          setPage(0);
+        }}
+        onClear={() => {
+          setSearch('');
           setPage(0);
         }}
       />
@@ -186,7 +253,7 @@ export function MuscleStatistics({
             <Label>{`${t('muscleVolume')}${colon} ${value.volumeKg === null ? '—' : `${number(fromKg(value.volumeKg, unit))} ${unit}·rep`}`}</Label>
             <Label
               muted
-            >{`${t('muscleVolumeCoverage')}${colon} ${value.weightedSets}/${value.sets}`}</Label>
+            >{`${t('muscleVolumeCoverage')}${colon} ${number(value.weightedSets)}/${number(value.sets)}`}</Label>
             <Label>{`${t('muscleFrequency')}${colon} ${number(value.frequency)}`}</Label>
           </Card>
         );
@@ -242,5 +309,27 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 12,
     gap: 6,
+  },
+  weightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 10,
+  },
+  weightButtons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  weightPill: {
+    minHeight: 44,
+    minWidth: 52,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 });

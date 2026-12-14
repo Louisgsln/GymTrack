@@ -16,6 +16,10 @@ export interface StepImportOptions {
   beforeCommit?: (tx: SqlConnection) => Promise<void>;
 }
 
+function legacyPhoneStepEventId(source: PhoneStepSource, diaryDate: string) {
+  return 'orbit:steps:' + source + ':' + diaryDate;
+}
+
 function stepEventId(source: StepImportSource, diaryDate: string) {
   return source === 'GARMIN'
     ? 'garmin:steps:' + diaryDate
@@ -23,20 +27,23 @@ function stepEventId(source: StepImportSource, diaryDate: string) {
 }
 
 /** A tombstone matters only when no live copy remains for this counter.
- * Legacy Garmin totals may have a different external ID. */
+ * Legacy Garmin or orbit-prefixed phone totals may have an older external ID. */
 export async function readDailyStepImport(
   repo: EntityRepository,
   source: StepImportSource,
   diaryDate: string,
   tx: SqlConnection = repo.db,
 ) {
+  const unifiedId = stepEventId(source, diaryDate);
+  const legacyId =
+    source === 'GARMIN' ? unifiedId : legacyPhoneStepEventId(source, diaryDate);
   const row = await tx.first<{ payload: string }>(
     `SELECT payload FROM step_entries
      WHERE owner_id = ? AND diary_date = ? AND source = ?
-       AND (source = 'GARMIN' OR external_event_id = ?)
+       AND (source = 'GARMIN' OR external_event_id IN (?, ?))
      ORDER BY (deleted_at IS NOT NULL) ASC, updated_at DESC, revision DESC, id DESC
      LIMIT 1`,
-    [repo.ownerId, diaryDate, source, stepEventId(source, diaryDate)],
+    [repo.ownerId, diaryDate, source, unifiedId, legacyId],
   );
   return row ? stepEntrySchema.parse(JSON.parse(row.payload)) : undefined;
 }

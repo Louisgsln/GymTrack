@@ -39,6 +39,8 @@ export interface TheMealDbMealRaw {
 export interface ExternalRecipeLibraryItem extends RecipeLibraryItem {
   externalSource: 'THEMEALDB';
   externalId: string;
+  sourceLanguage: 'en';
+  macrosEstimated: true;
   sourceUrl?: string;
   thumbnailUrl?: string;
   area?: string;
@@ -51,7 +53,156 @@ export interface ExternalRecipeSearchResult {
   provider: 'THEMEALDB';
   status: ExternalRecipeStatus;
   recipes: ExternalRecipeLibraryItem[];
+  sourceLanguage?: 'en';
+  macrosEstimated?: boolean;
+  translatedQuery?: string;
   message?: string;
+}
+
+const FR_PHRASE_TO_EN: readonly [string, string][] = [
+  ['pommes de terre', 'potato'],
+  ['pomme de terre', 'potato'],
+  ['patate douce', 'sweet potato'],
+  ['patates douces', 'sweet potato'],
+  ['pois chiches', 'chickpea'],
+  ['pois chiche', 'chickpea'],
+  ['fruits de mer', 'seafood'],
+  ['petit dejeuner', 'breakfast'],
+  ['blanc de poulet', 'chicken'],
+  ['filet de poulet', 'chicken'],
+  ['filet de saumon', 'salmon'],
+  ['haricots verts', 'green beans'],
+  ['haricot vert', 'green beans'],
+  ['lentilles corail', 'lentil'],
+  ['lentilles vertes', 'lentil'],
+];
+
+const FR_TOKEN_TO_EN: Readonly<Record<string, string>> = {
+  poulet: 'chicken',
+  dinde: 'turkey',
+  boeuf: 'beef',
+  porc: 'pork',
+  agneau: 'lamb',
+  veau: 'veal',
+  canard: 'duck',
+  jambon: 'ham',
+  saumon: 'salmon',
+  thon: 'tuna',
+  cabillaud: 'cod',
+  crevette: 'shrimp',
+  crevettes: 'shrimp',
+  poisson: 'fish',
+  truite: 'trout',
+  pates: 'pasta',
+  pate: 'pasta',
+  riz: 'rice',
+  nouilles: 'noodles',
+  nouille: 'noodles',
+  pain: 'bread',
+  avoine: 'oats',
+  lentilles: 'lentil',
+  lentille: 'lentil',
+  haricots: 'bean',
+  haricot: 'bean',
+  oeuf: 'egg',
+  oeufs: 'egg',
+  fromage: 'cheese',
+  lait: 'milk',
+  yaourt: 'yogurt',
+  beurre: 'butter',
+  creme: 'cream',
+  salade: 'salad',
+  soupe: 'soup',
+  veloute: 'soup',
+  gratin: 'casserole',
+  tarte: 'tart',
+  gateau: 'cake',
+  crepe: 'pancake',
+  crepes: 'pancake',
+  ragout: 'stew',
+  brochette: 'skewer',
+  brochettes: 'skewer',
+  tomate: 'tomato',
+  tomates: 'tomato',
+  carotte: 'carrot',
+  carottes: 'carrot',
+  brocoli: 'broccoli',
+  brocolis: 'broccoli',
+  epinard: 'spinach',
+  epinards: 'spinach',
+  champignon: 'mushroom',
+  champignons: 'mushroom',
+  oignon: 'onion',
+  oignons: 'onion',
+  ail: 'garlic',
+  avocat: 'avocado',
+  avocats: 'avocado',
+  courgette: 'zucchini',
+  courgettes: 'zucchini',
+  aubergine: 'eggplant',
+  aubergines: 'eggplant',
+  poivron: 'pepper',
+  poivrons: 'pepper',
+  citron: 'lemon',
+  pomme: 'apple',
+  pommes: 'apple',
+  banane: 'banana',
+  bananes: 'banana',
+  fraise: 'strawberry',
+  fraises: 'strawberry',
+  chocolat: 'chocolate',
+  miel: 'honey',
+  vegetarien: 'vegetarian',
+  vegetalien: 'vegan',
+};
+
+/**
+ * Translate common French recipe keywords to English before querying TheMealDB
+ * (an English-only external API) while leaving English queries untouched (P1-10).
+ */
+export function translateFrenchRecipeQuery(rawQuery: string): {
+  query: string;
+  translatedQuery: string;
+  wasTranslated: boolean;
+} {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) {
+    return { query: '', translatedQuery: '', wasTranslated: false };
+  }
+
+  let normalized = normalizeFoodSearchText(
+    trimmed.replace(/œ/gi, 'oe').replace(/æ/gi, 'ae'),
+  );
+  let changed = false;
+
+  for (const [frPhrase, enPhrase] of FR_PHRASE_TO_EN) {
+    const pattern = new RegExp(`\\b${frPhrase}\\b`, 'g');
+    if (pattern.test(normalized)) {
+      normalized = normalized.replace(pattern, enPhrase);
+      changed = true;
+    }
+  }
+
+  const tokens = normalized.split(/\s+/).filter(Boolean);
+  const translatedTokens = tokens.map((token) => {
+    const mapped = FR_TOKEN_TO_EN[token];
+    if (mapped) {
+      changed = true;
+      return mapped;
+    }
+    return token;
+  });
+
+  if (!changed) {
+    return { query: trimmed, translatedQuery: trimmed, wasTranslated: false };
+  }
+
+  const translatedQuery = translatedTokens.join(' ').trim();
+  return {
+    query: trimmed,
+    translatedQuery: translatedQuery || trimmed,
+    wasTranslated: translatedQuery.toLowerCase() !== trimmed.toLowerCase(),
+  };
 }
 
 export interface ExternalRecipeSearchOptions {
@@ -408,11 +559,11 @@ export function mapTheMealDbMealToRecipe(
   const instructions = splitInstructions(raw.strInstructions);
   const metaParts = [category, area].filter(Boolean).join(' · ');
   const descriptionEn = metaParts
-    ? `TheMealDB (${metaParts}) — ${ingredients.length} ingredients.`
-    : `TheMealDB recipe — ${ingredients.length} ingredients.`;
+    ? `External TheMealDB recipe (EN · ${metaParts}, estimated macros) — ${ingredients.length} ingredients.`
+    : `External TheMealDB recipe (EN, estimated macros) — ${ingredients.length} ingredients.`;
   const descriptionFr = metaParts
-    ? `Recette TheMealDB (${metaParts}) — ${ingredients.length} ingrédients.`
-    : `Recette TheMealDB — ${ingredients.length} ingrédients.`;
+    ? `Recette externe TheMealDB (EN · ${metaParts}, macros estimées) — ${ingredients.length} ingrédients.`
+    : `Recette externe TheMealDB (EN, macros estimées) — ${ingredients.length} ingrédients.`;
 
   const baseItem = recipeLibraryItemSchema.parse({
     id: `themealdb:${idMeal}`,
@@ -438,6 +589,8 @@ export function mapTheMealDbMealToRecipe(
     ...baseItem,
     externalSource: 'THEMEALDB',
     externalId: idMeal,
+    sourceLanguage: 'en',
+    macrosEstimated: true,
     ...(raw.strSource?.trim() ? { sourceUrl: raw.strSource.trim() } : {}),
     ...(raw.strMealThumb?.trim()
       ? { thumbnailUrl: raw.strMealThumb.trim() }
@@ -513,9 +666,17 @@ export class TheMealDbRecipeClient {
   ): Promise<ExternalRecipeSearchResult> {
     const trimmed = query.trim();
     if (!trimmed) {
-      return { provider: 'THEMEALDB', status: 'OK', recipes: [] };
+      return {
+        provider: 'THEMEALDB',
+        status: 'OK',
+        recipes: [],
+        sourceLanguage: 'en',
+        macrosEstimated: true,
+      };
     }
-    const url = `${this.baseUrl}/search.php?s=${encodeURIComponent(trimmed)}`;
+    const { translatedQuery, wasTranslated } =
+      translateFrenchRecipeQuery(trimmed);
+    const url = `${this.baseUrl}/search.php?s=${encodeURIComponent(translatedQuery)}`;
     const res = await this.requestJson<{ meals?: TheMealDbMealRaw[] | null }>(
       url,
       options?.signal,
@@ -525,6 +686,9 @@ export class TheMealDbRecipeClient {
         provider: 'THEMEALDB',
         status: res.status,
         recipes: [],
+        sourceLanguage: 'en',
+        macrosEstimated: true,
+        ...(wasTranslated ? { translatedQuery } : {}),
         message: res.message,
       };
     }
@@ -539,6 +703,9 @@ export class TheMealDbRecipeClient {
       provider: 'THEMEALDB',
       status: 'OK',
       recipes: mapped,
+      sourceLanguage: 'en',
+      macrosEstimated: true,
+      ...(wasTranslated ? { translatedQuery } : {}),
     };
   }
 

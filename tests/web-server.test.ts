@@ -20,8 +20,12 @@ import type { WebCompanionSnapshot } from '../web/companion/model';
 import { renderWebCompanionDocument } from '../web/companion/render';
 import {
   SECURITY_HEADERS,
+  SESSION_COOKIE_NAME,
   createGymTrackWebServer,
+  formatLocalIsoDate,
   isLoopbackHost,
+  openNodeSqlite,
+  parseAdminTokensEnv,
   parseWebServerCliArgs,
 } from '../web/server';
 import { exerciseInput, setup } from './helpers/database';
@@ -498,11 +502,16 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
         error: 'ADMIN_ROLE_REQUIRED',
       });
 
+      // P3-16: Clean /health liveness probe on web:admin returns minimal 200 without schemaVersion or sensitive fields
       const unauthCleanHealthRes = await fetch(
         `${unauthorizedServer.url}/health`,
       );
-      expect(unauthCleanHealthRes.status).toBe(403);
+      expect(unauthCleanHealthRes.status).toBe(200);
       expectSecurityHeaders(unauthCleanHealthRes);
+      expect(await unauthCleanHealthRes.json()).toEqual({
+        ok: true,
+        mode: 'admin',
+      });
 
       const unauthScriptRes = await fetch(
         `${unauthorizedServer.url}/assets/gymtrack.js`,
@@ -1242,6 +1251,610 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       await serverProcess.stop();
     }
   }, 20_000);
+
+  it('runs web:companion and web:admin concurrently on the same disk SQLite DB without SQLITE_BUSY (P1-26) and supports editable Companion POST routes + Supabase env config (P0-09)', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'gymtrack-concurrent-web-'));
+    const dbPath = join(tempDir, 'shared.sqlite');
+    const ownerId = randomUUID();
+    const superAdminId = randomUUID();
+    let companionServer:
+      Awaited<ReturnType<typeof createGymTrackWebServer>> | undefined;
+    let adminServer:
+      Awaited<ReturnType<typeof createGymTrackWebServer>> | undefined;
+
+    try {
+      const seeded = await setup(dbPath, ownerId);
+      try {
+        await bootstrapSuperAdmin(seeded.db, {
+          userId: superAdminId,
+          reason: 'Concurrent server admin bootstrap',
+          nowIso: '2026-09-12T08:00:00.000Z',
+        });
+      } finally {
+        seeded.close();
+      }
+
+      // Verify openNodeSqlite sets WAL + busy_timeout=5000 + foreign_keys=ON (P1-26)
+      const probeDb = openNodeSqlite(dbPath);
+      try {
+        const journalRow = await probeDb.db.first<{ journal_mode: string }>(
+          'PRAGMA journal_mode;',
+        );
+        const busyRow = await probeDb.db.first<{ timeout: number }>(
+          'PRAGMA busy_timeout;',
+        );
+        const fkRow = await probeDb.db.first<{ foreign_keys: number }>(
+          'PRAGMA foreign_keys;',
+        );
+        expect(journalRow?.journal_mode.toLowerCase()).toBe('wal');
+        expect(busyRow?.timeout).toBe(5000);
+        expect(fkRow?.foreign_keys).toBe(1);
+      } finally {
+        probeDb.close();
+      }
+
+      // Start BOTH servers concurrently on the same SQLite file (P1-26: WAL + busy_timeout=5000)
+      [companionServer, adminServer] = await Promise.all([
+        createGymTrackWebServer({
+          mode: 'companion',
+          dbPath,
+          ownerId,
+          supabaseUrl: 'https://demo-project.supabase.co',
+          supabaseAnonKey: 'anon-demo-key-12345',
+          host: '127.0.0.1',
+          port: 0,
+          locale: 'fr',
+          diaryDate: '2026-09-12',
+        }),
+        createGymTrackWebServer({
+          mode: 'admin',
+          dbPath,
+          actorId: superAdminId,
+          host: '127.0.0.1',
+          port: 0,
+        }),
+      ]);
+
+      // Supabase config injected -> cloudConfigured = true, cloudNoticeCode = null
+      const initialSnapRes = await fetch(`${companionServer.url}/api/snapshot`);
+      expect(initialSnapRes.status).toBe(200);
+      const initialSnap = (await initialSnapRes.json()) as WebCompanionSnapshot;
+      expect(initialSnap.login.cloudConfigured).toBe(true);
+      expect(initialSnap.login.cloudNoticeCode).toBeNull();
+
+      // CSRF protection enforced on companion POST endpoints
+      const missingCsrf = await fetch(
+        `${companionServer.url}/api/companion/routines`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Should fail CSRF' }),
+        },
+      );
+      expect(missingCsrf.status).toBe(403);
+      expect(await missingCsrf.json()).toEqual({
+        error: 'CSRF_TOKEN_REQUIRED',
+      });
+
+      const companionPostHeaders = {
+        'Content-Type': 'application/json',
+        'X-GymTrack-CSRF': '1',
+        Origin: companionServer.url,
+      };
+      const adminPostHeaders = {
+        'Content-Type': 'application/json',
+        'X-GymTrack-CSRF': '1',
+        Origin: adminServer.url,
+      };
+
+      // Concurrent writes across web:companion and web:admin on the same SQLite DB
+      const [
+        createRoutineRes,
+        createRecipeRes,
+        updateGoalsRes,
+        adminVerifyRes,
+      ] = await Promise.all([
+        fetch(`${companionServer.url}/api/companion/routines`, {
+          method: 'POST',
+          headers: companionPostHeaders,
+          body: JSON.stringify({
+            name: 'PPL Push PC',
+            notes: 'Prepared on desktop',
+          }),
+        }),
+        fetch(`${companionServer.url}/api/companion/recipes`, {
+          method: 'POST',
+          headers: companionPostHeaders,
+          body: JSON.stringify({
+            name: 'Bowl Poulet Riz',
+            totalServings: 2,
+            ingredients: [
+              {
+                foodName: 'Blanc de poulet',
+                servingDescription: '200 g',
+                servings: 1,
+                gramWeight: 200,
+                calories: 240,
+                protein: 46,
+                carbohydrates: 0,
+                fat: 5,
+              },
+            ],
+          }),
+        }),
+        fetch(`${companionServer.url}/api/companion/goals`, {
+          method: 'POST',
+          headers: companionPostHeaders,
+          body: JSON.stringify({
+            mode: 'GRAMS',
+            targetCalories: 1950,
+            proteinG: 145,
+            carbsG: 205,
+            fatG: 62,
+          }),
+        }),
+        fetch(`${adminServer.url}/api/admin/verify-food`, {
+          method: 'POST',
+          headers: adminPostHeaders,
+          body: JSON.stringify({
+            foodId: 'off-concurrent-1',
+            provider: 'OPEN_FOOD_FACTS',
+            reason: 'Concurrent WAL write test',
+          }),
+        }),
+      ]);
+
+      expect(createRoutineRes.status).toBe(201);
+      const createdRoutine = (await createRoutineRes.json()) as {
+        ok: boolean;
+        routine: { id: string; name: string };
+      };
+      expect(createdRoutine.ok).toBe(true);
+      expect(createdRoutine.routine.name).toBe('PPL Push PC');
+
+      expect(createRecipeRes.status).toBe(201);
+      expect(updateGoalsRes.status).toBe(200);
+      expect(adminVerifyRes.status).toBe(200);
+
+      // Edit existing routine via POST /api/companion/routines
+      const editRoutineRes = await fetch(
+        `${companionServer.url}/api/companion/routines/`,
+        {
+          method: 'POST',
+          headers: companionPostHeaders,
+          body: JSON.stringify({
+            id: createdRoutine.routine.id,
+            name: 'PPL Push PC v2',
+            notes: 'Updated notes',
+          }),
+        },
+      );
+      expect(editRoutineRes.status).toBe(200);
+
+      // Snapshot reflects all 3 persisted writes cleanly
+      const updatedSnap = (await (
+        await fetch(`${companionServer.url}/api/snapshot`)
+      ).json()) as WebCompanionSnapshot;
+      expect(
+        updatedSnap.routines.routines.some(
+          (r) => r.routine.name === 'PPL Push PC v2',
+        ),
+      ).toBe(true);
+      expect(
+        updatedSnap.recipes.userRecipes.some(
+          (r) => r.recipe.name === 'Bowl Poulet Riz',
+        ),
+      ).toBe(true);
+      expect(updatedSnap.diary.dailyGoal?.effectiveCalories).toBe(1950);
+    } finally {
+      if (companionServer) await companionServer.close();
+      if (adminServer) await adminServer.close();
+      rmSync(tempDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 50,
+      });
+    }
+  });
+
+  it('hardens Admin Web: rejects raw token cookies, rate-limits /api/auth/session, CSRF-protects /api/auth/logout, handles trailing slashes, maps multi-admin tokens, and exposes minimal /health (P1-21 & P3-16)', async () => {
+    const aliceId = randomUUID();
+    const bobId = randomUUID();
+    const aliceToken = 'alice-super-admin-token-2026';
+    const bobToken = 'bob-support-token-2026';
+
+    // 1. parseAdminTokensEnv parses both JSON and CSV formats
+    expect(
+      parseAdminTokensEnv(
+        JSON.stringify({ [aliceToken]: aliceId, [bobToken]: bobId }),
+      ),
+    ).toEqual({
+      [aliceToken]: aliceId,
+      [bobToken]: bobId,
+    });
+    expect(
+      parseAdminTokensEnv(`${aliceToken}:${aliceId},${bobToken}:${bobId}`),
+    ).toEqual({
+      [aliceToken]: aliceId,
+      [bobToken]: bobId,
+    });
+
+    const tempDir = mkdtempSync(join(tmpdir(), 'gymtrack-admin-hardening-'));
+    const dbPath = join(tempDir, 'admin-hardening.sqlite');
+    let server: Awaited<ReturnType<typeof createGymTrackWebServer>> | undefined;
+
+    try {
+      const seeded = await setup(dbPath, aliceId);
+      try {
+        await bootstrapSuperAdmin(seeded.db, {
+          userId: aliceId,
+          reason: 'Bootstrap Alice SUPER_ADMIN',
+          nowIso: '2026-09-12T08:00:00.000Z',
+        });
+        await assignAdminRole(seeded.db, {
+          actorId: aliceId,
+          targetUserId: bobId,
+          role: 'SUPPORT',
+          reason: 'Assign Bob SUPPORT',
+          nowIso: '2026-09-12T08:05:00.000Z',
+        });
+      } finally {
+        seeded.close();
+      }
+
+      server = await createGymTrackWebServer({
+        mode: 'admin',
+        dbPath,
+        adminTokens: {
+          [aliceToken]: aliceId,
+          [bobToken]: bobId,
+        },
+        authSessionRateLimit: {
+          maxAttempts: 3,
+          windowMs: 60_000,
+        },
+        host: '127.0.0.1',
+        port: 0,
+      });
+
+      // P3-16: GET /health works unauthenticated with minimal payload (no schemaVersion)
+      const probeRes = await fetch(`${server.url}/health`);
+      expect(probeRes.status).toBe(200);
+      expect(await probeRes.json()).toEqual({ ok: true, mode: 'admin' });
+
+      // Private routes stay strictly 401 without auth
+      expect((await fetch(`${server.url}/`)).status).toBe(401);
+      expect((await fetch(`${server.url}/api/audit-logs`)).status).toBe(401);
+      expect((await fetch(`${server.url}/api/health`)).status).toBe(401);
+
+      // P1-21: Raw token in cookie MUST be rejected (only HMAC-signed cookie accepted)
+      const rawCookieRes = await fetch(`${server.url}/api/audit-logs`, {
+        headers: { Cookie: `${SESSION_COOKIE_NAME}=${aliceToken}` },
+      });
+      expect(rawCookieRes.status).toBe(401);
+
+      // Obtain real HMAC-signed cookie via POST /api/auth/session
+      const sessionRes = await fetch(`${server.url}/api/auth/session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: aliceToken }),
+      });
+      expect(sessionRes.status).toBe(200);
+      const setCookie = sessionRes.headers.get('set-cookie') ?? '';
+      const cookiePair = setCookie.split(';')[0] ?? '';
+      expect(cookiePair).not.toContain(aliceToken);
+
+      // HMAC cookie authenticates Alice and supports trailing slash on POST /api/admin/verify-food/ (no 405!)
+      const trailingSlashVerify = await fetch(
+        `${server.url}/api/admin/verify-food/`,
+        {
+          method: 'POST',
+          headers: {
+            Cookie: cookiePair,
+            'Content-Type': 'application/json',
+            'X-GymTrack-CSRF': '1',
+            Origin: server.url,
+          },
+          body: JSON.stringify({
+            foodId: 'off-slash-test',
+            provider: 'OPEN_FOOD_FACTS',
+            reason: 'Verified via trailing slash endpoint',
+          }),
+        },
+      );
+      expect(trailingSlashVerify.status).toBe(200);
+      const verifyPayload = (await trailingSlashVerify.json()) as {
+        auditLog: { actorId: string; actorRole: string };
+      };
+      expect(verifyPayload.auditLog.actorId).toBe(aliceId);
+      expect(verifyPayload.auditLog.actorRole).toBe('SUPER_ADMIN');
+
+      // Multi-admin accountability: Bob's token resolves Bob's SUPPORT role (denied on verify-food, allowed on audit-logs)
+      const bobVerify = await fetch(`${server.url}/api/admin/verify-food`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${bobToken}`,
+          'Content-Type': 'application/json',
+          'X-GymTrack-CSRF': '1',
+          Origin: server.url,
+        },
+        body: JSON.stringify({
+          foodId: 'off-bob-test',
+          provider: 'OPEN_FOOD_FACTS',
+          reason: 'Should fail for SUPPORT',
+        }),
+      });
+      expect(bobVerify.status).toBe(403);
+      expect(await bobVerify.json()).toEqual({
+        error: 'ADMIN_PERMISSION_DENIED',
+      });
+
+      const bobAudit = await fetch(`${server.url}/api/audit-logs`, {
+        headers: { Authorization: `Bearer ${bobToken}` },
+      });
+      expect(bobAudit.status).toBe(200);
+      const bobAuditJson = (await bobAudit.json()) as {
+        actorId: string;
+        actorRole: string;
+      };
+      expect(bobAuditJson.actorId).toBe(bobId);
+      expect(bobAuditJson.actorRole).toBe('SUPPORT');
+
+      // P1-21: CSRF protection on POST /api/auth/logout
+      const logoutNoCsrf = await fetch(`${server.url}/api/auth/logout`, {
+        method: 'POST',
+      });
+      expect(logoutNoCsrf.status).toBe(403);
+      expect(await logoutNoCsrf.json()).toEqual({
+        error: 'CSRF_TOKEN_REQUIRED',
+      });
+
+      const logoutOk = await fetch(`${server.url}/api/auth/logout`, {
+        method: 'POST',
+        headers: {
+          'X-GymTrack-CSRF': '1',
+          Origin: server.url,
+        },
+      });
+      expect(logoutOk.status).toBe(200);
+      expect(logoutOk.headers.get('set-cookie')).toContain('Max-Age=0');
+
+      // P1-21: Rate limiter on POST /api/auth/session -> 429 after maxAttempts (already used 1 above, 2 more -> 4th is 429)
+      for (let i = 0; i < 2; i += 1) {
+        const badRes = await fetch(`${server.url}/api/auth/session`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: 'wrong-token' }),
+        });
+        expect(badRes.status).toBe(401);
+      }
+      const rateLimitedRes = await fetch(`${server.url}/api/auth/session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: aliceToken }),
+      });
+      expect(rateLimitedRes.status).toBe(429);
+      expect(rateLimitedRes.headers.get('retry-after')).toBeTruthy();
+      expect(await rateLimitedRes.json()).toEqual({
+        error: 'TOO_MANY_REQUESTS',
+      });
+    } finally {
+      if (server) await server.close();
+      rmSync(tempDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 50,
+      });
+    }
+  });
+
+  it('supports local calendar dates, ?range=7|30|90, POST /api/companion/programs, Dark Mode print CSS, SSR snapshot hydration, and Admin theme toggle (P2-20 & P3-13)', async () => {
+    // 1. Local calendar date helper avoids UTC off-by-one
+    const sampleLocal = new Date(2026, 8, 5, 0, 15, 0);
+    expect(formatLocalIsoDate(sampleLocal)).toBe('2026-09-05');
+
+    const tempDir = mkdtempSync(join(tmpdir(), 'gymtrack-p2-20-p3-13-'));
+    const dbPath = join(tempDir, 'companion-p3.sqlite');
+    const ownerId = randomUUID();
+    const superAdminId = randomUUID();
+    let companionServer:
+      Awaited<ReturnType<typeof createGymTrackWebServer>> | undefined;
+    let adminServer:
+      Awaited<ReturnType<typeof createGymTrackWebServer>> | undefined;
+
+    try {
+      const { diaryDate } = await seedCompanionDiskDb(dbPath, ownerId);
+      const seededAdmin = await setup(dbPath, superAdminId);
+      try {
+        await bootstrapSuperAdmin(seededAdmin.db, {
+          userId: superAdminId,
+          reason: 'Bootstrap admin for theme toggle SSR check',
+          nowIso: '2026-09-05T10:00:00.000Z',
+        });
+      } finally {
+        seededAdmin.close();
+      }
+
+      companionServer = await createGymTrackWebServer({
+        mode: 'companion',
+        dbPath,
+        ownerId,
+        host: '127.0.0.1',
+        port: 0,
+        locale: 'fr',
+        diaryDate,
+      });
+
+      // Invalid calendar date (?date=2026-02-31) falls back cleanly to configured/local diaryDate
+      const invalidDateSnap = (await (
+        await fetch(`${companionServer.url}/api/snapshot?date=2026-02-31`)
+      ).json()) as WebCompanionSnapshot;
+      expect(invalidDateSnap.diary.diaryDate).toBe('2026-09-05');
+
+      // ?range=7, 30, 90 compute exact date windows on /api/snapshot and /reports
+      for (const [range, expectedStart] of [
+        [7, '2026-08-30'],
+        [30, '2026-08-07'],
+        [90, '2026-06-08'],
+      ] as const) {
+        const rangeRes = await fetch(
+          `${companionServer.url}/api/snapshot?range=${range}`,
+        );
+        expect(rangeRes.status).toBe(200);
+        const rangeJson = (await rangeRes.json()) as WebCompanionSnapshot & {
+          reportRangeDays: number;
+          programs: unknown[];
+        };
+        expect(rangeJson.reportRangeDays).toBe(range);
+        expect(rangeJson.reports.endDate).toBe('2026-09-05');
+        expect(rangeJson.reports.startDate).toBe(expectedStart);
+      }
+
+      // /reports SSR includes 7 j / 30 j / 90 j selector, SVG trend charts, Dark Mode print CSS override, and hydrated snapshot payload
+      const reportsDarkHtml = await (
+        await fetch(`${companionServer.url}/reports?range=90&theme=dark`)
+      ).text();
+      expect(reportsDarkHtml).toContain('data-testid="reports-range-7"');
+      expect(reportsDarkHtml).toContain('data-testid="reports-range-30"');
+      expect(reportsDarkHtml).toContain('data-testid="reports-range-90"');
+      expect(reportsDarkHtml).toContain(
+        'data-testid="reports-weight-trend-svg"',
+      );
+      expect(reportsDarkHtml).toContain(
+        'data-testid="reports-volume-trend-svg"',
+      );
+      expect(reportsDarkHtml).toContain(":root[data-theme='dark']");
+      expect(reportsDarkHtml).toContain('background: #ffffff !important');
+      expect(reportsDarkHtml).toContain('color: #09132d !important');
+
+      // Hydrated SSR script embeds full snapshot + programs + rangeDays so browser avoids double /api/snapshot fetch on boot
+      const bootstrapMatch =
+        /<script id="gymtrack-companion-data" type="application\/json">([\s\S]*?)<\/script>/.exec(
+          reportsDarkHtml,
+        );
+      expect(bootstrapMatch?.[1]).toBeTruthy();
+      const bootstrapData = JSON.parse(bootstrapMatch![1]!) as {
+        rangeDays: number;
+        programs: unknown[];
+        snapshot: WebCompanionSnapshot;
+      };
+      expect(bootstrapData.rangeDays).toBe(90);
+      expect(bootstrapData.snapshot.ownerId).toBe(ownerId);
+      expect(bootstrapData.snapshot.reports.startDate).toBe('2026-06-08');
+
+      // POST /api/companion/programs enforces CSRF
+      const noCsrfProg = await fetch(
+        `${companionServer.url}/api/companion/programs`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Should fail CSRF' }),
+        },
+      );
+      expect(noCsrfProg.status).toBe(403);
+      expect(await noCsrfProg.json()).toEqual({ error: 'CSRF_TOKEN_REQUIRED' });
+
+      // Create & edit program via POST /api/companion/programs
+      const routineId = bootstrapData.snapshot.routines.routines[0]!.routine.id;
+      const postHeaders = {
+        'Content-Type': 'application/json',
+        'X-GymTrack-CSRF': '1',
+        Origin: companionServer.url,
+      };
+      const createProgRes = await fetch(
+        `${companionServer.url}/api/companion/programs`,
+        {
+          method: 'POST',
+          headers: postHeaders,
+          body: JSON.stringify({
+            name: 'Force 4 jours',
+            notes: 'Cycle 12 semaines',
+            routineIds: [routineId],
+            setActive: true,
+          }),
+        },
+      );
+      expect(createProgRes.status).toBe(201);
+      const createdProg = (await createProgRes.json()) as {
+        ok: boolean;
+        program: { id: string; name: string; notes: string };
+        activeProgramId: string | null;
+      };
+      expect(createdProg.ok).toBe(true);
+      expect(createdProg.program.name).toBe('Force 4 jours');
+      expect(createdProg.activeProgramId).toBe(createdProg.program.id);
+
+      const editProgRes = await fetch(
+        `${companionServer.url}/api/companion/programs`,
+        {
+          method: 'POST',
+          headers: postHeaders,
+          body: JSON.stringify({
+            id: createdProg.program.id,
+            name: 'Force 4 jours (Deload)',
+            notes: 'Semaine 4 légère',
+            routineIds: [routineId],
+            setActive: true,
+          }),
+        },
+      );
+      expect(editProgRes.status).toBe(200);
+
+      // Snapshot & /routines SSR reflect updated program
+      const updatedSnap = (await (
+        await fetch(`${companionServer.url}/api/snapshot`)
+      ).json()) as WebCompanionSnapshot & {
+        programs: {
+          id: string;
+          name: string;
+          notes: string;
+          isActive: boolean;
+          routines: { routineId: string; routineName: string }[];
+        }[];
+      };
+      expect(updatedSnap.programs).toHaveLength(1);
+      expect(updatedSnap.programs[0]).toMatchObject({
+        id: createdProg.program.id,
+        name: 'Force 4 jours (Deload)',
+        notes: 'Semaine 4 légère',
+        isActive: true,
+      });
+      expect(updatedSnap.programs[0]?.routines[0]?.routineId).toBe(routineId);
+
+      const routinesHtml = await (
+        await fetch(`${companionServer.url}/routines`)
+      ).text();
+      expect(routinesHtml).toContain('Force 4 jours (Deload)');
+      expect(routinesHtml).toContain('Programmes d’entraînement');
+
+      // Admin Web SSR includes Light/Dark theme toggle when authenticated
+      adminServer = await createGymTrackWebServer({
+        mode: 'admin',
+        dbPath,
+        actorId: superAdminId,
+        host: '127.0.0.1',
+        port: 0,
+      });
+      const adminHtml = await (
+        await fetch(`${adminServer.url}/?theme=dark&lang=fr`)
+      ).text();
+      expect(adminHtml).toContain('data-testid="admin-theme-toggle"');
+      expect(adminHtml).toContain('Thème clair');
+      expect(adminHtml).toContain('background:#ffffff !important');
+      expect(adminHtml).toContain('color:#09132D !important');
+    } finally {
+      if (companionServer) await companionServer.close();
+      if (adminServer) await adminServer.close();
+      rmSync(tempDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 50,
+      });
+    }
+  });
 });
 
 function rawHttpGet(

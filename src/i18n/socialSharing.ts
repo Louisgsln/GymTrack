@@ -1,4 +1,18 @@
 export const socialSharingFr = {
+  // Local-only transparency banner (P0-07)
+  'socialSharing.localMode.title':
+    'Mode local — la synchronisation multi-utilisateurs requiert un serveur Supabase connecté',
+  'socialSharing.localMode.body':
+    'Sans serveur Supabase connecté, utilisez un code snapshot portable (gt_diary_…) pour partager votre journal du jour avec un ami même hors-ligne.',
+  'socialSharing.links.portableSnapshotTitle':
+    'Code snapshot partageable du jour (compatible mode local)',
+  'socialSharing.links.portableSnapshotHint':
+    'Contient uniquement les champs autorisés (jamais vos notes privées, traitements ni poids). Votre ami peut le coller directement dans « Consulter un journal partagé ».',
+  'socialSharing.links.sharePortableAction': 'Partager le snapshot du jour',
+  'socialSharing.links.portableReady':
+    'Code snapshot du journal prêt à être envoyé.',
+  'socialSharing.links.usePortableCode': 'Utiliser le snapshot du jour',
+
   // Diary Sharing View (§140–§141)
   'socialSharing.diary.title': 'Partage du journal nutrition',
   'socialSharing.diary.defaultPrivateBadge': 'Journal privé par défaut',
@@ -87,6 +101,10 @@ export const socialSharingFr = {
 
   // Leaderboards (§148)
   'socialSharing.leaderboards.title': 'Classements',
+  'socialSharing.leaderboards.localBannerTitle':
+    'Classement local (en attente de synchronisation amis)',
+  'socialSharing.leaderboards.localBannerBody':
+    'Mode local — la synchronisation multi-utilisateurs requiert un serveur Supabase connecté. Seules vos données locales sont affichées ici.',
   'socialSharing.leaderboards.scope.FRIENDS': 'Amis',
   'socialSharing.leaderboards.scope.GLOBAL': 'Global (opt-in)',
   'socialSharing.leaderboards.metric.WORKOUT_COUNT': 'Séances',
@@ -151,6 +169,20 @@ export const socialSharingFr = {
 export type SocialSharingMessageKey = keyof typeof socialSharingFr;
 
 export const socialSharingEn: Record<SocialSharingMessageKey, string> = {
+  // Local-only transparency banner (P0-07)
+  'socialSharing.localMode.title':
+    'Local mode — multi-user sync requires a connected Supabase server',
+  'socialSharing.localMode.body':
+    'Without a connected Supabase server, use a portable snapshot code (gt_diary_…) to share today’s diary with a friend even offline.',
+  'socialSharing.links.portableSnapshotTitle':
+    'Portable daily snapshot code (works in local mode)',
+  'socialSharing.links.portableSnapshotHint':
+    'Includes only permitted fields (never private notes, medication, or body weight). Your friend can paste it straight into "Inspect a shared diary".',
+  'socialSharing.links.sharePortableAction': 'Share today’s snapshot',
+  'socialSharing.links.portableReady':
+    'Portable diary snapshot code ready to send.',
+  'socialSharing.links.usePortableCode': 'Use today’s snapshot code',
+
   // Diary Sharing View (§140–§141)
   'socialSharing.diary.title': 'Nutrition Diary Sharing',
   'socialSharing.diary.defaultPrivateBadge': 'Diary private by default',
@@ -233,6 +265,10 @@ export const socialSharingEn: Record<SocialSharingMessageKey, string> = {
 
   // Leaderboards (§148)
   'socialSharing.leaderboards.title': 'Leaderboards',
+  'socialSharing.leaderboards.localBannerTitle':
+    'Local leaderboard (waiting for friend sync)',
+  'socialSharing.leaderboards.localBannerBody':
+    'Local mode — multi-user sync requires a connected Supabase server. Only your local stats are shown here.',
   'socialSharing.leaderboards.scope.FRIENDS': 'Friends',
   'socialSharing.leaderboards.scope.GLOBAL': 'Global (opt-in)',
   'socialSharing.leaderboards.metric.WORKOUT_COUNT': 'Workouts',

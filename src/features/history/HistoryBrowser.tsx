@@ -1,11 +1,15 @@
-import { Fragment, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Fragment, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { CircleAction } from '../../components/mobile';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
 import { useTheme } from '../../theme/useTheme';
+import {
+  exerciseDisplayName,
+  normalizeExerciseSearch,
+} from '../training/exerciseSearch';
 import { HistoryCalendar } from './HistoryCalendar';
 import { HistoryEmpty } from './HistoryEmpty';
 import { HistoryPeriodSheet } from './HistoryPeriodSheet';
@@ -66,16 +70,57 @@ export function HistoryBrowser({
   const [filter, setFilter] = useState<Filter>('ALL');
   const [anchor, setAnchor] = useState(() => localDay(new Date()));
   const [month, setMonth] = useState(anchor);
+  const [calendarAllHistory, setCalendarAllHistory] = useState(false);
   const [day, setDay] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
   const period = typeof filter === 'string' ? filter : 'CUSTOM';
   const range =
     typeof filter === 'string' ? periodRange(filter, anchor) : filter;
-  const filtered = filterHistory(data.history, range);
+  const searchIndex = useMemo(() => {
+    const exerciseMap = new Map(data.exercises.map((e) => [e.id, e]));
+    const byWorkout = new Map<string, string[]>();
+    for (const item of data.workoutExercises) {
+      const exercise = exerciseMap.get(item.exerciseId);
+      if (!exercise) continue;
+      let bucket = byWorkout.get(item.workoutId);
+      if (!bucket) {
+        bucket = [];
+        byWorkout.set(item.workoutId, bucket);
+      }
+      bucket.push(
+        exerciseDisplayName(exercise, 'fr'),
+        exerciseDisplayName(exercise, 'en'),
+        exercise.name,
+        ...(exercise.aliases ?? []),
+      );
+    }
+    const index = new Map<string, string>();
+    for (const workout of data.history) {
+      const parts = [workout.title, ...(byWorkout.get(workout.id) ?? [])];
+      index.set(workout.id, normalizeExerciseSearch(parts.join(' ')));
+    }
+    return index;
+  }, [data.exercises, data.history, data.workoutExercises]);
+  const normalizedQuery = normalizeExerciseSearch(searchQuery);
+  const queryTokens = normalizedQuery ? normalizedQuery.split(' ') : [];
+  const dateFiltered = filterHistory(data.history, range);
+  const filtered = queryTokens.length
+    ? dateFiltered.filter((w) => {
+        const haystack = searchIndex.get(w.id) ?? '';
+        return queryTokens.every((token) => haystack.includes(token));
+      })
+    : dateFiltered;
+  const calendar = view === 'CALENDAR';
+  const monthScoped = calendar && !range && !day && !calendarAllHistory;
   const workouts = day
     ? filtered.filter((w) => localDay(w.startedAt) === day)
-    : filtered;
+    : monthScoped
+      ? filtered.filter(
+          (w) => localDay(w.startedAt).slice(0, 7) === month.slice(0, 7),
+        )
+      : filtered;
   const pages = Math.max(1, Math.ceil(workouts.length / pageSize));
   const currentPage = Math.min(page, pages - 1);
   const visible = workouts.slice(
@@ -87,10 +132,15 @@ export function HistoryBrowser({
     setPage(0);
     setDay(nextDay);
   };
-  const choose = (next: Filter, date = localDay(new Date())) => {
+  const choose = (
+    next: Filter,
+    date = localDay(new Date()),
+    showAllInCalendar = false,
+  ) => {
     setFilter(next);
     setAnchor(date);
     setMonth(date);
+    setCalendarAllHistory(showAllInCalendar);
     setShowPeriods(false);
     reset();
   };
@@ -98,7 +148,6 @@ export function HistoryBrowser({
   const prev = movable ? shiftPeriod(period, anchor, -1) : null;
   const next = movable ? shiftPeriod(period, anchor, 1) : null;
   const title = range ? periodTitle(range, period, locale) : t('historyAll');
-  const calendar = view === 'CALENDAR';
 
   return (
     <>
@@ -113,7 +162,10 @@ export function HistoryBrowser({
                 accessibilityRole="button"
                 accessibilityLabel={t(key)}
                 accessibilityState={{ selected: active }}
-                onPress={() => setView(mode)}
+                onPress={() => {
+                  setView(mode);
+                  if (mode === 'CALENDAR') setCalendarAllHistory(false);
+                }}
                 style={({ pressed }) => [
                   s.segment,
                   mode === 'CALENDAR' && { flex: 1.18 },
@@ -164,6 +216,47 @@ export function HistoryBrowser({
           onSelect={choose}
           onClose={() => setShowPeriods(false)}
         />
+      )}
+      {data.history.length > 0 && (
+        <View
+          style={[
+            s.searchBar,
+            { backgroundColor: c.surface, borderColor: c.border },
+          ]}
+        >
+          <Icon name="search" color={c.muted} size={18} />
+          <TextInput
+            testID="history-search-input"
+            accessibilityLabel={t('historySearchPlaceholder')}
+            placeholder={t('historySearchPlaceholder')}
+            placeholderTextColor={c.muted}
+            value={searchQuery}
+            onChangeText={(value) => {
+              setSearchQuery(value);
+              setSelected(null);
+              setPage(0);
+            }}
+            style={[s.searchInput, { color: c.text }]}
+          />
+          {searchQuery.length > 0 && (
+            <Pressable
+              testID="history-search-clear"
+              accessibilityRole="button"
+              accessibilityLabel={t('historySearchClear')}
+              onPress={() => {
+                setSearchQuery('');
+                setSelected(null);
+                setPage(0);
+              }}
+              style={({ pressed }) => [
+                s.searchClear,
+                { opacity: pressed ? 0.65 : 1 },
+              ]}
+            >
+              <Icon name="x" color={c.muted} size={16} />
+            </Pressable>
+          )}
+        </View>
       )}
       {range && (
         <View style={[s.period, { backgroundColor: c.surface }]}>
@@ -218,10 +311,67 @@ export function HistoryBrowser({
           selectedDay={day}
           onMonth={(value) => {
             setMonth(value);
+            setCalendarAllHistory(false);
             reset();
           }}
           onDay={(value) => reset(value === day ? null : value)}
         />
+      )}
+      {calendar && !range && !day && (
+        <View style={s.calendarScopeRow}>
+          <Pressable
+            testID="history-calendar-month-chip"
+            accessibilityRole="button"
+            accessibilityLabel={`${t('historyDisplayedMonth')} · ${monthTitle(month, locale)}`}
+            accessibilityState={{ selected: !calendarAllHistory }}
+            onPress={() => {
+              setCalendarAllHistory(false);
+              setPage(0);
+            }}
+            style={({ pressed }) => [
+              s.scopeChip,
+              {
+                backgroundColor: !calendarAllHistory ? c.primary : c.surface,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <AppText
+              style={[
+                s.scopeChipText,
+                { color: !calendarAllHistory ? c.onPrimary : c.text },
+              ]}
+            >
+              {monthTitle(month, locale)}
+            </AppText>
+          </Pressable>
+          <Pressable
+            testID="history-calendar-all-chip"
+            accessibilityRole="button"
+            accessibilityLabel={t('historyAllHistory')}
+            accessibilityState={{ selected: calendarAllHistory }}
+            onPress={() => {
+              setCalendarAllHistory((v) => !v);
+              setPage(0);
+            }}
+            style={({ pressed }) => [
+              s.scopeChip,
+              {
+                backgroundColor: calendarAllHistory ? c.primary : c.surface,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <AppText
+              style={[
+                s.scopeChipText,
+                { color: calendarAllHistory ? c.onPrimary : c.text },
+              ]}
+            >
+              {t('historyAllHistory')}
+            </AppText>
+          </Pressable>
+        </View>
       )}
       {day && (
         <View style={[s.period, { backgroundColor: c.surface }]}>
@@ -240,7 +390,10 @@ export function HistoryBrowser({
           compact={calendar || !!data.history.length}
           active={!!data.active}
           hasHistory={!!data.history.length}
-          onReset={() => choose('ALL')}
+          onReset={() => {
+            setSearchQuery('');
+            choose('ALL', localDay(new Date()), calendar);
+          }}
         />
       ) : (
         <View style={s.results}>
@@ -250,7 +403,7 @@ export function HistoryBrowser({
             </AppText>
             {!range && !day && (
               <AppText style={[s.scope, { color: c.muted }]}>
-                {t('historyAll')}
+                {monthScoped ? monthTitle(month, locale) : t('historyAll')}
               </AppText>
             )}
           </View>
@@ -390,5 +543,42 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  calendarScopeRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  scopeChip: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scopeChipText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 48,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingLeft: 14,
+    paddingRight: 6,
+  },
+  searchInput: {
+    flex: 1,
+    minHeight: 44,
+    fontSize: 15,
+  },
+  searchClear: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

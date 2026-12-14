@@ -23,6 +23,7 @@ import {
   type HomeCardId,
 } from '../../types/ecosystemPlatform';
 import type { FastingProtocol } from '../../types/healthProgress';
+import type { WeeklyTrainingStreakResult } from '../progress/overview';
 import {
   buildContextualQuickActions,
   formatDurationMinutes,
@@ -59,6 +60,8 @@ export interface TodayDashboardProps {
     routineName: string;
     done: boolean;
   };
+  trainingStreak?: WeeklyTrainingStreakResult;
+  onToggleStreakFreeze?: () => void;
   onOpenPrograms?: () => void;
   onOpenHistory?: () => void;
   onOpenRoutines?: () => void;
@@ -67,6 +70,8 @@ export interface TodayDashboardProps {
   onQuickAddWater?: (amountMl: number) => void;
   onOpenHydration?: () => void;
   onLogActivity?: () => void;
+  onOpenFasting?: () => void;
+  fastingCard?: ReactNode;
   onCompleteDay?: () => void;
   onReopenDay?: () => void;
   onViewProgress?: () => void;
@@ -113,6 +118,8 @@ export function TodayDashboard({
   startingWorkout,
   onStartWorkout,
   scheduledWorkout,
+  trainingStreak,
+  onToggleStreakFreeze,
   onOpenPrograms,
   onOpenHistory,
   onOpenRoutines,
@@ -121,6 +128,8 @@ export function TodayDashboard({
   onQuickAddWater,
   onOpenHydration,
   onLogActivity,
+  onOpenFasting,
+  fastingCard,
   onCompleteDay,
   onReopenDay,
   onViewProgress,
@@ -130,6 +139,7 @@ export function TodayDashboard({
 }: TodayDashboardProps) {
   const c = useTheme();
   const [foodTools, setFoodTools] = useState(false);
+  const [fastingSheetOpen, setFastingSheetOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const quickActions = useMemo(
@@ -209,6 +219,16 @@ export function TodayDashboard({
   const trainingLink = planned ? onOpenPrograms : onOpenRoutines;
   const trainingLinkLabel =
     planned?.programName ?? tToday(locale, 'today.training.routinesCta');
+  const effectiveDayType: TodayDayType =
+    nutrition.caloriesGoal !== undefined
+      ? nutrition.dayType
+      : scheduledWorkout
+        ? 'TRAINING'
+        : nutrition.dayType;
+  const showTrainingStreak =
+    (trainingStreak &&
+      (trainingStreak.currentWeeks > 0 || trainingStreak.isFreezeActive)) ||
+    summary.streaks.trainingCurrent > 0;
   const trainingCard = (
     <WorkoutHero
       compact
@@ -228,6 +248,84 @@ export function TodayDashboard({
         tMineral(locale, 'mineral.today.defaultWorkoutTitle')
       }
     >
+      {showTrainingStreak ? (
+        <View testID="today-training-streak" style={styles.streakRow}>
+          <View
+            style={[
+              styles.streakBadge,
+              { backgroundColor: c.soft, borderColor: c.border },
+            ]}
+          >
+            <Icon name="flame" color={c.accent} size={14} />
+            <Text style={[styles.streakText, { color: c.accent }]}>
+              {trainingStreak && trainingStreak.currentWeeks > 0
+                ? tToday(locale, 'today.streak.weeks', {
+                    count: trainingStreak.currentWeeks,
+                  })
+                : `${summary.streaks.trainingCurrent} ${locale === 'fr' ? 'j' : 'd'}`}
+            </Text>
+            {trainingStreak && trainingStreak.weeklyTarget > 1 ? (
+              <Text style={[styles.streakMeta, { color: c.muted }]}>
+                ·{' '}
+                {tToday(locale, 'today.streak.weekProgress', {
+                  done: trainingStreak.workoutsThisWeek,
+                  target: trainingStreak.weeklyTarget,
+                })}
+              </Text>
+            ) : null}
+            {trainingStreak?.isFreezeActive ? (
+              <Text style={[styles.streakMeta, { color: c.accent }]}>
+                · {tToday(locale, 'today.streak.freezeActive')}
+              </Text>
+            ) : trainingStreak?.isRestOrFrozenDay ? (
+              <Text style={[styles.streakMeta, { color: c.muted }]}>
+                · {tToday(locale, 'today.streak.restProtected')}
+              </Text>
+            ) : null}
+          </View>
+          {onToggleStreakFreeze && trainingStreak ? (
+            <Pressable
+              testID="today-streak-freeze-toggle"
+              accessibilityRole="button"
+              accessibilityLabel={tToday(
+                locale,
+                trainingStreak.isFreezeActive
+                  ? 'today.streak.freezeToggleOff'
+                  : 'today.streak.freezeToggleOn',
+              )}
+              onPress={onToggleStreakFreeze}
+              style={({ pressed }) => [
+                styles.streakFreezeBtn,
+                {
+                  backgroundColor: trainingStreak.isFreezeActive
+                    ? c.accent
+                    : c.raised,
+                  borderColor: c.border,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.streakMeta,
+                  {
+                    color: trainingStreak.isFreezeActive
+                      ? c.accentText
+                      : c.text,
+                  },
+                ]}
+              >
+                {tToday(
+                  locale,
+                  trainingStreak.isFreezeActive
+                    ? 'today.streak.freezeToggleOff'
+                    : 'today.streak.freezeToggleOn',
+                )}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       {!planned &&
         (summary.activeWorkout || summary.workoutsCompletedToday > 0) && (
           <Text
@@ -530,7 +628,7 @@ export function TodayDashboard({
       </Pressable>
     </View>
   );
-  const fastingContent = fasting.active ? (
+  const fastingBody = fasting.active ? (
     <View
       style={[
         styles.fastingBox,
@@ -596,6 +694,26 @@ export function TodayDashboard({
       ) : null}
     </View>
   ) : null;
+  const fastingContent =
+    fastingBody && (fastingCard || onOpenFasting) ? (
+      <Pressable
+        testID="today-fasting-open"
+        accessibilityRole="button"
+        accessibilityLabel={tToday(locale, 'today.fasting.title')}
+        onPress={() => {
+          if (fastingCard) {
+            setFastingSheetOpen(true);
+          } else {
+            onOpenFasting?.();
+          }
+        }}
+        style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+      >
+        {fastingBody}
+      </Pressable>
+    ) : (
+      fastingBody
+    );
 
   const progressCard = (
     <TodayWeightCard
@@ -713,13 +831,11 @@ export function TodayDashboard({
               {formattedDate}
             </Text>
             {(scheduledWorkout || nutrition.caloriesGoal !== undefined) && (
-              <Text style={[styles.captionText, { color: c.muted }]}>
-                {tToday(
-                  locale,
-                  DAY_TYPE_LABEL_KEYS[
-                    scheduledWorkout ? 'TRAINING' : nutrition.dayType
-                  ],
-                )}
+              <Text
+                testID="today-day-type"
+                style={[styles.captionText, { color: c.muted }]}
+              >
+                {tToday(locale, DAY_TYPE_LABEL_KEYS[effectiveDayType])}
               </Text>
             )}
           </View>
@@ -762,6 +878,15 @@ export function TodayDashboard({
           />
         </Group>
       </Sheet>
+      {fastingCard ? (
+        <Sheet
+          title={tToday(locale, 'today.fasting.title')}
+          visible={fastingSheetOpen && fasting.active}
+          onClose={() => setFastingSheetOpen(false)}
+        >
+          {fastingCard}
+        </Sheet>
+      ) : null}
       <QuickActionSheet
         visible={sheetOpen}
         actions={quickActions}
@@ -842,6 +967,38 @@ const styles = StyleSheet.create({
     minHeight: 44,
     marginVertical: -6,
     gap: 4,
+  },
+  streakRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  streakBadge: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  streakText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  streakMeta: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  streakFreezeBtn: {
+    minHeight: 32,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    justifyContent: 'center',
   },
   link: {
     fontSize: 14,

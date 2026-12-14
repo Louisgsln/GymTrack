@@ -196,8 +196,9 @@ describe('Onboarding SQLite v12 service (§11)', () => {
           activityLevel: 'ACTIVE',
         },
       });
+      // Subsequent offline edits coalesce into the untouched PENDING op (P1-23)
       expect(after2.onboardingStep).toBe(2);
-      expect(after2.revision).toBe(3);
+      expect(after2.revision).toBe(2);
 
       // Revisiting step 0 preserves max onboardingStep (2)
       s1.clock.value = '2026-09-05T12:12:00.000Z';
@@ -207,7 +208,7 @@ describe('Onboarding SQLite v12 service (§11)', () => {
       });
       expect(revisited.displayName).toBe('Alex R.');
       expect(revisited.onboardingStep).toBe(2);
-      expect(revisited.revision).toBe(4);
+      expect(revisited.revision).toBe(2);
     } finally {
       s1.close();
     }
@@ -221,7 +222,7 @@ describe('Onboarding SQLite v12 service (§11)', () => {
       expect(resumed!.username).toBe('alex_runner');
       expect(resumed!.onboardingStep).toBe(2);
       expect(resumed!.onboardingCompleted).toBe(false);
-      expect(resumed!.revision).toBe(4);
+      expect(resumed!.revision).toBe(2);
 
       s2.clock.value = '2026-09-05T12:20:00.000Z';
       const after3 = await saveOnboardingStep(s2.db, s2.repo, ownerId, {
@@ -256,31 +257,35 @@ describe('Onboarding SQLite v12 service (§11)', () => {
       expect(completed.onboardingCompleted).toBe(true);
       expect(completed.onboardingStep).toBe(6);
       expect(completed.completedAt).toBe('2026-09-05T12:30:00.000Z');
-      expect(completed.revision).toBe(7);
+      expect(completed.revision).toBe(2);
 
       // Idempotent second call: no extra revision or outbox op
       s2.clock.value = '2026-09-05T12:35:00.000Z';
       const completedAgain = await completeOnboarding(s2.db, s2.repo, ownerId);
       expect(completedAgain).toEqual(completed);
 
-      // Verify outbox entries for all 7 writes (not 8)
+      // Verify coalesced outbox entries (create base_revision=0 + coalesced edit base_revision=1)
       const outbox = await s2.db.all<{
         entity_type: string;
         entity_id: string;
         owner_id: string;
         operation: string;
         base_revision: number;
+        payload: string;
       }>(
-        `SELECT entity_type, entity_id, owner_id, operation, base_revision
+        `SELECT entity_type, entity_id, owner_id, operation, base_revision, payload
          FROM sync_queue WHERE entity_type = 'user_profiles' ORDER BY rowid`,
       );
-      expect(outbox).toHaveLength(7);
+      expect(outbox).toHaveLength(2);
       expect(outbox.every((op) => op.owner_id === ownerId)).toBe(true);
       expect(outbox.every((op) => op.entity_id === completed.id)).toBe(true);
       expect(outbox.every((op) => op.operation === 'UPSERT')).toBe(true);
-      expect(outbox.map((op) => op.base_revision)).toEqual([
-        0, 1, 2, 3, 4, 5, 6,
-      ]);
+      expect(outbox.map((op) => op.base_revision)).toEqual([0, 1]);
+      expect(JSON.parse(outbox[1]!.payload)).toMatchObject({
+        onboardingCompleted: true,
+        onboardingStep: 6,
+        completedAt: '2026-09-05T12:30:00.000Z',
+      });
 
       // Energy preview from persisted profile
       const preview = buildEnergyGoalPreviewFromProfile(

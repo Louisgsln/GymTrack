@@ -24,14 +24,14 @@ function MuscleFigure({
   if (!figure || exercise.source !== 'GYMTRACK')
     return <Icon name="dumbbell" size={size * 0.41} color={c.accent} />;
   const xml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 118 236">
-   <path d="${figure.outline}" fill="#9dbde5" stroke="#7193c6"/>
+   <path d="${figure.outline}" fill="${c.raised}" stroke="${c.border}"/>
    ${figure.muscles
      .map((m) =>
        m.paths
          .map((path) => {
            const transform =
              'transform' in path ? ` transform="${path.transform}"` : '';
-           return `<path fill="${m.id === id ? '#194ae9' : '#d9e8ff'}" d="${path.d}"${transform}/>`;
+           return `<path fill="${m.id === id ? c.primary : c.soft}" d="${path.d}"${transform}/>`;
          })
          .join(''),
      )
@@ -79,7 +79,7 @@ export function ExercisePhoto({
         {
           width: size * 1.14,
           height: size,
-          backgroundColor: exercise.source === 'GYMTRACK' ? '#e4edff' : c.soft,
+          backgroundColor: c.soft,
         },
       ]}
     >

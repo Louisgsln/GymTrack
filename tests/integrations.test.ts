@@ -23,6 +23,9 @@ import {
 import {
   buildWatchSyncSnapshot,
   buildWidgetSnapshots,
+  COMPANION_SYNC_DEBOUNCE_MS,
+  isCompanionRelevantQueryKey,
+  resolveCompanionDisplayState,
 } from '../src/services/wearablesWidgets';
 import { exerciseInput, nutritionGoalInput, setup } from './helpers/database';
 
@@ -693,7 +696,7 @@ describe('Wave 8 Stage B — Health Integrations, Partner Integrations, Watch & 
 
         const watch = await buildWatchSyncSnapshot(
           reopened.repo,
-          ownerId,
+          reopened.ownerId,
           '2026-09-05',
         );
         expect(watch.activity.steps).toBe(11200);
@@ -703,6 +706,110 @@ describe('Wave 8 Stage B — Health Integrations, Partner Integrations, Watch & 
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('uses custom user baseCalories and unified steps:<date> externalEventId in syncHealthPlatformData (P1-16)', async () => {
+    const sys = await setup();
+    try {
+      const adapter = createMockHealthAdapter('APPLE_HEALTH', {
+        workouts: [
+          {
+            externalEventId: 'hk-custom-cal-1',
+            diaryDate: '2026-09-05',
+            activityType: 'RUNNING',
+            label: 'Morning Run',
+            durationMinutes: 40,
+            caloriesEstimated: 400,
+          },
+        ],
+        steps: 8500,
+      });
+
+      const res = await syncHealthPlatformData(sys.db, sys.repo, sys.ownerId, {
+        adapter,
+        diaryDate: '2026-09-05',
+        baseCalories: 2650,
+        exerciseCalorieMode: 'PERCENTAGE',
+        exerciseCaloriePercent: 50,
+      });
+
+      expect(res.status).toBe('OK');
+      expect(res.stepEntry?.externalEventId).toBe('steps:2026-09-05');
+      expect(res.appliedBonusCalories).toBe(200);
+    } finally {
+      sys.close();
+    }
+  });
+
+  it('preserves workout streak and Yesterday state across midnight rollover, exposes wrist quick actions, and filters CompanionSync keys (P1-17, P3-11)', async () => {
+    const sys = await setup();
+    try {
+      const diaryDate = '2026-09-05';
+      const ex = await sys.training.createExercise(exerciseInput);
+      sys.clock.value = '2026-09-05T10:00:00.000Z';
+      const w = await sys.training.start('Late Push');
+      await sys.training.addExercise(w.id, ex.id);
+      const set = (await sys.training.state()).sets[0]!;
+      await sys.training.updateSet(set.id, { weightKg: 80, reps: 8 });
+      await sys.training.completeSet(set.id, true);
+      await sys.training.finish(w.id);
+
+      const watch = await buildWatchSyncSnapshot(
+        sys.repo,
+        sys.ownerId,
+        diaryDate,
+      );
+      const widgets = await buildWidgetSnapshots(
+        sys.repo,
+        sys.ownerId,
+        diaryDate,
+      );
+
+      expect(watch.quickActions).toEqual({
+        addWater250DeepLink: 'gymtrack://water/add?ml=250',
+        restTimerDeepLink: 'gymtrack://train?action=rest',
+        trainDeepLink: 'gymtrack://train',
+      });
+      expect(widgets.widgets.WORKOUT_STREAK.validThroughDate).toBe(
+        '2026-09-06',
+      );
+
+      // At 00:01 the next day (2026-09-06), display transitions cleanly to Yesterday ("Hier") while preserving the streak
+      const afterMidnightFr = resolveCompanionDisplayState(
+        watch,
+        widgets.widgets.WORKOUT_STREAK,
+        '2026-09-06',
+        'fr',
+      );
+      expect(afterMidnightFr).toMatchObject({
+        freshness: 'YESTERDAY',
+        dayBadge: 'Hier',
+        preservesStreak: true,
+        preservesDailyMetrics: true,
+        streakDays: 1,
+      });
+
+      const afterMidnightEn = resolveCompanionDisplayState(
+        watch,
+        widgets.widgets.WORKOUT_STREAK,
+        '2026-09-06',
+        'en',
+      );
+      expect(afterMidnightEn.dayBadge).toBe('Yesterday');
+
+      // CompanionSync debounce & relevant query filtering
+      expect(COMPANION_SYNC_DEBOUNCE_MS).toBe(1500);
+      expect(isCompanionRelevantQueryKey(['training'])).toBe(true);
+      expect(isCompanionRelevantQueryKey(['today', sys.ownerId])).toBe(true);
+      expect(isCompanionRelevantQueryKey(['water', sys.ownerId])).toBe(true);
+      expect(
+        isCompanionRelevantQueryKey(['exerciseLibrary', sys.ownerId]),
+      ).toBe(false);
+      expect(isCompanionRelevantQueryKey(['exerciseMediaBatch'])).toBe(false);
+      expect(isCompanionRelevantQueryKey(['social-feed'])).toBe(false);
+    } finally {
+      sys.close();
     }
   });
 });

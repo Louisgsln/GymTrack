@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Database, SqlConnection } from '../database/connection';
 import type { EntityRepository } from '../repositories/entities';
+import { usePreferences } from '../store/preferences';
 import { hhmmTimeSchema, type DomainEvent } from '../types/healthProgress';
 import {
   createDefaultNotificationPreferences,
@@ -62,6 +63,7 @@ export interface WireSocialNotificationBusOptions {
   repo: EntityRepository;
   ownerId: string;
   recipientId?: string;
+  locale?: 'fr' | 'en' | (() => 'fr' | 'en');
   blockedIds?: () => readonly string[] | ReadonlySet<string>;
   mapper?: (event: DomainEvent) => DeliverNotificationInput | null;
   onDelivered?: (
@@ -90,8 +92,8 @@ function parseHhmmToMinutes(hhmm: string): number {
 }
 
 /**
- * Pure helper evaluating whether `nowIso` (UTC HH:MM) falls inside `[start, end)`.
- * Handles overnight ranges (e.g. `22:00` to `07:00`) and daytime ranges cleanly.
+ * Pure helper evaluating whether `nowIso` (device local HH:MM) falls inside `[start, end)`.
+ * Handles overnight ranges (e.g. `22:00` to `07:00`) and daytime ranges cleanly (§P1-18).
  */
 export function isWithinQuietHours(
   nowIso: string,
@@ -108,7 +110,7 @@ export function isWithinQuietHours(
   const date = new Date(nowIso);
   if (Number.isNaN(date.getTime())) return false;
 
-  const currentMinutes = date.getUTCHours() * 60 + date.getUTCMinutes();
+  const currentMinutes = date.getHours() * 60 + date.getMinutes();
   const startMinutes = parseHhmmToMinutes(quietHoursStart);
   const endMinutes = parseHhmmToMinutes(quietHoursEnd);
 
@@ -475,10 +477,28 @@ export async function getUnreadNotificationCount(
 // ---------------------------------------------------------------------------
 
 const STREAK_MILESTONES = new Set([3, 7, 14, 30, 60, 100, 365]);
+const WEEKLY_STREAK_MILESTONES = new Set([2, 4, 8, 12, 13, 26, 52]);
+
+function resolveNotificationLocale(
+  localeOption?: 'fr' | 'en' | (() => 'fr' | 'en'),
+): 'fr' | 'en' {
+  if (typeof localeOption === 'function') {
+    return localeOption();
+  }
+  if (localeOption === 'fr' || localeOption === 'en') {
+    return localeOption;
+  }
+  try {
+    return usePreferences.getState().locale;
+  } catch {
+    return 'en';
+  }
+}
 
 function defaultEventToNotification(
   event: DomainEvent,
   recipientId: string,
+  locale: 'fr' | 'en',
 ): DeliverNotificationInput | null {
   const payload = event.payload ?? {};
 
@@ -512,11 +532,50 @@ function defaultEventToNotification(
     const prCount =
       typeof payload.prCount === 'number' ? payload.prCount : Number.NaN;
     if (Number.isFinite(prCount) && prCount > 0) {
+      const title =
+        locale === 'fr'
+          ? prCount > 1
+            ? 'Nouveaux records personnels'
+            : 'Nouveau record personnel'
+          : prCount > 1
+            ? 'New personal records'
+            : 'New personal record';
+      const body =
+        locale === 'fr'
+          ? prCount > 1
+            ? `Vous avez établi ${prCount} records personnels lors de votre séance.`
+            : 'Vous avez établi 1 record personnel lors de votre séance.'
+          : `You set ${prCount} personal record${prCount > 1 ? 's' : ''} in your completed workout.`;
       return {
         recipientId,
         type: 'WORKOUT_PR_CHEER',
-        title: 'New personal record',
-        body: `You set ${prCount} personal record${prCount > 1 ? 's' : ''} in your completed workout.`,
+        title,
+        body,
+        entityType: event.entityType ?? 'workouts',
+        entityId: event.entityId ?? undefined,
+        nowIso: event.createdAt,
+      };
+    }
+
+    const streakWeeks =
+      typeof payload.streakWeeks === 'number'
+        ? payload.streakWeeks
+        : Number.NaN;
+    if (
+      Number.isFinite(streakWeeks) &&
+      WEEKLY_STREAK_MILESTONES.has(streakWeeks)
+    ) {
+      return {
+        recipientId,
+        type: 'STREAK_MILESTONE',
+        title:
+          locale === 'fr'
+            ? `Palier de régularité : ${streakWeeks} semaines`
+            : `${streakWeeks}-week streak milestone`,
+        body:
+          locale === 'fr'
+            ? `Vous avez maintenu votre rythme pendant ${streakWeeks} semaines consécutives.`
+            : `You kept your training consistency for ${streakWeeks} consecutive weeks.`,
         entityType: event.entityType ?? 'workouts',
         entityId: event.entityId ?? undefined,
         nowIso: event.createdAt,
@@ -531,8 +590,14 @@ function defaultEventToNotification(
       return {
         recipientId,
         type: 'STREAK_MILESTONE',
-        title: `${streakDays}-day streak milestone`,
-        body: `You reached a ${streakDays}-day consistency streak.`,
+        title:
+          locale === 'fr'
+            ? `Palier de régularité : ${streakDays} jours`
+            : `${streakDays}-day streak milestone`,
+        body:
+          locale === 'fr'
+            ? `Vous avez atteint une série de ${streakDays} jours de régularité.`
+            : `You reached a ${streakDays}-day consistency streak.`,
         entityType: event.entityType ?? 'daily_completions',
         entityId: event.entityId ?? undefined,
         nowIso: event.createdAt,
@@ -557,9 +622,10 @@ export function wireSocialNotificationBus(
   return eventBus.subscribe((event) => {
     if (event.ownerId !== options.ownerId) return;
 
+    const locale = resolveNotificationLocale(options.locale);
     const mapped = options.mapper
       ? options.mapper(event)
-      : defaultEventToNotification(event, defaultRecipient);
+      : defaultEventToNotification(event, defaultRecipient, locale);
     if (!mapped) return;
 
     const blockedIds = mapped.blockedIds ?? options.blockedIds?.();

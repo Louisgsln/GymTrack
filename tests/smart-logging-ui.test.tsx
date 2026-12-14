@@ -11,12 +11,14 @@ import {
   tSmartLogging,
 } from '../src/i18n/smartLogging';
 import {
+  LocalFoodTextParser,
   UnconfiguredMealVisionProvider,
   UnconfiguredSpeechProvider,
   type MealVisionProvider,
   type SmartLogReviewItem,
   type SpeechProvider,
 } from '../src/providers/smartLogging';
+import { setup } from './helpers/database';
 import type { MealScanProposalResult } from '../src/services/mealScan';
 import type { VoiceLogProposalResult } from '../src/services/voiceLogging';
 
@@ -438,5 +440,31 @@ describe('VoiceLogView UI (§79–§81)', () => {
 
     await tap(tSmartLogging('fr', 'smartLogging.common.retry'));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('P1-12/P1-13: LocalFoodTextParser forwards country: fr to FoodCatalogService for FR branded text parsing', async () => {
+    const s = await setup();
+    try {
+      const searchSpy = vi.spyOn(s.nutritionCore.catalog, 'searchFoods');
+      const parser = new LocalFoodTextParser();
+      const parsed = await parser.parseMealText({
+        text: '1 pot skyr danone',
+        locale: 'fr',
+        catalogService: s.nutritionCore.catalog,
+        ownerId: s.ownerId,
+      });
+
+      expect(searchSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          country: 'fr',
+          language: 'fr',
+          includeRemote: false,
+        }),
+      );
+      expect(parsed.items).toHaveLength(1);
+      expect(parsed.items[0]?.matchedFoodProvider).toBe('OPEN_FOOD_FACTS');
+    } finally {
+      s.close();
+    }
   });
 });

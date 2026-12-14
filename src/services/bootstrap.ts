@@ -16,12 +16,21 @@ import {
   type RestNotificationAdapter,
 } from './restNotifications';
 import { usePreferences, type Preferences } from '../store/preferences';
-import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
+import {
+  deleteDatabaseAsync,
+  openDatabaseAsync,
+  type SQLiteDatabase,
+} from 'expo-sqlite';
 import { randomUUID } from 'expo-crypto';
 import { getLocales } from 'expo-localization';
 import { z } from 'zod';
 import { expoDatabase } from '../database/expo';
 import { migrate } from '../database/migrations';
+import {
+  DEFAULT_OP_RECEIPT_MAX_AGE_DAYS,
+  DEFAULT_OP_RECEIPT_RETAIN_LATEST,
+  purgeExpiredOpReceipts,
+} from '../database/v20SyncPerfMigration';
 import { EntityRepository } from '../repositories/entities';
 import { TrainingService } from './training';
 import { NutritionService } from './nutrition';
@@ -62,23 +71,40 @@ import {
 } from '../features/progress/photoNative';
 import { WarmupCalculatorService } from './warmupCalculator';
 import { WorkoutSummaryService } from './workoutSummary';
+import { consumePendingDatabaseDeletion } from './gdpr';
+
+export {
+  DEFAULT_OP_RECEIPT_MAX_AGE_DAYS,
+  DEFAULT_OP_RECEIPT_RETAIN_LATEST,
+  purgeExpiredOpReceipts,
+};
 
 const REST_RELEVANT_WRITE_RE =
   /\b(?:into|update|from)\s+(?:main\.)?["`[]?(workouts|local_settings)["`\]]?\b/i;
+const SYNC_QUEUE_INSERT_RE =
+  /\binsert\s+(?:or\s+\w+\s+)?into\s+(?:main\.)?["`[]?sync_queue["`\]]?\b|\bupdate\s+(?:main\.)?["`[]?sync_queue["`\]]?\s+set\s+payload\s*=/i;
 
 export function isRestRelevantSql(sql: string): boolean {
   return REST_RELEVANT_WRITE_RE.test(sql);
 }
 
-/** Notify rest-notification reconciliation only when committed writes touch workouts or local_settings. */
+export function isSyncQueueWriteSql(sql: string): boolean {
+  return SYNC_QUEUE_INSERT_RE.test(sql);
+}
+
+/**
+ * Notify rest-notification reconciliation when committed writes touch workouts/local_settings,
+ * and notify auto-sync listeners when local mutations enqueue new rows in `sync_queue`.
+ */
 export function observeRestRelevantDatabase(source: Database) {
   const listeners = new Set<() => void>();
-  const notify = () => {
-    for (const listener of listeners) {
+  const syncListeners = new Set<() => void>();
+  const notify = (targets: ReadonlySet<() => void>, channel: string) => {
+    for (const listener of targets) {
       try {
         listener();
       } catch (error) {
-        reportError('database-observer', error);
+        reportError(channel, error);
       }
     }
   };
@@ -86,29 +112,37 @@ export function observeRestRelevantDatabase(source: Database) {
     ...source,
     run: async (sql, params) => {
       await source.run(sql, params);
-      if (isRestRelevantSql(sql)) notify();
+      if (isRestRelevantSql(sql)) notify(listeners, 'database-observer');
+      if (isSyncQueueWriteSql(sql))
+        notify(syncListeners, 'database-sync-observer');
     },
     exec: async (sql) => {
       await source.exec(sql);
-      if (isRestRelevantSql(sql)) notify();
+      if (isRestRelevantSql(sql)) notify(listeners, 'database-observer');
+      if (isSyncQueueWriteSql(sql))
+        notify(syncListeners, 'database-sync-observer');
     },
     transaction: async (work) => {
       let relevant = false;
+      let syncWrite = false;
       const result = await source.transaction((tx) => {
         const observed: SqlConnection = {
           ...tx,
           run: async (sql, params) => {
             await tx.run(sql, params);
             if (isRestRelevantSql(sql)) relevant = true;
+            if (isSyncQueueWriteSql(sql)) syncWrite = true;
           },
           exec: async (sql) => {
             await tx.exec(sql);
             if (isRestRelevantSql(sql)) relevant = true;
+            if (isSyncQueueWriteSql(sql)) syncWrite = true;
           },
         };
         return work(observed);
       });
-      if (relevant) notify();
+      if (relevant) notify(listeners, 'database-observer');
+      if (syncWrite) notify(syncListeners, 'database-sync-observer');
       return result;
     },
   };
@@ -118,6 +152,12 @@ export function observeRestRelevantDatabase(source: Database) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    subscribeSyncWrites(listener: () => void) {
+      syncListeners.add(listener);
+      return () => {
+        syncListeners.delete(listener);
       };
     },
   };
@@ -152,6 +192,21 @@ const lazyExpoRestNotifications: RestNotificationAdapter = {
   cancel: async (id) =>
     (await loadRestNotificationsNative()).expoRestNotifications.cancel(id),
 };
+
+/**
+ * Native temporary AI meal-scan image file cleaner (§P1-12, §179).
+ * Lazily loads `expo-file-system` so Node/Vitest environments stay decoupled.
+ */
+export async function deleteNativeTempImageFile(
+  localUri: string,
+): Promise<void> {
+  if (!/^(file|content):\/\//.test(localUri)) return;
+  const { File } = await import('expo-file-system');
+  const file = new File(localUri);
+  if (file.exists) {
+    await Promise.resolve(file.delete());
+  }
+}
 
 export interface DeferredTaskSpec {
   label: string;
@@ -239,6 +294,11 @@ export interface BootstrapOptions {
   initialLocale?: 'fr' | 'en';
   /** Set `false` in deterministic tests that need maintenance finished synchronously. */
   deferMaintenance?: boolean;
+  /**
+   * When `true` on an authenticated cloud session, pull existing cloud defaults/data
+   * before seeding local defaults so a fresh second device adopts remote rows first.
+   */
+  pullBeforeSeed?: boolean;
 }
 
 export async function bootstrap(options?: BootstrapOptions) {
@@ -369,6 +429,13 @@ export async function bootstrap(options?: BootstrapOptions) {
     // Welcome and sign-in only need settings. Keep any legacy guest data
     // available for migration without seeding a second catalogue and outbox.
     if (identity.session) {
+      if (options?.pullBeforeSeed && authSync.isCloudConfigured()) {
+        try {
+          await authSync.pullInitialAccountData();
+        } catch (error) {
+          reportError('bootstrap-initial-pull', error);
+        }
+      }
       const { installExerciseCatalog } = await import('./exerciseCatalog');
       await installExerciseCatalog(repo);
       await nutritionCore.ensureDefaultMealSlots(preferences.locale);
@@ -395,8 +462,14 @@ export async function bootstrap(options?: BootstrapOptions) {
     const aiSmartHealth = createAiSmartHealthServices(
       repo,
       nutritionCore.catalog,
+      {
+        tempImageFileCleaner: deleteNativeTempImageFile,
+      },
     );
     const social = createSocialServices(repo);
+    const unsubscribeNotifications = social.notifications.wireEventBus(
+      healthProgress.eventBus,
+    );
     const restNotifications = new RestNotifications(
       repo,
       lazyExpoRestNotifications,
@@ -431,6 +504,10 @@ export async function bootstrap(options?: BootstrapOptions) {
           run: () => aiSmartHealth.smartLogging.purgeExpiredTempImages(),
         },
         {
+          label: 'bootstrap-op-receipts-purge',
+          run: () => purgeExpiredOpReceipts(db, ownerId),
+        },
+        {
           label: 'bootstrap-rest-notifications',
           run: async () => {
             const native = await loadRestNotificationsNative();
@@ -454,13 +531,24 @@ export async function bootstrap(options?: BootstrapOptions) {
     return {
       entryStage,
       maintenanceReady: activeDeferred.ready,
+      subscribeSyncWrites: observed.subscribeSyncWrites,
       async close() {
         activeDeferred.cancel();
         unsubscribe();
+        unsubscribeNotifications();
         await garmin?.dispose();
         await phoneSteps?.dispose();
         await activeWriter?.closeAsync();
         await activeSqlite?.closeAsync();
+        if (
+          identity.session &&
+          consumePendingDatabaseDeletion(ownerId) &&
+          typeof deleteDatabaseAsync === 'function'
+        ) {
+          await deleteDatabaseAsync(identity.databaseName).catch(
+            (error: unknown) => reportError('delete-account-db', error),
+          );
+        }
       },
       restTimer: new RestTimerService(repo),
       restNotifications,

@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import {
   activitiesAndStepsToExerciseEntries,
   estimateCardioCalories,
+  phoneStepsEventId,
+  selectedStepEntries,
 } from '../src/features/health/activity';
 import {
   computeFastingProgress,
@@ -450,6 +452,49 @@ describe('Activity, Cardio, Steps & Calorie Adjustment (§98–§101)', () => {
       activeDb?.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('unifies phone step externalEventId to steps:<date> and NEVER overwrites positive manual steps with 0 (P1-16)', () => {
+    const ownerId = randomUUID();
+    const date = '2026-09-05';
+    expect(phoneStepsEventId('APPLE_HEALTH', date)).toBe('steps:2026-09-05');
+    expect(phoneStepsEventId('HEALTH_CONNECT', date)).toBe('steps:2026-09-05');
+
+    const manual = {
+      id: randomUUID(),
+      ownerId,
+      revision: 1,
+      createdAt: '2026-09-05T08:00:00.000Z',
+      updatedAt: '2026-09-05T08:00:00.000Z',
+      diaryDate: date,
+      steps: 8500,
+      source: 'MANUAL_CARDIO' as const,
+      deletedAt: null,
+    };
+    const zeroPhone = {
+      id: randomUUID(),
+      ownerId,
+      revision: 1,
+      createdAt: '2026-09-05T09:00:00.000Z',
+      updatedAt: '2026-09-05T09:00:00.000Z',
+      diaryDate: date,
+      steps: 0,
+      source: 'APPLE_HEALTH' as const,
+      externalEventId: 'steps:2026-09-05',
+      deletedAt: null,
+    };
+
+    // 0-step phone sync MUST NOT wipe out positive manual steps
+    expect(selectedStepEntries([manual, zeroPhone])).toEqual([manual]);
+
+    // When there is NO manual positive entry, 0-step phone reading is kept
+    expect(selectedStepEntries([zeroPhone])).toEqual([zeroPhone]);
+
+    // When phone sync reports positive steps, phone aggregate takes precedence
+    const positivePhone = { ...zeroPhone, steps: 9320 };
+    expect(selectedStepEntries([manual, positivePhone])).toEqual([
+      positivePhone,
+    ]);
   });
 });
 

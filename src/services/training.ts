@@ -7,8 +7,16 @@ import { EntityRepository } from '../repositories/entities';
 import type { SqlConnection } from '../database/connection';
 import {
   exerciseSchema,
+  schemas,
+  supersetGroupSchema,
+  workoutExerciseSchema,
+  workoutSchema,
   workoutSetSchema,
+  type Exercise,
+  type SupersetGroup,
   type Workout,
+  type WorkoutExercise,
+  type WorkoutMedia,
   type WorkoutSet,
 } from '../types/entities';
 import { DomainError } from '../utils/errors';
@@ -16,41 +24,319 @@ import { summarizeSets } from '../features/training/calculations';
 import { buildPerformance } from '../features/training/performance';
 import { completedRound } from '../features/training/supersets';
 import { assertPermutation } from '../features/routines/model';
+import { localDay } from '../features/history/dates';
 import { SupersetService } from './supersets';
-import { readRestSettings, restSettingsKey } from './restTimer';
+import {
+  hasSavedRestSettings,
+  readRestSettings,
+  restSettingsKey,
+} from './restTimer';
+import {
+  plateConfigurationSchema,
+  type PlateConfiguration,
+} from '../features/calculators/plates';
+import { refreshDailyAggregateTx } from './dailyAggregates';
+import {
+  computeTrainingAggregatesFromSources,
+  USER_SUMMARY_SCOPE_KEY,
+} from './trainingAggregates';
+
+const setPatchSchema = workoutSetSchema
+  .pick({
+    weightKg: true,
+    reps: true,
+    rpe: true,
+    rir: true,
+    type: true,
+    durationSeconds: true,
+    distanceMeters: true,
+  })
+  .partial()
+  .strict();
+
+const finishedWorkoutPatchSchema = z
+  .object({
+    title: z.string().trim().min(1).max(160).optional(),
+    notes: z.string().max(10000).optional(),
+    startedAt: z.iso.datetime().optional(),
+    finishedAt: z.iso.datetime().optional(),
+    privacy: workoutSchema.shape.privacy.optional(),
+    caloriesKcal: workoutSchema.shape.caloriesKcal,
+  })
+  .strict();
+
+type CachedStateTable =
+  | 'workouts'
+  | 'exercises'
+  | 'workout_exercises'
+  | 'workout_sets'
+  | 'superset_groups';
+
+function workoutsEquivalentForPerformance(
+  a: readonly Workout[],
+  b: readonly Workout[],
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const wa = a[i]!;
+    const wb = b[i]!;
+    if (
+      wa.id !== wb.id ||
+      wa.status !== wb.status ||
+      wa.startedAt !== wb.startedAt ||
+      wa.finishedAt !== wb.finishedAt ||
+      wa.revision !== wb.revision
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 export class TrainingService {
   readonly library: ExerciseLibraryService;
+  private cache: {
+    totalChanges?: number;
+    dirty: Set<CachedStateTable>;
+    workouts?: Workout[];
+    exercises?: Exercise[];
+    workoutExercises?: WorkoutExercise[];
+    sets?: WorkoutSet[];
+    groups?: SupersetGroup[];
+    performance?: {
+      workouts: Workout[];
+      exercises: Exercise[];
+      workoutExercises: WorkoutExercise[];
+      sets: WorkoutSet[];
+      value: ReturnType<typeof buildPerformance>;
+    };
+  } = { dirty: new Set() };
+
   constructor(private readonly repo: EntityRepository) {
     this.library = new ExerciseLibraryService(repo);
   }
+  private bumpEpoch(...tables: CachedStateTable[]) {
+    for (const table of tables) {
+      this.cache.dirty.add(table);
+    }
+  }
+  private invalidateAllCache() {
+    this.cache.totalChanges = undefined;
+    this.cache.dirty.clear();
+    this.cache.workouts = undefined;
+    this.cache.exercises = undefined;
+    this.cache.workoutExercises = undefined;
+    this.cache.sets = undefined;
+    this.cache.groups = undefined;
+    this.cache.performance = undefined;
+  }
+  private async runTrackedTx<T>(
+    work: (tx: SqlConnection) => Promise<T>,
+  ): Promise<T> {
+    let tcBefore: number | undefined;
+    let tcAfter: number | undefined;
+    const result = await this.repo.db.transaction(async (tx) => {
+      tcBefore = (
+        await tx.first<{ tc: number }>('SELECT total_changes() AS tc')
+      )?.tc;
+      const value = await work(tx);
+      tcAfter = (await tx.first<{ tc: number }>('SELECT total_changes() AS tc'))
+        ?.tc;
+      return value;
+    });
+    if (
+      tcBefore !== undefined &&
+      tcAfter !== undefined &&
+      this.cache.totalChanges === tcBefore
+    ) {
+      this.cache.totalChanges = tcAfter;
+    } else {
+      this.invalidateAllCache();
+    }
+    return result;
+  }
+  private async findActiveWorkout(tx: SqlConnection): Promise<Workout | null> {
+    const row = await tx.first<{ payload: string }>(
+      `SELECT payload FROM workouts WHERE owner_id = ? AND status = 'ACTIVE' LIMIT 1`,
+      [this.repo.ownerId],
+    );
+    return row ? workoutSchema.parse(JSON.parse(row.payload)) : null;
+  }
+  private async listWorkoutExercisesForWorkout(
+    workoutId: string,
+    tx: SqlConnection,
+  ): Promise<WorkoutExercise[]> {
+    const rows = await tx.all<{ payload: string }>(
+      `SELECT payload FROM workout_exercises WHERE owner_id = ? AND workout_id = ? ORDER BY rowid`,
+      [this.repo.ownerId, workoutId],
+    );
+    return rows.map((row) =>
+      workoutExerciseSchema.parse(JSON.parse(row.payload)),
+    );
+  }
+  private async listSetsForExercise(
+    workoutExerciseId: string,
+    tx: SqlConnection,
+  ): Promise<WorkoutSet[]> {
+    const rows = await tx.all<{ payload: string }>(
+      `SELECT payload FROM workout_sets WHERE owner_id = ? AND workout_exercise_id = ? ORDER BY rowid`,
+      [this.repo.ownerId, workoutExerciseId],
+    );
+    return rows.map((row) => workoutSetSchema.parse(JSON.parse(row.payload)));
+  }
+  private async listSetsForExercises(
+    workoutExerciseIds: readonly string[],
+    tx: SqlConnection,
+  ): Promise<WorkoutSet[]> {
+    const unique = [...new Set(workoutExerciseIds)];
+    if (!unique.length) return [];
+    const results: WorkoutSet[] = [];
+    for (let i = 0; i < unique.length; i += 200) {
+      const chunk = unique.slice(i, i + 200);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = await tx.all<{ payload: string }>(
+        `SELECT payload FROM workout_sets WHERE owner_id = ? AND workout_exercise_id IN (${placeholders}) ORDER BY rowid`,
+        [this.repo.ownerId, ...chunk],
+      );
+      for (const row of rows) {
+        results.push(workoutSetSchema.parse(JSON.parse(row.payload)));
+      }
+    }
+    return results;
+  }
+  private async listMediaForWorkout(
+    workoutId: string,
+    tx: SqlConnection,
+  ): Promise<WorkoutMedia[]> {
+    const rows = await tx.all<{ payload: string }>(
+      `SELECT payload FROM workout_media WHERE owner_id = ? AND workout_id = ? ORDER BY rowid`,
+      [this.repo.ownerId, workoutId],
+    );
+    return rows.map((row) =>
+      schemas.workout_media.parse(JSON.parse(row.payload)),
+    );
+  }
+  private async listGroupsForWorkout(
+    workoutId: string,
+    tx: SqlConnection,
+  ): Promise<SupersetGroup[]> {
+    const rows = await tx.all<{ payload: string }>(
+      `SELECT payload FROM superset_groups WHERE owner_id = ? AND json_extract(payload, '$.workoutId') = ? ORDER BY rowid`,
+      [this.repo.ownerId, workoutId],
+    );
+    return rows.map((row) =>
+      supersetGroupSchema.parse(JSON.parse(row.payload)),
+    );
+  }
+  /**
+   * Persist ephemeral `restEndsAt` locally on the active workout without
+   * incrementing revision or enqueueing a `sync_queue` operation (P1-23).
+   */
+  private async saveLocalRestEndsAt(
+    workout: Workout,
+    restEndsAt: string | null,
+    tx: SqlConnection,
+  ): Promise<Workout> {
+    if (workout.restEndsAt === restEndsAt) return workout;
+    const next = workoutSchema.parse({
+      ...workout,
+      restEndsAt,
+    });
+    await tx.run(
+      'UPDATE workouts SET payload = ? WHERE id = ? AND owner_id = ?',
+      [JSON.stringify(next), next.id, this.repo.ownerId],
+    );
+    this.bumpEpoch('workouts');
+    return next;
+  }
   async state() {
-    const [workouts, exercises, workoutExercises, allSets, allGroups] =
+    const tcRow = await this.repo.db.first<{ tc: number }>(
+      'SELECT total_changes() AS tc',
+    );
+    const tc = tcRow?.tc ?? -1;
+    const externalWrite = this.cache.totalChanges !== tc;
+    if (externalWrite) {
+      this.invalidateAllCache();
+    }
+    const need = (table: CachedStateTable) =>
+      externalWrite || this.cache.dirty.has(table);
+
+    const [workouts, exercises, workoutExercises, sets, groups] =
       await Promise.all([
-        this.repo.list('workouts'),
-        this.repo.list('exercises'),
-        this.repo.list('workout_exercises'),
-        this.repo.list('workout_sets'),
-        this.repo.list('superset_groups'),
+        this.cache.workouts && !need('workouts')
+          ? Promise.resolve(this.cache.workouts)
+          : this.repo.list('workouts'),
+        this.cache.exercises && !need('exercises')
+          ? Promise.resolve(this.cache.exercises)
+          : this.repo.list('exercises'),
+        this.cache.workoutExercises && !need('workout_exercises')
+          ? Promise.resolve(this.cache.workoutExercises)
+          : this.repo.list('workout_exercises'),
+        this.cache.sets && !need('workout_sets')
+          ? Promise.resolve(this.cache.sets)
+          : this.repo
+              .list('workout_sets')
+              .then((rows) => rows.filter((s) => !s.deletedAt)),
+        this.cache.groups && !need('superset_groups')
+          ? Promise.resolve(this.cache.groups)
+          : this.repo
+              .list('superset_groups')
+              .then((rows) => rows.filter((g) => g.workoutId && !g.deletedAt)),
       ]);
-    const sets = allSets.filter((s) => !s.deletedAt);
-    const groups = allGroups.filter((g) => g.workoutId && !g.deletedAt);
+
+    const tcAfterRead = (
+      await this.repo.db.first<{ tc: number }>('SELECT total_changes() AS tc')
+    )?.tc;
+    if (tcAfterRead === tc) {
+      this.cache.totalChanges = tc;
+      this.cache.dirty.clear();
+      this.cache.workouts = workouts;
+      this.cache.exercises = exercises;
+      this.cache.workoutExercises = workoutExercises;
+      this.cache.sets = sets;
+      this.cache.groups = groups;
+    } else {
+      this.invalidateAllCache();
+    }
+
+    let performance: ReturnType<typeof buildPerformance>;
+    const cachedPerf = this.cache.performance;
+    if (
+      cachedPerf &&
+      cachedPerf.exercises === exercises &&
+      cachedPerf.workoutExercises === workoutExercises &&
+      cachedPerf.sets === sets &&
+      workoutsEquivalentForPerformance(cachedPerf.workouts, workouts)
+    ) {
+      performance = cachedPerf.value;
+    } else {
+      performance = buildPerformance({
+        workouts,
+        exercises,
+        workoutExercises,
+        sets,
+      });
+      this.cache.performance = {
+        workouts,
+        exercises,
+        workoutExercises,
+        sets,
+        value: performance,
+      };
+    }
+
     return {
       ownerId: this.repo.ownerId,
       active: workouts.find((w) => w.status === 'ACTIVE') ?? null,
       history: workouts
         .filter((w) => w.status === 'FINISHED')
         .sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
-      exercises,
-      workoutExercises,
-      sets,
-      groups,
-      performance: buildPerformance({
-        workouts,
-        exercises,
-        workoutExercises,
-        sets,
-      }),
+      exercises: [...exercises],
+      workoutExercises: [...workoutExercises],
+      sets: [...sets],
+      groups: [...groups],
+      performance,
     };
   }
   async exerciseIdsWithImages(exerciseIds: string[]): Promise<string[]> {
@@ -83,14 +369,62 @@ export class TrainingService {
     if (workout.status !== 'ACTIVE') throw new DomainError('WORKOUT_CLOSED');
     return workout;
   }
+  private async finished(id: string, tx: SqlConnection): Promise<Workout> {
+    z.uuid().parse(id);
+    const workout = await this.repo.get('workouts', id, tx);
+    if (workout.status !== 'FINISHED') {
+      throw new DomainError(
+        workout.status === 'ACTIVE' ? 'WORKOUT_ACTIVE' : 'WORKOUT_CLOSED',
+      );
+    }
+    return workout;
+  }
+  private async refreshFinishedAggregates(
+    tx: SqlConnection,
+    diaryDates: Iterable<string>,
+    now: string,
+  ) {
+    for (const diaryDate of new Set(diaryDates)) {
+      await refreshDailyAggregateTx(tx, this.repo, diaryDate, now);
+    }
+    const snapshot = await computeTrainingAggregatesFromSources(
+      this.repo,
+      this.repo.ownerId,
+      tx,
+    );
+    await tx.run(
+      `INSERT INTO training_aggregates(owner_id, scope, scope_key, payload, updated_at)
+       VALUES (?, 'USER_SUMMARY', ?, ?, ?)
+       ON CONFLICT(owner_id, scope, scope_key) DO UPDATE SET
+         payload = excluded.payload,
+         updated_at = excluded.updated_at`,
+      [
+        this.repo.ownerId,
+        USER_SUMMARY_SCOPE_KEY,
+        JSON.stringify(snapshot.userSummary),
+        now,
+      ],
+    );
+    await tx.run(
+      `DELETE FROM training_aggregates WHERE owner_id = ? AND scope = 'EXERCISE'`,
+      [this.repo.ownerId],
+    );
+    for (const [exerciseId, summary] of Object.entries(
+      snapshot.exerciseSummaries,
+    )) {
+      await tx.run(
+        `INSERT INTO training_aggregates(owner_id, scope, scope_key, payload, updated_at)
+         VALUES (?, 'EXERCISE', ?, ?, ?)`,
+        [this.repo.ownerId, exerciseId, JSON.stringify(summary), now],
+      );
+    }
+  }
   start(title: string) {
     return this.repo.db.transaction(async (tx) => {
-      const active = (await this.repo.list('workouts', tx)).find(
-        (w) => w.status === 'ACTIVE',
-      );
+      const active = await this.findActiveWorkout(tx);
       if (active) return active;
       const base = this.repo.base();
-      return this.repo.save(
+      const saved = await this.repo.save(
         'workouts',
         {
           ...base,
@@ -105,6 +439,8 @@ export class TrainingService {
         },
         tx,
       );
+      this.bumpEpoch('workouts');
+      return saved;
     });
   }
   newExerciseId() {
@@ -135,11 +471,13 @@ export class TrainingService {
           throw new DomainError('CONFLICT');
         return exercise;
       }
-      return this.repo.save(
+      const saved = await this.repo.save(
         'exercises',
         { ...this.repo.base(), ...definition, id },
         tx,
       );
+      this.bumpEpoch('exercises');
+      return saved;
     });
   }
   addExercises(workoutId: string, exerciseIds: string[], requestId: string) {
@@ -164,22 +502,25 @@ export class TrainingService {
   ) {
     await this.active(workoutId, tx);
     await this.repo.get('exercises', exerciseId, tx);
-    const existing = (await this.repo.list('workout_exercises', tx)).filter(
-      (e) => e.workoutId === workoutId,
+    const countRow = await tx.first<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM workout_exercises WHERE owner_id = ? AND workout_id = ?`,
+      [this.repo.ownerId, workoutId],
     );
+    const position = Number(countRow?.count ?? 0);
     const item = await this.repo.save(
       'workout_exercises',
       {
         ...this.repo.base(),
         workoutId,
         exerciseId,
-        position: existing.length,
+        position,
         notes: '',
         supersetGroupId: null,
         restSeconds: null,
       },
       tx,
     );
+    this.bumpEpoch('workout_exercises');
     await this.newSet(item.id, tx);
     return item;
   }
@@ -191,21 +532,34 @@ export class TrainingService {
     );
     if (item.supersetGroupId) {
       const workout = await this.active(item.workoutId, tx);
-      if (workout.restEndsAt)
-        await this.repo.save('workouts', { ...workout, restEndsAt: null }, tx);
+      if (workout.restEndsAt) await this.saveLocalRestEndsAt(workout, null, tx);
     }
-    const sets = (await this.repo.list('workout_sets', tx)).filter(
-      (s) => s.workoutExerciseId === workoutExerciseId && !s.deletedAt,
-    );
-    const previous = sets.sort((a, b) => a.position - b.position).at(-1);
-    return this.repo.save(
+    const sets = (await this.listSetsForExercise(workoutExerciseId, tx))
+      .filter((s) => !s.deletedAt)
+      .sort((a, b) => a.position - b.position);
+    const previous = sets.at(-1);
+    const lastCompletedInItem = [...sets]
+      .reverse()
+      .find((s) => s.completedAt && s.weightKg > 0);
+    let defaultWeightKg =
+      previous && previous.weightKg > 0
+        ? previous.weightKg
+        : (lastCompletedInItem?.weightKg ?? 0);
+    if (defaultWeightKg === 0 && sets.length === 0) {
+      defaultWeightKg = await this.lastCompletedWeightKg(
+        item.exerciseId,
+        item.workoutId,
+        tx,
+      );
+    }
+    const saved = await this.repo.save(
       'workout_sets',
       {
         ...this.repo.base(),
         workoutExerciseId,
         position: (previous?.position ?? -1) + 1,
         type: 'NORMAL',
-        weightKg: previous?.weightKg ?? 0,
+        weightKg: defaultWeightKg,
         reps: previous?.reps ?? 0,
         rpe: null,
         rir: null,
@@ -216,6 +570,49 @@ export class TrainingService {
       },
       tx,
     );
+    this.bumpEpoch('workout_sets');
+    return saved;
+  }
+  private async lastCompletedWeightKg(
+    exerciseId: string,
+    excludeWorkoutId: string,
+    tx: SqlConnection,
+  ): Promise<number> {
+    const rows = await tx.all<{ we_payload: string; w_payload: string }>(
+      `SELECT we.payload AS we_payload, w.payload AS w_payload
+       FROM workout_exercises we
+       INNER JOIN workouts w ON w.id = we.workout_id AND w.owner_id = we.owner_id
+       WHERE we.owner_id = ?
+         AND we.exercise_id = ?
+         AND w.status = 'FINISHED'
+         AND w.id != ?`,
+      [this.repo.ownerId, exerciseId, excludeWorkoutId],
+    );
+    if (!rows.length) return 0;
+    const candidates = rows
+      .map((row) => ({
+        we: workoutExerciseSchema.parse(JSON.parse(row.we_payload)),
+        workout: workoutSchema.parse(JSON.parse(row.w_payload)),
+      }))
+      .sort(
+        (a, b) =>
+          (b.workout.finishedAt ?? b.workout.startedAt).localeCompare(
+            a.workout.finishedAt ?? a.workout.startedAt,
+          ) ||
+          b.workout.id.localeCompare(a.workout.id) ||
+          b.we.position - a.we.position,
+      );
+    for (const { we } of candidates) {
+      const completed = (await this.listSetsForExercise(we.id, tx))
+        .filter((s) => !s.deletedAt && Boolean(s.completedAt) && s.weightKg > 0)
+        .sort((a, b) => a.position - b.position);
+      if (!completed.length) continue;
+      const working = [...completed].reverse().find((s) => s.type !== 'WARMUP');
+      if (working) return working.weightKg;
+      const anyCompleted = completed.at(-1);
+      if (anyCompleted) return anyCompleted.weightKg;
+    }
+    return 0;
   }
   addSet(workoutExerciseId: string) {
     return this.repo.db.transaction(async (tx) => {
@@ -254,7 +651,14 @@ export class TrainingService {
       const next = { ...set, ...patch };
       if (next.completedAt)
         await this.validateCompleted(next, item.exerciseId, tx);
-      return this.repo.save('workout_sets', next, tx);
+      // Keep revision strictly increasing for updateSet so useSetEdits.applySavedSet
+      // (which guards against stale responses via `old.revision >= saved.revision`)
+      // always applies sequential field patches (weight -> reps -> rpe) in the UI.
+      const saved = await this.repo.save('workout_sets', next, tx, {
+        coalescePending: false,
+      });
+      this.bumpEpoch('workout_sets');
+      return saved;
     });
   }
   editExercise(id: string, notes: string) {
@@ -262,7 +666,50 @@ export class TrainingService {
     return this.repo.db.transaction(async (tx) => {
       const item = await this.repo.get('workout_exercises', id, tx);
       await this.active(item.workoutId, tx);
-      return this.repo.save('workout_exercises', { ...item, notes }, tx);
+      const saved = await this.repo.save(
+        'workout_exercises',
+        { ...item, notes },
+        tx,
+      );
+      this.bumpEpoch('workout_exercises');
+      return saved;
+    });
+  }
+  replaceExercise(workoutExerciseId: string, newExerciseId: string) {
+    z.uuid().parse(workoutExerciseId);
+    z.uuid().parse(newExerciseId);
+    return this.repo.db.transaction(async (tx) => {
+      const item = await this.repo.get(
+        'workout_exercises',
+        workoutExerciseId,
+        tx,
+      );
+      await this.active(item.workoutId, tx);
+      await this.repo.get('exercises', newExerciseId, tx);
+      if (item.exerciseId === newExerciseId) return item;
+      const saved = await this.repo.save(
+        'workout_exercises',
+        { ...item, exerciseId: newExerciseId },
+        tx,
+      );
+      this.bumpEpoch('workout_exercises');
+      const sets = (
+        await this.listSetsForExercise(workoutExerciseId, tx)
+      ).filter((s) => !s.deletedAt);
+      for (const set of sets) {
+        if (!set.completedAt) continue;
+        try {
+          await this.validateCompleted(set, newExerciseId, tx);
+        } catch {
+          await this.repo.save(
+            'workout_sets',
+            { ...set, completedAt: null },
+            tx,
+          );
+          this.bumpEpoch('workout_sets');
+        }
+      }
+      return saved;
     });
   }
   removeExercise(workoutExerciseId: string) {
@@ -276,23 +723,16 @@ export class TrainingService {
       const workout = await this.active(item.workoutId, tx);
       if (item.supersetGroupId) {
         const groupMembers = (
-          await this.repo.list('workout_exercises', tx)
-        ).filter(
-          (e) =>
-            e.workoutId === item.workoutId &&
-            e.supersetGroupId === item.supersetGroupId,
-        );
+          await this.listWorkoutExercisesForWorkout(item.workoutId, tx)
+        ).filter((e) => e.supersetGroupId === item.supersetGroupId);
         if (groupMembers.length <= 2) {
           await new SupersetService(this.repo).dissolveInTransaction(
             item.supersetGroupId,
             tx,
           );
+          this.bumpEpoch('superset_groups', 'workouts');
         } else if (workout.restEndsAt) {
-          await this.repo.save(
-            'workouts',
-            { ...workout, restEndsAt: null },
-            tx,
-          );
+          await this.saveLocalRestEndsAt(workout, null, tx);
         }
       }
       const current = await this.repo.get(
@@ -301,9 +741,7 @@ export class TrainingService {
         tx,
       );
       const deletedAt = this.repo.runtime.now();
-      const sets = (await this.repo.list('workout_sets', tx)).filter(
-        (s) => s.workoutExerciseId === workoutExerciseId,
-      );
+      const sets = await this.listSetsForExercise(workoutExerciseId, tx);
       for (const set of sets) {
         if (!set.deletedAt) {
           await this.repo.save('workout_sets', { ...set, deletedAt }, tx);
@@ -337,9 +775,9 @@ export class TrainingService {
           deletedAt,
         ],
       );
-      const remaining = (await this.repo.list('workout_exercises', tx))
-        .filter((e) => e.workoutId === item.workoutId)
-        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+      const remaining = (
+        await this.listWorkoutExercisesForWorkout(item.workoutId, tx)
+      ).sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
       for (const [position, sibling] of remaining.entries()) {
         if (sibling.position !== position) {
           await this.repo.save(
@@ -349,6 +787,7 @@ export class TrainingService {
           );
         }
       }
+      this.bumpEpoch('workout_exercises', 'workout_sets');
     });
   }
   private async validateCompleted(
@@ -390,9 +829,14 @@ export class TrainingService {
         { ...set, completedAt: complete ? now : null },
         tx,
       );
+      this.bumpEpoch('workout_sets');
       if (complete) {
         const exercise = await this.repo.get('exercises', item.exerciseId, tx);
-        let restSeconds = item.restSeconds ?? exercise.defaultRestSeconds;
+        const restSettings = await readRestSettings(this.repo, tx);
+        const hasUserDefault = await hasSavedRestSettings(this.repo, tx);
+        let restSeconds =
+          item.restSeconds ??
+          (hasUserDefault ? restSettings.seconds : exercise.defaultRestSeconds);
         if (item.supersetGroupId) {
           const group = await this.repo.get(
             'superset_groups',
@@ -400,28 +844,25 @@ export class TrainingService {
             tx,
           );
           const members = (
-            await this.repo.list('workout_exercises', tx)
-          ).filter(
-            (e) => e.workoutId === workout.id && e.supersetGroupId === group.id,
+            await this.listWorkoutExercisesForWorkout(workout.id, tx)
+          ).filter((e) => e.supersetGroupId === group.id);
+          const sets = await this.listSetsForExercises(
+            members.map((m) => m.id),
+            tx,
           );
-          const sets = await this.repo.list('workout_sets', tx);
           restSeconds = completedRound(next, members, sets)
             ? group.restSeconds
             : 0;
         }
-        await this.repo.save(
-          'workouts',
-          {
-            ...workout,
-            restEndsAt:
-              restSeconds > 0
-                ? new Date(Date.parse(now) + restSeconds * 1000).toISOString()
-                : null,
-          },
+        await this.saveLocalRestEndsAt(
+          workout,
+          restSeconds > 0
+            ? new Date(Date.parse(now) + restSeconds * 1000).toISOString()
+            : null,
           tx,
         );
       } else if (item.supersetGroupId && workout.restEndsAt) {
-        await this.repo.save('workouts', { ...workout, restEndsAt: null }, tx);
+        await this.saveLocalRestEndsAt(workout, null, tx);
       }
       return next;
     });
@@ -437,7 +878,7 @@ export class TrainingService {
       await this.active(item.workoutId, tx);
       if (set.deletedAt) throw new DomainError('NOT_FOUND');
       const created = await this.newSet(item.id, tx);
-      return this.repo.save(
+      const saved = await this.repo.save(
         'workout_sets',
         {
           ...set,
@@ -452,6 +893,8 @@ export class TrainingService {
         },
         tx,
       );
+      this.bumpEpoch('workout_sets');
+      return saved;
     });
   }
   deleteSet(id: string) {
@@ -469,14 +912,11 @@ export class TrainingService {
         { ...set, deletedAt: this.repo.runtime.now() },
         tx,
       );
+      this.bumpEpoch('workout_sets');
       if (item.supersetGroupId) {
         const workout = await this.active(item.workoutId, tx);
         if (workout.restEndsAt)
-          await this.repo.save(
-            'workouts',
-            { ...workout, restEndsAt: null },
-            tx,
-          );
+          await this.saveLocalRestEndsAt(workout, null, tx);
       }
     });
   }
@@ -488,19 +928,21 @@ export class TrainingService {
         tx,
       );
       const workout = await this.active(item.workoutId, tx);
-      const sets = (await this.repo.list('workout_sets', tx)).filter(
-        (s) => s.workoutExerciseId === item.id && !s.deletedAt,
+      const sets = (await this.listSetsForExercise(item.id, tx)).filter(
+        (s) => !s.deletedAt,
       );
       assertPermutation(ids, sets);
       for (const set of sets)
-        if (set.position !== ids.indexOf(set.id))
+        if (set.position !== ids.indexOf(set.id)) {
           await this.repo.save(
             'workout_sets',
             { ...set, position: ids.indexOf(set.id) },
             tx,
           );
+          this.bumpEpoch('workout_sets');
+        }
       if (item.supersetGroupId && workout.restEndsAt)
-        await this.repo.save('workouts', { ...workout, restEndsAt: null }, tx);
+        await this.saveLocalRestEndsAt(workout, null, tx);
     });
   }
   editWorkout(id: string, input: unknown) {
@@ -511,17 +953,19 @@ export class TrainingService {
       })
       .strict()
       .parse(input);
-    return this.repo.db.transaction(async (tx) =>
-      this.repo.save(
+    return this.repo.db.transaction(async (tx) => {
+      const saved = await this.repo.save(
         'workouts',
         { ...(await this.active(id, tx)), ...patch },
         tx,
-      ),
-    );
+      );
+      this.bumpEpoch('workouts');
+      return saved;
+    });
   }
   adjustRest(id: string, seconds: number | null) {
     if (seconds !== null) z.number().int().min(-3600).max(3600).parse(seconds);
-    return this.repo.db.transaction(async (tx) => {
+    return this.runTrackedTx(async (tx) => {
       const workout = await this.active(id, tx);
       const now = Date.parse(this.repo.runtime.now());
       const deadline =
@@ -534,19 +978,15 @@ export class TrainingService {
               ) +
                 seconds * 1000,
             ).toISOString();
-      return this.repo.save(
-        'workouts',
-        { ...workout, restEndsAt: deadline },
-        tx,
-      );
+      return this.saveLocalRestEndsAt(workout, deadline, tx);
     });
   }
   finish(id: string, discard = false) {
     return this.repo.db.transaction(async (tx) => {
       const workout = await this.active(id, tx);
       if (discard) {
-        for (const media of await this.repo.list('workout_media', tx)) {
-          if (media.workoutId === id && !media.deletedAt)
+        for (const media of await this.listMediaForWorkout(id, tx)) {
+          if (!media.deletedAt)
             await this.repo.save(
               'workout_media',
               { ...media, deletedAt: this.repo.runtime.now() },
@@ -554,7 +994,7 @@ export class TrainingService {
             );
         }
       }
-      return this.repo.save(
+      const saved = await this.repo.save(
         'workouts',
         {
           ...workout,
@@ -564,15 +1004,288 @@ export class TrainingService {
         },
         tx,
       );
+      this.bumpEpoch('workouts');
+      return saved;
+    });
+  }
+  editFinishedWorkout(workoutId: string, input: unknown) {
+    const patch = finishedWorkoutPatchSchema.parse(input);
+    return this.repo.db.transaction(async (tx) => {
+      const workout = await this.finished(workoutId, tx);
+      const nextStartedAt = patch.startedAt ?? workout.startedAt;
+      const nextFinishedAt =
+        patch.finishedAt ?? workout.finishedAt ?? nextStartedAt;
+      if (Date.parse(nextFinishedAt) < Date.parse(nextStartedAt)) {
+        throw new DomainError('INVALID_DATE_RANGE');
+      }
+      const saved = await this.repo.save(
+        'workouts',
+        {
+          ...workout,
+          ...patch,
+          startedAt: nextStartedAt,
+          finishedAt: nextFinishedAt,
+        },
+        tx,
+      );
+      this.bumpEpoch('workouts');
+      if (patch.startedAt !== undefined || patch.finishedAt !== undefined) {
+        const startMs = Date.parse(nextStartedAt);
+        const endMs = Date.parse(nextFinishedAt);
+        const itemIds = (
+          await this.listWorkoutExercisesForWorkout(workout.id, tx)
+        ).map((e) => e.id);
+        if (itemIds.length > 0) {
+          const sets = (await this.listSetsForExercises(itemIds, tx)).filter(
+            (s) => !s.deletedAt && s.completedAt,
+          );
+          for (const set of sets) {
+            const completedMs = Date.parse(set.completedAt!);
+            if (completedMs > endMs) {
+              await this.repo.save(
+                'workout_sets',
+                { ...set, completedAt: nextFinishedAt },
+                tx,
+              );
+              this.bumpEpoch('workout_sets');
+            } else if (completedMs < startMs) {
+              await this.repo.save(
+                'workout_sets',
+                { ...set, completedAt: nextStartedAt },
+                tx,
+              );
+              this.bumpEpoch('workout_sets');
+            }
+          }
+        }
+      }
+      await this.refreshFinishedAggregates(
+        tx,
+        [localDay(workout.startedAt), localDay(saved.startedAt)],
+        this.repo.runtime.now(),
+      );
+      return saved;
+    });
+  }
+  updateFinishedSet(setId: string, input: unknown) {
+    z.uuid().parse(setId);
+    const patch = setPatchSchema.parse(input);
+    return this.repo.db.transaction(async (tx) => {
+      const set = await this.repo.get('workout_sets', setId, tx);
+      const item = await this.repo.get(
+        'workout_exercises',
+        set.workoutExerciseId,
+        tx,
+      );
+      const workout = await this.finished(item.workoutId, tx);
+      if (set.deletedAt) throw new DomainError('NOT_FOUND');
+      const next: WorkoutSet = {
+        ...set,
+        ...patch,
+        completedAt: set.completedAt ?? workout.finishedAt ?? workout.startedAt,
+      };
+      await this.validateCompleted(next, item.exerciseId, tx);
+      const saved = await this.repo.save('workout_sets', next, tx);
+      this.bumpEpoch('workout_sets');
+      await this.refreshFinishedAggregates(
+        tx,
+        [localDay(workout.startedAt)],
+        this.repo.runtime.now(),
+      );
+      return saved;
+    });
+  }
+  addSetToFinishedExercise(workoutExerciseId: string, input?: unknown) {
+    z.uuid().parse(workoutExerciseId);
+    const patch = input === undefined ? {} : setPatchSchema.parse(input);
+    return this.repo.db.transaction(async (tx) => {
+      const item = await this.repo.get(
+        'workout_exercises',
+        workoutExerciseId,
+        tx,
+      );
+      const workout = await this.finished(item.workoutId, tx);
+      const exercise = await this.repo.get('exercises', item.exerciseId, tx);
+      const existing = (await this.listSetsForExercise(workoutExerciseId, tx))
+        .filter((s) => !s.deletedAt)
+        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+      const previous = existing.at(-1);
+      const needsReps = [
+        'WEIGHT_REPS',
+        'BODYWEIGHT_REPS',
+        'ASSISTED_BODYWEIGHT',
+      ].includes(exercise.trackingType);
+      const needsDuration = [
+        'WEIGHT_DURATION',
+        'DURATION',
+        'DISTANCE_DURATION',
+      ].includes(exercise.trackingType);
+      const needsDistance = ['DISTANCE', 'DISTANCE_DURATION'].includes(
+        exercise.trackingType,
+      );
+      const candidate: WorkoutSet = {
+        ...this.repo.base(),
+        workoutExerciseId,
+        position: (previous?.position ?? -1) + 1,
+        type: patch.type ?? previous?.type ?? 'NORMAL',
+        weightKg: patch.weightKg ?? previous?.weightKg ?? 0,
+        reps:
+          patch.reps ??
+          (needsReps
+            ? Math.max(1, previous?.reps ?? 1)
+            : (previous?.reps ?? 0)),
+        rpe: patch.rpe !== undefined ? patch.rpe : null,
+        rir: patch.rir !== undefined ? patch.rir : null,
+        durationSeconds:
+          patch.durationSeconds !== undefined
+            ? patch.durationSeconds
+            : needsDuration
+              ? previous?.durationSeconds && previous.durationSeconds > 0
+                ? previous.durationSeconds
+                : 30
+              : (previous?.durationSeconds ?? null),
+        distanceMeters:
+          patch.distanceMeters !== undefined
+            ? patch.distanceMeters
+            : needsDistance
+              ? previous?.distanceMeters && previous.distanceMeters > 0
+                ? previous.distanceMeters
+                : 100
+              : (previous?.distanceMeters ?? null),
+        completedAt: workout.finishedAt ?? workout.startedAt,
+        deletedAt: null,
+      };
+      await this.validateCompleted(candidate, item.exerciseId, tx);
+      const saved = await this.repo.save('workout_sets', candidate, tx);
+      this.bumpEpoch('workout_sets');
+      await this.refreshFinishedAggregates(
+        tx,
+        [localDay(workout.startedAt)],
+        this.repo.runtime.now(),
+      );
+      return saved;
+    });
+  }
+  deleteFinishedSet(setId: string) {
+    z.uuid().parse(setId);
+    return this.repo.db.transaction(async (tx) => {
+      const set = await this.repo.get('workout_sets', setId, tx);
+      const item = await this.repo.get(
+        'workout_exercises',
+        set.workoutExerciseId,
+        tx,
+      );
+      const workout = await this.finished(item.workoutId, tx);
+      if (set.deletedAt) return;
+      await this.repo.save(
+        'workout_sets',
+        { ...set, deletedAt: this.repo.runtime.now() },
+        tx,
+      );
+      this.bumpEpoch('workout_sets');
+      await this.refreshFinishedAggregates(
+        tx,
+        [localDay(workout.startedAt)],
+        this.repo.runtime.now(),
+      );
+    });
+  }
+  deleteFinishedWorkout(workoutId: string) {
+    return this.repo.db.transaction(async (tx) => {
+      const workout = await this.finished(workoutId, tx);
+      const deletedAt = this.repo.runtime.now();
+      const itemIds = (
+        await this.listWorkoutExercisesForWorkout(workout.id, tx)
+      ).map((e) => e.id);
+      if (itemIds.length > 0) {
+        const sets = (await this.listSetsForExercises(itemIds, tx)).filter(
+          (s) => !s.deletedAt,
+        );
+        for (const set of sets) {
+          await this.repo.save('workout_sets', { ...set, deletedAt }, tx);
+        }
+        this.bumpEpoch('workout_sets');
+      }
+      const groups = (await this.listGroupsForWorkout(workout.id, tx)).filter(
+        (g) => !g.deletedAt,
+      );
+      for (const group of groups) {
+        await this.repo.save('superset_groups', { ...group, deletedAt }, tx);
+      }
+      if (groups.length > 0) this.bumpEpoch('superset_groups');
+      const mediaRows = (await this.listMediaForWorkout(workout.id, tx)).filter(
+        (m) => !m.deletedAt,
+      );
+      for (const media of mediaRows) {
+        await this.repo.save('workout_media', { ...media, deletedAt }, tx);
+      }
+      const saved = await this.repo.save(
+        'workouts',
+        {
+          ...workout,
+          status: 'DISCARDED',
+          restEndsAt: null,
+        },
+        tx,
+      );
+      this.bumpEpoch('workouts');
+      await this.refreshFinishedAggregates(
+        tx,
+        [localDay(workout.startedAt)],
+        deletedAt,
+      );
+      return saved;
     });
   }
   async summary(id: string) {
-    const state = await this.state();
-    const ids = new Set(
-      state.workoutExercises.filter((e) => e.workoutId === id).map((e) => e.id),
-    );
-    return summarizeSets(
-      state.sets.filter((set) => ids.has(set.workoutExerciseId)),
-    );
+    const items = await this.listWorkoutExercisesForWorkout(id, this.repo.db);
+    if (!items.length) return summarizeSets([]);
+    const sets = (
+      await this.listSetsForExercises(
+        items.map((e) => e.id),
+        this.repo.db,
+      )
+    ).filter((s) => !s.deletedAt);
+    return summarizeSets(sets);
+  }
+  loadPlateCalculator() {
+    const storedSchema = z
+      .object({
+        version: z.literal(1),
+        configuration: plateConfigurationSchema,
+      })
+      .strict();
+    return this.repo.db.transaction(async (tx) => {
+      const result: Record<'kg' | 'lb', PlateConfiguration | null> = {
+        kg: null,
+        lb: null,
+      };
+      for (const unit of ['kg', 'lb'] as const) {
+        const row = await tx.first<{ value: string }>(
+          'SELECT value FROM local_settings WHERE key=?',
+          [`plate-calculator:${this.repo.ownerId}:${unit}`],
+        );
+        if (row) {
+          const parsed = storedSchema.safeParse(JSON.parse(row.value));
+          if (parsed.success && parsed.data.configuration.unit === unit) {
+            result[unit] = parsed.data.configuration;
+          }
+        }
+      }
+      return result;
+    });
+  }
+  savePlateCalculator(input: unknown) {
+    const configuration = plateConfigurationSchema.parse(input);
+    return this.repo.db.transaction(async (tx) => {
+      await tx.run(
+        'INSERT INTO local_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+        [
+          `plate-calculator:${this.repo.ownerId}:${configuration.unit}`,
+          JSON.stringify({ version: 1, configuration }),
+        ],
+      );
+      return configuration;
+    });
   }
 }

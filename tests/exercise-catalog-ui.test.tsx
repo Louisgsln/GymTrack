@@ -17,6 +17,10 @@ import { fr, en } from '../src/i18n/messages';
 import { installExerciseCatalog } from '../src/services/exerciseCatalog';
 import { exerciseCatalog } from '../src/features/training/catalog';
 import { ExerciseDetails } from '../src/features/training/ExerciseDetails';
+import { ExercisePhoto } from '../src/features/training/ExercisePhoto';
+import { ExerciseDemo } from '../src/features/training/ExerciseDemo';
+import { HistoryWorkout } from '../src/features/history/HistoryWorkout';
+import { palettes } from '../src/theme/colors';
 import { exerciseDemo } from '../src/features/training/exerciseSearch';
 import { exerciseClips } from '../src/data/exerciseClips';
 let services: Awaited<ReturnType<typeof setup>>;
@@ -525,4 +529,93 @@ it('validates and stores custom aliases, clears the draft and excludes catalog e
   expect(
     button(`${fr.addExercise} · Développé couché à la barre`),
   ).toBeUndefined();
+});
+
+it('uses dark theme tokens in ExercisePhoto/ExerciseDemo, respects Light mode in Train, hides empty media card in HistoryWorkout, and filters ExerciseLibrary by onboarding availableEquipment (P2-07)', async () => {
+  await installExerciseCatalog(services.repo);
+  await services.authSync.updateUserProfile({
+    availableEquipment: ['barbell'],
+  });
+
+  // 1. ExercisePhoto & ExerciseDemo use active Dark theme tokens (zero #e4edff / #e4ecff flash)
+  const bench = (await services.repo.list('exercises')).find(
+    (e) => e.name === 'Barbell Bench Press',
+  )!;
+  const clip = exerciseClips.get('Barbell Bench Press')!;
+  usePreferences.setState({ theme: 'dark', locale: 'fr' });
+  await mount(
+    <>
+      <ExercisePhoto exercise={bench} />
+      <ExerciseDemo clip={clip} name="Développé couché" />
+    </>,
+  );
+  const photoView = nodes('View').find(
+    (n) =>
+      Array.isArray(n.props.style) &&
+      n.props.style.some(
+        (entry: Record<string, unknown> | null) =>
+          entry && entry.backgroundColor === palettes.dark.soft,
+      ),
+  );
+  expect(photoView).toBeDefined();
+  const demoFrame = root!.root.findByProps({ testID: 'exercise-demo-play' });
+  const demoStyles = Array.isArray(demoFrame.props.style)
+    ? Object.assign({}, ...demoFrame.props.style)
+    : demoFrame.props.style;
+  expect(demoStyles.backgroundColor).toBe(palettes.dark.raised);
+
+  // 2. Train active workout respects user's Light theme (no forced dark override)
+  await act(async () => {
+    usePreferences.setState({ theme: 'light', locale: 'fr' });
+  });
+  const workout = await services.training.start('Light Mode Session');
+  await mount(<Train />);
+  const lightRoots = [...nodes('SafeAreaView'), ...nodes('View')].filter(
+    (n) => {
+      const st = Array.isArray(n.props.style)
+        ? Object.assign({}, ...n.props.style.filter(Boolean))
+        : n.props.style;
+      return (
+        st?.backgroundColor === palettes.light.background ||
+        st?.backgroundColor === palettes.light.surface
+      );
+    },
+  );
+  expect(lightRoots.length).toBeGreaterThan(0);
+
+  // 3. ExerciseLibrary exposes 1-tap "Mon matériel" filter consuming onboarding availableEquipment
+  await tap(fr.addExercise);
+  const myEquipmentBtn = root!.root.findByProps({
+    testID: 'exercise-filter-my-equipment',
+  });
+  expect(myEquipmentBtn.props.accessibilityLabel).toBe('Mon matériel');
+  await type(fr.search, 'curl');
+  expect(
+    button(`${fr.exerciseDetails} · Curl biceps aux haltères`),
+  ).toBeDefined();
+  await act(async () => myEquipmentBtn.props.onPress());
+  await settle();
+  // Dumbbell curl is filtered out when "Mon matériel" only contains barbell
+  expect(
+    button(`${fr.exerciseDetails} · Curl biceps aux haltères`),
+  ).toBeUndefined();
+
+  // 4. HistoryWorkout hides the empty "Aucun média" card when no media is attached
+  await services.training.finish(workout.id);
+  const state = await services.training.state();
+  const finished = state.history.find((w) => w.id === workout.id)!;
+  await mount(
+    <HistoryWorkout
+      workout={finished}
+      data={state}
+      expanded
+      onToggle={() => {}}
+    />,
+  );
+  expect(text()).not.toContain(fr.noWorkoutMedia);
+  expect(
+    root!.root.findByProps({
+      testID: `workout-media-add-discreet-${finished.id}`,
+    }),
+  ).toBeDefined();
 });

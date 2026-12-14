@@ -19,7 +19,10 @@ import { EntryButton, EntryInput } from '../../src/components/EntryDesign';
 import { useAppSession, useServices } from '../../src/providers/AppProvider';
 import { usePreferences } from '../../src/store/preferences';
 import { tMineral, type MineralCopyKey } from '../../src/i18n/mineralCopy';
+import { useTranslation } from '../../src/i18n/useTranslation';
 import { useTheme } from '../../src/theme/useTheme';
+import { createDeviceAuthTransport } from '../../src/providers/deviceAuth';
+import { createExpoSecureSessionStore } from '../../src/providers/supabaseAuth';
 import {
   MIN_PASSWORD_LENGTH,
   MAX_PASSWORD_LENGTH,
@@ -45,14 +48,23 @@ const DONE_TITLE_KEYS: Record<'confirm' | 'sent' | 'changed', MineralCopyKey> =
     sent: 'mineral.account.sent',
     changed: 'mineral.account.changed',
   };
-function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
+function AccountForm({
+  mode,
+  code,
+  initialDeviceOnly = false,
+}: {
+  mode: Mode;
+  code?: string;
+  initialDeviceOnly?: boolean;
+}) {
   const c = useTheme(),
+    t = useTranslation(),
     locale = usePreferences((s) => s.locale),
     m = (key: MineralCopyKey) => tMineral(locale, key),
     { authSync } = useServices(),
     { reloadAccount } = useAppSession();
   const cloud = authSync.isCloudConfigured();
-  const [deviceOnly, setDeviceOnly] = useState(false);
+  const [deviceOnly, setDeviceOnly] = useState(initialDeviceOnly);
   const { width, height, fontScale } = useWindowDimensions();
   const compact = width < 360 || height < 710 || fontScale > 1.25;
   const [email, setEmail] = useState(''),
@@ -64,7 +76,13 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
   const lock = useRef(false),
     passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const go = (next: Mode) =>
-    router.replace({ pathname: '/account/[mode]', params: { mode: next } });
+    router.replace({
+      pathname: '/account/[mode]',
+      params:
+        deviceOnly && (next === 'login' || next === 'register')
+          ? { mode: next, storage: 'device' }
+          : { mode: next },
+    });
   async function submit() {
     if (lock.current) return;
     setError('');
@@ -98,9 +116,19 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
         await finishRecovery(code ?? '', password);
         setDone('changed');
       } else {
-        if (mode === 'register')
-          await authSync.auth.signUpWithEmail(email, password);
-        else await authSync.auth.signInWithEmail(email, password, deviceOnly);
+        if (mode === 'register') {
+          if (cloud && deviceOnly) {
+            const localTransport = createDeviceAuthTransport(
+              createExpoSecureSessionStore(),
+            );
+            await localTransport.signUpWithEmail(email, password);
+            await authSync.auth.signInWithEmail(email, password, true);
+          } else {
+            await authSync.auth.signUpWithEmail(email, password);
+          }
+        } else {
+          await authSync.auth.signInWithEmail(email, password, deviceOnly);
+        }
         await reloadAccount();
       }
       setPassword('');
@@ -448,10 +476,19 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                       </AppText>
                     </Pressable>
                   </View>
-                  {cloud && mode === 'login' && (
+                  {cloud && credentials && (
                     <Pressable
                       testID="auth-switch-storage"
                       accessibilityRole="button"
+                      accessibilityLabel={
+                        deviceOnly
+                          ? m('mineral.account.useCloud')
+                          : t('continueOnDevice')
+                      }
+                      accessibilityState={{
+                        disabled: busy,
+                        selected: deviceOnly,
+                      }}
                       disabled={busy}
                       onPress={() => {
                         setPassword('');
@@ -466,11 +503,9 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                     >
                       <Icon name="layers" size={15} color={c.muted} />
                       <AppText style={[styles.caption, { color: c.muted }]}>
-                        {m(
-                          deviceOnly
-                            ? 'mineral.account.useCloud'
-                            : 'mineral.account.useDevice',
-                        )}
+                        {deviceOnly
+                          ? m('mineral.account.useCloud')
+                          : t('continueOnDevice')}
                       </AppText>
                     </Pressable>
                   )}
@@ -574,9 +609,10 @@ const styles = StyleSheet.create({
   },
 });
 export default function AccountRoute() {
-  const { mode, code } = useLocalSearchParams<{
+  const { mode, code, storage } = useLocalSearchParams<{
     mode: string;
     code?: string;
+    storage?: string;
   }>();
   const { authSync } = useServices();
   if (
@@ -591,5 +627,12 @@ export default function AccountRoute() {
     mode !== 'recovery'
   )
     return <Redirect href="/account/login" />;
-  return <AccountForm key={mode} mode={mode} code={code} />;
+  return (
+    <AccountForm
+      key={`${mode}:${storage ?? ''}`}
+      mode={mode}
+      code={code}
+      initialDeviceOnly={storage === 'device'}
+    />
+  );
 }

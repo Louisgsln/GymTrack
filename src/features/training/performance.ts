@@ -68,6 +68,8 @@ export function buildPerformance(
   const finished = input.workouts
     .filter((w) => w.status === 'FINISHED')
     .sort(chronological);
+  const setFamily = (type: WorkoutSet['type']) =>
+    type === 'WARMUP' ? 'WARMUP' : 'WORKING';
   const active = input.workouts.find((w) => w.status === 'ACTIVE');
   if (active) {
     const occurrences = new Map<string, number>();
@@ -80,21 +82,24 @@ export function buildPerformance(
     for (const item of itemsByWorkout.get(active.id) ?? []) {
       const occurrence = occurrences.get(item.exerciseId) ?? 0;
       occurrences.set(item.exerciseId, occurrence + 1);
-      const ordinalByType = new Map<WorkoutSet['type'], number>();
+      const ordinalByFamily = new Map<'WARMUP' | 'WORKING', number>();
       for (const set of setsByItem.get(item.id) ?? []) {
-        const ordinal = ordinalByType.get(set.type) ?? 0;
-        ordinalByType.set(set.type, ordinal + 1);
+        const family = setFamily(set.type);
+        const ordinal = ordinalByFamily.get(family) ?? 0;
+        ordinalByFamily.set(family, ordinal + 1);
         for (const workout of earlier) {
           const priorItem = (itemsByWorkout.get(workout.id) ?? []).filter(
             (e) => e.exerciseId === item.exerciseId,
           )[occurrence];
           if (!priorItem) continue;
-          const priorSets = (setsByItem.get(priorItem.id) ?? []).filter(
-            (s) => s.type === set.type,
+          const completedPriorSets = (
+            setsByItem.get(priorItem.id) ?? []
+          ).filter(
+            (s) => Boolean(s.completedAt) && setFamily(s.type) === family,
           );
-          if (!priorSets.some((s) => s.completedAt)) continue;
-          const previous = priorSets[ordinal];
-          if (previous?.completedAt)
+          if (completedPriorSets.length === 0) continue;
+          const previous = completedPriorSets[ordinal];
+          if (previous)
             previousBySetId[set.id] = {
               workoutId: workout.id,
               startedAt: workout.startedAt,

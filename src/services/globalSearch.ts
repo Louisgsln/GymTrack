@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { Database } from '../database/connection';
+import { searchFrProducts } from '../features/nutrition/providers/frProducts';
 import { InternalFoodProvider } from '../features/nutrition/providers/internal';
+import { exerciseDisplayName } from '../features/training/exerciseSearch';
 import type { EntityRepository } from '../repositories/entities';
 import {
   searchHistoryRecordSchema,
@@ -28,13 +30,16 @@ export const GLOBAL_SEARCH_DOMAINS = [
 
 export type GlobalSearchDomain = (typeof GLOBAL_SEARCH_DOMAINS)[number];
 
+export type GlobalSearchRoute =
+  DeepLinkRoute | '/meal-plan' | '/history' | 'meal-plan' | 'history';
+
 export interface GlobalSearchResultItem {
   id: string;
   domain: GlobalSearchDomain;
   title: string;
   subtitle?: string;
   badge?: string;
-  route: DeepLinkRoute;
+  route: GlobalSearchRoute;
   params?: Record<string, string>;
   score: number;
 }
@@ -49,6 +54,7 @@ export interface GlobalSearchQuery {
   query: string;
   domains?: readonly GlobalSearchDomain[];
   limitPerDomain?: number;
+  locale?: 'fr' | 'en';
   signal?: AbortSignal;
 }
 
@@ -204,6 +210,8 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
     if (!normalizedQuery) return [];
 
     const tokens = normalizedQuery.split(' ').filter(Boolean);
+    const trimmedQuery = params.query.trim();
+    const locale = params.locale ?? 'fr';
     const limit = Math.max(1, Math.min(50, params.limitPerDomain ?? 8));
     const domains = new Set<GlobalSearchDomain>(
       params.domains && params.domains.length > 0
@@ -218,7 +226,9 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
       const exercises = await this.repo.list('exercises', this.db);
       const matched: GlobalSearchResultItem[] = [];
       for (const ex of exercises) {
-        const score = scoreMatch(normalizedQuery, tokens, ex.name, [
+        const displayName = exerciseDisplayName(ex, locale);
+        const score = scoreMatch(normalizedQuery, tokens, displayName, [
+          ex.name,
           ex.primaryMuscle,
           ex.equipment,
           ...(ex.aliases ?? []),
@@ -227,11 +237,16 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
           matched.push({
             id: ex.id,
             domain: 'EXERCISES',
-            title: ex.name,
+            title: displayName,
             subtitle: `${ex.primaryMuscle} · ${ex.equipment}`,
             badge: ex.trackingType,
             route: 'train',
-            params: { exerciseId: ex.id },
+            params: {
+              entityId: ex.id,
+              exerciseId: ex.id,
+              section: 'exercises',
+              query: trimmedQuery,
+            },
             score,
           });
         }
@@ -262,7 +277,12 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
             title: routine.name,
             subtitle: routine.notes || undefined,
             route: 'plan',
-            params: { routineId: routine.id },
+            params: {
+              entityId: routine.id,
+              routineId: routine.id,
+              section: 'routines',
+              query: trimmedQuery,
+            },
             score,
           });
         }
@@ -294,8 +314,13 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
             title: workout.title,
             subtitle: workout.startedAt.slice(0, 10),
             badge: workout.status,
-            route: 'workout',
-            params: { workoutId: workout.id },
+            route: '/history',
+            params: {
+              entityId: workout.id,
+              workoutId: workout.id,
+              section: 'history',
+              query: trimmedQuery,
+            },
             score,
           });
         }
@@ -318,6 +343,8 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
           signal: params.signal,
         }),
       ]);
+      throwIfAborted(params.signal);
+      const frProducts = searchFrProducts(params.query, limit * 2);
       throwIfAborted(params.signal);
 
       const matched: GlobalSearchResultItem[] = [];
@@ -344,36 +371,80 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
                 : food.brand,
             badge: 'CUSTOM',
             route: 'diary',
-            params: { foodId: food.id },
-            score: score + 5,
+            params: {
+              entityId: food.id,
+              foodId: food.id,
+              action: 'search',
+              section: 'diary',
+              query: food.name,
+            },
+            score: score + 30,
           });
         }
       }
 
       for (const food of internalResult.data) {
         if (seenFoodIds.has(food.id)) continue;
-        const score = scoreMatch(normalizedQuery, tokens, food.name, [
+        const rawScore = scoreMatch(normalizedQuery, tokens, food.name, [
           food.brand,
           food.category,
           ...(food.aliases ?? []),
         ]);
-        if (score > 0) {
-          seenFoodIds.add(food.id);
-          const kcal = food.nutrients.energy_kcal?.value;
-          matched.push({
-            id: food.id,
-            domain: 'FOODS',
-            title: food.name,
-            subtitle:
-              kcal !== undefined
-                ? `${Math.round(kcal)} kcal / ${food.baseQuantity}${food.baseUnit}`
-                : food.category,
-            badge: 'INTERNAL',
-            route: 'diary',
-            params: { foodId: food.id },
-            score,
-          });
-        }
+        const score = (rawScore > 0 ? rawScore : 45) + 25;
+        seenFoodIds.add(food.id);
+        const kcal = food.nutrients.energy_kcal?.value;
+        matched.push({
+          id: food.id,
+          domain: 'FOODS',
+          title: food.name,
+          subtitle:
+            kcal !== undefined
+              ? `${Math.round(kcal)} kcal / ${food.baseQuantity}${food.baseUnit}`
+              : food.category,
+          badge: 'INTERNAL',
+          route: 'diary',
+          params: {
+            entityId: food.id,
+            foodId: food.id,
+            action: 'search',
+            section: 'diary',
+            query: food.name,
+          },
+          score,
+        });
+      }
+
+      for (const food of frProducts) {
+        if (seenFoodIds.has(food.id)) continue;
+        const rawScore = scoreMatch(normalizedQuery, tokens, food.name, [
+          food.brand,
+          food.category,
+          ...(food.aliases ?? []),
+          food.barcode,
+        ]);
+        const score = rawScore > 0 ? Math.min(rawScore, 74) : 44;
+        seenFoodIds.add(food.id);
+        const kcal = food.nutrients.energy_kcal?.value;
+        const brandPrefix = food.brand ? `${food.brand} · ` : '';
+        matched.push({
+          id: food.id,
+          domain: 'FOODS',
+          title: food.name,
+          subtitle:
+            kcal !== undefined
+              ? `${brandPrefix}${Math.round(kcal)} kcal / ${food.baseQuantity}${food.baseUnit}`
+              : food.brand || food.category,
+          badge: 'OFF_FR',
+          route: 'diary',
+          params: {
+            entityId: food.id,
+            foodId: food.id,
+            action: 'search',
+            section: 'diary',
+            query: food.name,
+          },
+          score,
+        });
       }
 
       if (matched.length > 0) {
@@ -404,10 +475,19 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
             id: recipe.id,
             domain: 'RECIPES',
             title: recipe.name,
-            subtitle: recipe.description || `${recipe.totalServings} servings`,
+            subtitle:
+              recipe.description ||
+              (locale === 'fr'
+                ? `${recipe.totalServings} portion(s)`
+                : `${recipe.totalServings} servings`),
             badge: 'CUSTOM',
-            route: 'plan',
-            params: { recipeId: recipe.id },
+            route: '/meal-plan',
+            params: {
+              entityId: recipe.id,
+              recipeId: recipe.id,
+              section: 'recipes',
+              query: trimmedQuery,
+            },
             score: score + 5,
           });
         }
@@ -416,8 +496,12 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
       if (this.includeCuratedRecipes) {
         for (const item of RECIPE_LIBRARY_ITEMS) {
           if (seenIds.has(item.id)) continue;
-          const score = scoreMatch(normalizedQuery, tokens, item.titleEn, [
-            item.titleFr,
+          const primaryTitle = locale === 'fr' ? item.titleFr : item.titleEn;
+          const secondaryTitle = locale === 'fr' ? item.titleEn : item.titleFr;
+          const description =
+            locale === 'fr' ? item.descriptionFr : item.descriptionEn;
+          const score = scoreMatch(normalizedQuery, tokens, primaryTitle, [
+            secondaryTitle,
             item.descriptionEn,
             item.descriptionFr,
             ...item.dietaryTags,
@@ -427,11 +511,16 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
             matched.push({
               id: item.id,
               domain: 'RECIPES',
-              title: item.titleEn,
-              subtitle: item.titleFr,
+              title: primaryTitle,
+              subtitle: description || secondaryTitle,
               badge: 'LIBRARY',
-              route: 'plan',
-              params: { libraryRecipeId: item.id },
+              route: '/meal-plan',
+              params: {
+                entityId: item.id,
+                libraryRecipeId: item.id,
+                section: 'recipes',
+                query: trimmedQuery,
+              },
               score,
             });
           }
@@ -465,7 +554,12 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
             title: meal.name,
             subtitle: meal.description || undefined,
             route: 'diary',
-            params: { savedMealId: meal.id },
+            params: {
+              entityId: meal.id,
+              savedMealId: meal.id,
+              section: 'meals',
+              query: trimmedQuery,
+            },
             score,
           });
         }
@@ -495,10 +589,15 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
             id: plan.id,
             domain: 'MEAL_PLANS',
             title: plan.name,
-            subtitle: `${plan.daysCount}d · ${plan.targetCalories} kcal`,
+            subtitle: `${plan.daysCount}${locale === 'fr' ? 'j' : 'd'} · ${plan.targetCalories} kcal`,
             badge: plan.status,
-            route: 'plan',
-            params: { mealPlanId: plan.id },
+            route: '/meal-plan',
+            params: {
+              entityId: plan.id,
+              mealPlanId: plan.id,
+              section: 'planner',
+              query: trimmedQuery,
+            },
             score,
           });
         }

@@ -323,7 +323,7 @@ it('keeps the active workout mounted and carries edits from options into the rev
   const active = root!.root.findByType(ActiveWorkout);
   await tap('Options de la séance');
   expect(nodes('Modal')).toHaveLength(1);
-  expect(text()).not.toContain('Calculateur de disques');
+  expect(button(fr.plateCalculator)).toBeDefined();
   expect(button(fr.discard)).toBeDefined();
   await type(fr.workoutTitle, 'Dos et épaules');
   await type(fr.notes, 'Bonne séance');
@@ -335,4 +335,65 @@ it('keeps the active workout mounted and carries edits from options into the rev
   expect(field(fr.summaryNotes).props.value).toBe('Bonne séance');
   expect(button(fr.summarySave)).toBeDefined();
   expect(root!.root.findByType(ActiveWorkout)).toBe(active);
+});
+
+it('offers active unfinished set actions and routine update toggle on routine-based sessions (P3-05)', async () => {
+  const exercise = await services.training.createExercise({
+    name: 'Bench Press',
+    primaryMuscle: 'chest',
+    secondaryMuscles: ['triceps'],
+    equipment: 'barbell',
+    trackingType: 'WEIGHT_REPS',
+    instructions: '',
+    defaultRestSeconds: 90,
+  });
+  const routine = await services.routines.create('Push A');
+  await services.routines.addExercise(routine.id, exercise.id);
+  const initialSet = (await services.routines.detail(routine.id)).exercises[0]!
+    .sets[0]!;
+  await services.routines.updateSet(initialSet.id, { weightKg: 80, reps: 8 });
+
+  const started = await services.workoutTemplates.startRoutine(routine.id);
+  const item = (await services.training.state()).workoutExercises.find(
+    (we) => we.workoutId === started.id,
+  )!;
+  const set1 = (await services.training.state()).sets.find(
+    (s) => s.workoutExerciseId === item.id,
+  )!;
+  // Fill set1 with higher load (85 kg x 10) without completing it, plus add an empty set2 (reps = 0)
+  await services.training.updateSet(set1.id, { weightKg: 85, reps: 10 });
+  const set2 = await services.training.addSet(item.id);
+  await services.training.updateSet(set2.id, { reps: 0 });
+
+  await mount();
+  await tap(fr.finish);
+
+  // Active actions for filled (1) and empty (1) unfinished sets
+  const completeFilledBtn = root!.root.findByProps({
+    testID: 'summary-complete-filled',
+  });
+  await act(async () => completeFilledBtn.props.onPress());
+  await settle();
+  expect(summaryText('sets')).toBe('1');
+  expect(summaryText('volume')).toBe('850 kg');
+
+  const discardEmptyBtn = root!.root.findByProps({
+    testID: 'summary-discard-empty',
+  });
+  await act(async () => discardEmptyBtn.props.onPress());
+  await settle();
+  expect(
+    root!.root.findAllByProps({ testID: 'summary-unfinished' }),
+  ).toHaveLength(0);
+
+  // Toggle "Mettre à jour la routine" and save workout
+  await tap(fr.updateRoutineLabel);
+  await tap(fr.summarySave);
+
+  const updatedRoutine = await services.routines.detail(routine.id);
+  expect(updatedRoutine.exercises[0]?.sets).toHaveLength(1);
+  expect(updatedRoutine.exercises[0]?.sets[0]).toMatchObject({
+    weightKg: 85,
+    reps: 10,
+  });
 });

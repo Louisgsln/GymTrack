@@ -28,14 +28,37 @@ export interface NotificationsViewProps {
   onMarkRead(notificationId: string): Promise<void> | void;
   onMarkAllRead(): Promise<void> | void;
   onSavePreferences(patch: NotificationPreferencesPatch): Promise<void> | void;
+  onOpenNotification?(notification: SocialNotification): Promise<void> | void;
 }
 
 type NotificationFilter = 'ALL' | 'UNREAD';
 
 const HHMM_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-function formatTimestamp(iso: string): string {
-  return iso.slice(0, 16).replace('T', ' ');
+/** Format an ISO timestamp in readable device local time (§P1-18). */
+export function formatNotificationTimestamp(
+  iso: string,
+  locale: 'fr' | 'en',
+): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso.slice(0, 16).replace('T', ' ');
+  }
+  try {
+    return new Intl.DateTimeFormat(locale === 'fr' ? 'fr-FR' : 'en-US', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date);
+  } catch {
+    const yyyy = date.getFullYear();
+    const mm = String(date.getMonth() + 1).padStart(2, '0');
+    const dd = String(date.getDate()).padStart(2, '0');
+    const hh = String(date.getHours()).padStart(2, '0');
+    const min = String(date.getMinutes()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
+  }
 }
 
 export function NotificationsView({
@@ -47,6 +70,7 @@ export function NotificationsView({
   onMarkRead,
   onMarkAllRead,
   onSavePreferences,
+  onOpenNotification,
 }: NotificationsViewProps) {
   const theme = useTheme();
   const t = (
@@ -84,12 +108,17 @@ export function NotificationsView({
     return activeNotifications;
   }, [activeNotifications, filter]);
 
-  const handleMarkRead = async (notificationId: string) => {
+  const handlePressNotification = async (notification: SocialNotification) => {
     if (busy) return;
     setActionError(null);
     setBusyLocal(true);
     try {
-      await onMarkRead(notificationId);
+      if (!notification.readAt) {
+        await onMarkRead(notification.id);
+      }
+      if (onOpenNotification) {
+        await onOpenNotification(notification);
+      }
     } catch {
       setActionError(t('groupsNotifs.notifications.actionError'));
     } finally {
@@ -248,6 +277,7 @@ export function NotificationsView({
         ) : (
           visibleNotifications.map((notification) => {
             const isRead = Boolean(notification.readAt);
+            const canPress = !busy && (!isRead || Boolean(onOpenNotification));
             return (
               <Pressable
                 key={notification.id}
@@ -258,11 +288,11 @@ export function NotificationsView({
                     ? notification.title
                     : `${t('groupsNotifs.notifications.markRead')} · ${notification.title}`
                 }
-                accessibilityState={{ disabled: isRead || busy }}
-                disabled={isRead || busy}
+                accessibilityState={{ disabled: !canPress }}
+                disabled={!canPress}
                 onPress={() => {
-                  if (!isRead) {
-                    void handleMarkRead(notification.id);
+                  if (canPress) {
+                    void handlePressNotification(notification);
                   }
                 }}
                 style={({ pressed }) => [
@@ -270,7 +300,7 @@ export function NotificationsView({
                   {
                     backgroundColor: theme.raised,
                     borderColor: isRead ? theme.border : theme.accent,
-                    opacity: !isRead && pressed ? 0.78 : 1,
+                    opacity: canPress && pressed ? 0.78 : 1,
                   },
                 ]}
               >
@@ -298,7 +328,10 @@ export function NotificationsView({
                       : t('groupsNotifs.notifications.unreadBadge')}
                   </Text>
                   <Text style={[styles.metaText, { color: theme.muted }]}>
-                    {formatTimestamp(notification.createdAt)}
+                    {formatNotificationTimestamp(
+                      notification.createdAt,
+                      locale,
+                    )}
                   </Text>
                 </Row>
 

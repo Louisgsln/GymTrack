@@ -11,7 +11,7 @@ import { restFraction, type RestInterval } from './restProgress';
 import type { RestCommand } from '../../services/restTimer';
 import type { TrainingService } from '../../services/training';
 import type { Workout } from '../../types/entities';
-import { triggerHaptic } from '../../utils/haptics';
+import { triggerHaptic, triggerRestFinishedCue } from '../../utils/haptics';
 
 type TrainingState = Awaited<ReturnType<TrainingService['state']>>;
 const REST_SETTINGS_KEYS: ActionQueryKeys = [['restSettings']];
@@ -75,7 +75,7 @@ export function RestTimer({
     ) {
       wasRestingRef.current = false;
       notifiedDeadlineRef.current = workout.restEndsAt;
-      triggerHaptic('success');
+      triggerRestFinishedCue();
     } else if (!workout.restEndsAt) {
       wasRestingRef.current = false;
       notifiedDeadlineRef.current = null;
@@ -111,10 +111,13 @@ export function RestTimer({
       async () => {
         const saved = await restTimer.command(request);
         // An adjustment moves the deadline of this rest. Only a new rest starts a full ring.
+        // Under P1-23 sync_queue coalescence, an offline adjustment may preserve `revision`.
         if (
           action.type === 'ADJUST' &&
           saved.restEndsAt &&
-          saved.revision === workout.revision + 1 &&
+          saved.restEndsAt !== workout.restEndsAt &&
+          (saved.revision === workout.revision ||
+            saved.revision === workout.revision + 1) &&
           endMs > Date.parse(saved.updatedAt)
         ) {
           setRestInterval({
@@ -129,7 +132,9 @@ export function RestTimer({
             active.id !== saved.id ||
             active.ownerId !== saved.ownerId ||
             saved.status !== 'ACTIVE' ||
-            saved.revision <= active.revision
+            saved.revision < active.revision ||
+            (saved.revision === active.revision &&
+              saved.updatedAt < active.updatedAt)
           )
             return current;
           return { ...current, active: saved };
@@ -148,6 +153,7 @@ export function RestTimer({
   const clock: RestClock = {
     active: hasActiveRest,
     remaining,
+    defaultSeconds: seconds,
     duration: restTime(seconds),
     progress: !hasActiveRest
       ? 1
@@ -159,6 +165,8 @@ export function RestTimer({
     onAdjust: (delta) => command({ type: 'ADJUST', seconds: delta }),
     onSkip: () => command({ type: 'SKIP' }),
     onStart: () => command({ type: 'START', seconds }),
+    onSelectPreset: (presetSeconds) =>
+      command({ type: 'START', seconds: presetSeconds }),
   };
 
   return (

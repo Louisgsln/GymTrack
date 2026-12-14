@@ -8,6 +8,10 @@ import {
   tIntegrations,
   type IntegrationsMessageKey,
 } from '../../i18n/integrations';
+import {
+  isGarminConnected,
+  subscribeGarminConnection,
+} from '../../services/garminSync';
 import type { PhoneStepSync } from '../../services/phoneStepSync';
 import { useTheme } from '../../theme/useTheme';
 import { localDiaryDate } from '../nutrition/calculations';
@@ -15,9 +19,11 @@ import { localDiaryDate } from '../nutrition/calculations';
 export function PhoneStepsRow({
   service,
   locale,
+  showGarminGuide = false,
 }: {
   service: PhoneStepSync;
   locale: 'fr' | 'en';
+  showGarminGuide?: boolean;
 }) {
   const c = useTheme();
   const status = useSyncExternalStore(
@@ -25,6 +31,12 @@ export function PhoneStepsRow({
     service.getSnapshot,
     service.getSnapshot,
   );
+  const garminConnected = useSyncExternalStore(
+    subscribeGarminConnection,
+    isGarminConnected,
+    isGarminConnected,
+  );
+  const shouldShowGarminGuide = showGarminGuide || garminConnected;
   const { connected, busy, error, lastSyncAt } = status;
   const { source, expoGo, bridge } = service.platform;
   const apple = source === 'APPLE_HEALTH';
@@ -169,23 +181,27 @@ export function PhoneStepsRow({
               )}
             </>
           )}
-          <View style={[s.instructions, { backgroundColor: c.raised }]}>
-            <Text style={[s.heading, { color: c.text }]}>
-              {t('integrations.phone.garmin')}
-            </Text>
-            <Text style={muted}>
-              {t(
-                apple ? 'integrations.phone.ios' : 'integrations.phone.android',
-              )}
-            </Text>
-            <Button
-              testID="phone-steps-guide"
-              selected
-              secondary
-              title={t('integrations.phone.guide')}
-              onPress={() => open()}
-            />
-          </View>
+          {shouldShowGarminGuide && (
+            <View style={[s.instructions, { backgroundColor: c.raised }]}>
+              <Text style={[s.heading, { color: c.text }]}>
+                {t('integrations.phone.garmin')}
+              </Text>
+              <Text style={muted}>
+                {t(
+                  apple
+                    ? 'integrations.phone.ios'
+                    : 'integrations.phone.android',
+                )}
+              </Text>
+              <Button
+                testID="phone-steps-guide"
+                selected
+                secondary
+                title={t('integrations.phone.guide')}
+                onPress={() => open()}
+              />
+            </View>
+          )}
           {linkFailed && (
             <Text
               accessibilityRole="alert"

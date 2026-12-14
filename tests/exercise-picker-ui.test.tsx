@@ -416,3 +416,28 @@ it('uses FlatList, omits Card wrapper in Sheet modal, and batches exercise thumb
   expect(listSpy).toHaveBeenCalledWith(withPhoto.id);
   expect(nodes('Image')).toHaveLength(1);
 });
+
+it('offers a direct add-to-workout action immediately after creating a custom exercise (P2-04)', async () => {
+  await openForm();
+  await tap('Nouvel exercice');
+  await type(fr.exerciseName, 'Pendulum Squat Custom');
+  await type(fr.muscle, 'quadriceps');
+  await type(fr.equipment, 'machine');
+  await tap(fr.createExercise);
+
+  // Direct add button is immediately visible after creation
+  const addCreatedBtn = root!.root.findByProps({
+    testID: 'add-created-exercise',
+  });
+  expect(addCreatedBtn).toBeDefined();
+  await act(async () => addCreatedBtn.props.onPress());
+  await settle();
+
+  const state = await services.training.state();
+  expect(state.workoutExercises).toHaveLength(1);
+  const addedExercise = state.exercises.find(
+    (e) => e.id === state.workoutExercises[0]!.exerciseId,
+  );
+  expect(addedExercise?.name).toBe('Pendulum Squat Custom');
+  expect(nodes('Modal')).toHaveLength(0);
+});

@@ -1,10 +1,12 @@
 import { renderedText } from './helpers/renderedText';
 import React from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityView } from '../src/features/health/ActivityView';
 import { FastingCard } from '../src/features/health/FastingCard';
 import { WaterCard } from '../src/features/health/WaterCard';
+import { BoundProgressView } from '../src/features/progress/ConnectedProgressView';
 import {
   DEFAULT_WATER_PREFS,
   type DayWaterSummary,
@@ -16,11 +18,21 @@ import {
   tHealthActivity,
 } from '../src/i18n/healthActivity';
 import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
+import { createLocalQueryClient } from '../src/providers/localQueryClient';
+import { usePreferences } from '../src/store/preferences';
 import type { FastingLog, FastingPlan } from '../src/types/healthProgress';
+import { setup } from './helpers/database';
+
+vi.mock('../src/providers/AppProvider', () => ({
+  useServices: () => {
+    throw new Error('USE_BOUND_VIEW');
+  },
+}));
 
 vi.mock('react-native', () => ({
   Platform: { OS: 'ios' },
   KeyboardAvoidingView: 'KeyboardAvoidingView',
+  Image: 'Image',
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
@@ -725,6 +737,156 @@ describe('FastingCard UI (§102, optional, non-medical)', () => {
       expect(allText()).toContain('Remaining: 7h 59m');
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe('P2-10 & P2-11: Water/Activity Date Navigation, Sub-Tab Query Splitting & Scoped Food Groups', () => {
+  async function flush(turns = 5) {
+    for (let i = 0; i < turns; i += 1) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+    }
+  }
+
+  it('P2-10: navigates dates in WaterCard and ActivityView, disables future day, and persists backdated water/activity via BoundProgressView', async () => {
+    const onChangeDate = vi.fn();
+    await mount(
+      <WaterCard
+        locale="fr"
+        selectedDate="2026-09-05"
+        todayDate="2026-09-05"
+        onChangeDate={onChangeDate}
+        summary={{
+          diaryDate: '2026-09-05',
+          totalMl: 0,
+          goalMl: 2500,
+          remainingMl: 2500,
+          percent: 0,
+          goalMet: false,
+          logs: [],
+        }}
+        onAddWater={vi.fn()}
+      />,
+    );
+    expect(allText()).toContain('Aujourd’hui');
+    const nextBtn = nodes('Pressable').find(
+      (n) => n.props.testID === 'water-date-next',
+    );
+    expect(nextBtn?.props.disabled).toBe(true);
+    await tap('Jour précédent');
+    expect(onChangeDate).toHaveBeenCalledWith('2026-09-04');
+
+    // End-to-end backdated water logging via BoundProgressView
+    usePreferences.setState({ locale: 'fr', weightUnit: 'kg' });
+    const sys = await setup();
+    const qc = createLocalQueryClient();
+    const listSpy = vi.spyOn(sys.healthProgress.repo, 'list');
+    const overviewSpy = vi.spyOn(sys.healthProgress, 'buildProgressOverview');
+
+    try {
+      await mount(
+        <QueryClientProvider client={qc}>
+          <BoundProgressView
+            referenceDate="2026-09-05"
+            initialTab="WATER"
+            healthProgress={sys.healthProgress}
+          />
+        </QueryClientProvider>,
+      );
+      await flush();
+
+      expect(allText()).toContain('Aujourd’hui');
+      // P2-11: Mounting WATER sub-tab must NOT query food_diary_entries or buildProgressOverview
+      expect(overviewSpy).not.toHaveBeenCalled();
+      expect(
+        listSpy.mock.calls.filter(([table]) => table === 'food_diary_entries'),
+      ).toHaveLength(0);
+
+      // Switch to Yesterday (2026-09-04) and log +500 ml
+      await tap('Jour précédent');
+      await flush();
+      expect(allText()).toContain('Hier');
+      expect(allText()).toContain('2026-09-04');
+
+      await tap('+500 ml');
+      await flush();
+
+      const yesterdayWater = await sys.healthProgress.getDayWater('2026-09-04');
+      const todayWater = await sys.healthProgress.getDayWater('2026-09-05');
+      expect(yesterdayWater.totalMl).toBe(500);
+      expect(todayWater.totalMl).toBe(0);
+
+      // Still zero food_diary_entries reads after logging water!
+      expect(overviewSpy).not.toHaveBeenCalled();
+      expect(
+        listSpy.mock.calls.filter(([table]) => table === 'food_diary_entries'),
+      ).toHaveLength(0);
+    } finally {
+      qc.clear();
+      sys.close();
+    }
+  });
+
+  it('P2-11: scopes buildFoodGroupInsights in OVERVIEW strictly to the active 7D / 30D / 90D period', async () => {
+    usePreferences.setState({ locale: 'en', weightUnit: 'kg' });
+    const sys = await setup();
+    const qc = createLocalQueryClient();
+    const insightsSpy = vi.spyOn(sys.healthProgress, 'buildFoodGroupInsights');
+
+    try {
+      // Entry inside 7D (2026-09-04)
+      await sys.nutrition.quickAdd({
+        diaryDate: '2026-09-04',
+        meal: 'LUNCH',
+        name: 'Recent Chicken',
+        nutrients: {
+          energy_kcal: { value: 400, unit: 'kcal' },
+          protein: { value: 45, unit: 'g' },
+          carbohydrates: { value: 0, unit: 'g' },
+          fat: { value: 8, unit: 'g' },
+        },
+      });
+      // Entry 45 days old (outside 7D and 30D, inside 90D)
+      await sys.nutrition.quickAdd({
+        diaryDate: '2026-07-22',
+        meal: 'DINNER',
+        name: 'Old Pasta',
+        nutrients: {
+          energy_kcal: { value: 700, unit: 'kcal' },
+          protein: { value: 18, unit: 'g' },
+          carbohydrates: { value: 110, unit: 'g' },
+          fat: { value: 12, unit: 'g' },
+        },
+      });
+
+      await mount(
+        <QueryClientProvider client={qc}>
+          <BoundProgressView
+            referenceDate="2026-09-05"
+            initialTab="OVERVIEW"
+            healthProgress={sys.healthProgress}
+          />
+        </QueryClientProvider>,
+      );
+      await flush();
+
+      // Default 30D period only includes 2026-09-04, excluding 2026-07-22
+      const call30 = insightsSpy.mock.calls.at(-1)?.[0] ?? [];
+      expect(call30.map((e) => e.diaryDate)).toEqual(['2026-09-04']);
+
+      // Switch to 90D -> includes both entries
+      await tap('90D');
+      await flush();
+      const call90 = insightsSpy.mock.calls.at(-1)?.[0] ?? [];
+      expect(call90.map((e) => e.diaryDate).sort()).toEqual([
+        '2026-07-22',
+        '2026-09-04',
+      ]);
+    } finally {
+      qc.clear();
+      sys.close();
     }
   });
 });

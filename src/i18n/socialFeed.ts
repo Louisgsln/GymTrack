@@ -1,6 +1,12 @@
 import { APP_NAME } from '../constants/brand';
 
 export const socialFeedFr = {
+  // Local-only transparency banner (P0-07)
+  'socialFeed.localMode.title':
+    'Mode local — la synchronisation multi-utilisateurs requiert un serveur Supabase connecté',
+  'socialFeed.localMode.body':
+    'Vos publications, abonnements et invitations sont enregistrés sur cet appareil. Utilisez un code d’invitation (@pseudo / gt_invite_…) ou un snapshot partageable pour échanger avec vos proches en bêta locale.',
+
   // Feed header & scopes (§139, §143)
   'socialFeed.title': 'Fil social & communauté',
   'socialFeed.subtitle':
@@ -79,11 +85,18 @@ export const socialFeedFr = {
   // Member directory & search/follow/block
   'socialFeed.directory.title': 'Trouver et suivre des membres',
   'socialFeed.directory.subtitle':
-    'Recherchez un membre connu ou ajoutez un identifiant pour le suivre ou le bloquer.',
-  'socialFeed.directory.searchLabel': 'Pseudo, nom ou identifiant membre',
-  'socialFeed.directory.searchPlaceholder': 'Ex. @alex ou identifiant UUID…',
+    'Ajoutez un partenaire via son @pseudo ou son code d’invitation (gt_invite_…), sans jamais manipuler d’identifiant technique.',
+  'socialFeed.directory.myInviteTitle': 'Mon code d’invitation',
+  'socialFeed.directory.myInviteHint':
+    'Partagez ce lien ou ce code avec un proche pour qu’il vous ajoute en un geste.',
+  'socialFeed.directory.copyInviteAction': 'Copier mon lien d’invitation',
+  'socialFeed.directory.inviteCopied': 'Lien d’invitation prêt à être partagé.',
+  'socialFeed.directory.inviteCopyError':
+    'Impossible de partager votre lien d’invitation pour le moment.',
+  'socialFeed.directory.searchLabel': 'Pseudo (@handle) ou code d’invitation',
+  'socialFeed.directory.searchPlaceholder': 'Ex. @sarah ou gt_invite_…',
   'socialFeed.directory.aliasLabel': 'Pseudo / nom d’affichage (facultatif)',
-  'socialFeed.directory.aliasPlaceholder': 'Ex. Coach Alex',
+  'socialFeed.directory.aliasPlaceholder': 'Ex. Sarah',
   'socialFeed.directory.followAction': 'Suivre',
   'socialFeed.directory.unfollowAction': 'Ne plus suivre',
   'socialFeed.directory.requestAction': 'Demander à suivre',
@@ -95,7 +108,7 @@ export const socialFeedFr = {
   'socialFeed.directory.followingEmpty': 'Vous ne suivez encore aucun membre.',
   'socialFeed.directory.blockedTitle': 'Comptes bloqués ({count})',
   'socialFeed.directory.invalidTarget':
-    'Sélectionnez un membre connu ou saisissez un identifiant valide.',
+    'Saisissez un @pseudo (ex. @sarah), un code gt_invite_… ou sélectionnez un membre connu.',
   'socialFeed.directory.selfError':
     'Vous ne pouvez pas effectuer cette action sur votre propre compte.',
   'socialFeed.directory.actionError':
@@ -200,6 +213,12 @@ export const socialFeedFr = {
 export type SocialFeedMessageKey = keyof typeof socialFeedFr;
 
 export const socialFeedEn: Record<SocialFeedMessageKey, string> = {
+  // Local-only transparency banner (P0-07)
+  'socialFeed.localMode.title':
+    'Local mode — multi-user sync requires a connected Supabase server',
+  'socialFeed.localMode.body':
+    'Your posts, follows, and invites are stored on this device. Use an invite code (@handle / gt_invite_…) or a portable diary snapshot to share with friends during local beta.',
+
   // Feed header & scopes (§139, §143)
   'socialFeed.title': 'Social & Community Feed',
   'socialFeed.subtitle':
@@ -271,11 +290,18 @@ export const socialFeedEn: Record<SocialFeedMessageKey, string> = {
   // Member directory & search/follow/block
   'socialFeed.directory.title': 'Find & Follow Members',
   'socialFeed.directory.subtitle':
-    'Search known members or enter a member ID to follow or block them.',
-  'socialFeed.directory.searchLabel': 'Handle, name, or member ID',
-  'socialFeed.directory.searchPlaceholder': 'e.g. @alex or member UUID…',
+    'Add a training partner with their @handle or invite code (gt_invite_…), without ever handling raw technical IDs.',
+  'socialFeed.directory.myInviteTitle': 'My invite code',
+  'socialFeed.directory.myInviteHint':
+    'Share this link or code with a friend so they can add you in one tap.',
+  'socialFeed.directory.copyInviteAction': 'Copy my invite link',
+  'socialFeed.directory.inviteCopied': 'Invite link ready to share.',
+  'socialFeed.directory.inviteCopyError':
+    'Unable to share your invite link right now.',
+  'socialFeed.directory.searchLabel': 'Handle (@username) or invite code',
+  'socialFeed.directory.searchPlaceholder': 'e.g. @sarah or gt_invite_…',
   'socialFeed.directory.aliasLabel': 'Display name / handle (optional)',
-  'socialFeed.directory.aliasPlaceholder': 'e.g. Coach Alex',
+  'socialFeed.directory.aliasPlaceholder': 'e.g. Sarah',
   'socialFeed.directory.followAction': 'Follow',
   'socialFeed.directory.unfollowAction': 'Unfollow',
   'socialFeed.directory.requestAction': 'Request follow',
@@ -287,7 +313,7 @@ export const socialFeedEn: Record<SocialFeedMessageKey, string> = {
   'socialFeed.directory.followingEmpty': 'You are not following anyone yet.',
   'socialFeed.directory.blockedTitle': 'Blocked accounts ({count})',
   'socialFeed.directory.invalidTarget':
-    'Select a known member or enter a valid member ID.',
+    'Enter a @handle (e.g. @sarah), a gt_invite_… code, or select a known member.',
   'socialFeed.directory.selfError':
     'You cannot perform this action on your own account.',
   'socialFeed.directory.actionError':

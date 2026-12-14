@@ -210,6 +210,40 @@ export function WeeklyPlan({
           <Text style={[s.hint, { color: c.muted }]}>
             {tMineral(locale, 'mineral.week.hint')}
           </Text>
+          {days.some((d) => d.entry) && (
+            <View style={s.shiftRow}>
+              <Pressable
+                testID="program-shift-plus-one"
+                accessibilityRole="button"
+                accessibilityLabel={t('shiftSchedulePlusOne')}
+                accessibilityState={{ disabled: locked }}
+                disabled={locked}
+                onPress={() => {
+                  void run(
+                    () =>
+                      programs.shiftWeeklySchedule(
+                        1,
+                        programId ? { programId } : undefined,
+                      ),
+                    'shift-week',
+                  );
+                }}
+                style={({ pressed }) => [
+                  s.shiftButton,
+                  {
+                    backgroundColor: c.soft,
+                    borderColor: c.border,
+                    opacity: locked ? 0.45 : pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Icon name="arrow-right" color={c.accent} size={15} />
+                <Text style={[s.shiftText, { color: c.accent }]}>
+                  {t('shiftSchedulePlusOne')}
+                </Text>
+              </Pressable>
+            </View>
+          )}
           {days.map(({ id, label, entry }) => {
             const active = id === today;
             const title =
@@ -399,6 +433,24 @@ const s = StyleSheet.create({
   },
   title: { fontSize: 19, letterSpacing: -0.55, fontWeight: '800', flex: 1 },
   hint: { fontSize: 13, lineHeight: 19, fontWeight: '500', marginBottom: 13 },
+  shiftRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-start',
+    marginBottom: 10,
+  },
+  shiftButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  shiftText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
   day: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -15,6 +15,7 @@ import { fr, en } from '../src/i18n/messages';
 import { tMineral } from '../src/i18n/mineralCopy';
 import History from '../app/history';
 import { HistoryScreen } from '../src/features/history/HistoryScreen';
+import { buildStatistics } from '../src/features/statistics/model';
 import type { Exercise } from '../src/types/entities';
 import { DomainError } from '../src/utils/errors';
 
@@ -633,4 +634,316 @@ it('keeps calendar targets at least 44 points high and applies Today / 7d / 30d 
   expect(button(en.historyQuickToday)).toBeDefined();
   expect(button(en.historyQuick7d)).toBeDefined();
   expect(button(en.historyQuick30d)).toBeDefined();
+});
+
+it('edits a finished workout inline to fix an 800 kg typo, updates duration/sets, recalculates PRs & stats and invalidates queries', async () => {
+  const bench = await services.training.createExercise({
+    ...exerciseInput,
+    name: 'Bench Press',
+  });
+
+  // Session 1: baseline 75 kg x 8
+  services.clock.value = new Date(2026, 8, 7, 10, 0).toISOString();
+  const w1 = await services.training.start('Séance référence');
+  const item1 = await services.training.addExercise(w1.id, bench.id);
+  const set1 = (await services.training.state()).sets.find(
+    (s) => s.workoutExerciseId === item1.id,
+  )!;
+  await services.training.updateSet(set1.id, { weightKg: 75, reps: 8 });
+  await services.training.completeSet(set1.id, true);
+  services.clock.value = new Date(2026, 8, 7, 10, 45).toISOString();
+  await services.training.finish(w1.id);
+
+  // Session 2: 800 kg typo + extra set + 4h forgotten timer
+  services.clock.value = new Date(2026, 8, 8, 9, 0).toISOString();
+  const w2 = await services.training.start('Séance faute de frappe');
+  const item2 = await services.training.addExercise(w2.id, bench.id);
+  const s2a = (await services.training.state()).sets.find(
+    (s) => s.workoutExerciseId === item2.id,
+  )!;
+  await services.training.updateSet(s2a.id, { weightKg: 800, reps: 8 });
+  await services.training.completeSet(s2a.id, true);
+  const s2b = await services.training.addSet(item2.id);
+  await services.training.updateSet(s2b.id, { weightKg: 60, reps: 10 });
+  await services.training.completeSet(s2b.id, true);
+  services.clock.value = new Date(2026, 8, 8, 13, 0).toISOString();
+  await services.training.finish(w2.id);
+
+  await mount();
+  expect(text()).toContain('Séance faute de frappe');
+  expect(text()).toContain('4 h 00');
+
+  // Open Session 2 details -> Actions -> Edit workout
+  const w2Card = root!.root.findByProps({
+    testID: `history-workout-${w2.id}`,
+  });
+  await act(async () => w2Card.props.onPress());
+  await settle();
+  expect(text()).toContain('800 kg');
+
+  await tap(fr.workoutActions);
+  await tap(fr.editFinishedWorkout);
+
+  const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
+
+  // Fix title, duration (240 -> 55 min), set 1 weight (800 -> 80 kg), delete set 2, add a new set (75 kg x 10)
+  const titleInput = root!.root.findByProps({ testID: 'history-edit-title' });
+  const durationInput = root!.root.findByProps({
+    testID: 'history-edit-duration',
+  });
+  const weight1Input = root!.root.findByProps({
+    testID: `history-edit-weight-${s2a.id}`,
+  });
+  await act(async () => {
+    titleInput.props.onChangeText('Séance corrigée');
+    durationInput.props.onChangeText('55');
+    weight1Input.props.onChangeText('80');
+  });
+  await settle();
+
+  const deleteSet2Btn = root!.root.findByProps({
+    testID: `history-edit-delete-set-${s2b.id}`,
+  });
+  await act(async () => deleteSet2Btn.props.onPress());
+  await settle();
+
+  const addSetBtn = root!.root.findByProps({
+    testID: `history-edit-add-set-${item2.id}`,
+  });
+  await act(async () => addSetBtn.props.onPress());
+  await settle();
+
+  const newWeightInput = root!.root.find(
+    (n) =>
+      String(n.type) === 'TextInput' &&
+      typeof n.props.testID === 'string' &&
+      n.props.testID.startsWith('history-edit-weight-new-'),
+  );
+  const newRepsInput = root!.root.find(
+    (n) =>
+      String(n.type) === 'TextInput' &&
+      typeof n.props.testID === 'string' &&
+      n.props.testID.startsWith('history-edit-reps-new-'),
+  );
+  await act(async () => {
+    newWeightInput.props.onChangeText('75');
+    newRepsInput.props.onChangeText('10');
+  });
+  await settle();
+
+  await tap(fr.saveWorkoutEdits);
+
+  // UI immediately reflects corrected title, duration and sets without 800 kg
+  expect(text()).toContain('Séance corrigée');
+  expect(text()).not.toContain('Séance faute de frappe');
+  expect(text()).not.toContain('800 kg');
+  expect(text()).toContain('80 kg');
+  expect(text()).toContain('75 kg');
+  expect(
+    renderedText(root!.root.findByProps({ testID: 'summary-duration' })),
+  ).toBe('55:00');
+
+  // Query invalidations cover training, today and progress
+  expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['training'] });
+  expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['today'] });
+  expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['progress'] });
+
+  // PRs and stats reflect true 80 kg values (not 800 kg / 1013 kg)
+  const state = await services.training.state();
+  const w2Records = state.performance.recordsByWorkoutId[w2.id]!;
+  expect(w2Records.find((r) => r.type === 'MAX_WEIGHT')?.value).toBe(80);
+  expect(
+    w2Records.find((r) => r.type === 'MAX_ESTIMATED_1RM')?.value,
+  ).toBeCloseTo(80 * (1 + 8 / 30), 6);
+
+  const stats = buildStatistics(
+    state,
+    '1M',
+    new Date(2026, 8, 8, 15, 0),
+    bench.id,
+  );
+  expect(stats.exercise.maxWeightKg).toBe(80);
+  expect(stats.exercise.estimated1RM).toBeCloseTo(80 * (1 + 8 / 30), 6);
+});
+
+it('deletes a finished workout with 2-step confirmation, restores true PRs & stats, invalidates queries and supports EN labels', async () => {
+  const bench = await services.training.createExercise({
+    ...exerciseInput,
+    name: 'Bench Press',
+  });
+
+  // Session 1: true 80 kg x 8
+  services.clock.value = new Date(2026, 8, 7, 10, 0).toISOString();
+  const w1 = await services.training.start('Séance valide');
+  const item1 = await services.training.addExercise(w1.id, bench.id);
+  const set1 = (await services.training.state()).sets.find(
+    (s) => s.workoutExerciseId === item1.id,
+  )!;
+  await services.training.updateSet(set1.id, { weightKg: 80, reps: 8 });
+  await services.training.completeSet(set1.id, true);
+  services.clock.value = new Date(2026, 8, 7, 10, 45).toISOString();
+  await services.training.finish(w1.id);
+
+  // Session 2: corrupted 800 kg x 8
+  services.clock.value = new Date(2026, 8, 8, 10, 0).toISOString();
+  const w2 = await services.training.start('Séance corrompue');
+  const item2 = await services.training.addExercise(w2.id, bench.id);
+  const set2 = (await services.training.state()).sets.find(
+    (s) => s.workoutExerciseId === item2.id,
+  )!;
+  await services.training.updateSet(set2.id, { weightKg: 800, reps: 8 });
+  await services.training.completeSet(set2.id, true);
+  services.clock.value = new Date(2026, 8, 8, 10, 30).toISOString();
+  await services.training.finish(w2.id);
+
+  await mount();
+  expect(text()).toContain('2 séances');
+  expect(text()).toContain('Séance corrompue');
+
+  // Expand corrupted workout -> Actions -> Delete (Step 1) -> Cancel -> no deletion
+  const w2Card = root!.root.findByProps({
+    testID: `history-workout-${w2.id}`,
+  });
+  await act(async () => w2Card.props.onPress());
+  await settle();
+  await tap(fr.workoutActions);
+  await tap(fr.deleteFinishedWorkout);
+  expect(text()).toContain(fr.deleteFinishedWorkoutTitle);
+  expect(button(fr.confirmDeleteWorkout)).toBeDefined();
+  await tap(fr.cancel);
+  expect(button(fr.confirmDeleteWorkout)).toBeUndefined();
+  expect((await services.training.state()).history).toHaveLength(2);
+
+  // Step 1 + Step 2 confirmation deletes workout and invalidates queries
+  const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
+  await tap(fr.deleteFinishedWorkout);
+  await tap(fr.confirmDeleteWorkout);
+
+  expect(text()).not.toContain('Séance corrompue');
+  expect(text()).toContain('1 séance');
+  expect(text()).toContain('Séance valide');
+  expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['training'] });
+  expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['today'] });
+  expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['progress'] });
+
+  const state = await services.training.state();
+  expect(state.history.map((w) => w.id)).toEqual([w1.id]);
+  expect(
+    state.performance.recordsByWorkoutId[w1.id]!.find(
+      (r) => r.type === 'MAX_WEIGHT',
+    )?.value,
+  ).toBe(80);
+  const stats = buildStatistics(
+    state,
+    '1M',
+    new Date(2026, 8, 8, 15, 0),
+    bench.id,
+  );
+  expect(stats.exercise.maxWeightKg).toBe(80);
+  expect(stats.exercise.estimated1RM).toBeCloseTo(80 * (1 + 8 / 30), 6);
+
+  // EN parity check for edit/delete actions
+  await act(async () => usePreferences.setState({ locale: 'en' }));
+  await settle();
+  const w1Card = root!.root.findByProps({
+    testID: `history-workout-${w1.id}`,
+  });
+  await act(async () => w1Card.props.onPress());
+  await settle();
+  await tap(en.workoutActions);
+  expect(button(en.editFinishedWorkout)).toBeDefined();
+  expect(button(en.deleteFinishedWorkout)).toBeDefined();
+});
+
+it('syncs the workout list with the displayed calendar month and offers an explicit All history chip (P1-06)', async () => {
+  await session('September Lift', 2026, 9, 5);
+  await session('August Lift', 2026, 8, 18);
+  await mount();
+
+  // Switch to calendar mode: list filters to September (displayed month)
+  await tap(fr.historyCalendar);
+  expect(text()).toContain('September Lift');
+  expect(text()).not.toContain('August Lift');
+
+  // Navigate calendar back to August: list updates immediately to August only
+  await tap(fr.previousMonth);
+  expect(text()).toContain('August Lift');
+  expect(text()).not.toContain('September Lift');
+
+  // Explicit "Tout l'historique" chip shows sessions from all months
+  const allChip = root!.root.findByProps({
+    testID: 'history-calendar-all-chip',
+  });
+  await act(async () => allChip.props.onPress());
+  await settle();
+  expect(text()).toContain('August Lift');
+  expect(text()).toContain('September Lift');
+});
+
+it('filters history sessions by workout title or FR/EN exercise name and clears cleanly (P3-06)', async () => {
+  const bench = await services.training.createExercise({
+    name: 'Barbell Bench Press',
+    aliases: ['Développé couché barre'],
+    source: 'GYMTRACK',
+    primaryMuscle: 'chest',
+    secondaryMuscles: ['triceps'],
+    equipment: 'barbell',
+    trackingType: 'WEIGHT_REPS',
+    instructions: '',
+    defaultRestSeconds: 90,
+  });
+  const squat = await services.training.createExercise({
+    name: 'Barbell Squat',
+    aliases: ['Squat barre'],
+    source: 'GYMTRACK',
+    primaryMuscle: 'quads',
+    secondaryMuscles: ['glutes'],
+    equipment: 'barbell',
+    trackingType: 'WEIGHT_REPS',
+    instructions: '',
+    defaultRestSeconds: 120,
+  });
+
+  services.clock.value = new Date(2026, 8, 7, 10, 0).toISOString();
+  const push = await services.training.start('Séance Haut du corps');
+  await services.training.addExercise(push.id, bench.id);
+  await services.training.finish(push.id);
+
+  services.clock.value = new Date(2026, 8, 8, 10, 0).toISOString();
+  const legs = await services.training.start('Séance Jambes');
+  await services.training.addExercise(legs.id, squat.id);
+  await services.training.finish(legs.id);
+
+  await mount();
+  expect(text()).toContain('Séance Haut du corps');
+  expect(text()).toContain('Séance Jambes');
+
+  const searchInput = root!.root.findByProps({
+    testID: 'history-search-input',
+  });
+
+  // Search by FR exercise name (accent-insensitive)
+  await act(async () => searchInput.props.onChangeText('developpe couche'));
+  await settle();
+  expect(text()).toContain('Séance Haut du corps');
+  expect(text()).not.toContain('Séance Jambes');
+
+  // Search by EN canonical exercise name
+  await act(async () => searchInput.props.onChangeText('barbell squat'));
+  await settle();
+  expect(text()).toContain('Séance Jambes');
+  expect(text()).not.toContain('Séance Haut du corps');
+
+  // Search by workout title
+  await act(async () => searchInput.props.onChangeText('haut du corps'));
+  await settle();
+  expect(text()).toContain('Séance Haut du corps');
+  expect(text()).not.toContain('Séance Jambes');
+
+  // Clear search restores all sessions
+  const clearBtn = root!.root.findByProps({ testID: 'history-search-clear' });
+  await act(async () => clearBtn.props.onPress());
+  await settle();
+  expect(text()).toContain('Séance Haut du corps');
+  expect(text()).toContain('Séance Jambes');
 });

@@ -6,13 +6,14 @@ import {
   tSubscriptions,
   type SubscriptionMessageKey,
 } from '../../i18n/subscriptions';
-import type {
-  BillingOfferingPackage,
-  BillingProvider,
-  BillingPurchaseResult,
-  BillingPurchaseStatus,
-  BillingRestoreResult,
-  BillingRestoreStatus,
+import {
+  resolveBillingFeatureDisplayState,
+  type BillingOfferingPackage,
+  type BillingProvider,
+  type BillingPurchaseResult,
+  type BillingPurchaseStatus,
+  type BillingRestoreResult,
+  type BillingRestoreStatus,
 } from '../../providers/billing';
 import {
   getMinimumTierForFeature,
@@ -175,16 +176,29 @@ export function SubscriptionView({
   } | null>(null);
 
   const configured = billingProvider.isConfigured();
+  const paywallEnforced = billingProvider.isPaywallEnforced
+    ? billingProvider.isPaywallEnforced()
+    : configured;
   const busy = isBusy || pendingAction !== null;
 
-  const enabledCount = useMemo(
-    () =>
-      FEATURE_FLAG_KEYS.reduce(
-        (count, key) => (featureFlags[key]?.enabled ? count + 1 : count),
-        0,
-      ),
-    [featureFlags],
-  );
+  const { enabledCount, betaIncludedCount } = useMemo(() => {
+    let enabled = 0;
+    let betaIncluded = 0;
+    for (const key of FEATURE_FLAG_KEYS) {
+      const evaluation = featureFlags[key] ?? {
+        enabled: false,
+        reason: 'TIER_REQUIRED' as const,
+      };
+      const displayState = resolveBillingFeatureDisplayState({
+        billingConfigured: paywallEnforced,
+        enabled: evaluation.enabled,
+        reason: evaluation.reason,
+      });
+      if (displayState === 'ACTIVE') enabled += 1;
+      else if (displayState === 'BETA_INCLUDED') betaIncluded += 1;
+    }
+    return { enabledCount: enabled, betaIncludedCount: betaIncluded };
+  }, [featureFlags, paywallEnforced]);
 
   const handleRestore = async () => {
     if (busy) return;
@@ -349,6 +363,11 @@ export function SubscriptionView({
           <Text style={[styles.bodyText, { color: theme.text }]}>
             {t('subscriptions.configRequiredBody')}
           </Text>
+          <Text style={[styles.caption, { color: theme.muted }]}>
+            {locale === 'fr'
+              ? 'Pendant la bêta gratuite, les fonctionnalités de la future offre Pro / Pro+ restent accessibles sans abonnement actif.'
+              : 'During the free beta, upcoming Pro / Pro+ features remain accessible without an active paid subscription.'}
+          </Text>
         </View>
       ) : (
         <Card>
@@ -458,10 +477,19 @@ export function SubscriptionView({
             {t('subscriptions.featuresTitle')}
           </Text>
           <Text style={[styles.caption, { color: theme.muted }]}>
-            {t('subscriptions.featuresCount', {
-              enabled: enabledCount,
-              total: FEATURE_FLAG_KEYS.length,
-            })}
+            {betaIncludedCount > 0
+              ? `${t('subscriptions.featuresCount', {
+                  enabled: enabledCount,
+                  total: FEATURE_FLAG_KEYS.length,
+                })} · ${
+                  locale === 'fr'
+                    ? `${betaIncludedCount} incluses en bêta`
+                    : `${betaIncludedCount} included in beta`
+                }`
+              : t('subscriptions.featuresCount', {
+                  enabled: enabledCount,
+                  total: FEATURE_FLAG_KEYS.length,
+                })}
           </Text>
         </Row>
 
@@ -473,10 +501,28 @@ export function SubscriptionView({
             };
             const minTier = getMinimumTierForFeature(flagKey);
             const meta = FLAG_META_KEYS[flagKey];
-            const stateLabel = evaluation.enabled
-              ? t('subscriptions.featureState.enabled')
-              : t('subscriptions.featureState.disabled');
-            const reasonLabel = t(REASON_KEYS[evaluation.reason]);
+            const displayState = resolveBillingFeatureDisplayState({
+              billingConfigured: paywallEnforced,
+              enabled: evaluation.enabled,
+              reason: evaluation.reason,
+            });
+            const isAvailable =
+              displayState === 'ACTIVE' || displayState === 'BETA_INCLUDED';
+            const minTierLabel = t(TIER_KEYS[minTier]);
+            const stateLabel =
+              displayState === 'ACTIVE'
+                ? t('subscriptions.featureState.enabled')
+                : displayState === 'BETA_INCLUDED'
+                  ? locale === 'fr'
+                    ? 'Inclus en bêta'
+                    : 'Included in beta'
+                  : t('subscriptions.featureState.disabled');
+            const reasonLabel =
+              displayState === 'BETA_INCLUDED'
+                ? locale === 'fr'
+                  ? `Inclus en bêta / Offre ${minTierLabel} future`
+                  : `Included in beta / Future ${minTierLabel} plan`
+                : t(REASON_KEYS[evaluation.reason]);
 
             return (
               <View
@@ -500,12 +546,13 @@ export function SubscriptionView({
                     style={[
                       styles.badge,
                       {
-                        backgroundColor: evaluation.enabled
-                          ? theme.accent
-                          : theme.surface,
-                        borderColor: evaluation.enabled
-                          ? theme.accent
-                          : theme.border,
+                        backgroundColor:
+                          displayState === 'ACTIVE'
+                            ? theme.accent
+                            : displayState === 'BETA_INCLUDED'
+                              ? theme.soft
+                              : theme.surface,
+                        borderColor: isAvailable ? theme.accent : theme.border,
                       },
                     ]}
                   >
@@ -513,9 +560,12 @@ export function SubscriptionView({
                       style={[
                         styles.badgeText,
                         {
-                          color: evaluation.enabled
-                            ? theme.accentText
-                            : theme.muted,
+                          color:
+                            displayState === 'ACTIVE'
+                              ? theme.accentText
+                              : displayState === 'BETA_INCLUDED'
+                                ? theme.accent
+                                : theme.muted,
                         },
                       ]}
                     >
@@ -531,7 +581,7 @@ export function SubscriptionView({
                 <Row>
                   <Text style={[styles.metaChip, { color: theme.muted }]}>
                     {t('subscriptions.minTierBadge', {
-                      tier: t(TIER_KEYS[minTier]),
+                      tier: minTierLabel,
                     })}
                   </Text>
                   <Text

@@ -8,15 +8,22 @@ import { BodyMetricsView } from '../src/features/progress/BodyMetricsView';
 import { CompleteDayModal } from '../src/features/progress/CompleteDayModal';
 import { ProgressHighlights } from '../src/features/progress/ProgressHighlights';
 import { ProgressOverview } from '../src/features/progress/ProgressOverview';
+import { computeTdeeAdherenceReport } from '../src/features/progress/tdeeAdherence';
 import {
   WeightChart,
   computeMovingAverage7dSeries,
 } from '../src/features/progress/WeightChart';
 import { computeWeightTrend, kgToLb } from '../src/features/progress/body';
-import type {
-  ProgressOverviewReport,
-  WeeklyDigestReport,
+import {
+  computeUserStreaks,
+  computeWeeklyTrainingStreak,
+  getTrainingStreakFreeze,
+  saveTrainingStreakFreeze,
+  type ProgressOverviewReport,
+  type WeeklyDigestReport,
 } from '../src/features/progress/overview';
+import { shiftDiaryDate } from '../src/features/nutrition/diaryOperations';
+import { setup } from './helpers/database';
 import type {
   DailyCompletion,
   FoodGroupInsight,
@@ -43,6 +50,12 @@ vi.mock('react-native', () => ({
 
 vi.mock('react-native-safe-area-context', () => ({
   SafeAreaView: 'SafeAreaView',
+}));
+
+vi.mock('../src/providers/AppProvider', () => ({
+  useServices: () => {
+    throw new Error('USE_BOUND_VIEWS');
+  },
 }));
 
 let root: ReactTestRenderer | undefined;
@@ -853,5 +866,420 @@ describe('WeightChart 7-day moving average & ProgressOverview reminder presets',
         quietHoursEnd: '07:00',
       }),
     );
+  });
+});
+
+describe('Weekly rest-day-aware training streaks & vacation freeze (P1-14, P3-12)', () => {
+  it('maintains 13-week / 50-session training consistency across rest days without resetting to 0', async () => {
+    // 50 workouts over 13 consecutive Mon–Sun weeks (12 full weeks × 4 sessions + 2 sessions in week 13)
+    // Starting Monday 2025-11-17 (Mon, Tue, Thu, Fri each week; Wed/Sat/Sun are rest days)
+    const dates: string[] = [];
+    const offsets = [0, 1, 3, 4]; // Mon, Tue, Thu, Fri
+    for (let week = 0; week < 13; week += 1) {
+      for (const offset of offsets) {
+        if (dates.length >= 50) break;
+        dates.push(shiftDiaryDate('2025-11-17', week * 7 + offset));
+      }
+    }
+    expect(dates).toHaveLength(50);
+
+    // Evaluate on Wednesday of week 13 (rest day) and Sunday of week 13 (2+ days after last session)
+    const restWednesday = shiftDiaryDate('2025-11-17', 12 * 7 + 2);
+    const restSunday = shiftDiaryDate('2025-11-17', 12 * 7 + 6);
+
+    const wedResult = computeWeeklyTrainingStreak(dates, restWednesday, {
+      weeklyTarget: 4,
+    });
+    expect(wedResult.currentWeeks).toBe(13);
+    expect(wedResult.longestWeeks).toBe(13);
+    expect(wedResult.currentTrainingDays).toBe(50);
+    expect(wedResult.longestTrainingDays).toBe(50);
+    expect(wedResult.isRestOrFrozenDay).toBe(true);
+    expect(wedResult.workoutsThisWeek).toBe(2);
+
+    const sunResult = computeWeeklyTrainingStreak(dates, restSunday, {
+      weeklyTarget: 4,
+    });
+    expect(sunResult.currentWeeks).toBe(13);
+    expect(sunResult.currentTrainingDays).toBe(50);
+    expect(sunResult.isRestOrFrozenDay).toBe(true);
+
+    // End-to-end via SQLite computeUserStreaks
+    const sys = await setup();
+    try {
+      await sys.authSync.completeOnboarding({
+        displayName: 'Mehdi',
+        weeklySessions: 4,
+      });
+      for (let i = 0; i < dates.length; i += 1) {
+        sys.clock.value = `${dates[i]}T12:00:00.000Z`;
+        const w = await sys.training.start(`Séance ${i + 1}`);
+        await sys.training.finish(w.id);
+      }
+      const streaks = await computeUserStreaks(
+        sys.repo,
+        sys.ownerId,
+        restSunday,
+      );
+      expect(streaks.training.currentDays).toBe(50);
+      expect(streaks.training.longestDays).toBe(50);
+      expect(streaks.trainingWeekly.currentWeeks).toBe(13);
+      expect(streaks.trainingWeekly.weeklyTarget).toBe(4);
+      expect(streaks.trainingWeekly.isRestOrFrozenDay).toBe(true);
+    } finally {
+      sys.close();
+    }
+  });
+
+  it('bridges vacation weeks and rest-day freezes without resetting the streak', async () => {
+    // Weeks 1..4 active, Week 5 completely off (vacation), Week 6 active
+    const dates = [
+      '2026-01-05',
+      '2026-01-08',
+      '2026-01-12',
+      '2026-01-15',
+      '2026-01-19',
+      '2026-01-22',
+      '2026-01-26',
+      '2026-01-29',
+      // Week 5 (2026-02-02 .. 2026-02-08) skipped on vacation
+      '2026-02-09',
+      '2026-02-12',
+    ];
+
+    // Without freeze: gap in week 5 resets streak to 1 week
+    const withoutFreeze = computeWeeklyTrainingStreak(dates, '2026-02-14');
+    expect(withoutFreeze.currentWeeks).toBe(1);
+    expect(withoutFreeze.longestWeeks).toBe(4);
+
+    // With vacation freeze covering week 5: streak is preserved across week 5 -> 5 active weeks
+    const withVacation = computeWeeklyTrainingStreak(dates, '2026-02-14', {
+      freeze: {
+        vacationStart: '2026-02-02',
+        vacationEnd: '2026-02-08',
+      },
+    });
+    expect(withVacation.currentWeeks).toBe(5);
+    expect(withVacation.currentTrainingDays).toBe(10);
+
+    // While currently inside the vacation window, streak remains alive and isFreezeActive is true
+    const duringVacation = computeWeeklyTrainingStreak(dates, '2026-02-05', {
+      freeze: {
+        vacationStart: '2026-02-02',
+        vacationEnd: '2026-02-08',
+      },
+    });
+    expect(duringVacation.currentWeeks).toBe(4);
+    expect(duringVacation.isFreezeActive).toBe(true);
+    expect(duringVacation.isRestOrFrozenDay).toBe(true);
+
+    // Persists freeze configuration in local_settings (never sync_queue)
+    const sys = await setup();
+    try {
+      await saveTrainingStreakFreeze(sys.db, sys.ownerId, {
+        vacationStart: '2026-02-02',
+        vacationEnd: '2026-02-08',
+        frozenDates: ['2026-02-14'],
+      });
+      const loaded = await getTrainingStreakFreeze(sys.db, sys.ownerId);
+      expect(loaded.vacationStart).toBe('2026-02-02');
+      expect(loaded.vacationEnd).toBe('2026-02-08');
+      expect(loaded.frozenDates).toEqual(['2026-02-14']);
+    } finally {
+      sys.close();
+    }
+  });
+});
+
+describe('P3-08 & P3-09: Measurement SVG evolution chart + TDEE/adherence Orbit card', () => {
+  it('renders a compact SVG evolution chart with clear 30d/90d delta for selected body measurements', async () => {
+    const types: MeasurementType[] = [
+      {
+        id: '00000000-0000-4000-8000-000000000901',
+        ownerId: OWNER_ID,
+        revision: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        key: 'waist',
+        label: 'Tour de taille',
+        unit: 'cm',
+        isDefault: true,
+        position: 0,
+        archived: false,
+        deletedAt: null,
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000902',
+        ownerId: OWNER_ID,
+        revision: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        key: 'hips',
+        label: 'Hanches',
+        unit: 'cm',
+        isDefault: true,
+        position: 1,
+        archived: false,
+        deletedAt: null,
+      },
+    ];
+
+    const entries: MeasurementEntry[] = [
+      {
+        id: '00000000-0000-4000-8000-000000000911',
+        ownerId: OWNER_ID,
+        revision: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        measurementTypeId: types[0]!.id,
+        diaryDate: '2026-06-15',
+        valueCanonical: 86.0,
+        unit: 'cm',
+        loggedAt: '2026-06-15T08:00:00.000Z',
+        deletedAt: null,
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000912',
+        ownerId: OWNER_ID,
+        revision: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        measurementTypeId: types[0]!.id,
+        diaryDate: '2026-08-10',
+        valueCanonical: 84.0,
+        unit: 'cm',
+        loggedAt: '2026-08-10T08:00:00.000Z',
+        deletedAt: null,
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000913',
+        ownerId: OWNER_ID,
+        revision: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        measurementTypeId: types[0]!.id,
+        diaryDate: '2026-09-05',
+        valueCanonical: 82.5,
+        unit: 'cm',
+        loggedAt: '2026-09-05T08:00:00.000Z',
+        deletedAt: null,
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000921',
+        ownerId: OWNER_ID,
+        revision: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+        measurementTypeId: types[1]!.id,
+        diaryDate: '2026-09-05',
+        valueCanonical: 98.0,
+        unit: 'cm',
+        loggedAt: '2026-09-05T08:00:00.000Z',
+        deletedAt: null,
+      },
+    ];
+
+    await mount(
+      <BodyMetricsView
+        locale="fr"
+        weightUnit="kg"
+        referenceDate="2026-09-05"
+        weightEntries={[]}
+        measurementTypes={types}
+        measurementEntries={entries}
+        onLogWeight={vi.fn()}
+        onDeleteWeight={vi.fn()}
+        onCreateMeasurementType={vi.fn()}
+        onLogMeasurement={vi.fn()}
+      />,
+    );
+
+    // Default 90D period shows Month 1 -> Month 3 delta: 86.0 -> 82.5 = −3,5 cm sur 90 j
+    expect(
+      root!.root.findByProps({ testID: 'measurement-chart-svg' }),
+    ).toBeDefined();
+    const line = root!.root.findByProps({ testID: 'measurement-chart-line' });
+    expect(line.props.d).toContain('M');
+    expect(line.props.d).toContain('L');
+    expect(
+      renderedText(
+        root!.root.findByProps({ testID: 'measurement-chart-latest' }),
+      ),
+    ).toBe('82,5 cm');
+    expect(
+      renderedText(
+        root!.root.findByProps({ testID: 'measurement-chart-delta' }),
+      ),
+    ).toBe('−3,5 cm sur 90 j');
+
+    // Switch chart period to 30D -> 84.0 (Aug 10) -> 82.5 (Sep 5) = −1,5 cm sur 30 j
+    const period30Btn = root!.root.findByProps({
+      testID: 'measurement-period-30D',
+    });
+    await act(async () => {
+      period30Btn.props.onPress();
+    });
+    expect(
+      renderedText(
+        root!.root.findByProps({ testID: 'measurement-chart-delta' }),
+      ),
+    ).toBe('−1,5 cm sur 30 j');
+
+    // Switch to Hips (only 1 entry) -> shows latest value + hint to add at least 2 entries
+    await tap('Hanches');
+    expect(
+      renderedText(
+        root!.root.findByProps({ testID: 'measurement-chart-latest' }),
+      ),
+    ).toBe('98 cm');
+    expect(
+      root!.root.findAllByProps({ testID: 'measurement-chart-svg' }),
+    ).toHaveLength(0);
+    expect(allText()).toContain(progressFr['progress.body.chart.needTwo']);
+  });
+
+  it('renders the Orbit Adherence & Estimated TDEE card in ProgressOverview with apply action and non-medical notice', async () => {
+    const onApplyCalorieTarget = vi.fn();
+    const onOpenGoalSettings = vi.fn();
+    const refDate = '2026-09-30';
+
+    const dailyCalories = Array.from({ length: 24 }, (_, i) => ({
+      diaryDate: shiftDiaryDate(refDate, -(23 - i)),
+      calories: 2000,
+    }));
+    const weightEntries: WeightEntry[] = [21, 14, 7, 0].map((back, idx) => {
+      const diaryDate = shiftDiaryDate(refDate, -back);
+      return {
+        id: `00000000-0000-4000-8000-00000000800${idx}`,
+        ownerId: OWNER_ID,
+        revision: 1,
+        createdAt: `${diaryDate}T08:00:00.000Z`,
+        updatedAt: `${diaryDate}T08:00:00.000Z`,
+        diaryDate,
+        weightKg: 80 - (21 - back) * (0.1 / 7),
+        loggedAt: `${diaryDate}T08:00:00.000Z`,
+        deletedAt: null,
+      };
+    });
+
+    const tdeeReport = computeTdeeAdherenceReport({
+      referenceDate: refDate,
+      dailyCalories,
+      weightEntries,
+      targetCalories: 2000,
+      goalType: 'CUT',
+      weeklyRateKg: 0.5,
+      biologicalSex: 'MALE',
+    });
+
+    const overview: ProgressOverviewReport = {
+      asOfDate: refDate,
+      latestWeightKg: 79.7,
+      workoutsLast7d: 0,
+      workoutsLast30d: 0,
+      completedDaysLast7d: 0,
+      periodDays: 30,
+      periodStartDate: '2026-09-01',
+      weightTrend: computeWeightTrend(weightEntries, {
+        period: '30D',
+        referenceDate: refDate,
+      }),
+      measurements: [],
+      periodWorkoutsCompleted: 0,
+      periodTrainingVolumeKg: 0,
+      waterGoalMl: 2000,
+      loggedNutritionDaysPeriod: 24,
+      streaks: {
+        asOfDate: refDate,
+        logging: { currentDays: 0, longestDays: 0, lastActiveDate: null },
+        training: { currentDays: 0, longestDays: 0, lastActiveDate: null },
+        water: { currentDays: 0, longestDays: 0, lastActiveDate: null },
+        completion: { currentDays: 0, longestDays: 0, lastActiveDate: null },
+      },
+    };
+    const digest: WeeklyDigestReport = {
+      startDate: '2026-09-24',
+      endDate: refDate,
+      daysLogged: 7,
+      daysCompleted: 7,
+      workoutsCompleted: 0,
+      totalVolumeKg: 0,
+      totalWaterMl: 0,
+      totalSteps: 0,
+      totalActivityCalories: 0,
+      highlights: [],
+    };
+
+    await mount(
+      <ProgressOverview
+        locale="fr"
+        weightUnit="kg"
+        overview={overview}
+        weeklyDigest={digest}
+        foodGroupInsights={[]}
+        reminderPrefs={{ enabled: false }}
+        tdeeReport={tdeeReport}
+        onApplyCalorieTarget={onApplyCalorieTarget}
+        onOpenGoalSettings={onOpenGoalSettings}
+      />,
+    );
+
+    const card = root!.root.findByProps({ testID: 'progress-tdee-card' });
+    expect(card).toBeDefined();
+    expect(renderedText(card)).toContain('Adhérence & TDEE estimé');
+    expect(renderedText(card)).toContain('100 % dans ±10 %');
+    expect(
+      renderedText(root!.root.findByProps({ testID: 'tdee-observed-value' })),
+    ).toContain('2\u202f110 kcal');
+    expect(
+      renderedText(root!.root.findByProps({ testID: 'tdee-disclaimer' })),
+    ).toContain('Estimation informative — non médical');
+
+    const applyBtn = root!.root.findByProps({ testID: 'tdee-apply-goal-btn' });
+    await act(async () => {
+      await applyBtn.props.onPress();
+    });
+    expect(onApplyCalorieTarget).toHaveBeenCalledWith(1750);
+    expect(
+      renderedText(root!.root.findByProps({ testID: 'tdee-applied-notice' })),
+    ).toContain('1\u202f750');
+
+    const openGoalsBtn = root!.root.findByProps({
+      testID: 'tdee-open-goals-btn',
+    });
+    await act(async () => {
+      openGoalsBtn.props.onPress();
+    });
+    expect(onOpenGoalSettings).toHaveBeenCalledTimes(1);
+
+    // Insufficient data state shows progress notice + disclaimer without apply CTA
+    const insufficientReport = computeTdeeAdherenceReport({
+      referenceDate: refDate,
+      dailyCalories: dailyCalories.slice(0, 5),
+      weightEntries: weightEntries.slice(0, 2),
+      targetCalories: 2000,
+      goalType: 'MAINTAIN',
+    });
+    await mount(
+      <ProgressOverview
+        locale="en"
+        weightUnit="kg"
+        overview={overview}
+        weeklyDigest={digest}
+        foodGroupInsights={[]}
+        reminderPrefs={{ enabled: false }}
+        tdeeReport={insufficientReport}
+        onApplyCalorieTarget={onApplyCalorieTarget}
+      />,
+    );
+    expect(
+      root!.root.findByProps({ testID: 'tdee-insufficient-notice' }),
+    ).toBeDefined();
+    expect(
+      root!.root.findAllByProps({ testID: 'tdee-apply-goal-btn' }),
+    ).toHaveLength(0);
+    expect(
+      renderedText(root!.root.findByProps({ testID: 'tdee-disclaimer' })),
+    ).toContain('Informational estimate — not medical advice');
   });
 });

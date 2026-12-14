@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { setup, exerciseInput } from './helpers/database';
-import { installExerciseCatalog } from '../src/services/exerciseCatalog';
+import {
+  canonicalExerciseCatalogKey,
+  deterministicExerciseId,
+  installExerciseCatalog,
+} from '../src/services/exerciseCatalog';
 import {
   coreExerciseCatalog,
   legacyExerciseCatalog,
@@ -18,7 +22,6 @@ import {
 } from '../src/data/machineModels';
 import freeExercises from '../src/data/freeExercises.json';
 import { exercisePhotoIds } from '../src/data/exercisePhotoIds';
-import { exercisePhotos } from '../src/data/exercisePhotos';
 import frenchCues from '../src/data/exerciseCuesFr.json';
 import anatomy from '../src/features/statistics/anatomy.json';
 import { exerciseCatalogExtended } from '../src/data/exerciseCatalogExtended';
@@ -74,7 +77,7 @@ it('preserves the original bilingual definitions and covers every tracking type,
   }
 });
 
-it('retains the original offline illustrations and supplies 3D-only previews for new machines', () => {
+it('retains French cues and 3D Orbit previews across the exercise catalog', () => {
   const cues: Record<string, string> = frenchCues;
   for (const { id } of freeExercises)
     expect(cues[id]?.length).toBeGreaterThan(15);
@@ -95,16 +98,8 @@ it('retains the original offline illustrations and supplies 3D-only previews for
       ).toBe(true);
       continue;
     }
-    const frames = exercisePhotos[id]!;
-    expect(frames[0]).toBeTruthy();
-    if (frames.length === 2) {
-      expect(frames[1]).toBeTruthy();
-      expect(frames[0]).not.toBe(frames[1]);
-    }
+    expect(exerciseDemo(exercise)?.thumbnail, exercise.name).toBeTruthy();
   }
-  const photos = Object.values(exercisePhotos);
-  expect(photos.filter((frames) => frames.length === 1)).toHaveLength(6);
-  expect(photos.filter((frames) => frames.length === 2)).toHaveLength(855);
 });
 
 it('keeps stable positions across catalogue upgrades and assigns only matched photo pairs', () => {
@@ -277,7 +272,7 @@ it('links commercial references to one movement without cross-brand matches or c
 });
 
 it.each([165, 907, 919])(
-  'upgrades a %i-exercise library with intact routines and favorites, and one sync operation for every new row',
+  'upgrades a %i-exercise library with intact routines and favorites without polluting sync_queue with static catalog ops',
   async (size) => {
     const s = await setup();
     try {
@@ -315,6 +310,8 @@ it.each([165, 907, 919])(
       ).toBe(id);
       expect((await s.training.library.state()).favorites).toContain(id);
       expect(await installExerciseCatalog(s.repo)).toEqual(ids);
+      // Only the legacy pre-existing rows were in sync_queue; newly installed
+      // static GYMTRACK catalog rows do not pollute sync_queue on day 0.
       const rows = await s.db.all<{ id: string }>(
         `SELECT e.id FROM exercises e
       JOIN sync_queue q ON q.entity_id=e.id AND q.owner_id=e.owner_id
@@ -323,12 +320,73 @@ it.each([165, 907, 919])(
       AND q.created_at=e.updated_at AND q.next_attempt_at=e.updated_at ORDER BY e.rowid`,
         [s.ownerId],
       );
-      expect(rows.map((r) => r.id)).toEqual(ids);
+      expect(rows.map((r) => r.id)).toEqual(oldIds);
     } finally {
       s.close();
     }
   },
 );
+
+it('generates deterministic UUIDv5 catalog IDs across devices, upgrades by canonical key (P2-28), and keeps sync_queue clean by default', async () => {
+  const ownerId = randomUUID();
+  const deviceA = await setup(':memory:', ownerId);
+  const deviceB = await setup(':memory:', ownerId);
+  const otherOwner = await setup(':memory:', randomUUID());
+  try {
+    const idsA = await installExerciseCatalog(deviceA.repo);
+    const idsB = await installExerciseCatalog(deviceB.repo);
+    const idsOther = await installExerciseCatalog(otherOwner.repo);
+
+    expect(idsA).toHaveLength(exerciseCatalog.length);
+    expect(idsA).toEqual(idsB);
+    expect(idsA[0]).toBe(
+      deterministicExerciseId(ownerId, exerciseCatalog[0]!.name),
+    );
+    expect(idsA[0]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(idsOther.some((id) => idsA.includes(id))).toBe(false);
+
+    // Default install does NOT enqueue 924 static catalog ops into sync_queue
+    expect(await deviceA.db.all('SELECT * FROM sync_queue')).toHaveLength(0);
+    expect(await deviceB.db.all('SELECT * FROM sync_queue')).toHaveLength(0);
+
+    // P2-28: Deleting an exercise from the middle of the catalog is healed by
+    // canonical key diffing without duplicating any existing exercise.
+    const removedDef = exerciseCatalog[5]!;
+    const removedId = idsA[5]!;
+    await deviceA.db.run('DELETE FROM exercises WHERE id = ?', [removedId]);
+    const repairedIds = await installExerciseCatalog(deviceA.repo);
+    expect(repairedIds).toEqual(idsA);
+    expect(await deviceA.repo.list('exercises')).toHaveLength(
+      exerciseCatalog.length,
+    );
+    expect(
+      canonicalExerciseCatalogKey(
+        (await deviceA.repo.get('exercises', removedId)).name,
+      ),
+    ).toBe(canonicalExerciseCatalogKey(removedDef.name));
+
+    // Explicit opt-in enqueueSync still works when requested
+    const optInDevice = await setup(':memory:', ownerId);
+    try {
+      const optInIds = await installExerciseCatalog(optInDevice.repo, {
+        enqueueSync: true,
+      });
+      expect(optInIds).toEqual(idsA);
+      const queued = await optInDevice.db.all<{ entity_id: string }>(
+        "SELECT entity_id FROM sync_queue WHERE entity_type='exercises'",
+      );
+      expect(queued).toHaveLength(exerciseCatalog.length);
+    } finally {
+      optInDevice.close();
+    }
+  } finally {
+    deviceA.close();
+    deviceB.close();
+    otherOwner.close();
+  }
+});
 
 it('installs atomically once per owner, survives reopen and preserves existing same-name exercises and history', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'gymtrack-catalog-'));

@@ -31,12 +31,34 @@ export interface DiaryShareLinkFormPayload {
   expiresAt?: string | null;
 }
 
+export type ShareLinkExpiryPreset = '24h' | '7d' | '30d' | 'none';
+
+const EXPIRY_PRESETS: readonly {
+  id: ShareLinkExpiryPreset;
+  hours: number | null;
+  labelFr: string;
+  labelEn: string;
+}[] = [
+  { id: '24h', hours: 24, labelFr: '24 h', labelEn: '24h' },
+  { id: '7d', hours: 24 * 7, labelFr: '7 j', labelEn: '7d' },
+  { id: '30d', hours: 24 * 30, labelFr: '30 j', labelEn: '30d' },
+  {
+    id: 'none',
+    hours: null,
+    labelFr: 'Sans expiration',
+    labelEn: 'No expiration',
+  },
+] as const;
+
 export interface DiarySharingViewProps {
   locale: 'fr' | 'en';
   permissions: readonly DiarySharePermission[];
   shareLinks: readonly ShareLink[];
   lastCreatedToken?: { linkId: string; rawToken: string } | null;
+  portableSnapshotCode?: string | null;
+  isLocalMode?: boolean;
   isSubmitting?: boolean;
+  now?: () => number;
   onCreatePermission(
     input: DiarySharePermissionFormPayload,
   ): Promise<void> | void;
@@ -47,6 +69,7 @@ export interface DiarySharingViewProps {
     token: string;
     label?: string | null;
   }): Promise<void> | void;
+  onSharePortableSnapshot?(code: string): Promise<void> | void;
 }
 
 const SCOPE_KEY_MAP: Record<DiaryShareScope, SocialSharingMessageKey> = {
@@ -61,12 +84,16 @@ export function DiarySharingView({
   permissions,
   shareLinks,
   lastCreatedToken,
+  portableSnapshotCode,
+  isLocalMode = true,
   isSubmitting = false,
+  now = Date.now,
   onCreatePermission,
   onRevokePermission,
   onCreateLink,
   onRevokeLink,
   onShareToken,
+  onSharePortableSnapshot,
 }: DiarySharingViewProps) {
   const theme = useTheme();
   const t = (
@@ -80,7 +107,11 @@ export function DiarySharingView({
   const [shareFoods, setShareFoods] = useState<boolean>(false);
   const [shareWater, setShareWater] = useState<boolean>(false);
   const [linkLabel, setLinkLabel] = useState<string>('');
-  const [linkExpiresAt, setLinkExpiresAt] = useState<string>('');
+  const [selectedPermissionId, setSelectedPermissionId] = useState<
+    string | null
+  >(null);
+  const [expiryPreset, setExpiryPreset] =
+    useState<ShareLinkExpiryPreset>('none');
   const [busyLocal, setBusyLocal] = useState<boolean>(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -95,7 +126,23 @@ export function DiarySharingView({
     [permissions],
   );
 
-  const defaultLinkPermission = activeNonPrivatePermissions[0] ?? null;
+  const targetLinkPermission =
+    activeNonPrivatePermissions.find((p) => p.id === selectedPermissionId) ??
+    activeNonPrivatePermissions[0] ??
+    null;
+
+  const describePermission = (permission: DiarySharePermission): string => {
+    const scopeText = t(SCOPE_KEY_MAP[permission.scope]);
+    const fields = [
+      permission.shareCalories ? t('socialSharing.diary.field.calories') : null,
+      permission.shareMacros ? t('socialSharing.diary.field.macros') : null,
+      permission.shareFoods ? t('socialSharing.diary.field.foods') : null,
+      permission.shareWater ? t('socialSharing.diary.field.water') : null,
+    ].filter(Boolean);
+    return fields.length > 0
+      ? `${scopeText} · ${fields.join(', ')}`
+      : scopeText;
+  };
 
   const handleSavePermission = async () => {
     if (busy) return;
@@ -131,20 +178,24 @@ export function DiarySharingView({
   };
 
   const handleCreateLink = async () => {
-    if (busy || !defaultLinkPermission) return;
+    if (busy || !targetLinkPermission) return;
     setActionError(null);
     setShareFeedback(null);
     setBusyLocal(true);
     try {
       const trimmedLabel = linkLabel.trim();
-      const trimmedExpiry = linkExpiresAt.trim();
+      const presetConfig = EXPIRY_PRESETS.find((p) => p.id === expiryPreset);
+      const expiresAt =
+        presetConfig && presetConfig.hours !== null
+          ? new Date(now() + presetConfig.hours * 3_600_000).toISOString()
+          : null;
       await onCreateLink({
-        permissionId: defaultLinkPermission.id,
+        permissionId: targetLinkPermission.id,
         ...(trimmedLabel ? { label: trimmedLabel } : {}),
-        expiresAt: trimmedExpiry || null,
+        expiresAt,
       });
       setLinkLabel('');
-      setLinkExpiresAt('');
+      setExpiryPreset('none');
     } catch {
       setActionError(t('socialSharing.links.createError'));
     } finally {
@@ -178,6 +229,24 @@ export function DiarySharingView({
         });
       }
       setShareFeedback(t('socialSharing.links.shareReady'));
+    } catch {
+      setActionError(t('socialSharing.links.shareError'));
+    }
+  };
+
+  const handleSharePortableSnapshot = async (code: string) => {
+    setActionError(null);
+    setShareFeedback(null);
+    try {
+      if (onSharePortableSnapshot) {
+        await onSharePortableSnapshot(code);
+      } else if (typeof Share?.share === 'function') {
+        await Share.share({
+          title: t('socialSharing.links.portableSnapshotTitle'),
+          message: code,
+        });
+      }
+      setShareFeedback(t('socialSharing.links.portableReady'));
     } catch {
       setActionError(t('socialSharing.links.shareError'));
     }
@@ -220,6 +289,30 @@ export function DiarySharingView({
 
   return (
     <View style={styles.container}>
+      {isLocalMode ? (
+        <View
+          testID="diary-sharing-local-mode-banner"
+          accessibilityRole="alert"
+          style={[
+            styles.tokenBanner,
+            { backgroundColor: theme.raised, borderColor: theme.accent },
+          ]}
+        >
+          <Text
+            style={{
+              color: theme.accent,
+              fontSize: typography.caption,
+              fontWeight: '700',
+            }}
+          >
+            {t('socialSharing.localMode.title')}
+          </Text>
+          <Text style={{ color: theme.muted, fontSize: typography.caption }}>
+            {t('socialSharing.localMode.body')}
+          </Text>
+        </View>
+      ) : null}
+
       <Card>
         <Label large>{t('socialSharing.diary.title')}</Label>
         <View
@@ -467,6 +560,35 @@ export function DiarySharingView({
                 }}
               />
             </Row>
+            {portableSnapshotCode ? (
+              <View style={{ gap: spacing.xs, marginTop: spacing.xs }}>
+                <Text
+                  style={{
+                    color: theme.text,
+                    fontSize: typography.caption,
+                    fontWeight: '700',
+                  }}
+                >
+                  {t('socialSharing.links.portableSnapshotTitle')}
+                </Text>
+                <Text
+                  style={{ color: theme.muted, fontSize: typography.caption }}
+                >
+                  {t('socialSharing.links.portableSnapshotHint')}
+                </Text>
+                <Row>
+                  <Button
+                    testID="share-portable-diary-snapshot"
+                    secondary
+                    title={t('socialSharing.links.sharePortableAction')}
+                    disabled={busy}
+                    onPress={() => {
+                      void handleSharePortableSnapshot(portableSnapshotCode);
+                    }}
+                  />
+                </Row>
+              </View>
+            ) : null}
           </View>
         ) : null}
 
@@ -496,20 +618,89 @@ export function DiarySharingView({
           </Text>
         ) : null}
 
-        {defaultLinkPermission ? (
+        {targetLinkPermission ? (
           <>
+            <Label>
+              {locale === 'fr' ? 'Autorisation cible' : 'Target permission'}
+            </Label>
+            <Row>
+              {activeNonPrivatePermissions.map((permission) => {
+                const selected = permission.id === targetLinkPermission.id;
+                const permLabel = describePermission(permission);
+                return (
+                  <Pressable
+                    key={permission.id}
+                    testID={`select-link-permission-${permission.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={permLabel}
+                    accessibilityState={{ selected }}
+                    disabled={busy}
+                    onPress={() => setSelectedPermissionId(permission.id)}
+                    style={[
+                      styles.toggleChip,
+                      {
+                        backgroundColor: selected ? theme.accent : theme.raised,
+                        borderColor: selected ? theme.accent : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: selected ? theme.accentText : theme.text,
+                        fontSize: typography.caption,
+                        fontWeight: '600',
+                      }}
+                    >
+                      {permLabel}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </Row>
             <Field
               label={t('socialSharing.links.labelInput')}
               placeholder={t('socialSharing.links.labelPlaceholder')}
               value={linkLabel}
               onChangeText={setLinkLabel}
             />
-            <Field
-              label={t('socialSharing.links.expiresInput')}
-              placeholder={t('socialSharing.links.expiresPlaceholder')}
-              value={linkExpiresAt}
-              onChangeText={setLinkExpiresAt}
-            />
+            <Label>
+              {locale === 'fr' ? 'Durée de validité' : 'Expiration'}
+            </Label>
+            <Row>
+              {EXPIRY_PRESETS.map((preset) => {
+                const selected = expiryPreset === preset.id;
+                const presetLabel =
+                  locale === 'fr' ? preset.labelFr : preset.labelEn;
+                return (
+                  <Pressable
+                    key={preset.id}
+                    testID={`share-link-expiry-${preset.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={presetLabel}
+                    accessibilityState={{ selected }}
+                    disabled={busy}
+                    onPress={() => setExpiryPreset(preset.id)}
+                    style={[
+                      styles.toggleChip,
+                      {
+                        backgroundColor: selected ? theme.accent : theme.raised,
+                        borderColor: selected ? theme.accent : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: selected ? theme.accentText : theme.text,
+                        fontSize: typography.caption,
+                        fontWeight: '600',
+                      }}
+                    >
+                      {presetLabel}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </Row>
             <Button
               title={t('socialSharing.links.create')}
               disabled={busy}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
@@ -15,9 +15,19 @@ import { muscles, taxonomyLabel } from './taxonomy';
 export function WorkoutSummaryMetrics({
   summary,
   review = false,
+  filledUnfinishedCount = 0,
+  emptyUnfinishedCount = 0,
+  onCompleteFilledSets,
+  onDiscardEmptySets,
+  actionsDisabled = false,
 }: {
   review?: boolean;
   summary: ReturnType<typeof workoutSummary>;
+  filledUnfinishedCount?: number;
+  emptyUnfinishedCount?: number;
+  onCompleteFilledSets?(): void;
+  onDiscardEmptySets?(): void;
+  actionsDisabled?: boolean;
 }) {
   const t = useTranslation();
   const c = useTheme();
@@ -167,19 +177,75 @@ export function WorkoutSummaryMetrics({
             </AppText>
           )}
           {unfinishedSets > 0 && (
-            <View style={[s.line, s.unfinished, { borderColor: c.border }]}>
-              <Icon name="info" size={16} color={c.muted} />
-              <AppText
-                testID="summary-unfinished"
-                style={[s.label, { color: c.muted, flex: 1 }]}
-              >
-                {unfinishedSets}{' '}
-                {t(
-                  unfinishedSets === 1
-                    ? 'summaryOneUnfinished'
-                    : 'summaryUnfinished',
-                )}
-              </AppText>
+            <View style={[s.unfinishedBox, { borderColor: c.border }]}>
+              <View style={s.line}>
+                <Icon name="info" size={16} color={c.muted} />
+                <AppText
+                  testID="summary-unfinished"
+                  style={[s.label, { color: c.muted, flex: 1 }]}
+                >
+                  {unfinishedSets}{' '}
+                  {t(
+                    unfinishedSets === 1
+                      ? 'summaryOneUnfinished'
+                      : 'summaryUnfinished',
+                  )}
+                </AppText>
+              </View>
+              {(filledUnfinishedCount > 0 || emptyUnfinishedCount > 0) && (
+                <View style={s.unfinishedActions}>
+                  {filledUnfinishedCount > 0 && onCompleteFilledSets && (
+                    <Pressable
+                      testID="summary-complete-filled"
+                      accessibilityRole="button"
+                      accessibilityLabel={`${t('completeFilledSets')} (${filledUnfinishedCount})`}
+                      accessibilityState={{ disabled: actionsDisabled }}
+                      disabled={actionsDisabled}
+                      onPress={onCompleteFilledSets}
+                      style={({ pressed }) => [
+                        s.unfinishedActionBtn,
+                        {
+                          backgroundColor: c.primary,
+                          opacity: actionsDisabled ? 0.5 : pressed ? 0.75 : 1,
+                        },
+                      ]}
+                    >
+                      <AppText
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        style={[s.unfinishedActionText, { color: c.onPrimary }]}
+                      >
+                        {`${t('completeFilledSets')} (${filledUnfinishedCount})`}
+                      </AppText>
+                    </Pressable>
+                  )}
+                  {emptyUnfinishedCount > 0 && onDiscardEmptySets && (
+                    <Pressable
+                      testID="summary-discard-empty"
+                      accessibilityRole="button"
+                      accessibilityLabel={`${t('discardEmptySets')} (${emptyUnfinishedCount})`}
+                      accessibilityState={{ disabled: actionsDisabled }}
+                      disabled={actionsDisabled}
+                      onPress={onDiscardEmptySets}
+                      style={({ pressed }) => [
+                        s.unfinishedActionBtn,
+                        {
+                          backgroundColor: c.soft,
+                          opacity: actionsDisabled ? 0.5 : pressed ? 0.75 : 1,
+                        },
+                      ]}
+                    >
+                      <AppText
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        style={[s.unfinishedActionText, { color: c.text }]}
+                      >
+                        {`${t('discardEmptySets')} (${emptyUnfinishedCount})`}
+                      </AppText>
+                    </Pressable>
+                  )}
+                </View>
+              )}
             </View>
           )}
         </View>
@@ -256,5 +322,27 @@ const s = StyleSheet.create({
     borderRadius: 12,
     overflow: 'hidden',
   },
-  unfinished: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 9 },
+  unfinishedBox: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 9,
+    gap: 8,
+  },
+  unfinishedActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  unfinishedActionBtn: {
+    minHeight: 44,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexGrow: 1,
+  },
+  unfinishedActionText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
 });

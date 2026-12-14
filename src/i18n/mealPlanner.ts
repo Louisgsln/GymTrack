@@ -124,11 +124,25 @@ export const mealPlannerFr = {
   'mealPlanner.library.ingredientsTitle': 'Ingrédients',
   'mealPlanner.library.instructionsTitle': 'Préparation',
   'mealPlanner.library.useInPlan': 'Utiliser dans le plan',
+  'mealPlanner.library.pickSlotTitle': 'Insérer « {title} » dans le plan actif',
+  'mealPlanner.library.pickDayLabel': 'Choisir le jour',
+  'mealPlanner.library.pickSlotLabel': 'Choisir le créneau',
+  'mealPlanner.library.confirmInsertInPlan': 'Insérer dans le plan',
+  'mealPlanner.library.cancelInsertInPlan': 'Annuler',
+  'mealPlanner.library.noActivePlanNotice':
+    'Générez d’abord un plan repas dans l’onglet Plan pour y insérer cette recette.',
+  'mealPlanner.library.insertedInPlan':
+    '« {title} » insérée dans {day} ({slot}).',
   'mealPlanner.library.onlineSearchButton': 'Rechercher en ligne (TheMealDB)',
   'mealPlanner.library.onlineSearching': 'Recherche en ligne…',
   'mealPlanner.library.onlineResultsTitle':
     'Résultats en ligne TheMealDB ({count})',
-  'mealPlanner.library.onlineBadge': 'TheMealDB · En ligne',
+  'mealPlanner.library.onlineBadge':
+    'TheMealDB · Source externe (EN) · Macros estimées',
+  'mealPlanner.library.onlineDisclaimer':
+    'Source externe anglophone (TheMealDB) : recettes en anglais et macros estimées automatiquement.',
+  'mealPlanner.library.onlineTranslatedQuery':
+    'Mot-clé traduit pour TheMealDB : « {from} » → « {to} »',
   'mealPlanner.library.onlineImportButton': 'Importer la recette',
   'mealPlanner.library.onlineImportedBadge': 'Importée dans vos recettes',
   'mealPlanner.library.onlineOffline':
@@ -267,11 +281,25 @@ export const mealPlannerEn: Record<MealPlannerKey, string> = {
   'mealPlanner.library.ingredientsTitle': 'Ingredients',
   'mealPlanner.library.instructionsTitle': 'Instructions',
   'mealPlanner.library.useInPlan': 'Use in plan',
+  'mealPlanner.library.pickSlotTitle': 'Insert "{title}" into active plan',
+  'mealPlanner.library.pickDayLabel': 'Choose day',
+  'mealPlanner.library.pickSlotLabel': 'Choose meal slot',
+  'mealPlanner.library.confirmInsertInPlan': 'Insert into plan',
+  'mealPlanner.library.cancelInsertInPlan': 'Cancel',
+  'mealPlanner.library.noActivePlanNotice':
+    'Generate a meal plan in the Planner tab first to insert this recipe.',
+  'mealPlanner.library.insertedInPlan':
+    'Inserted "{title}" into {day} ({slot}).',
   'mealPlanner.library.onlineSearchButton': 'Search online (TheMealDB)',
   'mealPlanner.library.onlineSearching': 'Searching online…',
   'mealPlanner.library.onlineResultsTitle':
     'TheMealDB online results ({count})',
-  'mealPlanner.library.onlineBadge': 'TheMealDB · Online',
+  'mealPlanner.library.onlineBadge':
+    'TheMealDB · External source (EN) · Estimated macros',
+  'mealPlanner.library.onlineDisclaimer':
+    'External English source (TheMealDB): recipes are in English with automatically estimated macros.',
+  'mealPlanner.library.onlineTranslatedQuery':
+    'Keyword translated for TheMealDB: "{from}" → "{to}"',
   'mealPlanner.library.onlineImportButton': 'Import recipe',
   'mealPlanner.library.onlineImportedBadge': 'Imported to your recipes',
   'mealPlanner.library.onlineOffline':

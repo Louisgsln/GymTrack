@@ -38,5 +38,31 @@ class GymTrackCompanionsModule : Module() {
                 .addOnFailureListener { error -> promise.reject("WEAR_DELIVERY", error.message, error) }
             Unit
         }
+
+        AsyncFunction("clearSnapshot") { promise: Promise ->
+            val context = appContext.reactContext?.applicationContext
+            if (context == null) {
+                promise.resolve()
+                return@AsyncFunction
+            }
+
+            context.getSharedPreferences(Reading.STORE, Context.MODE_PRIVATE)
+                .edit().remove(Reading.KEY).apply()
+            GymWidget.refresh(context)
+
+            val availability = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
+            if (availability != ConnectionResult.SUCCESS) {
+                promise.resolve()
+                return@AsyncFunction
+            }
+
+            val request = PutDataMapRequest.create(Reading.PATH)
+            request.dataMap.putString(Reading.KEY, "")
+            Wearable.getDataClient(context)
+                .putDataItem(request.asPutDataRequest().setUrgent())
+                .addOnSuccessListener { promise.resolve() }
+                .addOnFailureListener { promise.resolve() }
+            Unit
+        }
     }
 }

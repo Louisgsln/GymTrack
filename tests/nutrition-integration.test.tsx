@@ -11,9 +11,13 @@ import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import {
   BoundDiaryView,
   type BoundDiaryViewProps,
+  computeDiaryEntryEditPreview,
   computeProposalIngredientDraft,
+  parseEntryVolumeMl,
   type NutritionSectionTab,
 } from '../src/features/nutrition/ConnectedDiaryView';
+import { applyOnboarding } from '../src/services/applyOnboarding';
+import { buildEnergyGoalPreviewFromProfile } from '../src/features/onboarding/model';
 import { fr } from '../src/i18n/messages';
 import { mealsRecipesFr } from '../src/i18n/mealsRecipes';
 import { nutritionCoreFr, tNutrition } from '../src/i18n/nutritionCore';
@@ -358,7 +362,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
       });
 
       await mountSection(s, 'DIARY');
-      expect(findButton('Outils du journal')).toBeUndefined();
+      expect(findButton('Outils du journal')).toBeDefined();
       expect(allText()).not.toContain('Note privée du jour');
       expect(allText()).not.toContain(dailyNote.content);
       expect(allText()).not.toContain(mealNote.content);
@@ -1087,6 +1091,361 @@ describe('Nutrition Core end-to-end offline integration', () => {
     } finally {
       s.close();
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('P0-02: opens Orbit Journal tools sheet to reach Goals, Saved Meals, /meal-plan, Analytics, Smart Log, and Sharing', async () => {
+    const s = await setup();
+    try {
+      await s.nutritionCore.ensureDefaultMealSlots('fr');
+      const onOpenPlan = vi.fn();
+      const client = createLocalQueryClient();
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={client}>
+            <BoundDiaryView
+              nutritionCore={s.nutritionCore}
+              nutritionAdvanced={s.nutritionAdvanced}
+              initialDate="2026-09-05"
+              todayDate="2026-09-05"
+              initialSection="DIARY"
+              searchDebounceMs={0}
+              onOpenPlan={onOpenPlan}
+            />
+          </QueryClientProvider>,
+        );
+      });
+      await waitFor(
+        () => Boolean(findButton(nutritionCoreFr['nutrition.diary.tools'])),
+        'Orbit diary tools button visible',
+      );
+
+      // 1. Open tools sheet -> GoalSettings
+      await tap(nutritionCoreFr['nutrition.diary.tools']);
+      expect(findButton(fr.nutritionTabGoals)).toBeDefined();
+      expect(findButton(fr.nutritionTabMeals)).toBeDefined();
+      expect(findButton(fr.planTabMealPlan)).toBeDefined();
+      expect(findButton(fr.nutritionTabAnalytics)).toBeDefined();
+      expect(findButton(fr.smartLogScanAction)).toBeDefined();
+      expect(findButton(fr.smartLogVoiceAction)).toBeDefined();
+      expect(findButton(fr.diarySharingAction)).toBeDefined();
+
+      await tap(fr.nutritionTabGoals);
+      await waitFor(
+        () => allText().includes(fr.nutritionTabGoals),
+        'GoalSettings section rendered',
+      );
+
+      // 2. Open Saved Meals & Recipes from tools sheet
+      await tap(nutritionCoreFr['nutrition.diary.tools']);
+      await tap(fr.nutritionTabMeals);
+      await waitFor(
+        () => allText().includes(fr.nutritionRecipesSection),
+        'SavedMeals & Recipes section rendered',
+      );
+
+      // 3. Open Meal Plan & Grocery (/meal-plan callback)
+      await tap(nutritionCoreFr['nutrition.diary.tools']);
+      await tap(fr.planTabMealPlan);
+      expect(onOpenPlan).toHaveBeenCalledTimes(1);
+
+      // 4. Open Analytics (NutrientDashboard)
+      await tap(nutritionCoreFr['nutrition.diary.tools']);
+      await tap(fr.nutritionTabAnalytics);
+      await waitFor(
+        () => allText().includes(fr.nutritionAnalyticsDashboard),
+        'Analytics dashboard rendered',
+      );
+
+      // 5. Open Diary Sharing
+      await tap(nutritionCoreFr['nutrition.diary.tools']);
+      await tap(fr.diarySharingAction);
+      await waitFor(
+        () => allText().includes(fr.diarySharingAction),
+        'DiarySharingView rendered',
+      );
+    } finally {
+      s.close();
+    }
+  });
+
+  it('P0-02: recalculates nutrition_goals in applyOnboarding when an onboarded user changes weight or fitnessGoal', async () => {
+    const s = await setup();
+    try {
+      const initialDraft = {
+        displayName: 'Camille',
+        birthDate: '1994-05-10',
+        biologicalSex: 'FEMALE' as const,
+        heightCm: 168,
+        weightKg: 68,
+        targetWeightKg: 64,
+        fitnessGoal: 'FAT_LOSS' as const,
+        activityLevel: 'MODERATE' as const,
+        liftingExperience: 'INTERMEDIATE' as const,
+        weeklySessions: 4,
+      };
+      await applyOnboarding(s, initialDraft, { applyNutritionGoal: true });
+      const initialGoal = await s.nutritionAdvanced.getActiveNutritionGoal();
+      expect(initialGoal).not.toBeNull();
+      expect(initialGoal!.energyProfile?.goalType).toBe('CUT');
+      expect(initialGoal!.energyProfile?.weightKg).toBe(68);
+
+      // Month 2 (-4 kg): switch from FAT_LOSS (68 kg) to MAINTENANCE (64 kg)
+      const updatedProfile = await applyOnboarding(
+        s,
+        { weightKg: 64, fitnessGoal: 'MAINTENANCE' },
+        { applyNutritionGoal: true },
+      );
+      expect(updatedProfile.weightKg).toBe(64);
+      expect(updatedProfile.fitnessGoal).toBe('MAINTENANCE');
+
+      const recalculatedGoal =
+        await s.nutritionAdvanced.getActiveNutritionGoal();
+      const expectedPreview = buildEnergyGoalPreviewFromProfile(
+        { ...initialDraft, weightKg: 64, fitnessGoal: 'MAINTENANCE' },
+        s.clock.value,
+      )!;
+      expect(recalculatedGoal).not.toBeNull();
+      expect(recalculatedGoal!.id).toBe(initialGoal!.id);
+      expect(recalculatedGoal!.energyProfile?.goalType).toBe('MAINTAIN');
+      expect(recalculatedGoal!.energyProfile?.weightKg).toBe(64);
+      expect(recalculatedGoal!.targetCalories).toBe(
+        Math.round(expectedPreview.recommendedCalories),
+      );
+      expect(recalculatedGoal!.targetCalories).not.toBe(
+        initialGoal!.targetCalories,
+      );
+
+      // Explicit forceRecalculate also works when activityLevel changes
+      await applyOnboarding(
+        s,
+        { activityLevel: 'VERY_ACTIVE' },
+        { forceRecalculate: true },
+      );
+      const forcedGoal = await s.nutritionAdvanced.getActiveNutritionGoal();
+      expect(forcedGoal!.targetCalories).toBeGreaterThan(
+        recalculatedGoal!.targetCalories,
+      );
+    } finally {
+      s.close();
+    }
+  });
+
+  it('P0-04: edits liquid ml entry with grams === null (250 ml -> 200 ml -> 100 ml) giving 122 kcal then 61 kcal', async () => {
+    const s = await setup();
+    try {
+      const [breakfast] = await s.nutritionCore.ensureDefaultMealSlots('fr');
+      const milkEntry = await s.nutritionCore.quickLogFood({
+        food: {
+          id: 'milk-whole',
+          provider: 'INTERNAL',
+          externalId: 'milk-whole',
+          name: 'Lait entier',
+          baseQuantity: 100,
+          baseUnit: 'ml',
+          nutrients: {
+            energy_kcal: { value: 61, unit: 'kcal' },
+            protein: { value: 3.3, unit: 'g' },
+            carbohydrates: { value: 4.8, unit: 'g' },
+            fat: { value: 3.6, unit: 'g' },
+          },
+          servings: [
+            {
+              id: 'glass-250ml',
+              label: '1 verre (250 ml)',
+              unit: 'ml',
+              amount: 250,
+              mlVolume: 250,
+              isDefault: true,
+            },
+          ],
+          qualityScore: 95,
+          qualityLabel: 'VERIFIED',
+          createdAt: s.clock.value,
+          updatedAt: s.clock.value,
+        },
+        diaryDate: '2026-09-05',
+        mealSlotId: breakfast!.id,
+        mealName: breakfast!.label,
+        servingId: 'glass-250ml',
+        servings: 1,
+      });
+
+      expect(milkEntry.grams).toBeNull();
+      expect(milkEntry.servingDescription).toBe('1 verre (250 ml)');
+      expect(milkEntry.nutrients.energy_kcal?.value).toBeCloseTo(152.5, 2);
+      expect(parseEntryVolumeMl(milkEntry)).toBe(250);
+      expect(
+        computeDiaryEntryEditPreview(milkEntry, '200', 'ml', 'fr')?.nutrients
+          .energy_kcal?.value,
+      ).toBeCloseTo(122, 2);
+
+      await mountSection(s, 'DIARY');
+      await waitFor(
+        () => allText().includes('Lait entier'),
+        'milk entry visible in diary',
+      );
+
+      // Edit 1: 1 verre (250 ml) [152.5 kcal] -> 200 ml [122 kcal]
+      await tap('Options · Lait entier');
+      await tap(nutritionCoreFr['nutrition.diary.entryEdit']);
+      await tap(nutritionCoreFr['nutrition.diary.editUnit.ml']);
+      expect(
+        findField(nutritionCoreFr['nutrition.diary.editQuantity'])?.props.value,
+      ).toBe('250');
+      await typeText(nutritionCoreFr['nutrition.diary.editQuantity'], '200');
+      await tap(nutritionCoreFr['nutrition.diary.editSave']);
+
+      await waitFor(
+        () => allText().includes(nutritionCoreFr['nutrition.diary.editSaved']),
+        'first ml edit saved',
+      );
+
+      const afterFirstEdit = await s.nutritionCore.getDayDiary('2026-09-05');
+      const entryAfter200 = afterFirstEdit.entriesBySlot[breakfast!.id]?.[0];
+      expect(entryAfter200).toBeDefined();
+      expect(entryAfter200!.grams).toBeNull();
+      expect(entryAfter200!.servingDescription).toBe('200 ml');
+      expect(entryAfter200!.nutrients.energy_kcal?.value).toBeCloseTo(122, 2);
+      expect(entryAfter200!.nutrients.protein?.value).toBeCloseTo(6.6, 2);
+
+      // Edit 2: 200 ml [122 kcal] -> 100 ml [61 kcal]
+      await tap('Options · Lait entier');
+      await tap(nutritionCoreFr['nutrition.diary.entryEdit']);
+      expect(
+        findField(nutritionCoreFr['nutrition.diary.editQuantity'])?.props.value,
+      ).toBe('200');
+      await typeText(nutritionCoreFr['nutrition.diary.editQuantity'], '100');
+      await tap(nutritionCoreFr['nutrition.diary.editSave']);
+
+      await waitFor(() => {
+        const text = allText();
+        return text.includes('100 ml') && text.includes('61 kcal');
+      }, 'second ml edit updated to 100 ml / 61 kcal');
+
+      const afterSecondEdit = await s.nutritionCore.getDayDiary('2026-09-05');
+      const entryAfter100 = afterSecondEdit.entriesBySlot[breakfast!.id]?.[0];
+      expect(entryAfter100).toBeDefined();
+      expect(entryAfter100!.grams).toBeNull();
+      expect(entryAfter100!.servingDescription).toBe('100 ml');
+      expect(entryAfter100!.nutrients.energy_kcal?.value).toBeCloseTo(61, 2);
+      expect(entryAfter100!.nutrients.protein?.value).toBeCloseTo(3.3, 2);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('P1-11 & P1-12 & P3-07: wires activity_entries budget, NET_CARBS display, honest Smart Log status, and editing a CUSTOM food end-to-end', async () => {
+    const s = await setup();
+    try {
+      const [breakfast] = await s.nutritionCore.ensureDefaultMealSlots('fr');
+
+      // 1. P1-11: Active goal with ADD_TO_GOAL + NET_CARBS (US) + 400 kcal activity entry + 30g carbs / 6g fiber food
+      await s.nutritionAdvanced.saveNutritionGoal({
+        mode: 'GRAMS',
+        targetCalories: 2000,
+        proteinG: 150,
+        carbsG: 200,
+        fatG: 65,
+        exerciseCalorieMode: 'ADD_TO_GOAL',
+        carbDisplayMode: 'NET_CARBS',
+        netCarbsRegion: 'US',
+      });
+      await s.repo.save(
+        'activity_entries',
+        {
+          ...s.repo.base(),
+          diaryDate: '2026-09-05',
+          activityType: 'RUNNING',
+          label: 'Footing 45 min',
+          durationMinutes: 45,
+          caloriesEstimated: 400,
+          source: 'MANUAL_CARDIO',
+          deletedAt: null,
+        },
+        s.db,
+      );
+      await s.nutritionCore.quickAddNutrition({
+        diaryDate: '2026-09-05',
+        mealSlotId: breakfast!.id,
+        mealName: breakfast!.label,
+        label: 'Avoine fibre',
+        calories: 200,
+        protein: 8,
+        carbs: 30,
+        fat: 4,
+        fiberG: 6,
+      });
+
+      await mountSection(s, 'DIARY');
+      await waitFor(
+        () =>
+          allText().includes('Base 2000 + Activité 400 = 2400 kcal') &&
+          allText().includes('24 / 200 g') &&
+          allText().includes('Glucides nets (US)'),
+        'activity budget and US net carbs rendered in BoundDiaryView',
+      );
+
+      // 2. P3-07: Create custom food -> edit it from Mes aliments -> verify updated in SQLite without duplication
+      const customFood = await s.nutritionCore.createUserFood({
+        name: 'Muffin Protéiné',
+        nutrients: {
+          energy_kcal: { value: 250, unit: 'kcal' },
+          protein: { value: 18, unit: 'g' },
+          carbohydrates: { value: 25, unit: 'g' },
+          fat: { value: 8, unit: 'g' },
+        },
+      });
+      await mountSection(s, 'DIARY');
+      await tap(
+        `${nutritionCoreFr['nutrition.diary.slotAddFood']} · ${breakfast!.label}`,
+      );
+      await tap(nutritionCoreFr['nutrition.search.tab.MY_FOODS']);
+      await waitFor(
+        () => allText().includes('Muffin Protéiné'),
+        'custom food visible in My Foods tab',
+      );
+      await tap(
+        `${nutritionCoreFr['nutrition.search.editCustomFood']} · Muffin Protéiné`,
+      );
+      await typeText(
+        nutritionCoreFr['nutrition.creator.name'],
+        'Muffin Protéiné Choco',
+      );
+      await tap(nutritionCoreFr['nutrition.creator.submitEdit']);
+      await waitFor(
+        () => allText().includes('Muffin Protéiné Choco'),
+        'updated custom food shown in details',
+      );
+
+      const userFoods = await s.nutritionCore.listUserFoods();
+      expect(userFoods).toHaveLength(1);
+      expect(userFoods[0]?.id).toBe(customFood.id);
+      expect(userFoods[0]?.name).toBe('Muffin Protéiné Choco');
+
+      // 3. P1-12: Smart Logging displays honest cloud provider requirement without fake audio URI
+      const transcribeSpy = vi.spyOn(
+        s.aiSmartHealth.smartLogging,
+        'transcribeAndParseVoice',
+      );
+      await mountSection(s, 'SMART_LOG');
+      await waitFor(
+        () => allText().includes('Provider vocal cloud requis'),
+        'honest voice provider required banner shown',
+      );
+      await tap('Dicter un repas');
+      expect(transcribeSpy).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          audioUri: 'local://voice-capture-unconfigured',
+        }),
+      );
+      await tap(fr.smartLogScanAction);
+      await waitFor(
+        () => allText().includes('Provider vision cloud requis'),
+        'honest vision provider required banner shown',
+      );
+    } finally {
+      s.close();
     }
   });
 });

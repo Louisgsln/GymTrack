@@ -22,6 +22,7 @@ export interface LeaderboardsViewProps {
   locale: 'fr' | 'en';
   leaderboard: LeaderboardResult;
   viewerOptedIn: boolean;
+  isLocalMode?: boolean;
   onChangeScope(scope: LeaderboardScope): void;
   onChangeMetric(metric: LeaderboardServiceMetric): void;
   onToggleOptIn?(next: boolean): Promise<void> | void;
@@ -66,6 +67,7 @@ export function LeaderboardsView({
   locale,
   leaderboard,
   viewerOptedIn,
+  isLocalMode = true,
   onChangeScope,
   onChangeMetric,
   onToggleOptIn,
@@ -94,9 +96,34 @@ export function LeaderboardsView({
   const isSoloViewer =
     leaderboard.entries.length === 1 &&
     Boolean(leaderboard.entries[0]?.isViewer);
+  const showLocalBanner = isLocalMode || isSoloViewer;
 
   return (
     <View style={styles.container}>
+      {showLocalBanner ? (
+        <View
+          testID="leaderboard-local-banner"
+          accessibilityRole="alert"
+          style={[
+            styles.localBanner,
+            { backgroundColor: theme.raised, borderColor: theme.accent },
+          ]}
+        >
+          <Text
+            style={{
+              color: theme.accent,
+              fontSize: typography.caption,
+              fontWeight: '700',
+            }}
+          >
+            {t('socialSharing.leaderboards.localBannerTitle')}
+          </Text>
+          <Text style={{ color: theme.muted, fontSize: typography.caption }}>
+            {t('socialSharing.leaderboards.localBannerBody')}
+          </Text>
+        </View>
+      ) : null}
+
       <Card>
         <Label large>{t('socialSharing.leaderboards.title')}</Label>
         <Label muted>{t('socialSharing.leaderboards.optInNotice')}</Label>
@@ -299,6 +326,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     padding: spacing.md,
     gap: spacing.sm,
+  },
+  localBanner: {
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    padding: spacing.md,
+    gap: spacing.xs,
   },
   entryRow: {
     flexDirection: 'row',

@@ -15,8 +15,16 @@ import { fontAssets } from '../src/theme/fontAssets';
 import { fontFace } from '../src/theme/typography';
 import { usePreferences } from '../src/store/preferences';
 void SplashScreen.preventAutoHideAsync().catch(() => {});
+export function canAccessAccountRoutes(
+  entryStage: 'welcome' | 'onboarding' | 'ready',
+  hasSession: boolean,
+): boolean {
+  return entryStage === 'welcome' || (entryStage === 'ready' && !hasSession);
+}
+
 function Navigation() {
-  const { entryStage, garmin, phoneSteps } = useServices();
+  const { authSync, entryStage, garmin, phoneSteps } = useServices();
+  const hasSession = Boolean(authSync.auth.getState().session);
   const c = useTheme(),
     t = useTranslation();
   const preference = usePreferences((state) => state.theme);
@@ -46,6 +54,8 @@ function Navigation() {
             name="welcome"
             options={{ headerShown: false, gestureEnabled: false }}
           />
+        </Stack.Protected>
+        <Stack.Protected guard={canAccessAccountRoutes(entryStage, hasSession)}>
           <Stack.Screen
             name="account/[mode]"
             options={{ headerShown: false }}

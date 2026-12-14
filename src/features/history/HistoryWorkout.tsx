@@ -1,16 +1,19 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
-import { Icon } from '../../components/Icon';
+import { Icon, IconButton } from '../../components/Icon';
 import { localDay } from './dates';
 import { exerciseDisplayName } from '../training/exerciseSearch';
-import { Card, Label } from '../../components/ui';
+import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
 import { useTheme } from '../../theme/useTheme';
+import { useServices } from '../../providers/AppProvider';
+import { useAction } from '../../hooks/useAction';
 import type { TrainingService } from '../../services/training';
-import type { Workout } from '../../types/entities';
+import type { Exercise, Workout, WorkoutSet } from '../../types/entities';
 import { fromKg } from '../training/calculations';
+import { parseTargetInput, trackingFields } from '../training/setInput';
 import { groupLabels } from '../training/supersets';
 import { WorkoutRecords } from '../training/PerformanceView';
 import { HistoryRoutineActions } from '../routines/HistoryRoutineActions';
@@ -20,6 +23,119 @@ import { WorkoutMedia } from '../media/WorkoutMedia';
 import { workoutSummary } from '../training/summary';
 import { WorkoutSummaryMetrics } from '../training/WorkoutSummaryMetrics';
 import { ExerciseDetailsButton } from '../training/ExerciseDetails';
+
+const EDIT_MUTATION_KEYS = [['training'], ['today'], ['progress']] as const;
+
+type EditableSetDraft = {
+  key: string;
+  setId: string | null;
+  weight: string;
+  reps: string;
+  durationSeconds: string;
+  distanceMeters: string;
+  type: WorkoutSet['type'];
+};
+
+type SetPatchPayload = {
+  weightKg?: number;
+  reps?: number;
+  durationSeconds?: number | null;
+  distanceMeters?: number | null;
+  type?: WorkoutSet['type'];
+};
+
+const pad2 = (value: number) => String(value).padStart(2, '0');
+const formatLocalTime = (d: Date) =>
+  `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+const formatDraftNumber = (value: number | null) =>
+  value === null ? '' : String(Math.round(value * 100) / 100);
+
+function parseLocalDateTime(dateText: string, timeText: string): Date | null {
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateText.trim());
+  const timeMatch = /^(\d{2}):(\d{2})$/.exec(timeText.trim());
+  if (!dateMatch || !timeMatch) return null;
+  const year = Number(dateMatch[1]);
+  const month = Number(dateMatch[2]);
+  const day = Number(dateMatch[3]);
+  const hours = Number(timeMatch[1]);
+  const minutes = Number(timeMatch[2]);
+  if (hours > 23 || minutes > 59) return null;
+  const result = new Date(year, month - 1, day, hours, minutes, 0, 0);
+  if (
+    result.getFullYear() !== year ||
+    result.getMonth() !== month - 1 ||
+    result.getDate() !== day
+  ) {
+    return null;
+  }
+  return result;
+}
+
+function parseDurationMinutes(text: string): number | null {
+  const normalized = text.trim().replace(',', '.');
+  if (!/^\d+(\.\d+)?$/.test(normalized)) return null;
+  const value = Number(normalized);
+  if (!Number.isFinite(value) || value < 0 || value > 10080) return null;
+  return value;
+}
+
+function createDraftFromSet(
+  set: WorkoutSet,
+  unit: 'kg' | 'lb',
+): EditableSetDraft {
+  return {
+    key: set.id,
+    setId: set.id,
+    weight: formatDraftNumber(fromKg(set.weightKg, unit)),
+    reps: String(set.reps),
+    durationSeconds: formatDraftNumber(set.durationSeconds),
+    distanceMeters: formatDraftNumber(set.distanceMeters),
+    type: set.type,
+  };
+}
+
+function createNewDraftSet(
+  key: string,
+  exercise: Exercise | undefined,
+  previous: EditableSetDraft | undefined,
+): EditableSetDraft {
+  const tracking = exercise?.trackingType ?? 'WEIGHT_REPS';
+  const needsReps = [
+    'WEIGHT_REPS',
+    'BODYWEIGHT_REPS',
+    'ASSISTED_BODYWEIGHT',
+  ].includes(tracking);
+  const needsDuration = [
+    'WEIGHT_DURATION',
+    'DURATION',
+    'DISTANCE_DURATION',
+  ].includes(tracking);
+  const needsDistance = ['DISTANCE', 'DISTANCE_DURATION'].includes(tracking);
+  return {
+    key,
+    setId: null,
+    weight: previous?.weight ?? '0',
+    reps:
+      previous?.reps && Number(previous.reps) > 0
+        ? previous.reps
+        : needsReps
+          ? '1'
+          : '0',
+    durationSeconds:
+      previous?.durationSeconds && Number(previous.durationSeconds) > 0
+        ? previous.durationSeconds
+        : needsDuration
+          ? '30'
+          : '',
+    distanceMeters:
+      previous?.distanceMeters && Number(previous.distanceMeters) > 0
+        ? previous.distanceMeters
+        : needsDistance
+          ? '100'
+          : '',
+    type: previous?.type ?? 'NORMAL',
+  };
+}
 
 export type HistoryData = Awaited<ReturnType<TrainingService['state']>>;
 export function HistoryWorkout({
@@ -35,8 +151,33 @@ export function HistoryWorkout({
 }) {
   const t = useTranslation();
   const c = useTheme();
+  const { training } = useServices();
+  const {
+    run,
+    pending,
+    error: editError,
+    retry,
+    clearError,
+  } = useAction(EDIT_MUTATION_KEYS);
   const [sharing, setSharing] = useState(false);
   const [showActions, setShowActions] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(workout.title);
+  const [notesDraft, setNotesDraft] = useState(workout.notes);
+  const [dateDraft, setDateDraft] = useState('');
+  const [startTimeDraft, setStartTimeDraft] = useState('');
+  const [durationDraft, setDurationDraft] = useState('');
+  const [initialSchedule, setInitialSchedule] = useState({
+    date: '',
+    time: '',
+    duration: '',
+  });
+  const [draftSetsByExercise, setDraftSetsByExercise] = useState<
+    Record<string, EditableSetDraft[]>
+  >({});
+  const [deletedSetIds, setDeletedSetIds] = useState<string[]>([]);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const newDraftCounter = useRef(0);
   const unit = usePreferences((s) => s.weightUnit);
   const locale = usePreferences((s) => s.locale);
   const number = (value: number) =>
@@ -87,6 +228,233 @@ export function HistoryWorkout({
       ? 's'
       : '');
   const volume = number(fromKg(summary.volumeKg, unit)) + ' ' + unit;
+
+  const startEditing = () => {
+    const startDate = localDay(date);
+    const startTime = formatLocalTime(date);
+    const durationMinutes = String(
+      Math.max(0, Math.round(summary.seconds / 60)),
+    );
+    const nextDrafts: Record<string, EditableSetDraft[]> = {};
+    for (const item of items) {
+      const completed = sets
+        .filter((s) => s.workoutExerciseId === item.id && s.completedAt)
+        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+      nextDrafts[item.id] = completed.map((s) => createDraftFromSet(s, unit));
+    }
+    setTitleDraft(workout.title);
+    setNotesDraft(workout.notes);
+    setDateDraft(startDate);
+    setStartTimeDraft(startTime);
+    setDurationDraft(durationMinutes);
+    setInitialSchedule({
+      date: startDate,
+      time: startTime,
+      duration: durationMinutes,
+    });
+    setDraftSetsByExercise(nextDrafts);
+    setDeletedSetIds([]);
+    setValidationError(null);
+    clearError();
+    setShowActions(false);
+    setSharing(false);
+    setEditing(true);
+  };
+
+  const cancelEditing = () => {
+    setValidationError(null);
+    clearError();
+    setEditing(false);
+  };
+
+  const updateDraftField = (
+    workoutExerciseId: string,
+    draftKey: string,
+    field: 'weight' | 'reps' | 'durationSeconds' | 'distanceMeters',
+    value: string,
+  ) => {
+    setValidationError(null);
+    setDraftSetsByExercise((current) => ({
+      ...current,
+      [workoutExerciseId]: (current[workoutExerciseId] ?? []).map((draft) =>
+        draft.key === draftKey ? { ...draft, [field]: value } : draft,
+      ),
+    }));
+  };
+
+  const addDraftSet = (
+    workoutExerciseId: string,
+    exercise: Exercise | undefined,
+  ) => {
+    setValidationError(null);
+    const key = `new-${++newDraftCounter.current}`;
+    setDraftSetsByExercise((current) => {
+      const list = current[workoutExerciseId] ?? [];
+      return {
+        ...current,
+        [workoutExerciseId]: [
+          ...list,
+          createNewDraftSet(key, exercise, list.at(-1)),
+        ],
+      };
+    });
+  };
+
+  const removeDraftSet = (
+    workoutExerciseId: string,
+    draft: EditableSetDraft,
+  ) => {
+    setValidationError(null);
+    setDraftSetsByExercise((current) => ({
+      ...current,
+      [workoutExerciseId]: (current[workoutExerciseId] ?? []).filter(
+        (entry) => entry.key !== draft.key,
+      ),
+    }));
+    if (draft.setId !== null) {
+      setDeletedSetIds((current) =>
+        current.includes(draft.setId!) ? current : [...current, draft.setId!],
+      );
+    }
+  };
+
+  const handleSaveEdits = () => {
+    const trimmedTitle = titleDraft.trim();
+    if (!trimmedTitle || trimmedTitle.length > 160) {
+      setValidationError(t('editWorkoutInvalidInput'));
+      return;
+    }
+    const scheduleChanged =
+      dateDraft.trim() !== initialSchedule.date ||
+      startTimeDraft.trim() !== initialSchedule.time ||
+      durationDraft.trim() !== initialSchedule.duration;
+    let nextStartedAt: string | undefined;
+    let nextFinishedAt: string | undefined;
+    if (scheduleChanged) {
+      const parsedStart = parseLocalDateTime(dateDraft, startTimeDraft);
+      const parsedDuration = parseDurationMinutes(durationDraft);
+      if (!parsedStart || parsedDuration === null) {
+        setValidationError(t('editWorkoutInvalidInput'));
+        return;
+      }
+      nextStartedAt = parsedStart.toISOString();
+      nextFinishedAt = new Date(
+        parsedStart.getTime() + Math.round(parsedDuration * 60) * 1000,
+      ).toISOString();
+    }
+
+    const originalSetsById = new Map(sets.map((s) => [s.id, s]));
+    const plannedSetWrites: (
+      | { kind: 'update'; setId: string; patch: SetPatchPayload }
+      | { kind: 'add'; workoutExerciseId: string; patch: SetPatchPayload }
+    )[] = [];
+
+    try {
+      for (const item of items) {
+        const exercise = data.exercises.find((e) => e.id === item.exerciseId);
+        const tracking = exercise?.trackingType ?? 'WEIGHT_REPS';
+        const fields = trackingFields(tracking);
+        const drafts = draftSetsByExercise[item.id] ?? [];
+        for (const draft of drafts) {
+          const patch: SetPatchPayload = {};
+          for (const field of fields) {
+            const raw =
+              field === 'weightKg'
+                ? draft.weight
+                : field === 'reps'
+                  ? draft.reps
+                  : field === 'durationSeconds'
+                    ? draft.durationSeconds
+                    : draft.distanceMeters;
+            const parsed = parseTargetInput(field, raw.trim(), unit);
+            if (field === 'weightKg') {
+              if (parsed === null) throw new Error('INVALID_SET');
+              patch.weightKg = parsed;
+            } else if (field === 'reps') {
+              if (parsed === null || parsed <= 0)
+                throw new Error('INVALID_SET');
+              patch.reps = parsed;
+            } else if (field === 'durationSeconds') {
+              if (parsed === null || parsed <= 0)
+                throw new Error('INVALID_SET');
+              patch.durationSeconds = parsed;
+            } else if (field === 'distanceMeters') {
+              if (parsed === null || parsed <= 0)
+                throw new Error('INVALID_SET');
+              patch.distanceMeters = parsed;
+            }
+          }
+          if (draft.setId !== null) {
+            const original = originalSetsById.get(draft.setId);
+            const changed =
+              !original ||
+              (patch.weightKg !== undefined &&
+                Math.abs(patch.weightKg - original.weightKg) > 1e-6) ||
+              (patch.reps !== undefined && patch.reps !== original.reps) ||
+              (patch.durationSeconds !== undefined &&
+                patch.durationSeconds !== original.durationSeconds) ||
+              (patch.distanceMeters !== undefined &&
+                patch.distanceMeters !== original.distanceMeters);
+            if (changed) {
+              plannedSetWrites.push({
+                kind: 'update',
+                setId: draft.setId,
+                patch,
+              });
+            }
+          } else {
+            plannedSetWrites.push({
+              kind: 'add',
+              workoutExerciseId: item.id,
+              patch: { ...patch, type: draft.type },
+            });
+          }
+        }
+      }
+    } catch {
+      setValidationError(t('editWorkoutInvalidInput'));
+      return;
+    }
+
+    const metadataPatch: {
+      title?: string;
+      notes?: string;
+      startedAt?: string;
+      finishedAt?: string;
+    } = {};
+    if (trimmedTitle !== workout.title) metadataPatch.title = trimmedTitle;
+    if (notesDraft !== workout.notes) metadataPatch.notes = notesDraft;
+    if (nextStartedAt !== undefined) metadataPatch.startedAt = nextStartedAt;
+    if (nextFinishedAt !== undefined) metadataPatch.finishedAt = nextFinishedAt;
+    const hasMetadataPatch = Object.keys(metadataPatch).length > 0;
+    const deletesToRun = [...deletedSetIds];
+
+    setValidationError(null);
+    void run(
+      async () => {
+        if (hasMetadataPatch) {
+          await training.editFinishedWorkout(workout.id, metadataPatch);
+        }
+        for (const setId of deletesToRun) {
+          await training.deleteFinishedSet(setId);
+        }
+        for (const write of plannedSetWrites) {
+          if (write.kind === 'update') {
+            await training.updateFinishedSet(write.setId, write.patch);
+          } else {
+            await training.addSetToFinishedExercise(
+              write.workoutExerciseId,
+              write.patch,
+            );
+          }
+        }
+        setEditing(false);
+      },
+      `edit-workout-${workout.id}`,
+      EDIT_MUTATION_KEYS,
+    );
+  };
+
   return (
     <Card>
       <Pressable
@@ -106,7 +474,10 @@ export function HistoryWorkout({
         }}
         accessibilityState={{ expanded, disabled: false }}
         disabled={false}
-        onPress={onToggle}
+        onPress={() => {
+          if (expanded && editing) cancelEditing();
+          onToggle();
+        }}
         style={({ pressed }) => [
           styles.preview,
           { opacity: pressed ? 0.68 : 1 },
@@ -239,55 +610,319 @@ export function HistoryWorkout({
               </Pressable>
             ))}
           </View>
-          {showActions && <HistoryRoutineActions workout={workout} />}
+          {showActions && (
+            <HistoryRoutineActions
+              workout={workout}
+              editing={editing}
+              onEdit={startEditing}
+              onDeleted={() => {
+                setShowActions(false);
+                setEditing(false);
+              }}
+            />
+          )}
           {sharing && (
             <WorkoutShare id={workout.id} onClose={() => setSharing(false)} />
           )}
-          <WorkoutMedia workoutId={workout.id} />
-          <WorkoutRecords
-            records={data.performance.recordsByWorkoutId[workout.id] ?? []}
-            exercises={data.exercises}
-          />
-          {items.map((item) => {
-            const exercise = data.exercises.find(
-              (e) => e.id === item.exerciseId,
-            );
-            const completed = sets
-              .filter((s) => s.workoutExerciseId === item.id && s.completedAt)
-              .sort(
-                (a, b) => a.position - b.position || a.id.localeCompare(b.id),
-              );
-            return (
-              <View
-                key={item.id}
-                style={[
-                  styles.exerciseBox,
-                  { backgroundColor: c.soft, borderColor: c.border },
-                ]}
-              >
-                <View style={styles.header}>
-                  <View style={styles.grow}>
-                    <Label>{`${labels[item.id] ? `${labels[item.id]} · ` : ''}${exercise ? exerciseDisplayName(exercise, locale) : t('error')}`}</Label>
-                    {!!item.notes && <Label muted>{item.notes}</Label>}
-                  </View>
-                  {exercise && (
-                    <ExerciseDetailsButton exercise={exercise} compact />
-                  )}
+          {editing ? (
+            <View
+              testID={`history-edit-form-${workout.id}`}
+              style={[
+                styles.editSection,
+                { backgroundColor: c.soft, borderColor: c.border },
+              ]}
+            >
+              <Label large>{t('editingWorkout')}</Label>
+              <Field
+                testID="history-edit-title"
+                label={t('summaryWorkoutTitle')}
+                value={titleDraft}
+                onChangeText={(value) => {
+                  setTitleDraft(value);
+                  setValidationError(null);
+                }}
+                maxLength={160}
+              />
+              <Field
+                testID="history-edit-notes"
+                label={t('summaryNotes')}
+                value={notesDraft}
+                onChangeText={(value) => {
+                  setNotesDraft(value);
+                  setValidationError(null);
+                }}
+                maxLength={10000}
+                multiline
+              />
+              <View style={styles.editRow}>
+                <View style={styles.editField}>
+                  <Field
+                    testID="history-edit-date"
+                    label={t('workoutStartDate')}
+                    value={dateDraft}
+                    onChangeText={(value) => {
+                      setDateDraft(value);
+                      setValidationError(null);
+                    }}
+                    maxLength={10}
+                  />
                 </View>
-                {completed.length === 0 && <Label muted>{t('noSets')}</Label>}
-                {completed.map((set, index) => {
-                  const values = exercise
-                    ? formatSetValues(set, exercise.trackingType, locale, unit)
-                    : t('error');
-                  return (
-                    <Label
-                      key={set.id}
-                    >{`${t('set')} ${index + 1} · ${values}`}</Label>
-                  );
-                })}
+                <View style={styles.editField}>
+                  <Field
+                    testID="history-edit-start-time"
+                    label={t('workoutStartTime')}
+                    value={startTimeDraft}
+                    onChangeText={(value) => {
+                      setStartTimeDraft(value);
+                      setValidationError(null);
+                    }}
+                    maxLength={5}
+                  />
+                </View>
+                <View style={styles.editField}>
+                  <Field
+                    testID="history-edit-duration"
+                    label={t('workoutDurationMinutes')}
+                    value={durationDraft}
+                    onChangeText={(value) => {
+                      setDurationDraft(value);
+                      setValidationError(null);
+                    }}
+                    keyboardType="numeric"
+                    maxLength={5}
+                  />
+                </View>
               </View>
-            );
-          })}
+              {items.map((item) => {
+                const exercise = data.exercises.find(
+                  (e) => e.id === item.exerciseId,
+                );
+                const fields = exercise
+                  ? trackingFields(exercise.trackingType)
+                  : (['weightKg', 'reps'] as const);
+                const drafts = draftSetsByExercise[item.id] ?? [];
+                return (
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.exerciseBox,
+                      { backgroundColor: c.surface, borderColor: c.border },
+                    ]}
+                  >
+                    <Label>{`${labels[item.id] ? `${labels[item.id]} · ` : ''}${exercise ? exerciseDisplayName(exercise, locale) : t('error')}`}</Label>
+                    {drafts.length === 0 && <Label muted>{t('noSets')}</Label>}
+                    {drafts.map((draft, index) => (
+                      <View
+                        key={draft.key}
+                        style={[
+                          styles.editSetRow,
+                          { borderTopColor: c.border },
+                        ]}
+                      >
+                        <View style={styles.header}>
+                          <Label muted>{`${t('set')} ${index + 1}`}</Label>
+                          <IconButton
+                            name="trash"
+                            color={c.danger}
+                            label={`${t('deleteSet')} ${index + 1}`}
+                            testID={`history-edit-delete-set-${draft.key}`}
+                            disabled={pending}
+                            onPress={() => removeDraftSet(item.id, draft)}
+                          />
+                        </View>
+                        <View style={styles.editRow}>
+                          {fields.map((field) => {
+                            if (field === 'weightKg') {
+                              return (
+                                <View style={styles.editField} key={field}>
+                                  <Field
+                                    testID={`history-edit-weight-${draft.key}`}
+                                    label={`${t('weight')} (${unit})`}
+                                    accessibilityLabel={`${t('set')} ${index + 1} · ${t('weight')} (${unit})`}
+                                    value={draft.weight}
+                                    onChangeText={(value) =>
+                                      updateDraftField(
+                                        item.id,
+                                        draft.key,
+                                        'weight',
+                                        value,
+                                      )
+                                    }
+                                    keyboardType="decimal-pad"
+                                  />
+                                </View>
+                              );
+                            }
+                            if (field === 'reps') {
+                              return (
+                                <View style={styles.editField} key={field}>
+                                  <Field
+                                    testID={`history-edit-reps-${draft.key}`}
+                                    label={t('reps')}
+                                    accessibilityLabel={`${t('set')} ${index + 1} · ${t('reps')}`}
+                                    value={draft.reps}
+                                    onChangeText={(value) =>
+                                      updateDraftField(
+                                        item.id,
+                                        draft.key,
+                                        'reps',
+                                        value,
+                                      )
+                                    }
+                                    keyboardType="number-pad"
+                                  />
+                                </View>
+                              );
+                            }
+                            if (field === 'durationSeconds') {
+                              return (
+                                <View style={styles.editField} key={field}>
+                                  <Field
+                                    testID={`history-edit-duration-${draft.key}`}
+                                    label={t('durationSeconds')}
+                                    accessibilityLabel={`${t('set')} ${index + 1} · ${t('durationSeconds')}`}
+                                    value={draft.durationSeconds}
+                                    onChangeText={(value) =>
+                                      updateDraftField(
+                                        item.id,
+                                        draft.key,
+                                        'durationSeconds',
+                                        value,
+                                      )
+                                    }
+                                    keyboardType="decimal-pad"
+                                  />
+                                </View>
+                              );
+                            }
+                            if (field === 'distanceMeters') {
+                              return (
+                                <View style={styles.editField} key={field}>
+                                  <Field
+                                    testID={`history-edit-distance-${draft.key}`}
+                                    label={t('distanceMeters')}
+                                    accessibilityLabel={`${t('set')} ${index + 1} · ${t('distanceMeters')}`}
+                                    value={draft.distanceMeters}
+                                    onChangeText={(value) =>
+                                      updateDraftField(
+                                        item.id,
+                                        draft.key,
+                                        'distanceMeters',
+                                        value,
+                                      )
+                                    }
+                                    keyboardType="decimal-pad"
+                                  />
+                                </View>
+                              );
+                            }
+                            return null;
+                          })}
+                        </View>
+                      </View>
+                    ))}
+                    <Button
+                      testID={`history-edit-add-set-${item.id}`}
+                      title={t('addSet')}
+                      secondary
+                      disabled={pending}
+                      onPress={() => addDraftSet(item.id, exercise)}
+                    />
+                  </View>
+                );
+              })}
+              {validationError && (
+                <AppText style={[styles.errorText, { color: c.danger }]}>
+                  {validationError}
+                </AppText>
+              )}
+              {editError && (
+                <>
+                  <Label>{t('error')}</Label>
+                  <Button
+                    title={t('retry')}
+                    disabled={pending}
+                    onPress={() => {
+                      void retry();
+                    }}
+                  />
+                </>
+              )}
+              <Row>
+                <Button
+                  testID={`history-cancel-edits-${workout.id}`}
+                  title={t('cancel')}
+                  secondary
+                  disabled={pending}
+                  onPress={cancelEditing}
+                />
+                <Button
+                  testID={`history-save-edits-${workout.id}`}
+                  title={pending ? t('saving') : t('saveWorkoutEdits')}
+                  disabled={pending}
+                  onPress={handleSaveEdits}
+                />
+              </Row>
+            </View>
+          ) : (
+            <>
+              <WorkoutMedia workoutId={workout.id} hideWhenEmpty />
+              <WorkoutRecords
+                records={data.performance.recordsByWorkoutId[workout.id] ?? []}
+                exercises={data.exercises}
+              />
+              {items.map((item) => {
+                const exercise = data.exercises.find(
+                  (e) => e.id === item.exerciseId,
+                );
+                const completed = sets
+                  .filter(
+                    (s) => s.workoutExerciseId === item.id && s.completedAt,
+                  )
+                  .sort(
+                    (a, b) =>
+                      a.position - b.position || a.id.localeCompare(b.id),
+                  );
+                return (
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.exerciseBox,
+                      { backgroundColor: c.soft, borderColor: c.border },
+                    ]}
+                  >
+                    <View style={styles.header}>
+                      <View style={styles.grow}>
+                        <Label>{`${labels[item.id] ? `${labels[item.id]} · ` : ''}${exercise ? exerciseDisplayName(exercise, locale) : t('error')}`}</Label>
+                        {!!item.notes && <Label muted>{item.notes}</Label>}
+                      </View>
+                      {exercise && (
+                        <ExerciseDetailsButton exercise={exercise} compact />
+                      )}
+                    </View>
+                    {completed.length === 0 && (
+                      <Label muted>{t('noSets')}</Label>
+                    )}
+                    {completed.map((set, index) => {
+                      const values = exercise
+                        ? formatSetValues(
+                            set,
+                            exercise.trackingType,
+                            locale,
+                            unit,
+                          )
+                        : t('error');
+                      return (
+                        <Label
+                          key={set.id}
+                        >{`${t('set')} ${index + 1} · ${values}`}</Label>
+                      );
+                    })}
+                  </View>
+                );
+              })}
+            </>
+          )}
         </View>
       )}
     </Card>
@@ -357,5 +992,29 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 6,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  editSection: {
+    borderRadius: 14,
+    padding: 12,
+    gap: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  editRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  editField: {
+    flex: 1,
+    minWidth: 92,
+  },
+  editSetRow: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 8,
+    gap: 6,
+  },
+  errorText: {
+    fontSize: 13,
+    fontWeight: '600',
   },
 });

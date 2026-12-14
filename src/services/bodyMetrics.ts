@@ -15,6 +15,7 @@ import {
   type WeightEntry,
 } from '../types/healthProgress';
 import { DomainError } from '../utils/errors';
+import { sha256Hex } from '../utils/sha256';
 
 const typeLabelSchema = z.string().trim().min(1).max(100);
 const typeKeySchema = z.string().trim().min(1).max(80);
@@ -92,14 +93,26 @@ function deriveUniqueMeasurementKey(
   return `custom_${Date.now()}`;
 }
 
+export function deterministicDefaultMeasurementTypeId(
+  ownerId: string,
+  key: string,
+): string {
+  const hex = sha256Hex(
+    `gymtrack:uuidv5:measurement_type:${ownerId.trim().toLowerCase()}:${key.trim().toLowerCase()}`,
+  );
+  const variant = ((parseInt(hex.slice(16, 17), 16) & 0x3) | 0x8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 export function measurementTypesSeedReceiptKey(ownerId: string): string {
   return `measurement-types-seeded:${ownerId}:v1`;
 }
 
 /**
- * Idempotently seed the 9 default body measurement types (`waist`, `chest`, `hips`,
+ * Idempotently seed the default body measurement types (`waist`, `chest`, `hips`,
  * `left_arm`, `right_arm`, `left_thigh`, `right_thigh`, `neck`, `body_fat`).
- * Uses an atomic transaction with `local_settings` receipt `measurement-types-seeded:<ownerId>:v1`.
+ * Uses deterministic UUIDv5 IDs per `(ownerId, key)` and an atomic transaction with
+ * `local_settings` receipt `measurement-types-seeded:<ownerId>:v1`.
  */
 export async function ensureDefaultMeasurementTypes(
   db: Database,
@@ -116,19 +129,29 @@ export async function ensureDefaultMeasurementTypes(
       'SELECT value FROM local_settings WHERE key = ?',
       [receiptKey],
     );
-    const existing = await listLiveMeasurementTypes(repo, tx, true);
+    const allTypes = await repo.list('measurement_types', tx);
+    const existing = sortMeasurementTypes(
+      allTypes.filter((type) => !type.deletedAt),
+    );
     if (receipt) {
       return existing.filter((type) => !type.archived);
     }
 
-    const existingKeys = new Set(existing.map((type) => type.key));
+    const existingKeys = new Set(allTypes.map((type) => type.key));
+    const existingIds = new Set(allTypes.map((type) => type.id));
     let nextPosition =
       Math.max(-1, ...existing.map((type) => type.position)) + 1;
     const seededIds: string[] = [];
 
     for (const [index, spec] of DEFAULT_MEASUREMENT_TYPES.entries()) {
-      if (existingKeys.has(spec.key)) {
-        const match = existing.find((type) => type.key === spec.key);
+      const deterministicId = deterministicDefaultMeasurementTypeId(
+        ownerId,
+        spec.key,
+      );
+      if (existingKeys.has(spec.key) || existingIds.has(deterministicId)) {
+        const match = existing.find(
+          (type) => type.key === spec.key || type.id === deterministicId,
+        );
         if (match) seededIds.push(match.id);
         continue;
       }
@@ -137,6 +160,7 @@ export async function ensureDefaultMeasurementTypes(
         'measurement_types',
         {
           ...repo.base(),
+          id: deterministicId,
           key: spec.key,
           label: isFrench ? spec.labelFr : spec.labelEn,
           unit: spec.unit,
@@ -148,6 +172,7 @@ export async function ensureDefaultMeasurementTypes(
         tx,
       );
       existingKeys.add(spec.key);
+      existingIds.add(created.id);
       seededIds.push(created.id);
     }
 

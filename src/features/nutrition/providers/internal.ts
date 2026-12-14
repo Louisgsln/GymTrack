@@ -17,6 +17,7 @@ import {
   buildFoodQuery,
   foodMatchScore,
   indexFoodText,
+  inferFrenchHouseholdServings,
   type FoodTextIndex,
 } from './matching';
 import {
@@ -156,7 +157,7 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
       },
       {
         id: 'pave',
-        label: '1 pave (140 g)',
+        label: '1 pavé (140 g)',
         unit: 'piece',
         amount: 1,
         gramWeight: 140,
@@ -168,7 +169,7 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
   {
     id: 'whole-egg',
     name: 'Oeuf entier',
-    aliases: ['Whole egg', 'Egg', 'Oeufs'],
+    aliases: ['Whole egg', 'Egg', 'Oeuf', 'Oeufs'],
     category: 'eggs',
     nutrients: {
       energy_kcal: kcal(143),
@@ -186,7 +187,7 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
     servings: [
       {
         id: 'piece',
-        label: '1 oeuf moyen (50 g)',
+        label: '1 œuf moyen (50 g)',
         unit: 'piece',
         amount: 1,
         gramWeight: 50,
@@ -234,8 +235,8 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
   },
   {
     id: 'lean-ground-beef-5',
-    name: 'Steak hache 5% MG cuit',
-    aliases: ['Lean ground beef 95/5', 'Ground beef', 'Boeuf hache 5%'],
+    name: 'Steak haché 5% MG cuit',
+    aliases: ['Lean ground beef 95/5', 'Ground beef', 'Boeuf haché 5%'],
     category: 'meat',
     nutrients: {
       energy_kcal: kcal(164),
@@ -270,8 +271,8 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
   },
   {
     id: 'tuna-in-water',
-    name: 'Thon au naturel egoutte',
-    aliases: ['Canned tuna in water', 'Tuna', 'Thon en boite'],
+    name: 'Thon au naturel égoutté',
+    aliases: ['Canned tuna in water', 'Tuna', 'Thon en boîte'],
     category: 'fish',
     nutrients: {
       energy_kcal: kcal(116),
@@ -295,7 +296,7 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
       },
       {
         id: 'can',
-        label: '1 boite egouttee (140 g)',
+        label: '1 boîte égouttée (140 g)',
         unit: 'package',
         amount: 1,
         gramWeight: 140,
@@ -433,7 +434,7 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
   },
   {
     id: 'whey-isolate',
-    name: 'Whey proteine isolat',
+    name: 'Whey protéine isolat',
     aliases: ['Whey protein isolate', 'Whey protein', 'Protein powder'],
     category: 'supplements',
     nutrients: {
@@ -615,8 +616,8 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
   },
   {
     id: 'whole-wheat-pasta-cooked',
-    name: 'Pates completes cuites',
-    aliases: ['Whole wheat pasta cooked', 'Pasta', 'Pates'],
+    name: 'Pâtes complètes cuites',
+    aliases: ['Whole wheat pasta cooked', 'Pasta', 'Pâtes'],
     category: 'grains',
     nutrients: {
       energy_kcal: kcal(124),
@@ -989,7 +990,7 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
   },
   {
     id: 'spinach-raw',
-    name: 'Epinards frais',
+    name: 'Épinards frais',
     aliases: ['Raw spinach', 'Spinach', 'Baby spinach'],
     category: 'vegetables',
     nutrients: {
@@ -1019,7 +1020,7 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
       },
       {
         id: 'cup',
-        label: '1 poignee (30 g)',
+        label: '1 poignée (30 g)',
         unit: 'cup',
         amount: 1,
         gramWeight: 30,
@@ -1086,7 +1087,7 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
     servings: [
       {
         id: 'tbsp',
-        label: '1 cuillere a soupe (14 g)',
+        label: '1 cuillère à soupe (14 g)',
         unit: 'tbsp',
         amount: 1,
         gramWeight: 14,
@@ -1094,7 +1095,7 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
       },
       {
         id: 'tsp',
-        label: '1 cuillere a cafe (4.5 g)',
+        label: '1 cuillère à café (4.5 g)',
         unit: 'tsp',
         amount: 1,
         gramWeight: 4.5,
@@ -1125,7 +1126,7 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
     servings: [
       {
         id: 'handful',
-        label: '1 poignee (30 g)',
+        label: '1 poignée (30 g)',
         unit: 'serving',
         amount: 1,
         gramWeight: 30,
@@ -1138,7 +1139,7 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
   },
   {
     id: 'peanut-butter',
-    name: 'Beurre de cacahuete 100%',
+    name: 'Beurre de cacahuète 100%',
     aliases: ['Natural peanut butter', 'Peanut butter', 'Beurre darachide'],
     category: 'nuts_seeds',
     nutrients: {
@@ -1157,7 +1158,7 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
     servings: [
       {
         id: 'tbsp',
-        label: '1 cuillere a soupe (16 g)',
+        label: '1 cuillère à soupe (16 g)',
         unit: 'tbsp',
         amount: 1,
         gramWeight: 16,
@@ -1188,7 +1189,7 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
     servings: [
       {
         id: 'squares',
-        label: '2 carres (20 g)',
+        label: '2 carrés (20 g)',
         unit: 'serving',
         amount: 1,
         gramWeight: 20,
@@ -1200,9 +1201,23 @@ const INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
   },
 ];
 
+const EXTENDED_FR_ACCENT_NAMES: Readonly<Record<string, string>> = {
+  'cooked-ham-lean': 'Jambon blanc dégraissé',
+  'ground-beef-15': 'Steak haché 15% MG cuit',
+  'beef-bavette-grilled': 'Bavette de bœuf grillée',
+  'bacon-turkey': 'Bacon de dinde grillé',
+  'shrimp-cooked': 'Crevettes roses cuites décortiquées',
+  'sardines-natural': 'Sardines au naturel égouttées',
+  'smoked-salmon': 'Saumon fumé',
+  'mussels-cooked': 'Moules cuites décortiquées',
+};
+
 const ALL_INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
   ...INTERNAL_FOOD_SEEDS,
-  ...EXTENDED_FOOD_SEEDS,
+  ...EXTENDED_FOOD_SEEDS.map((seed) => {
+    const correctedName = EXTENDED_FR_ACCENT_NAMES[seed.id];
+    return correctedName ? { ...seed, name: correctedName } : seed;
+  }),
 ];
 
 export const INTERNAL_FOOD_CATALOG: readonly CanonicalFoodItem[] =
@@ -1250,7 +1265,14 @@ function getSearchIndex(): SearchEntry[] {
   );
   const additional: SearchEntry[] = [];
   for (const food of ciqualSearchEntries()) {
-    const index = indexFoodText(food);
+    const index = indexFoodText({
+      ...food,
+      servings: inferFrenchHouseholdServings({
+        name: food.name,
+        category: food.category,
+        baseUnit: 'g',
+      }),
+    });
     if (seen.has(index.name)) continue;
     seen.add(index.name);
     additional.push({ index, code: food.code });

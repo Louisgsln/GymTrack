@@ -17,6 +17,7 @@ import { ecosystemPlatformMigration } from './ecosystemPlatformMigration';
 import { adminAuditMigration } from './adminAuditMigration';
 import { removeAiCoachMigration } from './removeAiCoachMigration';
 import { performanceIndexesMigration } from './performanceIndexesMigration';
+import { v20SyncPerfMigration } from './v20SyncPerfMigration';
 
 export const migrations = [
   {
@@ -89,6 +90,7 @@ export const migrations = [
   adminAuditMigration,
   removeAiCoachMigration,
   performanceIndexesMigration,
+  v20SyncPerfMigration,
 ] as const;
 
 export async function migrate(

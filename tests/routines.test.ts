@@ -91,6 +91,7 @@ describe('routines on real SQLite', () => {
         { version: 17 },
         { version: 18 },
         { version: 19 },
+        { version: 20 },
       ]);
     } finally {
       s.close();
@@ -578,7 +579,8 @@ describe('routines on real SQLite', () => {
       expect(await s.db.all('SELECT * FROM sync_queue')).toEqual(before);
       await s.db.exec('DROP TRIGGER reject_routine_sets');
       await s.db.exec(
-        "CREATE TRIGGER reject_outbox BEFORE INSERT ON sync_queue WHEN NEW.entity_type='routines' BEGIN SELECT RAISE(ABORT,'DISK_FULL'); END;",
+        "CREATE TRIGGER reject_outbox BEFORE INSERT ON sync_queue WHEN NEW.entity_type='routines' BEGIN SELECT RAISE(ABORT,'DISK_FULL'); END;" +
+          "CREATE TRIGGER reject_outbox_update BEFORE UPDATE ON sync_queue WHEN NEW.entity_type='routines' BEGIN SELECT RAISE(ABORT,'DISK_FULL'); END;",
       );
       await expect(s.routines.remove(routine.id)).rejects.toThrow('DISK_FULL');
       expect(

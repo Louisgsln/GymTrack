@@ -174,6 +174,7 @@ export default function Profile() {
             onPress={() => router.push('/account/login')}
           />
           <Button
+            testID="profile-register"
             secondary
             title={tMineral(locale, 'mineral.profile.createAccount')}
             onPress={() => router.push('/account/register')}

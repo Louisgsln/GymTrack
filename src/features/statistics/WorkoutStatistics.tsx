@@ -18,6 +18,10 @@ import {
 import { WeeklyChart } from './WeeklyChart';
 import { useStatisticsClock } from './useStatisticsClock';
 import { equipment, taxonomyLabel } from '../training/taxonomy';
+import {
+  exerciseDisplayName,
+  normalizeExerciseSearch,
+} from '../training/exerciseSearch';
 
 type DashboardMetric = 'workouts' | 'sets' | 'volumeKg' | 'seconds' | 'streak';
 type ExerciseMetric = keyof StatisticsWeek['exercise'];
@@ -72,11 +76,23 @@ export function WorkoutStatistics({
     if (key === 'seconds') return `${number(value / 60)} min`;
     return number(value);
   };
-  const filtered = stats.available.filter((e) =>
-    e.name
-      .toLocaleLowerCase(locale)
-      .includes(search.trim().toLocaleLowerCase(locale)),
-  );
+  const normalizedSearch = normalizeExerciseSearch(search);
+  const filtered = stats.available.filter((e) => {
+    if (!normalizedSearch) return true;
+    const display = normalizeExerciseSearch(exerciseDisplayName(e, locale));
+    const canonical = normalizeExerciseSearch(e.name);
+    const aliases = (e.aliases ?? []).some((alias) =>
+      normalizeExerciseSearch(alias).includes(normalizedSearch),
+    );
+    return (
+      display.includes(normalizedSearch) ||
+      canonical.includes(normalizedSearch) ||
+      aliases
+    );
+  });
+  const selectedName = stats.selected
+    ? exerciseDisplayName(stats.selected, locale)
+    : undefined;
   return (
     <>
       <View style={[styles.segmented, { backgroundColor: c.soft }]}>
@@ -211,7 +227,7 @@ export function WorkoutStatistics({
             <Row>
               {filtered.slice(0, limit).map((e) => {
                 const active = e.id === stats.selected?.id;
-                const title = `${e.name} · ${taxonomyLabel(equipment, e.equipment, locale)}`;
+                const title = `${exerciseDisplayName(e, locale)} · ${taxonomyLabel(equipment, e.equipment, locale)}`;
                 return (
                   <Pressable
                     key={e.id}
@@ -247,7 +263,7 @@ export function WorkoutStatistics({
                 onPress={() => setLimit(limit + 20)}
               />
             )}
-            <Label large>{stats.selected?.name}</Label>
+            <Label large>{selectedName}</Label>
             <Label muted>{t('statsExerciseRules')}</Label>
             <View style={[styles.metricBox, { backgroundColor: c.soft }]}>
               {(Object.keys(exerciseLabels) as ExerciseMetric[]).map((key) => (
@@ -290,7 +306,7 @@ export function WorkoutStatistics({
             </Row>
             <WeeklyChart
               key={`${period}:${exerciseMetric}:${stats.selected?.id}`}
-              title={`${stats.selected?.name} · ${t(exerciseLabels[exerciseMetric])}`}
+              title={`${selectedName} · ${t(exerciseLabels[exerciseMetric])}`}
               points={stats.weeks.map((w) => ({
                 start: w.start,
                 end: w.end,

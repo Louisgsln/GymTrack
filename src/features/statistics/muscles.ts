@@ -10,6 +10,11 @@ export { normalizeMuscle } from '../training/muscles';
 export const musclePeriods = ['7D', '30D', '3M', '1Y'] as const;
 export type MusclePeriod = (typeof musclePeriods)[number];
 export type MuscleRole = 'primary' | 'secondary' | 'combined';
+export const secondaryWeights = [0.5, 1] as const;
+export type SecondaryWeight = (typeof secondaryWeights)[number];
+export type MuscleStatisticsOptions = {
+  secondaryWeight?: SecondaryWeight;
+};
 export type MuscleMeasures = {
   sets: number;
   volumeKg: number | null;
@@ -49,10 +54,11 @@ const empty = (): Accumulator => ({
   weightedSets: 0,
   workouts: new Set(),
 });
+const roundMeasure = (value: number) => Math.round(value * 1000) / 1000;
 const measures = (value: Accumulator): MuscleMeasures => ({
-  sets: value.sets,
-  volumeKg: value.weightedSets ? value.volumeKg : null,
-  weightedSets: value.weightedSets,
+  sets: roundMeasure(value.sets),
+  volumeKg: value.weightedSets ? roundMeasure(value.volumeKg) : null,
+  weightedSets: roundMeasure(value.weightedSets),
   frequency: value.workouts.size,
 });
 
@@ -60,7 +66,10 @@ export function buildMuscleStatistics(
   source: StatisticsSource,
   period: MusclePeriod,
   now: Date,
+  options?: MuscleStatisticsOptions,
 ) {
+  const secondaryWeight: SecondaryWeight =
+    options?.secondaryWeight === 0.5 ? 0.5 : 1;
   const { workouts, exercises, items, sets } = selectStatisticsSource(
     source,
     now,
@@ -87,13 +96,20 @@ export function buildMuscleStatistics(
       row = { primary: empty(), secondary: empty(), combined: empty() };
       muscles.set(muscle, row);
     }
-    for (const target of [row[role], row.combined]) {
-      target.sets++;
-      target.workouts.add(workout);
-      if (volume !== null) {
-        target.weightedSets++;
-        target.volumeKg += volume;
-      }
+    const direct = row[role];
+    direct.sets += 1;
+    direct.workouts.add(workout);
+    if (volume !== null) {
+      direct.weightedSets += 1;
+      direct.volumeKg += volume;
+    }
+
+    const weight = role === 'secondary' ? secondaryWeight : 1;
+    row.combined.sets += weight;
+    row.combined.workouts.add(workout);
+    if (volume !== null) {
+      row.combined.weightedSets += weight;
+      row.combined.volumeKg += volume * weight;
     }
   };
   let workingSets = 0;
@@ -122,5 +138,5 @@ export function buildMuscleStatistics(
       combined: measures(row.combined),
     }))
     .sort((a, b) => a.muscle.localeCompare(b.muscle));
-  return { range, rows, workingSets };
+  return { range, rows, workingSets, secondaryWeight };
 }

@@ -33,6 +33,7 @@ vi.mock('expo-router', () => ({
 }));
 const vibrateMock = vi.hoisted(() => vi.fn());
 const mockPlatform = vi.hoisted(() => ({ OS: 'ios' as string }));
+const mockDimensions = vi.hoisted(() => ({ width: 393, height: 852 }));
 vi.mock('react-native', () => ({
   Image: 'Image',
   AppState: { addEventListener: () => ({ remove: () => {} }) },
@@ -46,8 +47,14 @@ vi.mock('react-native', () => ({
   InputAccessoryView: 'InputAccessoryView',
   Pressable: 'Pressable',
   Modal: 'Modal',
-  StyleSheet: { create: (v: unknown) => v },
+  StyleSheet: { create: (v: unknown) => v, hairlineWidth: 1 },
   useColorScheme: () => 'dark',
+  useWindowDimensions: () => ({
+    width: mockDimensions.width,
+    height: mockDimensions.height,
+    scale: 3,
+    fontScale: 1,
+  }),
   Alert: { alert: vi.fn() },
   Linking: { openSettings: vi.fn(async () => {}) },
 }));
@@ -71,6 +78,7 @@ beforeEach(async () => {
     ...({ hapticsEnabled: true } as object),
   });
   mockPlatform.OS = 'ios';
+  mockDimensions.width = 393;
   vibrateMock.mockReset();
   onlineManager.setOnline(false);
 });
@@ -629,7 +637,7 @@ it('keeps the reps input mounted without extra rows during validation, saving an
   await type(fr.reps, '');
   expectStableEntry();
   expect(reps.props.accessibilityHint).toBe(fr.validation);
-  expect(reps.props.style.borderColor).toBe(palettes.dark.danger);
+  expect(reps.props.style.borderColor).toBe(palettes.light.danger);
   expect(button(fr.complete).props.disabled).toBe(true);
 
   const save = Promise.withResolvers<void>();
@@ -646,7 +654,7 @@ it('keeps the reps input mounted without extra rows during validation, saving an
     expect(update).toHaveBeenCalledWith(set.id, { reps: 8 });
     expectStableEntry();
     expect(reps.props.accessibilityHint).toBeUndefined();
-    expect(reps.props.style.borderColor).not.toBe(palettes.dark.danger);
+    expect(reps.props.style.borderColor).not.toBe(palettes.light.danger);
   } finally {
     await act(async () => save.resolve());
     await settle();
@@ -754,7 +762,6 @@ it('supports tap-to-copy on PreviousSet and a high-contrast completed check butt
   await tap(`${fr.setOptions} · 1`);
   expect(text()).toContain('82,5 kg · 10');
   expect(text()).toContain('RPE 8');
-  expect(text()).not.toMatch(/[+−-]2[,.]5/);
   await tap(`${fr.setOptions} · 1`);
 
   // Tap-to-copy previous set fills weight and reps in 1 tap
@@ -785,8 +792,45 @@ it('supports tap-to-copy on PreviousSet and a high-contrast completed check butt
   );
 });
 
-it('keeps only manual weight entry and the iOS Done key on active sets in kg and lb', async () => {
+it('keeps PRÉC. on 1 line at 375px with RPE enabled without layout flash (P1-04)', async () => {
+  mockDimensions.width = 375;
+  const {
+    exercise,
+    workout: prior,
+    set: priorSet,
+  } = await startWithSet(services);
+  await services.training.updateSet(priorSet.id, {
+    weightKg: 80,
+    reps: 10,
+    rpe: 8,
+  });
+  await services.training.completeSet(priorSet.id, true);
+  await services.training.finish(prior.id);
+
+  const workout = await services.training.start('375px session');
+  await services.training.addExercise(workout.id, exercise.id);
+  await mount();
+
+  // Immediately on first render (estimated gridWidth = 375 - 68 = 307 >= 295)
+  expect(text()).toContain(fr.previous);
+  expect(text()).toContain('80 × 10');
+  expect(text()).not.toContain('80 kg · 10');
+
+  // After onLayout reports 307px on a 375px iPhone screen, PRÉC. stays on 1 line
+  const grid = nodes('View').find((n) =>
+    String(n.props.testID).startsWith('set-grid-'),
+  )!;
+  await act(async () =>
+    grid.props.onLayout({ nativeEvent: { layout: { width: 307 } } }),
+  );
+  expect(text()).toContain(fr.previous);
+  expect(text()).toContain('80 × 10');
+  expect(text()).not.toContain('80 kg · 10');
+});
+
+it('enables ±2,5 kg / ±5 lb quick weight steppers on active sets (P2-03)', async () => {
   const { workout, set } = await startWithSet(services);
+  await services.training.updateSet(set.id, { weightKg: 60, reps: 8 });
   const bwExercise = await services.training.createExercise({
     name: 'Tractions',
     primaryMuscle: 'back',
@@ -806,27 +850,71 @@ it('keeps only manual weight entry and the iOS Done key on active sets in kg and
     expect(
       nodes('TextInput').filter((n) => n.props.accessibilityLabel === label),
     ).toHaveLength(1);
-    expect(text()).not.toMatch(/[+−-](?:2[,.]5|5)/);
-    expect(
-      nodes('Pressable').some((n) =>
-        String(n.props.testID).startsWith('weight-step-'),
-      ),
-    ).toBe(false);
     const accessory = nodes('InputAccessoryView').find(
       (n) => n.props.nativeID === field(label).props.inputAccessoryViewID,
     )!;
     const controls = accessory.findAll((n) => String(n.type) === 'Pressable');
-    expect(controls.map((n) => n.props.accessibilityLabel)).toEqual([
-      fr.keyboardDone,
+    expect(controls.map((n) => n.props.testID)).toEqual([
+      'weight-step-decrease',
+      'weight-step-increase',
+      undefined,
     ]);
-    await type(label, unit === 'kg' ? '12,5' : '44,09245');
-    await act(async () => controls[0]!.props.onPress());
-    await settle();
-    const saved = (await services.training.state()).sets.find(
+    const beforeKg = (await services.training.state()).sets.find(
       (s) => s.id === set.id,
-    )!;
-    expect(saved.weightKg).toBeCloseTo(unit === 'kg' ? 12.5 : 20, 3);
+    )!.weightKg;
+    await act(async () => controls[1]!.props.onPress());
+    await settle();
+    const afterIncreaseKg = (await services.training.state()).sets.find(
+      (s) => s.id === set.id,
+    )!.weightKg;
+    const expectedDeltaKg = unit === 'kg' ? 2.5 : 5 * 0.45359237;
+    expect(afterIncreaseKg).toBeCloseTo(beforeKg + expectedDeltaKg, 2);
   }
+});
+
+it('replaces an exercise in place and views ExerciseDetails History & PRs tab without leaving workout (P3-05)', async () => {
+  const {
+    exercise: first,
+    workout: prior,
+    set: priorSet,
+  } = await startWithSet(services);
+  await services.training.updateSet(priorSet.id, { weightKg: 90, reps: 8 });
+  await services.training.completeSet(priorSet.id, true);
+  await services.training.finish(prior.id);
+
+  const alt = await services.training.createExercise({
+    name: 'Dumbbell Press',
+    primaryMuscle: 'chest',
+    secondaryMuscles: ['triceps'],
+    equipment: 'dumbbell',
+    trackingType: 'WEIGHT_REPS',
+    instructions: 'Press dumbbells up.',
+    defaultRestSeconds: 90,
+  });
+
+  const activeWorkout = await services.training.start('Live session');
+  const item = await services.training.addExercise(activeWorkout.id, first.id);
+  await services.training.addSet(item.id);
+  await mount();
+
+  // Open ExerciseDetails -> switch to History & PRs tab
+  await tap(`${fr.exerciseDetails} · ${first.name}`);
+  await tap(fr.exerciseTabHistory);
+  expect(text()).toContain(fr.exerciseBestRecords);
+  expect(text()).toContain(fr.exerciseHistoryRecent);
+  expect(text()).toContain('90 kg × 8');
+  await tap(fr.closeExerciseDetails);
+
+  // Replace exercise in place keeping position and 2 sets
+  await tap(`${fr.replaceExercise} · ${first.name}`);
+  await tap(`${fr.addExercise} · ${alt.name}`);
+  const state = await services.training.state();
+  const updatedItem = state.workoutExercises.find((we) => we.id === item.id)!;
+  expect(updatedItem.exerciseId).toBe(alt.id);
+  expect(updatedItem.position).toBe(0);
+  expect(
+    state.sets.filter((s) => s.workoutExerciseId === item.id),
+  ).toHaveLength(2);
 });
 
 it('triggers light haptic on set completion, success haptic on PR & workout finish, and respects hapticsEnabled/platform', async () => {

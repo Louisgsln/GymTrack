@@ -40,6 +40,7 @@ import {
   deriveSyncDisplayStatus,
   getSyncStatusSummary,
   pushProfileChanges,
+  retryFailedOperations,
   syncBidirectional,
   type CompactSyncedOptions,
   type SyncBidirectionalOptions,
@@ -194,6 +195,33 @@ export function createAuthSyncServices(
       compactOptions?: CompactSyncedOptions,
       targetOwnerId: string = ownerId,
     ) => compactSyncedOperations(db, targetOwnerId, compactOptions),
+    retryFailedOperations: (targetOwnerId: string = ownerId) =>
+      retryFailedOperations(db, targetOwnerId, { now: repo.runtime.now }),
+    pullInitialAccountData: async (
+      pullOptions?: {
+        entityTypes?: readonly EntityType[];
+        pageSize?: number;
+      },
+      targetOwnerId: string = ownerId,
+    ) => {
+      if (!options.syncTransport || !isCloudConfigured()) return null;
+      if (auth.getState().session?.accountId !== targetOwnerId) return null;
+      return pullRemoteChanges(db, targetOwnerId, options.syncTransport, {
+        now: repo.runtime.now,
+        ...pullOptions,
+      });
+    },
+    syncNow: async (
+      syncOptions?: SyncBidirectionalOptions,
+      targetOwnerId: string = ownerId,
+    ) => {
+      if (!options.syncTransport || !isCloudConfigured()) return null;
+      if (auth.getState().session?.accountId !== targetOwnerId) return null;
+      return syncBidirectional(db, targetOwnerId, options.syncTransport, {
+        now: repo.runtime.now,
+        ...syncOptions,
+      });
+    },
     syncBidirectional: async (
       transportOverride?: BidirectionalSyncTransport | null,
       syncOptions?: SyncBidirectionalOptions,

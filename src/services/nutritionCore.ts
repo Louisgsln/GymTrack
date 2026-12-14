@@ -122,8 +122,12 @@ export function createNutritionCoreServices(
 
     getDayDiary: (diaryDate: string) =>
       getDayDiary(db, repo, ownerId, diaryDate),
-    getDateRangeCalendarSummary: (startDate: string, endDate: string) =>
-      getDateRangeCalendarSummary(repo, ownerId, startDate, endDate),
+    getDateRangeCalendarSummary: (
+      startDate: string,
+      endDate: string,
+      maxDays?: number,
+    ) =>
+      getDateRangeCalendarSummary(repo, ownerId, startDate, endDate, maxDays),
     getRecentFoods: (limit?: number) => getRecentFoods(repo, ownerId, limit),
     getFrequentFoods: (opts?: {
       limit?: number;

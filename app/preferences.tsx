@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { type ComponentRef, useRef, useState } from 'react';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Keyboard, type ScrollView, View } from 'react-native';
 import {
   CircleAction,
@@ -17,6 +17,8 @@ import { useServices } from '../src/providers/AppProvider';
 import { useAction } from '../src/hooks/useAction';
 import { ConnectedAccountView } from '../src/features/auth/ConnectedAccountView';
 import { RestNotificationPreference } from '../src/features/training/RestNotificationPreference';
+import { restTime } from '../src/features/training/RestTimerControls';
+import { restPresets } from '../src/services/restTimer';
 import { ConnectedSocialView } from '../src/features/social/ConnectedSocialView';
 import {
   ConnectedEcosystemView,
@@ -35,8 +37,40 @@ export default function PreferencesScreen() {
   const hapticsEnabled = usePreferences((s) => s.hapticsEnabled);
   const setHapticsEnabled = usePreferences((s) => s.setHapticsEnabled);
   const t = useTranslation(),
-    { settings } = useServices();
+    { settings, restTimer, training } = useServices();
   const { run, retry, error, pending } = useAction();
+  const [defaultRestSeconds, setDefaultRestSeconds] = useState<number>(90);
+  const [restSheetOpen, setRestSheetOpen] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const loadSettings = restTimer?.settings;
+    if (typeof loadSettings !== 'function') return undefined;
+    void loadSettings
+      .call(restTimer)
+      .then((loaded) => {
+        if (active) setDefaultRestSeconds(loaded.seconds);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [restTimer]);
+  async function saveDefaultRest(seconds: number) {
+    if (
+      await run(
+        async () => {
+          if (typeof training?.saveDefaultRestSeconds === 'function') {
+            await training.saveDefaultRestSeconds(seconds);
+          }
+          setDefaultRestSeconds(seconds);
+        },
+        'default-rest',
+        [['restSettings']],
+      )
+    ) {
+      setRestSheetOpen(false);
+    }
+  }
   type Choice = 'theme' | 'locale' | 'weightUnit' | 'effort';
   const prefValues: Record<Choice, string> = {
     theme,
@@ -201,6 +235,13 @@ export default function PreferencesScreen() {
           <Group>
             {prefRow('weightUnit')}
             {prefRow('effort')}
+            <MenuRow
+              label={t('defaultRestDuration')}
+              trailing={restTime(defaultRestSeconds)}
+              disabled={pending}
+              onPress={() => setRestSheetOpen(true)}
+              testID="preference-default-rest"
+            />
             <RestNotificationPreference />
           </Group>
         </>
@@ -274,6 +315,24 @@ export default function PreferencesScreen() {
           sectionOnly
         />
       )}
+      <Sheet
+        visible={restSheetOpen}
+        title={t('defaultRestDuration')}
+        onClose={() => setRestSheetOpen(false)}
+      >
+        <Group>
+          {restPresets.map((seconds) => (
+            <MenuRow
+              key={seconds}
+              testID={`preference-rest-preset-${seconds}`}
+              label={`${seconds}s · ${restTime(seconds)}`}
+              selected={seconds === defaultRestSeconds}
+              disabled={pending}
+              onPress={() => void saveDefaultRest(seconds)}
+            />
+          ))}
+        </Group>
+      </Sheet>
       <Sheet
         visible={choice !== null}
         title={choice ? names[choice] : ''}

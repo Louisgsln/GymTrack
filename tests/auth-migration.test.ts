@@ -1,8 +1,12 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  createDeviceAuthTransport,
+  listDeviceAccountIds,
+} from '../src/providers/deviceAuth';
 import {
   SECURE_STORE_MAX_BYTES,
   createMemorySessionStore,
@@ -43,6 +47,14 @@ import {
   waterLogInput,
   weightEntryInput,
 } from './helpers/database';
+
+vi.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'sha256' },
+  digestStringAsync: async (algorithm: string, value: string) =>
+    createHash(algorithm).update(value).digest('hex'),
+  getRandomBytesAsync: async (size: number) => randomBytes(size),
+  randomUUID,
+}));
 
 const tempDirs: string[] = [];
 
@@ -1139,5 +1151,171 @@ describe('Explicit Local-to-Account Migration on Real SQLite v12 (§10, §167)',
       local2.close();
       target2.close();
     }
+  });
+});
+
+describe('P1-19: Device Account Local Recovery, Migration & OAuth Provider Availability', () => {
+  it('supports local recovery code generation & single-use password reset plus local reset challenge without losing accountId', async () => {
+    const store = createMemorySessionStore();
+    const device = createDeviceAuthTransport(store);
+    const email = 'lucas@local.example';
+
+    const created = await device.signUpWithEmail(email, 'InitialPass123');
+    expect(await listDeviceAccountIds(store)).toEqual([created.accountId]);
+
+    // 1. Generate local recovery code and reset forgotten password offline
+    const { code } = await device.generateLocalRecoveryCode(created);
+    expect(code).toMatch(/^[A-Z2-9]{4}(-[A-Z2-9]{4}){5}$/);
+
+    // Wrong recovery code is rejected
+    await expect(
+      device.resetPasswordWithRecoveryCode(
+        email,
+        'AAAA-BBBB-CCCC-DDDD-EEEE-FFFF',
+        'NewSecretPass123',
+      ),
+    ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
+
+    const recovered = await device.resetPasswordWithRecoveryCode(
+      email,
+      code,
+      'NewSecretPass123',
+    );
+    expect(recovered.accountId).toBe(created.accountId);
+
+    // Single-use recovery code cannot be replayed
+    await expect(
+      device.resetPasswordWithRecoveryCode(email, code, 'AnotherPass123'),
+    ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
+
+    // Old password fails, new password succeeds and preserves same DB identity
+    await expect(
+      device.signInWithEmail(email, 'InitialPass123'),
+    ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
+    const signedIn = await device.signInWithEmail(email, 'NewSecretPass123');
+    expect(signedIn.accountId).toBe(created.accountId);
+
+    // 2. Interactive local reset challenge (for users who never saved a recovery code)
+    const { challengeCode } = await device.issueLocalResetChallenge(email);
+    expect(challengeCode).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+
+    await expect(
+      device.confirmLocalResetChallenge(email, 'ZZZZ-ZZZZ', 'ThirdPass123'),
+    ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
+
+    const resetSession = await device.confirmLocalResetChallenge(
+      email,
+      challengeCode,
+      'ThirdPass123',
+    );
+    expect(resetSession.accountId).toBe(created.accountId);
+    const activeAfterReset = await device.signInWithEmail(
+      email,
+      'ThirdPass123',
+    );
+    expect(activeAfterReset.accountId).toBe(created.accountId);
+
+    // Deleting account removes it from the tracked device accounts index
+    await device.deleteAccount!(activeAfterReset);
+    expect(await listDeviceAccountIds(store)).toEqual([]);
+  });
+
+  it('migrates a device-only bcryptjs account database (gymtrack-<deviceAccountId>.db) into a Cloud Supabase account DB', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gymtrack-device-cloud-'));
+    tempDirs.push(dir);
+    const deviceAccountId = randomUUID();
+    const cloudAccountId = randomUUID();
+    const deviceDbPath = join(dir, databaseNameForAccount(deviceAccountId));
+    const cloudDbPath = join(dir, databaseNameForAccount(cloudAccountId));
+
+    const deviceDb = await setup(deviceDbPath, deviceAccountId);
+    const cloudDb = await setup(cloudDbPath, cloudAccountId);
+    try {
+      const workout = await deviceDb.training.start('Device Account Leg Day');
+      await deviceDb.training.finish(workout.id);
+      await deviceDb.nutrition.quickAdd({
+        diaryDate: '2026-09-05',
+        meal: 'DINNER',
+        name: 'Salmon Bowl',
+        nutrients: {
+          energy_kcal: { value: 650, unit: 'kcal' },
+          protein: { value: 42, unit: 'g' },
+          carbohydrates: { value: 55, unit: 'g' },
+          fat: { value: 24, unit: 'g' },
+        },
+      });
+
+      const candidates = await inspectLocalMigrationCandidates(
+        deviceDb.db,
+        deviceAccountId,
+      );
+      expect(hasUserCreatedLocalData(candidates)).toBe(true);
+
+      const summary = await migrateLocalOwnerToAccount(
+        deviceDb.db,
+        cloudDb.db,
+        {
+          sourceOwnerId: deviceAccountId,
+          targetAccountId: cloudAccountId,
+          confirmed: true,
+        },
+      );
+      expect(summary.totalEntitiesMigrated).toBeGreaterThanOrEqual(2);
+      expect(
+        await hasCompletedMigration(
+          cloudDb.db,
+          deviceAccountId,
+          cloudAccountId,
+        ),
+      ).toBe(true);
+
+      const migratedWorkout = await cloudDb.repo.get('workouts', workout.id);
+      expect(migratedWorkout.ownerId).toBe(cloudAccountId);
+      expect(migratedWorkout.title).toBe('Device Account Leg Day');
+    } finally {
+      deviceDb.close();
+      cloudDb.close();
+    }
+  });
+
+  it('reports native OAuth provider availability honestly and uses oauthIdTokenProvider when wired', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      makeJsonResponse(200, {
+        access_token: 'acc-google',
+        refresh_token: 'ref-google',
+        expires_in: 3600,
+        user: {
+          id: randomUUID(),
+          email: 'google@example.com',
+          app_metadata: { provider: 'google' },
+        },
+      }),
+    );
+
+    const withoutOAuth = createSupabaseAuthTransport({
+      url: 'https://demo.supabase.co',
+      anonKey: 'anon-key',
+      fetchFn: fetchMock,
+    });
+    expect(withoutOAuth.getAvailableOAuthProviders?.()).toEqual([]);
+    expect(withoutOAuth.isOAuthProviderAvailable?.('APPLE')).toBe(false);
+    expect(withoutOAuth.isOAuthProviderAvailable?.('GOOGLE')).toBe(false);
+
+    const withGoogleOnly = createSupabaseAuthTransport({
+      url: 'https://demo.supabase.co',
+      anonKey: 'anon-key',
+      fetchFn: fetchMock,
+      oauthIdTokenProvider: {
+        isProviderAvailable: (p) => p === 'GOOGLE',
+        getIdToken: async () => 'native-google-id-token',
+      },
+    });
+    expect(withGoogleOnly.getAvailableOAuthProviders?.()).toEqual(['GOOGLE']);
+    expect(withGoogleOnly.isOAuthProviderAvailable?.('GOOGLE')).toBe(true);
+    expect(withGoogleOnly.isOAuthProviderAvailable?.('APPLE')).toBe(false);
+
+    const session = await withGoogleOnly.signInWithOAuth('GOOGLE');
+    expect(session.provider).toBe('GOOGLE');
+    expect(session.accessToken).toBe('acc-google');
   });
 });

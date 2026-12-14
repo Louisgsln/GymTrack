@@ -295,3 +295,55 @@ it('reopens SQLite, rebuilds after correction and never writes while reading or 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it('supports 0.5x secondary weighting in Combined mode without altering primary/secondary totals or frequency (P3-01)', () => {
+  const { source, add } = fixture();
+  add('2026-09-08', 'chest', ['triceps']);
+  add('2026-09-08', 'chest', ['triceps']);
+  add('2026-09-08', 'triceps', ['chest']);
+  add('2026-09-07', 'chest', ['triceps']);
+
+  const half = buildMuscleStatistics(source, '7D', now(), {
+    secondaryWeight: 0.5,
+  });
+  const full = buildMuscleStatistics(source, '7D', now(), {
+    secondaryWeight: 1,
+  });
+  expect(half.secondaryWeight).toBe(0.5);
+  expect(full.secondaryWeight).toBe(1);
+
+  const chestHalf = half.rows.find((r) => r.muscle === 'chest')!;
+  const tricepsHalf = half.rows.find((r) => r.muscle === 'triceps')!;
+  expect(chestHalf.primary).toEqual({
+    sets: 3,
+    weightedSets: 3,
+    volumeKg: 1800,
+    frequency: 2,
+  });
+  expect(chestHalf.secondary).toEqual({
+    sets: 1,
+    weightedSets: 1,
+    volumeKg: 600,
+    frequency: 1,
+  });
+  expect(chestHalf.combined).toEqual({
+    sets: 3.5,
+    weightedSets: 3.5,
+    volumeKg: 2100,
+    frequency: 2,
+  });
+  // Triceps had 1 primary (600) + 3 secondary (1800 * 0.5 = 900) => 2.5 sets, 1500 kg·rep
+  expect(tricepsHalf.combined).toEqual({
+    sets: 2.5,
+    weightedSets: 2.5,
+    volumeKg: 1500,
+    frequency: 2,
+  });
+  // Full 1x mode preserves 4 sets / 2400 kg·rep
+  expect(full.rows.find((r) => r.muscle === 'triceps')!.combined).toEqual({
+    sets: 4,
+    weightedSets: 4,
+    volumeKg: 2400,
+    frequency: 2,
+  });
+});

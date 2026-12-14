@@ -49,10 +49,16 @@ describe('Profile phone step controls', () => {
       await target!.props.onPress();
     });
   }
-  async function mount(platform: PhonePlatform) {
+  async function mount(platform: PhonePlatform, showGarminGuide = false) {
     service = new PhoneStepSync(system.repo, platform, () => true);
     await act(async () => {
-      root = create(<PhoneStepsRow locale="fr" service={service} />);
+      root = create(
+        <PhoneStepsRow
+          locale="fr"
+          service={service}
+          showGarminGuide={showGarminGuide}
+        />,
+      );
     });
     await tap('profile-phone-steps');
   }
@@ -67,10 +73,15 @@ describe('Profile phone step controls', () => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
   });
-  it('explains the Expo Go limitation and never simulates native access', async () => {
+  it('explains the Expo Go limitation, hides the Garmin guide by default (P2-19), and shows it when enabled', async () => {
     await mount({ source: 'APPLE_HEALTH', expoGo: true, bridge: null });
     expect(text()).toContain('Expo Go');
     expect(button('phone-steps-sync')).toBeUndefined();
+    expect(button('phone-steps-guide')).toBeUndefined();
+
+    await act(async () => root.unmount());
+    await service.dispose();
+    await mount({ source: 'APPLE_HEALTH', expoGo: true, bridge: null }, true);
     expect(button('phone-steps-guide')).toBeDefined();
   });
   it('asks only after the user acts, distinguishes a missing HealthKit reading from zero and stops the import', async () => {

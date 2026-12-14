@@ -140,10 +140,19 @@ export class WorkoutTemplateService {
           .map((s) => setTargetsSchema.parse(s)),
       });
     }
+    let routineId: string | null = null;
+    if (workout.routineId) {
+      try {
+        await this.routines.live(workout.routineId, tx);
+        routineId = workout.routineId;
+      } catch {
+        routineId = null;
+      }
+    }
     return {
       name: workout.title,
       notes: workout.notes,
-      routineId: null,
+      routineId,
       groups: (await this.repo.list('superset_groups', tx)).filter(
         (g) => g.workoutId === id && !g.deletedAt,
       ),
@@ -209,6 +218,88 @@ export class WorkoutTemplateService {
             },
             tx,
           );
+      }
+      return routine;
+    });
+  }
+  updateRoutineFromWorkout(workoutId: string) {
+    z.uuid().parse(workoutId);
+    return this.repo.db.transaction(async (tx) => {
+      const workout = await this.repo.get('workouts', workoutId, tx);
+      if (!workout.routineId) throw new DomainError('NOT_FOUND');
+      const routine = await this.routines.live(workout.routineId, tx);
+      const existing = await this.routines.detail(routine.id, tx);
+      const workoutItems = (await this.repo.list('workout_exercises', tx))
+        .filter((e) => e.workoutId === workoutId)
+        .sort((a, b) => a.position - b.position);
+      const allSets = (await this.repo.list('workout_sets', tx)).filter(
+        (s) => !s.deletedAt,
+      );
+      const exercises: WorkoutTemplate['exercises'] = [];
+      for (const item of workoutItems) {
+        const exercise = await this.repo.get('exercises', item.exerciseId, tx);
+        const itemSets = allSets
+          .filter((s) => s.workoutExerciseId === item.id)
+          .sort((a, b) => a.position - b.position);
+        const completedSets = itemSets.filter((s) => Boolean(s.completedAt));
+        const chosenSets = completedSets.length > 0 ? completedSets : itemSets;
+        if (chosenSets.length === 0) continue;
+        exercises.push({
+          exerciseId: item.exerciseId,
+          notes: item.notes,
+          restSeconds: item.restSeconds ?? exercise.defaultRestSeconds,
+          supersetGroupId: item.supersetGroupId,
+          sets: chosenSets.map((s) => setTargetsSchema.parse(s)),
+        });
+      }
+      if (!exercises.length) throw new DomainError('EMPTY_ROUTINE');
+      const deletedAt = this.repo.runtime.now();
+      for (const group of existing.groups) {
+        await this.repo.save('superset_groups', { ...group, deletedAt }, tx);
+      }
+      for (const { item, sets } of existing.exercises) {
+        for (const set of sets) {
+          await this.repo.save('routine_sets', { ...set, deletedAt }, tx);
+        }
+        await this.repo.save('routine_exercises', { ...item, deletedAt }, tx);
+      }
+      const workoutGroups = (
+        await this.repo.list('superset_groups', tx)
+      ).filter((g) => g.workoutId === workoutId && !g.deletedAt);
+      const groups = await copyGroups(
+        this.repo,
+        workoutGroups,
+        { routineId: routine.id },
+        tx,
+      );
+      for (const [position, entry] of exercises.entries()) {
+        const item = await this.repo.save(
+          'routine_exercises',
+          {
+            ...this.repo.base(),
+            routineId: routine.id,
+            exerciseId: entry.exerciseId,
+            notes: entry.notes,
+            restSeconds: entry.restSeconds,
+            supersetGroupId: copiedGroupId(entry.supersetGroupId, groups),
+            position,
+            deletedAt: null,
+          },
+          tx,
+        );
+        for (const [index, targets] of entry.sets.entries()) {
+          await this.repo.save(
+            'routine_sets',
+            {
+              ...this.repo.base(),
+              ...targets,
+              routineExerciseId: item.id,
+              position: index,
+              deletedAt: null,
+            },
+            tx,
+          );
+        }
       }
       return routine;
     });

@@ -1,5 +1,7 @@
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SvgXml } from 'react-native-svg';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
@@ -7,13 +9,16 @@ import { PlateStack } from '../../components/PlateArt';
 import { Group, MenuRow, SectionTitle } from '../../components/mobile';
 import { tMineral } from '../../i18n/mineralCopy';
 import { useTranslation } from '../../i18n/useTranslation';
+import { useServices } from '../../providers/AppProvider';
 import { usePreferences } from '../../store/preferences';
 import { useTheme } from '../../theme/useTheme';
 import type { Workout } from '../../types/entities';
 import { localDiaryDate } from '../nutrition/calculations';
 import { getWeekDates } from '../nutrition/diaryOperations';
 import { useDiaryDates } from '../nutrition/useDiaryDates';
+import { weekdayForDate } from '../programs/week';
 import { PlanningLink } from '../routines/PlanningLink';
+import { reportError } from '../../utils/errors';
 
 const studio = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 202" preserveAspectRatio="none">
 <defs>
@@ -135,8 +140,68 @@ export function TrainingHome({
   pending: boolean;
   onStart: () => void;
 }) {
+  const c = useTheme();
   const locale = usePreferences((s) => s.locale);
   const t = useTranslation();
+  const queryClient = useQueryClient();
+  const { programs, routines, workoutTemplates } = useServices();
+  const { resolvedToday } = useDiaryDates();
+  const todayWeekday = weekdayForDate(resolvedToday);
+  const [startingId, setStartingId] = useState<string | null>(null);
+
+  const scheduleQuery = useQuery({
+    queryKey: ['trainingHomePlan', resolvedToday],
+    queryFn: async () => {
+      const [week, routineList] = await Promise.all([
+        programs.week(),
+        routines.list(),
+      ]);
+      const scheduled =
+        week.find((entry) => entry.weekdays.includes(todayWeekday)) ?? null;
+      return { scheduled, routines: routineList.slice(0, 4) };
+    },
+  });
+
+  const scheduled = scheduleQuery.data?.scheduled ?? null;
+  const quickRoutines = scheduleQuery.data?.routines ?? [];
+  const scheduledDoneToday = Boolean(
+    scheduled &&
+    history.some(
+      (workout) =>
+        workout.routineId === scheduled.routine.id &&
+        localDiaryDate(new Date(workout.startedAt)) === resolvedToday,
+    ),
+  );
+  const busy = pending || startingId !== null;
+
+  const startScheduledToday = async () => {
+    if (!scheduled || busy) return;
+    setStartingId(scheduled.item.id);
+    try {
+      await programs.startScheduled(todayWeekday, scheduled.item.id);
+      await queryClient.invalidateQueries({ queryKey: ['training'] });
+      await queryClient.invalidateQueries({ queryKey: ['today'] });
+    } catch (cause) {
+      reportError('training-home-start-scheduled', cause);
+    } finally {
+      setStartingId(null);
+    }
+  };
+
+  const startQuickRoutine = async (routineId: string) => {
+    if (busy) return;
+    setStartingId(routineId);
+    try {
+      await workoutTemplates.startRoutine(routineId);
+      await queryClient.invalidateQueries({ queryKey: ['training'] });
+      await queryClient.invalidateQueries({ queryKey: ['today'] });
+    } catch (cause) {
+      reportError('training-home-start-routine', cause);
+    } finally {
+      setStartingId(null);
+    }
+  };
+
   const latest = history[0];
   return (
     <>
@@ -155,14 +220,14 @@ export function TrainingHome({
           </Text>
           <Pressable
             testID="workout-start"
-            disabled={pending}
+            disabled={busy}
             accessibilityRole="button"
             accessibilityLabel={t('start')}
-            accessibilityState={{ busy: pending, disabled: pending }}
+            accessibilityState={{ busy, disabled: busy }}
             onPress={onStart}
             style={({ pressed }) => [
               s.play,
-              { opacity: pending ? 0.62 : pressed ? 0.82 : 1 },
+              { opacity: busy ? 0.62 : pressed ? 0.82 : 1 },
             ]}
           >
             <Icon name="play" color="#133296" size={18} />
@@ -173,7 +238,74 @@ export function TrainingHome({
         </View>
         <PlateStack pose="plates" width="51%" maxWidth={204} />
       </View>
+      {scheduled && (
+        <View
+          testID="training-today-scheduled"
+          style={[s.scheduledCard, { backgroundColor: c.surface }]}
+        >
+          <View style={s.scheduledTop}>
+            <View style={s.scheduledInfo}>
+              <Text style={[s.scheduledKicker, { color: c.accent }]}>
+                {t('scheduledTodayTitle')} · {scheduled.program.name}
+              </Text>
+              <Text style={[s.scheduledName, { color: c.text }]}>
+                {scheduled.routine.name}
+              </Text>
+            </View>
+            {scheduledDoneToday ? (
+              <View
+                testID="training-scheduled-done-badge"
+                style={[s.doneBadge, { backgroundColor: c.soft }]}
+              >
+                <Icon name="check" color={c.accent} size={15} />
+                <Text style={[s.doneBadgeText, { color: c.accent }]}>
+                  {t('scheduledDoneBadge')}
+                </Text>
+              </View>
+            ) : (
+              <Pressable
+                testID="training-start-scheduled"
+                accessibilityRole="button"
+                accessibilityLabel={`${t('startScheduledWorkout')} · ${scheduled.routine.name}`}
+                accessibilityState={{ disabled: busy }}
+                disabled={busy}
+                onPress={() => void startScheduledToday()}
+                style={({ pressed }) => [
+                  s.scheduledStartBtn,
+                  {
+                    backgroundColor: c.primary,
+                    opacity: busy ? 0.55 : pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Icon name="play" color={c.onPrimary} size={15} filled />
+                <Text style={[s.scheduledStartText, { color: c.onPrimary }]}>
+                  {tMineral(locale, 'mineral.train.start')}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+      )}
       <TrainingWeek history={history} />
+      {quickRoutines.length > 0 && (
+        <View testID="training-quick-routines" style={s.links}>
+          <SectionTitle>{t('quickRoutinesTitle')}</SectionTitle>
+          <Group>
+            {quickRoutines.map((routine) => (
+              <MenuRow
+                key={routine.id}
+                testID={`training-quick-routine-${routine.id}`}
+                label={routine.name}
+                detail={t('startRoutineQuick')}
+                icon="play"
+                disabled={busy}
+                onPress={() => void startQuickRoutine(routine.id)}
+              />
+            ))}
+          </Group>
+        </View>
+      )}
       <View style={s.links}>
         <SectionTitle>
           {tMineral(locale, 'mineral.train.sectionPreparation')}
@@ -285,4 +417,54 @@ const s = StyleSheet.create({
   },
   dayNumber: { fontSize: 15, fontWeight: '700' },
   dot: { width: 4, height: 4, borderRadius: 2 },
+  scheduledCard: {
+    borderRadius: 23,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  scheduledTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  scheduledInfo: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  scheduledKicker: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  scheduledName: {
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
+  scheduledStartBtn: {
+    minHeight: 44,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  scheduledStartText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  doneBadge: {
+    minHeight: 36,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  doneBadgeText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
 });

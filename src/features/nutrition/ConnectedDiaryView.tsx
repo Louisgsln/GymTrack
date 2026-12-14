@@ -1,5 +1,11 @@
 import { BackHandler, View } from 'react-native';
-import { Heading, CircleAction, Sheet } from '../../components/mobile';
+import {
+  CircleAction,
+  Group,
+  Heading,
+  MenuRow,
+  Sheet,
+} from '../../components/mobile';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
@@ -101,6 +107,7 @@ export interface PickedMealPhoto {
 
 export interface BoundDiaryViewProps {
   onOpenFoodPage?: () => void;
+  onOpenPlan?: () => void;
   isFocused?: boolean;
   nutritionCore: NutritionCoreServices;
   nutritionAdvanced?: NutritionAdvancedServices;
@@ -337,6 +344,146 @@ function inferMimeFromUri(uri: string): string {
   return 'image/jpeg';
 }
 
+const LEADING_MULTIPLIER_RE = /^(\d+(?:[.,]\d+)?)\s*×\s*(.+)$/;
+const VOLUME_TOKEN_RE =
+  /(?:^|[\s(])(\d+(?:[.,]\d+)?)\s*(ml|cl|dl|l)(?=$|[\s),.;])/i;
+const MASS_TOKEN_RE = /(?:^|[\s(])(\d+(?:[.,]\d+)?)\s*(kg|g|oz)(?=$|[\s),.;])/i;
+const PURE_VOLUME_RE = /^(\d+(?:[.,]\d+)?)\s*(ml|cl|dl|l)$/i;
+const PURE_MASS_RE = /^(\d+(?:[.,]\d+)?)\s*(kg|g|oz)$/i;
+
+function parsePositiveDecimal(raw: string): number | null {
+  const value = Number(raw.trim().replace(',', '.'));
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function convertVolumeToMl(amount: number, unit: string): number {
+  switch (unit.toLowerCase()) {
+    case 'l':
+      return amount * 1000;
+    case 'dl':
+      return amount * 100;
+    case 'cl':
+      return amount * 10;
+    default:
+      return amount;
+  }
+}
+
+function convertMassToGrams(amount: number, unit: string): number {
+  switch (unit.toLowerCase()) {
+    case 'kg':
+      return amount * 1000;
+    case 'oz':
+      return amount * 28.349523125;
+    default:
+      return amount;
+  }
+}
+
+export function parseEntryVolumeMl(
+  entry: Pick<DiaryEntry, 'servingDescription'>,
+): number | null {
+  const desc = entry.servingDescription?.trim();
+  if (!desc) return null;
+  const multMatch = LEADING_MULTIPLIER_RE.exec(desc);
+  const multiplier = multMatch ? parsePositiveDecimal(multMatch[1] ?? '') : 1;
+  const body = multMatch ? (multMatch[2] ?? '').trim() : desc;
+  const volMatch = VOLUME_TOKEN_RE.exec(body);
+  if (!volMatch) return null;
+  const rawValue = parsePositiveDecimal(volMatch[1] ?? '');
+  const unit = volMatch[2];
+  if (rawValue === null || !unit || multiplier === null) return null;
+  return convertVolumeToMl(rawValue, unit) * multiplier;
+}
+
+export function parseEntryMassGrams(
+  entry: Pick<DiaryEntry, 'grams' | 'servingDescription'>,
+): number | null {
+  if (entry.grams !== null && Number.isFinite(entry.grams) && entry.grams > 0) {
+    return entry.grams;
+  }
+  const desc = entry.servingDescription?.trim();
+  if (!desc) return null;
+  const multMatch = LEADING_MULTIPLIER_RE.exec(desc);
+  const multiplier = multMatch ? parsePositiveDecimal(multMatch[1] ?? '') : 1;
+  const body = multMatch ? (multMatch[2] ?? '').trim() : desc;
+  const massMatch = MASS_TOKEN_RE.exec(body);
+  if (!massMatch) return null;
+  const rawValue = parsePositiveDecimal(massMatch[1] ?? '');
+  const unit = massMatch[2];
+  if (rawValue === null || !unit || multiplier === null) return null;
+  return convertMassToGrams(rawValue, unit) * multiplier;
+}
+
+export function computeDiaryEntryEditPreview(
+  editingEntry: DiaryEntry,
+  editQuantityText: string,
+  editUnit: EditEntryUnit,
+  locale: 'fr' | 'en',
+): {
+  nutrients: DiaryEntry['nutrients'];
+  grams: number | null;
+  servings: number;
+  servingDescription: string;
+} | null {
+  const trimmed = editQuantityText.trim().replace(',', '.');
+  const qty = Number(trimmed);
+  if (!trimmed || !Number.isFinite(qty) || qty <= 0) return null;
+
+  let ratio = 1;
+  let nextGrams: number | null = editingEntry.grams;
+  let nextServings: number = editingEntry.servings ?? 1;
+  let nextServingDescription: string;
+
+  if (editUnit === 'ml') {
+    const baseAmount =
+      parseEntryVolumeMl(editingEntry) ??
+      parseEntryMassGrams(editingEntry) ??
+      (editingEntry.servings && editingEntry.servings > 0
+        ? editingEntry.servings
+        : 100);
+    ratio = qty / baseAmount;
+    nextGrams = null;
+    nextServings = 1;
+    nextServingDescription = `${Number(qty.toFixed(1))} ml`;
+  } else if (editUnit === 'g') {
+    const baseAmount =
+      parseEntryMassGrams(editingEntry) ??
+      parseEntryVolumeMl(editingEntry) ??
+      (editingEntry.servings && editingEntry.servings > 0
+        ? editingEntry.servings
+        : 100);
+    ratio = qty / baseAmount;
+    nextGrams = Number(qty.toFixed(1));
+    nextServings = 1;
+    nextServingDescription = `${Number(qty.toFixed(1))} g`;
+  } else {
+    const baseServings =
+      editingEntry.servings && editingEntry.servings > 0
+        ? editingEntry.servings
+        : 1;
+    ratio = qty / baseServings;
+    nextServings = Number(qty.toFixed(2));
+    nextGrams =
+      editingEntry.grams !== null
+        ? Number((editingEntry.grams * ratio).toFixed(1))
+        : null;
+    const baseDesc = editingEntry.servingDescription
+      ? editingEntry.servingDescription.replace(/^\d+([.,]\d+)?\s*×\s*/, '')
+      : nextGrams !== null
+        ? `${nextGrams} g`
+        : tNutrition(locale, 'nutrition.diary.editUnit.portion');
+    nextServingDescription = `${Number(qty.toFixed(2))} × ${baseDesc}`;
+  }
+
+  return {
+    nutrients: scaleNutrients(editingEntry.nutrients, ratio),
+    grams: nextGrams,
+    servings: nextServings,
+    servingDescription: nextServingDescription,
+  };
+}
+
 export function ConnectedDiaryView(props: ConnectedDiaryViewProps) {
   const { nutritionCore, nutritionAdvanced, aiSmartHealth, social, authSync } =
     useServices();
@@ -366,6 +513,7 @@ export function BoundDiaryView({
   initialSection = 'DIARY',
   searchDebounceMs = 125,
   onOpenFoodPage,
+  onOpenPlan,
   isFocused = true,
   includeRemoteSearch = false,
   pickMealPhoto: explicitPickMealPhoto,
@@ -396,6 +544,7 @@ export function BoundDiaryView({
     todayDate,
   );
   const [section, setSection] = useState<NutritionSectionTab>(initialSection);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [smartLogMode, setSmartLogMode] = useState<SmartLogSubMode>('VOICE');
   const [smartLogPhotoSource, setSmartLogPhotoSource] =
     useState<MealPhotoSourceMode>('GALLERY');
@@ -439,6 +588,7 @@ export function BoundDiaryView({
     useState<AnalyticsSubTab>('DASHBOARD');
   useEffect(() => {
     const canGoBack =
+      toolsOpen ||
       editingEntry !== null ||
       (section === 'MEALS_RECIPES' && mealsSubView !== 'LIST') ||
       (section === 'ANALYTICS' && analyticsTab !== 'DASHBOARD') ||
@@ -451,6 +601,10 @@ export function BoundDiaryView({
       return;
     }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (toolsOpen) {
+        setToolsOpen(false);
+        return true;
+      }
       if (editingEntry !== null) {
         setEditingEntry(null);
         setEditError(null);
@@ -473,7 +627,7 @@ export function BoundDiaryView({
       return false;
     });
     return () => sub.remove();
-  }, [analyticsTab, editingEntry, isFocused, mealsSubView, section]);
+  }, [analyticsTab, editingEntry, isFocused, mealsSubView, section, toolsOpen]);
   const [dashboardModeOverride, setDashboardModeOverride] =
     useState<NutritionDashboardMode | null>(null);
   const [customNutrientsOverride, setCustomNutrientsOverride] = useState<
@@ -906,19 +1060,31 @@ export function BoundDiaryView({
   const handleOpenEditEntry = useCallback((entry: DiaryEntry) => {
     setEditingEntry(entry);
     setEditError(null);
+    const trimmedDesc = entry.servingDescription?.trim() ?? '';
+    const volumeMl = parseEntryVolumeMl(entry);
     if (
       entry.grams !== null &&
       entry.grams > 0 &&
       (entry.servings === null ||
         entry.servings === undefined ||
-        (entry.servings === 1 &&
-          Boolean(entry.servingDescription?.toLowerCase().endsWith('g'))))
+        (entry.servings === 1 && PURE_MASS_RE.test(trimmedDesc)))
     ) {
       setEditUnit('g');
       setEditQuantityText(String(Number(entry.grams.toFixed(1))));
+    } else if (
+      volumeMl !== null &&
+      (entry.servings === null ||
+        entry.servings === undefined ||
+        (entry.servings === 1 && PURE_VOLUME_RE.test(trimmedDesc)))
+    ) {
+      setEditUnit('ml');
+      setEditQuantityText(String(Number(volumeMl.toFixed(1))));
     } else if (entry.servings && entry.servings > 0) {
       setEditUnit('portion');
       setEditQuantityText(String(Number(entry.servings.toFixed(2))));
+    } else if (volumeMl !== null) {
+      setEditUnit('ml');
+      setEditQuantityText(String(Number(volumeMl.toFixed(1))));
     } else if (entry.grams !== null && entry.grams > 0) {
       setEditUnit('g');
       setEditQuantityText(String(Number(entry.grams.toFixed(1))));
@@ -930,55 +1096,40 @@ export function BoundDiaryView({
     setEditNote(entry.note ?? '');
   }, []);
 
-  const editPreview = useMemo(() => {
-    if (!editingEntry) return null;
-    const trimmed = editQuantityText.trim().replace(',', '.');
-    const qty = Number(trimmed);
-    if (!trimmed || !Number.isFinite(qty) || qty <= 0) return null;
+  const handleSelectEditUnit = useCallback(
+    (nextUnit: EditEntryUnit) => {
+      setEditUnit(nextUnit);
+      setEditError(null);
+      if (!editingEntry) return;
+      if (nextUnit === 'ml') {
+        const currentMl = parseEntryVolumeMl(editingEntry);
+        if (currentMl !== null) {
+          setEditQuantityText(String(Number(currentMl.toFixed(1))));
+        }
+      } else if (nextUnit === 'g') {
+        const currentG = parseEntryMassGrams(editingEntry);
+        if (currentG !== null) {
+          setEditQuantityText(String(Number(currentG.toFixed(1))));
+        }
+      } else if (editingEntry.servings && editingEntry.servings > 0) {
+        setEditQuantityText(String(Number(editingEntry.servings.toFixed(2))));
+      }
+    },
+    [editingEntry],
+  );
 
-    let ratio = 1;
-    let nextGrams: number | null = editingEntry.grams;
-    let nextServings: number = editingEntry.servings ?? 1;
-    let nextServingDescription: string;
-
-    if (editUnit === 'g' || editUnit === 'ml') {
-      const baseAmount =
-        editingEntry.grams !== null && editingEntry.grams > 0
-          ? editingEntry.grams
-          : 100;
-      ratio = qty / baseAmount;
-      nextGrams = editUnit === 'g' ? Number(qty.toFixed(1)) : null;
-      nextServings =
-        editingEntry.servings && editingEntry.servings > 0
-          ? Number((editingEntry.servings * ratio).toFixed(2))
-          : 1;
-      nextServingDescription = `${Number(qty.toFixed(1))} ${editUnit}`;
-    } else {
-      const baseServings =
-        editingEntry.servings && editingEntry.servings > 0
-          ? editingEntry.servings
-          : 1;
-      ratio = qty / baseServings;
-      nextServings = Number(qty.toFixed(2));
-      nextGrams =
-        editingEntry.grams !== null
-          ? Number((editingEntry.grams * ratio).toFixed(1))
-          : null;
-      const baseDesc = editingEntry.servingDescription
-        ? editingEntry.servingDescription.replace(/^\d+([.,]\d+)?\s*×\s*/, '')
-        : nextGrams !== null
-          ? `${nextGrams} g`
-          : tNutrition(locale, 'nutrition.diary.editUnit.portion');
-      nextServingDescription = `${Number(qty.toFixed(2))} × ${baseDesc}`;
-    }
-
-    return {
-      nutrients: scaleNutrients(editingEntry.nutrients, ratio),
-      grams: nextGrams,
-      servings: nextServings,
-      servingDescription: nextServingDescription,
-    };
-  }, [editQuantityText, editUnit, editingEntry, locale]);
+  const editPreview = useMemo(
+    () =>
+      editingEntry
+        ? computeDiaryEntryEditPreview(
+            editingEntry,
+            editQuantityText,
+            editUnit,
+            locale,
+          )
+        : null,
+    [editQuantityText, editUnit, editingEntry, locale],
+  );
 
   const handleSaveEditEntry = useCallback(async () => {
     if (!editingEntry || editSaving) return;
@@ -1157,8 +1308,8 @@ export function BoundDiaryView({
       const created = input.id
         ? await core.updateUserFood(input.id, {
             name: input.name,
-            brand: input.brand,
-            barcode: input.barcode,
+            brand: input.brand ?? null,
+            barcode: input.barcode ?? null,
             baseQuantity: input.baseQuantity,
             baseUnit: input.baseUnit,
             nutrients: input.nutrients,
@@ -1282,6 +1433,7 @@ export function BoundDiaryView({
         favoriteKeys: listsQuery.data?.favoriteKeys,
         recentKeys: listsQuery.data?.recentKeys,
         language: locale,
+        country: locale === 'fr' ? 'fr' : undefined,
       });
       return res.items.map((item) => item.food);
     },
@@ -1586,6 +1738,15 @@ export function BoundDiaryView({
       mealSlotId?: string | null;
     }) => {
       setSmartLogNotice(null);
+      if (
+        !explicitPickMealPhoto &&
+        !smartHealth.smartLogging.mealVisionProvider.isConfigured()
+      ) {
+        setSmartLogNotice(
+          tNutrition(locale, 'nutrition.smartLog.visionProviderRequired'),
+        );
+        return null;
+      }
       const picked = explicitPickMealPhoto
         ? await explicitPickMealPhoto(smartLogPhotoSource)
         : await defaultPickMealPhoto(smartLogPhotoSource);
@@ -1633,13 +1794,10 @@ export function BoundDiaryView({
       }
 
       if (!smartHealth.smartLogging.speechProvider.isConfigured()) {
-        setSmartLogNotice(t('nutrition.smartLog.voiceDictationHint'));
-        return smartHealth.smartLogging.transcribeAndParseVoice({
-          audioUri: 'local://voice-capture-unconfigured',
-          locale: options.locale,
-          diaryDate: options.diaryDate,
-          mealSlotId: options.mealSlotId,
-        });
+        setSmartLogNotice(
+          tNutrition(options.locale, 'nutrition.smartLog.voiceDictationHint'),
+        );
+        return null;
       }
 
       return smartHealth.smartLogging.transcribeAndParseVoice({
@@ -1649,7 +1807,7 @@ export function BoundDiaryView({
         mealSlotId: options.mealSlotId,
       });
     },
-    [explicitCaptureVoiceAudio, smartHealth, t],
+    [explicitCaptureVoiceAudio, smartHealth],
   );
 
   const handleConfirmMealScan = useCallback(
@@ -1810,6 +1968,22 @@ export function BoundDiaryView({
     ANALYTICS: t('nutritionTabAnalytics'),
     SHARING: t('diarySharingAction'),
   };
+  const menuTitle = tNutrition(locale, 'nutrition.diary.tools');
+  const openSection = (next: NutritionSectionTab) => {
+    setToolsOpen(false);
+    setSection(next);
+    if (next === 'MEALS_RECIPES') {
+      setMealsSubView('LIST');
+    }
+  };
+  const toolsAction = (
+    <CircleAction
+      icon="ellipsis"
+      label={menuTitle}
+      testID="diary-tools"
+      onPress={() => setToolsOpen(true)}
+    />
+  );
   const activeSmartLogSlot =
     (smartLogSlotId
       ? mealSlots.find((slot) => slot.id === smartLogSlotId)
@@ -1841,18 +2015,89 @@ export function BoundDiaryView({
         <CircleAction
           icon="arrow-left"
           label={fr ? 'Retour au journal' : 'Back to journal'}
-          onPress={() => setSection('DIARY')}
+          onPress={() => openSection('DIARY')}
         />
       )}
       {section !== 'DIARY' && (
-        <Heading testID="diary-screen" title={sections[section]} />
+        <Heading
+          testID="diary-screen"
+          title={sections[section]}
+          action={toolsAction}
+        />
       )}
+      <Sheet
+        title={menuTitle}
+        visible={toolsOpen}
+        onClose={() => setToolsOpen(false)}
+      >
+        <Group>
+          <MenuRow
+            label={sections.GOALS}
+            icon="target"
+            selected={section === 'GOALS'}
+            onPress={() => openSection('GOALS')}
+          />
+          <MenuRow
+            label={sections.MEALS_RECIPES}
+            icon="book-open"
+            selected={section === 'MEALS_RECIPES'}
+            onPress={() => openSection('MEALS_RECIPES')}
+          />
+          {onOpenPlan && (
+            <MenuRow
+              label={t('planTabMealPlan')}
+              icon="calendar-days"
+              onPress={() => {
+                setToolsOpen(false);
+                onOpenPlan();
+              }}
+            />
+          )}
+          <MenuRow
+            label={sections.ANALYTICS}
+            icon="chart-no-axes-column-increasing"
+            selected={section === 'ANALYTICS'}
+            onPress={() => openSection('ANALYTICS')}
+          />
+          <MenuRow
+            label={t('smartLogScanAction')}
+            icon="camera"
+            selected={section === 'SMART_LOG' && smartLogMode === 'SCAN'}
+            onPress={() => {
+              setSmartLogNotice(null);
+              setSmartLogMode('SCAN');
+              openSection('SMART_LOG');
+            }}
+          />
+          <MenuRow
+            label={t('smartLogVoiceAction')}
+            icon="notebook"
+            selected={section === 'SMART_LOG' && smartLogMode === 'VOICE'}
+            onPress={() => {
+              setSmartLogNotice(null);
+              setSmartLogMode('VOICE');
+              openSection('SMART_LOG');
+            }}
+          />
+          <MenuRow
+            label={sections.SHARING}
+            icon="share-2"
+            selected={section === 'SHARING'}
+            onPress={() => openSection('SHARING')}
+          />
+        </Group>
+      </Sheet>
       {section === 'DIARY' && (
         <>
           <DiaryView
             title={sections.DIARY}
+            headerAction={toolsAction}
             initialAction={initialAction}
             calorieGoal={computedGoal?.effectiveCalories}
+            baseCalorieGoal={computedGoal?.baseCalories}
+            exerciseCaloriesAdded={computedGoal?.exerciseCaloriesAdded}
+            carbDisplayMode={computedGoal?.carbDisplayMode}
+            netCarbsRegion={computedGoal?.netCarbsRegion}
             proteinGoalG={computedGoal?.proteinG}
             carbsGoalG={computedGoal?.carbsG}
             fatGoalG={computedGoal?.fatG}
@@ -1939,7 +2184,7 @@ export function BoundDiaryView({
                       selected={editUnit === u}
                       secondary={editUnit !== u}
                       disabled={editSaving}
-                      onPress={() => setEditUnit(u)}
+                      onPress={() => handleSelectEditUnit(u)}
                     />
                   ))}
                 </Row>
@@ -2057,6 +2302,26 @@ export function BoundDiaryView({
                 onPress={() => setSmartLogPhotoSource('CAMERA')}
               />
             </Row>
+          )}
+          {((smartLogMode === 'VOICE' &&
+            !smartHealth.smartLogging.speechProvider.isConfigured()) ||
+            (smartLogMode === 'SCAN' &&
+              !smartHealth.smartLogging.mealVisionProvider.isConfigured())) && (
+            <Card>
+              <View testID="smart-log-provider-status">
+                <Label>
+                  {smartLogMode === 'SCAN'
+                    ? tNutrition(
+                        locale,
+                        'nutrition.smartLog.visionProviderRequired',
+                      )
+                    : tNutrition(
+                        locale,
+                        'nutrition.smartLog.voiceProviderRequired',
+                      )}
+                </Label>
+              </View>
+            </Card>
           )}
           {smartLogNotice ? (
             <Card>

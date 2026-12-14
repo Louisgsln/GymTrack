@@ -6,6 +6,8 @@ import {
   sendRecovery,
   finishRecovery,
 } from '../src/features/auth/passwordRecovery';
+import { createDeviceAuthTransport } from '../src/providers/deviceAuth';
+import { AuthService } from '../src/services/auth';
 import { setup } from './helpers/database';
 
 const mock = vi.hoisted(() => ({
@@ -15,11 +17,18 @@ const mock = vi.hoisted(() => ({
   update: vi.fn(),
 }));
 vi.mock('expo-crypto', () => ({
-  CryptoEncoding: { BASE64: 'base64' },
+  CryptoEncoding: { BASE64: 'base64', HEX: 'hex' },
   CryptoDigestAlgorithm: { SHA256: 'sha256' },
+  randomUUID: () => randomUUID(),
   getRandomBytesAsync: async (n: number) => randomBytes(n),
-  digestStringAsync: async (_: string, s: string) =>
-    createHash('sha256').update(s).digest('base64'),
+  digestStringAsync: async (
+    _: string,
+    s: string,
+    opts?: { encoding?: string },
+  ) =>
+    createHash('sha256')
+      .update(s)
+      .digest(opts?.encoding === 'base64' ? 'base64' : 'hex'),
 }));
 vi.mock('../src/providers/supabaseAuth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/providers/supabaseAuth')>()),
@@ -150,4 +159,49 @@ it('binds a recovery exchange to the address and retries a password update witho
   await expect(
     finishRecovery('own-code', 'sample-here-123'),
   ).rejects.toMatchObject({ code: 'AUTH_SESSION_EXPIRED' });
+});
+
+it('allows local device-only account registration and sign-in even when cloud auth is configured (P3-04)', async () => {
+  const store = {
+    getItem: async (k: string) => mock.store.get(k) ?? null,
+    setItem: async (k: string, v: string) => {
+      mock.store.set(k, v);
+    },
+    deleteItem: async (k: string) => {
+      mock.store.delete(k);
+    },
+  };
+  const cloudSignUp = vi.fn();
+  const cloudSignIn = vi.fn();
+  const cloudTransport = {
+    isConfigured: () => true,
+    signUpWithEmail: cloudSignUp,
+    signInWithEmail: cloudSignIn,
+    signInWithOAuth: vi.fn(),
+    refreshSession: vi.fn(),
+    signOut: vi.fn(),
+    requestPasswordReset: vi.fn(),
+  };
+  const deviceTransport = createDeviceAuthTransport(store);
+  const auth = new AuthService({
+    localOwnerId: randomUUID(),
+    transport: cloudTransport,
+    deviceSignIn: deviceTransport,
+    sessionStore: store,
+  });
+
+  await deviceTransport.signUpWithEmail(
+    'offline@example.com',
+    'local-pass-123',
+  );
+  const state = await auth.signInWithEmail(
+    'offline@example.com',
+    'local-pass-123',
+    true,
+  );
+  expect(state.status).toBe('AUTHENTICATED');
+  expect(state.session?.email).toBe('offline@example.com');
+  expect(state.session?.accessToken.startsWith('device:')).toBe(true);
+  expect(cloudSignUp).not.toHaveBeenCalled();
+  expect(cloudSignIn).not.toHaveBeenCalled();
 });

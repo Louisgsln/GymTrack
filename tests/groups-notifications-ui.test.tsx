@@ -4,7 +4,17 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GroupDetailView } from '../src/features/social/GroupDetailView';
 import { GroupsView } from '../src/features/social/GroupsView';
-import { NotificationsView } from '../src/features/social/NotificationsView';
+import {
+  formatNotificationTimestamp,
+  NotificationsView,
+} from '../src/features/social/NotificationsView';
+import {
+  BoundSocialView,
+  resolveNotificationTarget,
+} from '../src/features/social/ConnectedSocialView';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createLocalQueryClient } from '../src/providers/localQueryClient';
+import { setup } from './helpers/database';
 import {
   groupsNotifsEn,
   groupsNotifsFr,
@@ -22,6 +32,7 @@ import {
 } from '../src/types/social';
 
 vi.mock('react-native', () => ({
+  Share: { share: vi.fn() },
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
@@ -33,6 +44,12 @@ vi.mock('react-native', () => ({
 
 vi.mock('react-native-safe-area-context', () => ({
   SafeAreaView: 'SafeAreaView',
+}));
+
+vi.mock('../src/providers/AppProvider', () => ({
+  useServices: () => {
+    throw new Error('USE_BOUND_VIEWS');
+  },
 }));
 
 let root: ReactTestRenderer | undefined;
@@ -706,5 +723,103 @@ describe('NotificationsView', () => {
       quietHoursStart: '22:00',
       quietHoursEnd: '07:00',
     });
+  });
+
+  it('formats timestamps in readable local time, routes notification taps to targets, and filters blockedIds in BoundSocialView (P1-18)', async () => {
+    const localDate = new Date(2026, 8, 5, 18, 45, 0);
+    const formattedFr = formatNotificationTimestamp(
+      localDate.toISOString(),
+      'fr',
+    );
+    expect(formattedFr).toContain('18');
+    expect(formattedFr).toContain('45');
+    expect(formattedFr).not.toContain('T');
+
+    const prNotification: SocialNotification = {
+      ...SAMPLE_NOTIFICATIONS[1]!,
+      type: 'WORKOUT_PR_CHEER',
+      title: 'Nouveau record personnel',
+      body: 'Vous avez établi 1 record personnel lors de votre séance.',
+      entityType: 'workouts',
+      entityId: '99999999-9999-4999-8999-999999999999',
+      readAt: '2026-09-05T11:15:00.000Z',
+    };
+    expect(resolveNotificationTarget(prNotification)).toEqual({
+      kind: 'ROUTE',
+      pathname: '/history',
+      params: { entityId: '99999999-9999-4999-8999-999999999999' },
+    });
+
+    const onMarkRead = vi.fn();
+    const onOpenNotification = vi.fn();
+    await mount(
+      <NotificationsView
+        locale="fr"
+        notifications={[SAMPLE_NOTIFICATIONS[0]!, prNotification]}
+        preferences={createDefaultNotificationPreferences()}
+        onMarkRead={onMarkRead}
+        onMarkAllRead={vi.fn()}
+        onSavePreferences={vi.fn()}
+        onOpenNotification={onOpenNotification}
+      />,
+    );
+
+    // Tapping an already-read notification still routes when onOpenNotification is supplied
+    const readRow = nodes('Pressable').find(
+      (n) => n.props.testID === `notification-item-${prNotification.id}`,
+    );
+    expect(readRow?.props.disabled).toBe(false);
+    await act(async () => {
+      await readRow!.props.onPress();
+    });
+    expect(onMarkRead).not.toHaveBeenCalled();
+    expect(onOpenNotification).toHaveBeenCalledWith(prNotification);
+
+    // BoundSocialView excludes blocked actor notifications and unread count
+    const sys = await setup();
+    const client = createLocalQueryClient();
+    const blockedId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const friendId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    try {
+      await sys.social.notifications.deliver({
+        actorId: blockedId,
+        type: 'POST_COMMENT',
+        title: 'Blocked actor notif',
+        body: 'Should be hidden after blocking',
+      });
+      await sys.social.notifications.deliver({
+        actorId: friendId,
+        type: 'WORKOUT_PR_CHEER',
+        title: 'Friend PR cheer',
+        body: 'Great lift!',
+      });
+      await sys.social.graph.block({ blockedId });
+
+      const navigated: { pathname: string; params?: Record<string, string> }[] =
+        [];
+      await mount(
+        <QueryClientProvider client={client}>
+          <BoundSocialView
+            social={sys.social}
+            initialSubTab="NOTIFICATIONS"
+            referenceDate="2026-09-05"
+            onNavigateRoute={(target) => void navigated.push(target)}
+          />
+        </QueryClientProvider>,
+      );
+
+      for (let i = 0; i < 20; i += 1) {
+        if (allText().includes('Friend PR cheer')) break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+
+      expect(allText()).toContain('Friend PR cheer');
+      expect(allText()).not.toContain('Blocked actor notif');
+    } finally {
+      client.clear();
+      sys.close();
+    }
   });
 });

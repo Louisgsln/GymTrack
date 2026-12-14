@@ -9,7 +9,8 @@ import { usePreferences } from '../../store/preferences';
 import { useTheme } from '../../theme/useTheme';
 import { DomainError, reportError } from '../../utils/errors';
 import type { WarmupPreview } from '../../services/warmupCalculator';
-import { fromKg } from '../training/calculations';
+import { fromKg, toKg } from '../training/calculations';
+import { PlateCalculator } from './PlateCalculator';
 import {
   defaultWarmupConfiguration,
   MAX_WARMUP_STAGES,
@@ -110,6 +111,7 @@ function Editor({
   );
   const nextId = useRef(MAX_WARMUP_STAGES);
   const [preview, setPreview] = useState<WarmupPreview | null>(null);
+  const [plateWeightKg, setPlateWeightKg] = useState<number | null>(null);
   const [error, setError] = useState<
     'warmupActionError' | 'warmupProgression' | 'warmupStale' | null
   >(null);
@@ -172,9 +174,24 @@ function Editor({
       setPending(false);
     }
   };
+  if (plateWeightKg !== null) {
+    return (
+      <PlateCalculator
+        inline
+        initialWeightKg={plateWeightKg > 0 ? plateWeightKg : undefined}
+        onClose={() => setPlateWeightKg(null)}
+      />
+    );
+  }
   return (
     <>
       <Label muted>{t('warmupHelp')}</Label>
+      <Button
+        title={t('plateCalculator')}
+        secondary
+        disabled={pending}
+        onPress={() => setPlateWeightKg(preview?.workingWeightKg ?? 0)}
+      />
       <Field
         label={`${t('warmupIncrement')} (${initial.unit})`}
         value={increment}
@@ -248,9 +265,19 @@ function Editor({
           <Label large>{t('warmupPreviewTitle')}</Label>
           <Label>{`${t('warmupWorking')} : ${number(fromKg(preview.workingWeightKg, initial.unit))} ${initial.unit} × ${preview.workingReps} ${t('reps')}`}</Label>
           {preview.steps.map((step, i) => (
-            <Label
-              key={i}
-            >{`${i + 1}. ${number(step.weight)} ${initial.unit} × ${step.reps} ${t('reps')} (${number(step.percent)} %)`}</Label>
+            <View key={i} style={styles.previewStepRow}>
+              <View style={styles.grow}>
+                <Label>{`${i + 1}. ${number(step.weight)} ${initial.unit} × ${step.reps} ${t('reps')} (${number(step.percent)} %)`}</Label>
+              </View>
+              <Button
+                title={`${t('plateCalculator')} · ${i + 1}`}
+                secondary
+                disabled={pending}
+                onPress={() =>
+                  setPlateWeightKg(toKg(step.weight, initial.unit))
+                }
+              />
+            </View>
           ))}
           <Label muted>{t('warmupApplyHelp')}</Label>
           {preview.grouped && <Label>{t('warmupGrouped')}</Label>}
@@ -279,5 +306,11 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 8,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  previewStepRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
 });

@@ -9,11 +9,13 @@ import {
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { router } from 'expo-router';
 import Train from '../app/(tabs)/train';
+import PreferencesScreen from '../app/preferences';
 import { palettes } from '../src/theme/colors';
 import { setup, startWithSet } from './helpers/database';
 import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import { usePreferences } from '../src/store/preferences';
 import { fr } from '../src/i18n/messages';
+import { triggerRestFinishedCue } from '../src/utils/haptics';
 let foreground: ((state: string) => void) | undefined;
 let services: Awaited<ReturnType<typeof setup>>;
 let root: ReactTestRenderer | undefined;
@@ -24,7 +26,10 @@ vi.mock('../src/providers/AppProvider', () => ({
 vi.mock('../src/features/media/MediaViewer', () => ({
   MediaViewer: () => null,
 }));
-vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
+vi.mock('expo-router', () => ({
+  router: { navigate: vi.fn(), canGoBack: () => false, replace: vi.fn() },
+  useLocalSearchParams: () => ({ section: 'settings' }),
+}));
 const vibrateMock = vi.hoisted(() => vi.fn());
 vi.mock('react-native', () => ({
   Image: 'Image',
@@ -320,7 +325,7 @@ it('adjusts rest from the footer without reloading or disabling the focused set 
   const expectStableGrid = () => {
     expect(field(fr.reps)).toBe(reps);
     expect(reps.props.value).toBe('012');
-    expect(reps.props.style.borderColor).toBe(palettes.dark.accent);
+    expect(reps.props.style.borderColor).toBe(palettes.light.accent);
     expect(reps.props.editable).not.toBe(false);
     for (const label of [fr.complete, fr.addSet, fr.addExercise, fr.finish]) {
       expect(button(label).props.disabled, label).toBe(false);
@@ -445,12 +450,12 @@ it('triggers light haptic on ±15s adjustments and success haptic once when rest
   expect(vibrateMock).toHaveBeenCalledTimes(1);
 });
 
-it('scopes the night palette to the active workout and minimizes it without ending the session', async () => {
+it('respects the active Orbit theme during an active workout and minimizes it without ending the session', async () => {
   usePreferences.setState({ theme: 'light' });
   const { workout } = await startWithSet(services);
   await mount();
   expect(nodes('SafeAreaView')[0]?.props.style.backgroundColor).toBe(
-    palettes.dark.background,
+    palettes.light.background,
   );
   expect(usePreferences.getState().theme).toBe('light');
   const progress = nodes('View').find(
@@ -466,4 +471,111 @@ it('scopes the night palette to the active workout and minimizes it without endi
   await tap('Réduire la séance');
   expect(router.navigate).toHaveBeenCalledWith('/');
   expect((await services.training.state()).active?.id).toBe(workout.id);
+});
+
+it('exposes 1-tap rest presets (60s · 90s · 120s · 180s) in RestTimerBar and default rest in Preferences (P1-01)', async () => {
+  await startWithSet(services);
+  await mount();
+
+  for (const preset of [60, 90, 120, 180]) {
+    const chip = root!.root.findByProps({ testID: `rest-preset-${preset}` });
+    expect(chip).toBeDefined();
+    expect(
+      chip.props.style({ pressed: false }).minHeight,
+    ).toBeGreaterThanOrEqual(44);
+  }
+
+  // 1-tap 180s preset starts a 03:00 timer and persists 180s default
+  await tap(`${fr.restPreset} 180s`);
+  expectTime('03:00');
+  expect((await services.restTimer.settings()).seconds).toBe(180);
+
+  // Change default rest duration from PreferencesScreen
+  await act(async () => root!.unmount());
+  root = undefined;
+  await act(async () => {
+    root = create(
+      <QueryClientProvider client={client}>
+        <PreferencesScreen />
+      </QueryClientProvider>,
+    );
+  });
+  await settle();
+  const restRow = root!.root.findByProps({
+    testID: 'preference-default-rest',
+  });
+  expect(renderedText(restRow)).toContain('03:00');
+  await act(async () => restRow.props.onPress());
+  await settle();
+  const preset120 = root!.root.findByProps({
+    testID: 'preference-rest-preset-120',
+  });
+  await act(async () => preset120.props.onPress());
+  await settle();
+  expect((await services.restTimer.settings()).seconds).toBe(120);
+});
+
+it('plays optional foreground audio chime and double-pulse vibration on rest completion (P3-03)', async () => {
+  const oscStart = vi.fn();
+  const oscStop = vi.fn();
+  const ctxClose = vi.fn();
+  class FakeAudioContext {
+    currentTime = 1;
+    destination = {};
+    createOscillator() {
+      return {
+        type: 'sine',
+        frequency: { setValueAtTime: vi.fn() },
+        connect: vi.fn(),
+        start: oscStart,
+        stop: oscStop,
+      };
+    }
+    createGain() {
+      return {
+        gain: {
+          setValueAtTime: vi.fn(),
+          exponentialRampToValueAtTime: vi.fn(),
+        },
+        connect: vi.fn(),
+      };
+    }
+    close = ctxClose;
+  }
+  vi.stubGlobal('AudioContext', FakeAudioContext);
+  try {
+    await startWithSet(services);
+    await mount();
+    await tap(fr.startRest);
+    vibrateMock.mockClear();
+    oscStart.mockClear();
+
+    await act(async () => {
+      services.clock.value = '2026-09-05T12:10:00.000Z';
+      vi.setSystemTime(new Date(services.clock.value));
+      foreground!('active');
+    });
+    expect(vibrateMock).toHaveBeenCalledWith([0, 15, 45, 25]);
+    expect(oscStart).toHaveBeenCalledTimes(2);
+    expect(oscStop).toHaveBeenCalledTimes(2);
+
+    // Direct cue option soundEnabled: false skips chime while still vibrating
+    vibrateMock.mockClear();
+    oscStart.mockClear();
+    const mutedResult = triggerRestFinishedCue({ soundEnabled: false });
+    expect(mutedResult).toEqual({ vibrated: true, chimed: false });
+    expect(vibrateMock).toHaveBeenCalledWith([0, 15, 45, 25]);
+    expect(oscStart).not.toHaveBeenCalled();
+
+    // Disabling haptics suppresses both cues cleanly
+    vibrateMock.mockClear();
+    usePreferences.setState({ hapticsEnabled: false });
+    expect(triggerRestFinishedCue()).toEqual({
+      vibrated: false,
+      chimed: false,
+    });
+    expect(vibrateMock).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

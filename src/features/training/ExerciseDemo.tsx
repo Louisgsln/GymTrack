@@ -83,7 +83,10 @@ export function ExerciseDemo({
       accessibilityLabel={
         (mode === 'failed' ? retry : playLabel) + ' · ' + name
       }
-      style={[styles.frame, { aspectRatio: clip.aspectRatio }]}
+      style={[
+        styles.frame,
+        { aspectRatio: clip.aspectRatio, backgroundColor: theme.raised },
+      ]}
       onPress={() => setMode(playing ? 'paused' : 'playing')}
     >
       {mode === 'poster' || mode === 'failed' ? (
@@ -134,7 +137,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   frame: {
-    backgroundColor: '#e4ecff',
     width: '100%',
     borderRadius: 20,
     overflow: 'hidden',

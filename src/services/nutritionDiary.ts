@@ -345,13 +345,15 @@ export interface CalendarDaySummary {
   sodium?: number;
 }
 
-/** Compute per-day calorie, macro, and entry-count summaries across an inclusive date range (max 31 days by default). */
+export const MAX_CALENDAR_SUMMARY_DAYS = 366;
+
+/** Compute per-day calorie, macro, and entry-count summaries across an inclusive date range (max 366 days by default). */
 export async function getDateRangeCalendarSummary(
   repo: EntityRepository,
   ownerId: string,
   startDate: string,
   endDate: string,
-  maxDays = 31,
+  maxDays = MAX_CALENDAR_SUMMARY_DAYS,
 ): Promise<CalendarDaySummary[]> {
   assertOwner(repo, ownerId);
   const dates = enumerateDateRange(startDate, endDate, maxDays);

@@ -4,12 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  getCanonicalIngredientKey,
+  hasCanonicalIngredientTranslation,
+  localizeIngredientName,
   RECIPE_LIBRARY_DIETARY_TAGS,
   RECIPE_LIBRARY_ITEMS,
 } from '../src/data/recipeLibrary';
 import { sumItemNutrients } from '../src/features/nutrition/recipes';
 import { scaleNutrients } from '../src/features/nutrition/diaryOperations';
+import { upsertPantryItem } from '../src/services/groceryList';
 import {
+  assignRecipeToMealPlanSlot,
   deleteMealPlan,
   generateMealPlan,
   getMealPlanDetails,
@@ -536,6 +541,185 @@ describe('Meal Planner Service — SQLite v13 (§113–§117)', () => {
       expect(persistedDiary.foodSnapshot?.name).toBe(persistedMeal.title);
     } finally {
       reopened.close();
+    }
+  });
+
+  it('covers 100% of all 64 recipes with canonical FR ingredient translations and bilingual matching keys (P1-10)', () => {
+    expect(RECIPE_LIBRARY_ITEMS.length).toBeGreaterThanOrEqual(64);
+    for (const recipe of RECIPE_LIBRARY_ITEMS) {
+      for (const ingredient of recipe.ingredients) {
+        expect(
+          hasCanonicalIngredientTranslation(ingredient.name),
+          `Missing canonical FR translation for "${ingredient.name}" in ${recipe.id}`,
+        ).toBe(true);
+        const frName = localizeIngredientName(ingredient.name, 'fr');
+        expect(frName.trim().length).toBeGreaterThan(0);
+        expect(getCanonicalIngredientKey(frName)).toBe(
+          getCanonicalIngredientKey(ingredient.name),
+        );
+      }
+    }
+
+    expect(localizeIngredientName('Rolled oats', 'fr')).toBe(
+      'Flocons d’avoine',
+    );
+    expect(localizeIngredientName('Chicken breast', 'fr')).toBe(
+      'Blanc de poulet',
+    );
+    expect(localizeIngredientName('Semi-skimmed milk', 'fr')).toBe(
+      'Lait demi-écrémé',
+    );
+    expect(getCanonicalIngredientKey("Flocons d'avoine")).toBe(
+      getCanonicalIngredientKey('Rolled oats'),
+    );
+  });
+
+  it('generates non-repetitive menus across consecutive weeks using 2–3 week historical memory (P1-09)', async () => {
+    const env = await setup();
+    try {
+      const baseInput = {
+        daysCount: 7,
+        targetCalories: 2100,
+        targetProteinG: 150,
+        targetCarbsG: 210,
+        targetFatG: 65,
+        mealsPerDay: 4,
+        budgetLevel: 'FLEXIBLE' as const,
+        locale: 'fr' as const,
+      };
+
+      const week1 = await generateMealPlan(env.db, env.repo, env.ownerId, {
+        ...baseInput,
+        name: 'Semaine 1',
+        startDate: '2026-09-14',
+      });
+      const week2 = await generateMealPlan(env.db, env.repo, env.ownerId, {
+        ...baseInput,
+        name: 'Semaine 2',
+        startDate: '2026-09-21',
+      });
+      const week3 = await generateMealPlan(env.db, env.repo, env.ownerId, {
+        ...baseInput,
+        name: 'Semaine 3',
+        startDate: '2026-09-28',
+      });
+
+      const week1Ids = week1.days.flatMap((d) =>
+        d.meals.map((m) => m.sourceId),
+      );
+      const week2Ids = week2.days.flatMap((d) =>
+        d.meals.map((m) => m.sourceId),
+      );
+      const week3Ids = week3.days.flatMap((d) =>
+        d.meals.map((m) => m.sourceId),
+      );
+
+      // Week 2 must differ significantly from Week 1 (no Groundhog Day S1->S12)
+      expect(week2Ids).not.toEqual(week1Ids);
+      expect(week3Ids).not.toEqual(week1Ids);
+      expect(week3Ids).not.toEqual(week2Ids);
+
+      const week1Set = new Set(week1Ids);
+      const freshInWeek2 = week2Ids.filter((id) => !week1Set.has(id));
+      expect(freshInWeek2.length).toBeGreaterThanOrEqual(7);
+
+      // Generated FR plan stores French ingredient names (not raw English)
+      const allIngredientNames = week1.days.flatMap((d) =>
+        d.meals.flatMap((m) => m.ingredients.map((i) => i.name)),
+      );
+      expect(allIngredientNames).not.toContain('Rolled oats');
+      expect(allIngredientNames).not.toContain('Chicken breast');
+      expect(allIngredientNames).not.toContain('Semi-skimmed milk');
+    } finally {
+      env.close();
+    }
+  });
+
+  it('boosts recipes reusing stocked FR pantry items and supports assignRecipeToMealPlanSlot (P1-09)', async () => {
+    const env = await setup();
+    try {
+      // Seed French pantry items matching Berry Protein Oatmeal ('lib-protein-oatmeal-berries')
+      await upsertPantryItem(env.db, env.repo, env.ownerId, {
+        name: "Flocons d'avoine",
+        quantity: 1000,
+        unit: 'g',
+        category: 'GRAINS',
+      });
+      await upsertPantryItem(env.db, env.repo, env.ownerId, {
+        name: 'Protéine whey vanille',
+        quantity: 500,
+        unit: 'g',
+        category: 'DAIRY',
+      });
+      await upsertPantryItem(env.db, env.repo, env.ownerId, {
+        name: 'Lait demi-écrémé',
+        quantity: 2,
+        unit: 'l',
+        category: 'DAIRY',
+      });
+      await upsertPantryItem(env.db, env.repo, env.ownerId, {
+        name: 'Myrtilles fraîches',
+        quantity: 400,
+        unit: 'g',
+        category: 'PRODUCE',
+      });
+
+      const planWithPantry = await generateMealPlan(
+        env.db,
+        env.repo,
+        env.ownerId,
+        {
+          name: 'Plan Garde-manger',
+          startDate: '2026-10-05',
+          daysCount: 2,
+          targetCalories: 2100,
+          targetProteinG: 150,
+          targetCarbsG: 210,
+          targetFatG: 65,
+          mealsPerDay: 4,
+          locale: 'fr',
+        },
+      );
+
+      const breakfasts = planWithPantry.days.flatMap((d) =>
+        d.meals.filter((m) => m.slotKey === 'BREAKFAST').map((m) => m.sourceId),
+      );
+      expect(breakfasts).toContain('lib-protein-oatmeal-berries');
+
+      // Explicitly insert a chosen recipe into Day 2 DINNER slot via assignRecipeToMealPlanSlot
+      const chosenRecipe = getRecipeLibraryItem('lib-chicken-quinoa-bowl')!;
+      const day2 = planWithPantry.days[1]!;
+      const assigned = await assignRecipeToMealPlanSlot(
+        env.db,
+        env.repo,
+        env.ownerId,
+        {
+          planId: planWithPantry.plan.id,
+          dayId: day2.day.id,
+          slotKey: 'DINNER',
+          recipe: chosenRecipe,
+          locale: 'fr',
+        },
+      );
+
+      expect(assigned.meal.sourceId).toBe('lib-chicken-quinoa-bowl');
+      expect(assigned.meal.title).toBe(chosenRecipe.titleFr);
+      expect(assigned.meal.ingredients.map((i) => i.name)).toContain(
+        'Blanc de poulet',
+      );
+      const reloaded = await getMealPlanDetails(
+        env.repo,
+        env.ownerId,
+        planWithPantry.plan.id,
+      );
+      expect(
+        reloaded.days[1]!.meals.some(
+          (m) =>
+            m.slotKey === 'DINNER' && m.sourceId === 'lib-chicken-quinoa-bowl',
+        ),
+      ).toBe(true);
+    } finally {
+      env.close();
     }
   });
 });

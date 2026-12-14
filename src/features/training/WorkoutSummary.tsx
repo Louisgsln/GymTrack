@@ -19,6 +19,7 @@ import {
 } from '../../services/workoutSummary';
 import { WorkoutRecords } from './PerformanceView';
 import { WorkoutSummaryMetrics } from './WorkoutSummaryMetrics';
+import { setCompletionError } from './SetRow';
 import { WorkoutMedia } from '../media/WorkoutMedia';
 import { parseWarmupNumber } from '../calculators/warmups';
 
@@ -151,7 +152,7 @@ function Editor({
   onClose(): void;
 }) {
   const t = useTranslation();
-  const { workoutSummary } = useServices();
+  const { workoutSummary, training, workoutTemplates } = useServices();
   const client = useQueryClient();
   const c = useTheme();
   const [data, setData] = useState(initial);
@@ -163,9 +164,65 @@ function Editor({
       ? ''
       : String(initial.workout.caloriesKcal),
   );
+  const [updateRoutine, setUpdateRoutine] = useState(false);
   const [error, setError] = useState(false);
   const [stale, setStale] = useState(false);
   const [submission, setSubmission] = useState<SummarySubmission | null>(null);
+  const unfinishedQuery = useQuery({
+    queryKey: ['workoutSummarySets', data.workout.id, data.review.snapshot],
+    enabled: data.summary.unfinishedSets > 0,
+    queryFn: async () => {
+      const state = await training.state();
+      const exercisesById = new Map(state.exercises.map((e) => [e.id, e]));
+      const items = state.workoutExercises.filter(
+        (we) => we.workoutId === data.workout.id,
+      );
+      const itemMap = new Map(items.map((we) => [we.id, we]));
+      const filledIds: string[] = [];
+      const emptyIds: string[] = [];
+      for (const set of state.sets) {
+        const we = itemMap.get(set.workoutExerciseId);
+        if (!we || set.deletedAt || set.completedAt) continue;
+        const trackingType =
+          exercisesById.get(we.exerciseId)?.trackingType ?? 'WEIGHT_REPS';
+        if (setCompletionError(set, trackingType) === null) {
+          filledIds.push(set.id);
+        } else {
+          emptyIds.push(set.id);
+        }
+      }
+      return { filledIds, emptyIds };
+    },
+  });
+  const resolveUnfinished = async (mode: 'completeFilled' | 'discardEmpty') => {
+    if (busyRef.current || mediaBusyRef.current || locked) return;
+    const ids =
+      mode === 'completeFilled'
+        ? (unfinishedQuery.data?.filledIds ?? [])
+        : (unfinishedQuery.data?.emptyIds ?? []);
+    if (!ids.length) return;
+    busyRef.current = true;
+    setPending(true);
+    setError(false);
+    try {
+      for (const id of ids) {
+        if (mode === 'completeFilled') {
+          await training.completeSet(id, true);
+        } else {
+          await training.deleteSet(id);
+        }
+      }
+      setData(await workoutSummary.review(data.workout.id));
+      setSubmission(null);
+      setStale(false);
+    } catch (cause) {
+      reportError('workout-summary-unfinished', cause);
+      setError(true);
+    } finally {
+      busyRef.current = false;
+      setPending(false);
+    }
+  };
   const parsedCalories =
     calories.trim() === '' ? null : parseWarmupNumber(calories);
   const metadata = summaryMetadataSchema.safeParse({
@@ -199,6 +256,9 @@ function Editor({
         };
         setSubmission(request);
         await workoutSummary.finalize(request);
+        if (updateRoutine && data.workout.routineId) {
+          await workoutTemplates.updateRoutineFromWorkout(data.workout.id);
+        }
         await client.invalidateQueries();
         onClose();
       }
@@ -218,7 +278,15 @@ function Editor({
   const fields = (
     <View style={{ gap: 12 }}>
       {header}
-      <WorkoutSummaryMetrics review summary={data.summary} />
+      <WorkoutSummaryMetrics
+        review
+        summary={data.summary}
+        filledUnfinishedCount={unfinishedQuery.data?.filledIds.length ?? 0}
+        emptyUnfinishedCount={unfinishedQuery.data?.emptyIds.length ?? 0}
+        actionsDisabled={locked || mediaPending}
+        onCompleteFilledSets={() => void resolveUnfinished('completeFilled')}
+        onDiscardEmptySets={() => void resolveUnfinished('discardEmpty')}
+      />
       <WorkoutRecords
         records={data.records}
         exercises={data.exercises}
@@ -306,6 +374,45 @@ function Editor({
           >
             {t('summaryCaloriesError')}
           </AppText>
+        )}
+        {data.workout.routineId && (
+          <Pressable
+            testID="summary-update-routine"
+            accessibilityRole="switch"
+            accessibilityLabel={t('updateRoutineLabel')}
+            accessibilityState={{ checked: updateRoutine, disabled: locked }}
+            aria-checked={updateRoutine}
+            disabled={locked}
+            onPress={() => setUpdateRoutine((v) => !v)}
+            style={({ pressed }) => [
+              styles.routineRow,
+              {
+                borderTopColor: c.border,
+                opacity: locked ? 0.5 : pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <Icon name="refresh-cw" size={18} color={c.accent} />
+            <View style={styles.grow}>
+              <AppText style={[styles.label, { color: c.text }]}>
+                {t('updateRoutineLabel')}
+              </AppText>
+              <AppText style={[styles.routineHelp, { color: c.muted }]}>
+                {t('updateRoutineHelp')}
+              </AppText>
+            </View>
+            <View
+              style={[
+                styles.track,
+                {
+                  backgroundColor: updateRoutine ? c.primary : c.muted + '70',
+                  alignItems: updateRoutine ? 'flex-end' : 'flex-start',
+                },
+              ]}
+            >
+              <View style={styles.thumb} />
+            </View>
+          </Pressable>
         )}
         <WorkoutMedia
           compact
@@ -466,4 +573,19 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   error: { fontSize: 14, lineHeight: 19 },
+  routineRow: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 10,
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  routineHelp: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
+  },
+  track: { width: 46, height: 28, borderRadius: 14, padding: 3 },
+  thumb: { backgroundColor: 'white', width: 22, height: 22, borderRadius: 11 },
 });

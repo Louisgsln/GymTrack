@@ -1,7 +1,9 @@
 import { renderedText } from './helpers/renderedText';
 import React from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BoundProgressView } from '../src/features/progress/ConnectedProgressView';
 import { PhotoComparisonView } from '../src/features/progress/PhotoComparisonView';
 import { ProgressPhotosView } from '../src/features/progress/ProgressPhotosView';
 import { pickProgressPhotoFromCamera } from '../src/features/progress/photoNative';
@@ -12,7 +14,16 @@ import {
   progressPhotosFr,
   tProgressPhotos,
 } from '../src/i18n/progressPhotos';
+import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import type { ProgressPhotoItem } from '../src/services/progressPhotos';
+import { usePreferences } from '../src/store/preferences';
+import { setup } from './helpers/database';
+
+vi.mock('../src/providers/AppProvider', () => ({
+  useServices: () => {
+    throw new Error('USE_BOUND_VIEW');
+  },
+}));
 
 const cameraMocks = vi.hoisted(() => ({
   files: new Map<string, Uint8Array>(),
@@ -702,5 +713,115 @@ describe('PhotoComparisonView UI', () => {
       progressPhotosFr['progressPhotos.compare.weightUnavailable'],
     );
     expect(allText()).toContain('45 jours d’écart');
+  });
+});
+
+describe('P2-13: ProgressPhotosView pre-filled latestWeightKg, Discreet Blur Mode & Private Lock', () => {
+  it('pre-fills defaultWeightKg (kg & lb), blurs thumbnails in discreet mode, and locks/unlocks private gallery', async () => {
+    const onAddPhoto = vi.fn();
+    const onAuthenticateUnlock = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+
+    await mount(
+      <ProgressPhotosView
+        locale="fr"
+        weightUnit="kg"
+        defaultDate="2026-09-05"
+        defaultWeightKg={78.4}
+        items={[PHOTO_FRONT_OLD]}
+        onAuthenticateUnlock={onAuthenticateUnlock}
+        onAddPhoto={onAddPhoto}
+        onDeletePhoto={vi.fn()}
+      />,
+    );
+
+    // Pre-filled weight submits cleanly without manual re-entry
+    await tap(progressPhotosFr['progressPhotos.add.toggle']);
+    const weightField = findInput(
+      tProgressPhotos('fr', 'progressPhotos.add.weightLabel', { unit: 'kg' }),
+    );
+    expect(weightField?.props.value).toBe('78.4');
+    await tap(progressPhotosFr['progressPhotos.add.pickAndSave']);
+    expect(onAddPhoto).toHaveBeenCalledWith(
+      expect.objectContaining({ weightKgSnapshot: 78.4 }),
+    );
+
+    // Discreet mode blurs image thumbnails and displays discreet overlay
+    const imgBefore = root!.root.findByProps({
+      testID: `photo-image-${PHOTO_FRONT_OLD.photo.id}`,
+    });
+    expect(imgBefore.props.blurRadius).toBe(0);
+
+    await tap('Mode discret (flouter)');
+    const imgAfter = root!.root.findByProps({
+      testID: `photo-image-${PHOTO_FRONT_OLD.photo.id}`,
+    });
+    expect(imgAfter.props.blurRadius).toBe(24);
+    expect(allText()).toContain('Mode discret actif · Photo floutée');
+
+    // Lock private access hides gallery behind curtain
+    await tap('Verrouiller l’accès privé');
+    expect(
+      root!.root.findAllByProps({ testID: 'progress-photos-locked-curtain' }),
+    ).toHaveLength(1);
+    expect(nodes('Image')).toHaveLength(0);
+
+    // Failed unlock keeps photos locked and surfaces alert
+    const unlockCta = root!.root.findByProps({
+      testID: 'progress-photos-unlock-cta',
+    });
+    await act(async () => {
+      await unlockCta.props.onPress();
+    });
+    expect(onAuthenticateUnlock).toHaveBeenCalledTimes(1);
+    expect(nodes('Image')).toHaveLength(0);
+    expect(allText()).toContain('Déverrouillage annulé');
+
+    // Successful unlock restores gallery
+    await act(async () => {
+      await unlockCta.props.onPress();
+    });
+    expect(onAuthenticateUnlock).toHaveBeenCalledTimes(2);
+    expect(nodes('Image')).toHaveLength(1);
+  });
+
+  it('wires latestWeightKg from BoundProgressView into ProgressPhotosView', async () => {
+    usePreferences.setState({ locale: 'fr', weightUnit: 'kg' });
+    const sys = await setup();
+    const qc = createLocalQueryClient();
+
+    try {
+      await sys.healthProgress.logWeight({
+        diaryDate: '2026-09-05',
+        weightKg: 81.2,
+      });
+
+      await mount(
+        <QueryClientProvider client={qc}>
+          <BoundProgressView
+            referenceDate="2026-09-05"
+            initialTab="PHOTOS"
+            healthProgress={sys.healthProgress}
+            planningPhotos={sys.planningPhotos}
+          />
+        </QueryClientProvider>,
+      );
+      for (let i = 0; i < 5; i += 1) {
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 10));
+        });
+      }
+
+      await tap(progressPhotosFr['progressPhotos.add.toggle']);
+      const weightField = findInput(
+        tProgressPhotos('fr', 'progressPhotos.add.weightLabel', { unit: 'kg' }),
+      );
+      expect(weightField?.props.value).toBe('81.2');
+    } finally {
+      qc.clear();
+      sys.close();
+    }
   });
 });

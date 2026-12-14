@@ -1080,7 +1080,7 @@ describe('multi-day logging, copy meal, copy previous meal, move, and bulk ops (
       expect(bulkMoved.every((e) => e.diaryDate === '2026-09-09')).toBe(true);
       expect(bulkMoved.every((e) => e.mealSlotId === breakfast.id)).toBe(true);
 
-      // Bulk delete with idempotent retry (no extra sync ops)
+      // Bulk delete coalesces onto existing PENDING updates & retries idempotently (no extra sync ops)
       const opsBeforeDelete = await countSyncOps(s.db, 'food_diary_entries');
       const deleted = await bulkDeleteEntries(
         s.db,
@@ -1091,8 +1091,15 @@ describe('multi-day logging, copy meal, copy previous meal, move, and bulk ops (
       );
       expect(deleted.every((e) => e.deletedAt !== null)).toBe(true);
       expect(await countSyncOps(s.db, 'food_diary_entries')).toBe(
-        opsBeforeDelete + 2,
+        opsBeforeDelete,
       );
+      for (const entry of deleted) {
+        const queued = await s.db.first<{ payload: string }>(
+          "SELECT payload FROM sync_queue WHERE entity_type = 'food_diary_entries' AND entity_id = ? AND status = 'PENDING' ORDER BY base_revision DESC LIMIT 1",
+          [entry.id],
+        );
+        expect(JSON.parse(queued!.payload).deletedAt).toBeTruthy();
+      }
 
       const deletedRetry = await bulkDeleteEntries(
         s.db,
@@ -1103,7 +1110,7 @@ describe('multi-day logging, copy meal, copy previous meal, move, and bulk ops (
       );
       expect(deletedRetry.map((e) => e.id)).toEqual(deleted.map((e) => e.id));
       expect(await countSyncOps(s.db, 'food_diary_entries')).toBe(
-        opsBeforeDelete + 2,
+        opsBeforeDelete,
       );
     } finally {
       s.close();
@@ -1245,6 +1252,59 @@ describe('timestamps preference, private food notes, and SQLite reopen persisten
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('supports 42-day, 90-day, and up to 366-day calendar ranges in getDateRangeCalendarSummary (P2-24)', async () => {
+    const s = await setup();
+    try {
+      await quickAddNutrition(s.db, s.repo, s.ownerId, {
+        diaryDate: '2026-07-15',
+        mealName: 'Lunch',
+        calories: 650,
+        protein: 45,
+        carbs: 70,
+        fat: 18,
+      });
+
+      // 42-day 6-week calendar grid
+      const grid42 = await s.nutritionCore.getDateRangeCalendarSummary(
+        '2026-06-29',
+        '2026-08-09',
+      );
+      expect(grid42).toHaveLength(42);
+      expect(
+        grid42.find((d) => d.diaryDate === '2026-07-15')?.calories,
+      ).toBeCloseTo(650, 6);
+
+      // 90-day longitudinal range
+      const range90 = await getDateRangeCalendarSummary(
+        s.repo,
+        s.ownerId,
+        '2026-06-08',
+        '2026-09-05',
+      );
+      expect(range90).toHaveLength(90);
+
+      // 366-day leap year ceiling allowed; 367 days rejected
+      const range366 = await getDateRangeCalendarSummary(
+        s.repo,
+        s.ownerId,
+        '2024-01-01',
+        '2024-12-31',
+      );
+      expect(range366).toHaveLength(366);
+
+      await expect(
+        getDateRangeCalendarSummary(
+          s.repo,
+          s.ownerId,
+          '2024-01-01',
+          '2025-01-01',
+        ),
+      ).rejects.toThrow(new DomainError('INVALID_DATE_RANGE'));
+    } finally {
+      s.close();
     }
   });
 });

@@ -421,16 +421,13 @@ describe('Notifications & Granular Preferences (§150)', () => {
       saveNotificationPreferences(db, ownerId, { quietHoursStart: '25:99' }),
     ).rejects.toThrow('INVALID_REMINDER_TIME');
 
-    // Pure quiet-hours check
-    expect(
-      isWithinQuietHours('2026-09-05T23:30:00.000Z', '22:00', '07:00'),
-    ).toBe(true);
-    expect(
-      isWithinQuietHours('2026-09-05T06:59:00.000Z', '22:00', '07:00'),
-    ).toBe(true);
-    expect(
-      isWithinQuietHours('2026-09-05T12:00:00.000Z', '22:00', '07:00'),
-    ).toBe(false);
+    // Pure quiet-hours check in device local time (§P1-18)
+    const localIso = (hour: number, minute: number) =>
+      new Date(2026, 8, 5, hour, minute, 0).toISOString();
+
+    expect(isWithinQuietHours(localIso(23, 30), '22:00', '07:00')).toBe(true);
+    expect(isWithinQuietHours(localIso(6, 59), '22:00', '07:00')).toBe(true);
+    expect(isWithinQuietHours(localIso(12, 0), '22:00', '07:00')).toBe(false);
 
     // Disabled type -> suppressed
     const suppressedByType = await deliverNotification(db, repo, ownerId, {
@@ -438,17 +435,17 @@ describe('Notifications & Granular Preferences (§150)', () => {
       type: 'POST_LIKE',
       title: 'Like',
       body: 'Liked your post',
-      nowIso: '2026-09-05T12:00:00.000Z',
+      nowIso: localIso(12, 0),
     });
     expect(suppressedByType).toBeNull();
 
-    // Quiet hours -> suppressed
+    // Quiet hours -> suppressed (evaluated in device local time)
     const suppressedByQuiet = await deliverNotification(db, repo, ownerId, {
       actorId: friendId,
       type: 'FOLLOW_NEW',
       title: 'Follower',
       body: 'Started following you',
-      nowIso: '2026-09-05T23:15:00.000Z',
+      nowIso: localIso(23, 15),
     });
     expect(suppressedByQuiet).toBeNull();
 
@@ -459,7 +456,7 @@ describe('Notifications & Granular Preferences (§150)', () => {
       title: 'Blocked',
       body: 'Should never arrive',
       blockedIds: [blockedActorId],
-      nowIso: '2026-09-05T12:00:00.000Z',
+      nowIso: localIso(12, 0),
     });
     expect(suppressedByArg).toBeNull();
 
@@ -471,7 +468,7 @@ describe('Notifications & Granular Preferences (§150)', () => {
       type: 'POST_COMMENT',
       title: 'Blocked DB',
       body: 'Also suppressed by blocks table',
-      nowIso: '2026-09-05T12:00:00.000Z',
+      nowIso: localIso(12, 0),
     });
     expect(suppressedByDbBlock).toBeNull();
 
@@ -481,14 +478,14 @@ describe('Notifications & Granular Preferences (§150)', () => {
       type: 'FOLLOW_NEW',
       title: 'New follower',
       body: 'Alex started following you.',
-      nowIso: '2026-09-05T12:00:00.000Z',
+      nowIso: localIso(12, 0),
     });
     const n2 = await deliverNotification(db, repo, ownerId, {
       actorId: friendId,
       type: 'GROUP_POST_APPROVED',
       title: 'Post approved',
       body: 'Your group post is now live.',
-      nowIso: '2026-09-05T12:05:00.000Z',
+      nowIso: localIso(12, 5),
     });
     expect(n1).not.toBeNull();
     expect(n2).not.toBeNull();
@@ -500,7 +497,7 @@ describe('Notifications & Granular Preferences (§150)', () => {
       type: 'SYSTEM_ANNOUNCEMENT',
       title: 'Muted',
       body: 'Suppressed by muteAll',
-      nowIso: '2026-09-05T13:00:00.000Z',
+      nowIso: localIso(13, 0),
     });
     expect(suppressedByMute).toBeNull();
 
@@ -592,6 +589,79 @@ describe('Notifications & Granular Preferences (§150)', () => {
       { bus },
     );
     expect(await listNotifications(repo, ownerId)).toHaveLength(2);
+  });
+
+  it('evaluates quiet hours using local clock and localizes PR & streak notifications in FR and EN (P1-18)', async () => {
+    // Construct an exact local time at 22:30 (inside 22:00..07:00) and 07:05 (outside)
+    const local2230 = new Date(2026, 8, 5, 22, 30, 0).toISOString();
+    const local0705 = new Date(2026, 8, 5, 7, 5, 0).toISOString();
+    expect(isWithinQuietHours(local2230, '22:00', '07:00')).toBe(true);
+    expect(isWithinQuietHours(local0705, '22:00', '07:00')).toBe(false);
+
+    // Wire DomainEventBus with FR locale -> PR & streak notifications generated in French
+    const sys = await setup();
+    try {
+      const { db, repo, ownerId } = sys;
+      const bus = createDomainEventBus();
+      let resolveDelivery: (() => void) | null = null;
+      const nextDelivery = () =>
+        new Promise<void>((resolve) => {
+          resolveDelivery = resolve;
+        });
+
+      const unsub = wireSocialNotificationBus(bus, {
+        db,
+        repo,
+        ownerId,
+        locale: 'fr',
+        onDelivered: () => {
+          resolveDelivery?.();
+          resolveDelivery = null;
+        },
+      });
+
+      const prDone = nextDelivery();
+      await recordDomainEvent(
+        db,
+        {
+          ownerId,
+          eventType: 'WORKOUT_COMPLETED',
+          entityType: 'workouts',
+          entityId: randomUUID(),
+          payload: { prCount: 2 },
+          createdAt: new Date(2026, 8, 5, 14, 0, 0).toISOString(),
+        },
+        { bus },
+      );
+      await prDone;
+
+      const streakDone = nextDelivery();
+      await recordDomainEvent(
+        db,
+        {
+          ownerId,
+          eventType: 'DAY_COMPLETED',
+          entityType: 'daily_completions',
+          entityId: randomUUID(),
+          diaryDate: '2026-09-05',
+          payload: { streakDays: 14 },
+          createdAt: new Date(2026, 8, 5, 15, 0, 0).toISOString(),
+        },
+        { bus },
+      );
+      await streakDone;
+      unsub();
+
+      const items = await listNotifications(repo, ownerId);
+      const prNotif = items.find((n) => n.type === 'WORKOUT_PR_CHEER');
+      const streakNotif = items.find((n) => n.type === 'STREAK_MILESTONE');
+      expect(prNotif?.title).toBe('Nouveaux records personnels');
+      expect(prNotif?.body).toContain('2 records personnels');
+      expect(streakNotif?.title).toBe('Palier de régularité : 14 jours');
+      expect(streakNotif?.body).toContain('14 jours');
+    } finally {
+      sys.close();
+    }
   });
 });
 

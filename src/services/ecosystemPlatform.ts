@@ -53,8 +53,12 @@ import {
   exportUserDataJson,
   exportWorkoutsCsv,
   generatePrintableReportHtml,
+  importExportedData,
+  serializeUserDataExportJson,
   type ExportUserDataJsonOptions,
+  type ImportExportedDataOptions,
   type PrintableReportOptions,
+  type UserDataExportJson,
 } from './dataExport';
 import {
   commitNutritionImport,
@@ -271,6 +275,7 @@ export function createEcosystemPlatformServices(
     dataExport: {
       exportJson: (opts?: ExportUserDataJsonOptions) =>
         exportUserDataJson(db, ownerId, opts),
+      serializeJson: serializeUserDataExportJson,
       exportDiaryCsv: () => exportDiaryCsv(repo, ownerId),
       exportWorkoutsCsv: () => exportWorkoutsCsv(repo, ownerId),
       generatePrintableReportHtml: (opts: PrintableReportOptions) =>
@@ -281,6 +286,10 @@ export function createEcosystemPlatformServices(
       previewNutritionCsv: previewNutritionCsvImport,
       previewWorkoutCsv: previewWorkoutCsvImport,
       previewGymTrackJson: previewGymTrackJsonImport,
+      importGymTrackJson: (
+        rawOrPayload: string | UserDataExportJson,
+        opts?: ImportExportedDataOptions,
+      ) => importExportedData(db, repo, ownerId, rawOrPayload, opts),
       commitNutrition: (items: readonly ImportedNutritionItem[]) =>
         commitNutritionImport(db, repo, ownerId, items),
       commitWorkouts: (items: readonly ImportedWorkoutSetItem[]) =>

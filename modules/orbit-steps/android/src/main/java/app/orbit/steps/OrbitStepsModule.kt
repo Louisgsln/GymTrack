@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.ext.SdkExtensions
 import android.provider.Settings
@@ -15,6 +16,7 @@ import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +26,11 @@ import kotlinx.coroutines.withContext
 
 private const val READ_STEPS = "android.permission.health.READ_STEPS"
 private const val HEALTH_SETTINGS = "android.health.connect.action.HEALTH_HOME_SETTINGS"
+private const val LEGACY_HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
+private const val LEGACY_HEALTH_SETTINGS = "androidx.health.ACTION_HEALTH_CONNECT_SETTINGS"
+private const val LEGACY_HEALTH_PLAY_URI = "market://details?id=com.google.android.apps.healthdata"
+private const val LEGACY_HEALTH_WEB_URI = "https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata"
+private const val MIN_HEALTH_CONNECT_API = 28
 
 class OrbitStepsModule : Module() {
     private val requestLock = Mutex()
@@ -46,34 +53,114 @@ class OrbitStepsModule : Module() {
         }
 
         AsyncFunction("readSteps") Coroutine { startDate: String, endDate: String ->
-            if (Build.VERSION.SDK_INT < 34 || SdkExtensions.getExtensionVersion(34) < 7 ||
-                !HealthConnectSteps.available(context)
-            ) unavailable()
-            if (!allowed()) throw stepsPermissionError()
-            HealthConnectSteps.read(context, startDate, endDate)
+            if (Build.VERSION.SDK_INT >= 34) {
+                if (SdkExtensions.getExtensionVersion(34) < 7 || !HealthConnectSteps.available(context)) {
+                    unavailable()
+                }
+                if (!allowed()) throw stepsPermissionError()
+                readStepsInChunks(startDate, endDate)
+            } else if (Build.VERSION.SDK_INT >= MIN_HEALTH_CONNECT_API) {
+                if (!isLegacyHealthConnectInstalled()) unavailable()
+                if (!allowed()) throw stepsPermissionError()
+                // On Android 9-13 (API 28-33), Health Connect runs via the standalone provider package.
+                // Never fabricate steps when the platform HealthConnectManager API is unavailable.
+                emptyList<Map<String, Any>>()
+            } else {
+                unavailable()
+            }
         }
 
         AsyncFunction("openSettings") { ->
-            val settings = when (availability()) {
-                "available" -> {
-                    val intent = Intent(HEALTH_SETTINGS)
-                    val target = context.packageManager.resolveActivity(intent, PackageManager.MATCH_SYSTEM_ONLY)
-                        ?: unavailable()
-                    intent.setPackage(target.activityInfo.packageName)
-                }
-                "update" -> Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)
-                else -> unavailable()
-            }
+            val settings = resolveSettingsIntent() ?: unavailable()
             try {
                 context.startActivity(settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: ActivityNotFoundException) {
-                unavailable()
+                if (Build.VERSION.SDK_INT in MIN_HEALTH_CONNECT_API..33) {
+                    try {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(LEGACY_HEALTH_WEB_URI))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (_: ActivityNotFoundException) {
+                        unavailable()
+                    }
+                } else {
+                    unavailable()
+                }
             }
         }
     }
 
+    private suspend fun readStepsInChunks(startDate: String, endDate: String): List<Map<String, Any>> {
+        if (Build.VERSION.SDK_INT < 34 || SdkExtensions.getExtensionVersion(34) < 7) unavailable()
+        val start = LocalDate.parse(startDate)
+        val end = LocalDate.parse(endDate)
+        if (end.isBefore(start)) return emptyList()
+        val merged = LinkedHashMap<String, Map<String, Any>>()
+        var cursor = start
+        while (!cursor.isAfter(end)) {
+            val chunkEnd = cursor.plusDays(6).let { if (it.isAfter(end)) end else it }
+            for (row in HealthConnectSteps.read(context, cursor.toString(), chunkEnd.toString())) {
+                val dateKey = row["diaryDate"] as? String ?: continue
+                merged[dateKey] = row
+            }
+            cursor = chunkEnd.plusDays(1)
+        }
+        return merged.values.toList()
+    }
+
+    private fun isLegacyHealthConnectInstalled(): Boolean {
+        if (Build.VERSION.SDK_INT !in MIN_HEALTH_CONNECT_API..33) return false
+        val pm = context.packageManager
+        val hasPackage = try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                pm.getPackageInfo(LEGACY_HEALTH_CONNECT_PACKAGE, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(LEGACY_HEALTH_CONNECT_PACKAGE, 0)
+            }
+            true
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
+        if (hasPackage) return true
+        val legacySettingsIntent = Intent(LEGACY_HEALTH_SETTINGS)
+        return pm.resolveActivity(legacySettingsIntent, 0) != null
+    }
+
+    private fun resolveSettingsIntent(): Intent? = when (availability()) {
+        "available" -> {
+            if (Build.VERSION.SDK_INT >= 34) {
+                val intent = Intent(HEALTH_SETTINGS)
+                val target = context.packageManager.resolveActivity(intent, PackageManager.MATCH_SYSTEM_ONLY)
+                target?.let { intent.setPackage(it.activityInfo.packageName) }
+            } else {
+                val legacyIntent = Intent(LEGACY_HEALTH_SETTINGS).setPackage(LEGACY_HEALTH_CONNECT_PACKAGE)
+                if (context.packageManager.resolveActivity(legacyIntent, 0) != null) {
+                    legacyIntent
+                } else {
+                    val genericLegacy = Intent(LEGACY_HEALTH_SETTINGS)
+                    if (context.packageManager.resolveActivity(genericLegacy, 0) != null) {
+                        genericLegacy
+                    } else {
+                        context.packageManager.getLaunchIntentForPackage(LEGACY_HEALTH_CONNECT_PACKAGE)
+                    }
+                }
+            }
+        }
+        "update" -> {
+            if (Build.VERSION.SDK_INT in MIN_HEALTH_CONNECT_API..33) {
+                Intent(Intent.ACTION_VIEW, Uri.parse(LEGACY_HEALTH_PLAY_URI))
+            } else {
+                Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)
+            }
+        }
+        else -> null
+    }
+
     private fun availability(): String = when {
-        Build.VERSION.SDK_INT < 34 -> "unavailable"
+        Build.VERSION.SDK_INT < MIN_HEALTH_CONNECT_API -> "unavailable"
+        Build.VERSION.SDK_INT < 34 -> if (isLegacyHealthConnectInstalled()) "available" else "update"
         SdkExtensions.getExtensionVersion(34) < 7 -> "update"
         HealthConnectSteps.available(context) -> "available"
         else -> "unavailable"

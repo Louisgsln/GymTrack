@@ -4,7 +4,11 @@ import { randomUUID } from 'node:crypto';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BoundSocialView } from '../src/features/social/ConnectedSocialView';
+import {
+  BoundSocialView,
+  decodeSocialInviteCode,
+  encodeSocialInviteCode,
+} from '../src/features/social/ConnectedSocialView';
 import { FollowRequestsView } from '../src/features/social/FollowRequestsView';
 import {
   REPORT_MODAL_REASONS,
@@ -578,8 +582,196 @@ describe('SocialProfileView, FollowRequestsView & ReportModal UI', () => {
     expect(allText()).toContain(
       tSocialFeed('fr', 'socialFeed.empty.FOLLOWING'),
     );
+    expect(allText()).toContain(
+      'Mode local — la synchronisation multi-utilisateurs requiert un serveur Supabase connecté',
+    );
     expect(
       root!.root.findAll((n) => typeof n.props.xml === 'string').length,
     ).toBeGreaterThan(0);
+  });
+
+  it('encodes/decodes friendly gt_invite codes and lets users follow by @handle or invite link without raw UUIDs (P0-07)', async () => {
+    const sarahId = randomUUID();
+    const inviteCode = encodeSocialInviteCode({
+      userId: sarahId,
+      displayName: 'Sarah',
+      username: 'sarah_fit',
+    });
+    expect(inviteCode.startsWith('gt_invite_')).toBe(true);
+    expect(decodeSocialInviteCode(inviteCode)).toEqual({
+      userId: sarahId,
+      displayName: 'Sarah',
+      username: 'sarah_fit',
+    });
+    expect(
+      decodeSocialInviteCode(`https://orbit.gymtrack.app/invite/${inviteCode}`),
+    ).toEqual({
+      userId: sarahId,
+      displayName: 'Sarah',
+      username: 'sarah_fit',
+    });
+    // Tampered signature must be rejected
+    expect(decodeSocialInviteCode(`${inviteCode.slice(0, -1)}0`)).toBeNull();
+
+    const s = await setup(':memory:', randomUUID());
+    try {
+      usePreferences.setState({ locale: 'fr' });
+      const client = createLocalQueryClient();
+
+      await mount(
+        <QueryClientProvider client={client}>
+          <BoundSocialView
+            social={s.social}
+            initialSubTab="SOCIAL_PROFILE"
+            referenceDate="2026-09-05"
+          />
+        </QueryClientProvider>,
+      );
+
+      for (let i = 0; i < 30; i += 1) {
+        if (allText().includes(tSocialFeed('fr', 'socialFeed.directory.title')))
+          break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+
+      // Honest local-mode banner + own invite code box
+      expect(allText()).toContain(
+        'Mode local — la synchronisation multi-utilisateurs requiert un serveur Supabase connecté',
+      );
+      expect(allText()).toContain('gt_invite_');
+
+      // Follow Sarah using her invite link (zero raw UUID)
+      await typeInto(
+        tSocialFeed('fr', 'socialFeed.directory.searchLabel'),
+        `https://orbit.gymtrack.app/invite/${inviteCode}`,
+      );
+      const followSubmit = nodes('Pressable').find(
+        (n) => n.props.testID === 'directory-follow-submit',
+      );
+      await act(async () => {
+        await followSubmit!.props.onPress();
+      });
+
+      for (let i = 0; i < 30; i += 1) {
+        if (allText().includes('sarah_fit')) break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+      expect(allText()).toContain('sarah_fit');
+
+      // Follow another partner using a plain @handle (zero raw UUID)
+      await typeInto(
+        tSocialFeed('fr', 'socialFeed.directory.searchLabel'),
+        '@mehdi_runner',
+      );
+      await act(async () => {
+        await followSubmit!.props.onPress();
+      });
+
+      for (let i = 0; i < 30; i += 1) {
+        if (allText().includes('mehdi_runner')) break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+      expect(allText()).toContain('mehdi_runner');
+    } finally {
+      s.close();
+    }
+  });
+
+  it('skips loading workouts/exercises/sets/comments when opening NOTIFICATIONS and batches comment queries on FEED (P2-18)', async () => {
+    const s = await setup(':memory:', randomUUID());
+    try {
+      usePreferences.setState({ locale: 'en' });
+      const client = createLocalQueryClient();
+
+      // Seed 2 posts with comments
+      const post1 = await s.social.feed.createPost({
+        body: 'First feed post',
+        visibility: 'PUBLIC',
+      });
+      const post2 = await s.social.feed.createPost({
+        body: 'Second feed post',
+        visibility: 'PUBLIC',
+      });
+      await s.social.feed.addComment({
+        targetType: 'POST',
+        targetId: post1.id,
+        body: 'Nice work 1!',
+      });
+      await s.social.feed.addComment({
+        targetType: 'POST',
+        targetId: post2.id,
+        body: 'Nice work 2!',
+      });
+
+      const listSpy = vi.spyOn(s.social.repo, 'list');
+      const listCommentsSpy = vi.spyOn(s.social.feed, 'listComments');
+
+      // 1. Open directly on NOTIFICATIONS bell -> MUST NOT read workouts/exercises/workout_sets/comments
+      await mount(
+        <QueryClientProvider client={client}>
+          <BoundSocialView
+            social={s.social}
+            initialSubTab="NOTIFICATIONS"
+            referenceDate="2026-09-05"
+          />
+        </QueryClientProvider>,
+      );
+
+      for (let i = 0; i < 30; i += 1) {
+        if (allText().includes('Notifications')) break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+
+      const notifTables = listSpy.mock.calls.map(([table]) => table);
+      expect(notifTables).not.toContain('workouts');
+      expect(notifTables).not.toContain('exercises');
+      expect(notifTables).not.toContain('workout_exercises');
+      expect(notifTables).not.toContain('workout_sets');
+      expect(listCommentsSpy).not.toHaveBeenCalled();
+
+      // 2. Mount on FEED -> loads posts & batches comments without N+1 listComments calls or exercises/sets scans
+      await act(async () => {
+        root!.unmount();
+      });
+      root = undefined;
+      listSpy.mockClear();
+      listCommentsSpy.mockClear();
+
+      const feedClient = createLocalQueryClient();
+      await mount(
+        <QueryClientProvider client={feedClient}>
+          <BoundSocialView
+            social={s.social}
+            initialSubTab="FEED"
+            referenceDate="2026-09-05"
+          />
+        </QueryClientProvider>,
+      );
+
+      for (let i = 0; i < 30; i += 1) {
+        if (allText().includes('First feed post')) break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      }
+
+      expect(allText()).toContain('First feed post');
+      expect(allText()).toContain('Second feed post');
+      expect(listCommentsSpy).not.toHaveBeenCalled();
+      const feedTables = listSpy.mock.calls.map(([table]) => table);
+      expect(feedTables).not.toContain('exercises');
+      expect(feedTables).not.toContain('workout_exercises');
+      expect(feedTables).not.toContain('workout_sets');
+    } finally {
+      s.close();
+    }
   });
 });

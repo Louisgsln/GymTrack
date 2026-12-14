@@ -123,6 +123,7 @@ export const SetRow = memo(function SetRow({
   pending,
   onValidity,
   trackingType,
+  onOpenPlateCalculator,
 }: {
   set: WorkoutSet;
   previous?: PreviousPerformance;
@@ -144,6 +145,7 @@ export const SetRow = memo(function SetRow({
   ): Promise<boolean>;
   clearError?(key?: string): void;
   onValidity(id: string, valid: boolean): void;
+  onOpenPlateCalculator?(weightKg: number, setId: string): void;
 }) {
   const t = useTranslation(),
     c = useTheme();
@@ -193,11 +195,13 @@ export const SetRow = memo(function SetRow({
     >
       {showPrevious ? (
         <AppText
+          numberOfLines={1}
+          adjustsFontSizeToFit
           style={{
             textAlign: 'center',
             color: c.muted,
             fontWeight: '600',
-            fontSize: 13,
+            fontSize: 12,
           }}
         >
           {fromKg(previous.set.weightKg, unit).toLocaleString(locale, {
@@ -228,7 +232,7 @@ export const SetRow = memo(function SetRow({
     >
       <SetTargetFields
         compact
-        showWeightSteps={false}
+        showWeightSteps={true}
         fieldHint={
           visibleCompletionHint
             ? {
@@ -249,7 +253,7 @@ export const SetRow = memo(function SetRow({
               disabled={false}
               onPress={() => setExpanded((v) => !v)}
               style={({ pressed }) => ({
-                width: 44,
+                width: 36,
                 minHeight: 44,
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -258,10 +262,10 @@ export const SetRow = memo(function SetRow({
             >
               <View
                 style={{
-                  minWidth: 32,
-                  minHeight: 32,
+                  minWidth: 30,
+                  minHeight: 30,
                   paddingHorizontal: 3,
-                  borderRadius: 18,
+                  borderRadius: 15,
                   justifyContent: 'center',
                   alignItems: 'center',
                   backgroundColor:
@@ -270,7 +274,7 @@ export const SetRow = memo(function SetRow({
               >
                 <AppText
                   style={{
-                    fontSize: 14,
+                    fontSize: 13,
                     fontWeight: '700',
                     color: expanded || !set.completedAt ? c.accent : c.text,
                   }}
@@ -280,7 +284,7 @@ export const SetRow = memo(function SetRow({
               </View>
             </Pressable>
             {showPrevious && (
-              <View style={{ width: 68 }}>{previousControl}</View>
+              <View style={{ width: 62 }}>{previousControl}</View>
             )}
           </>
         }
@@ -294,11 +298,11 @@ export const SetRow = memo(function SetRow({
             }}
             disabled={locked || !valid}
             style={({ pressed }) => ({
-              width: 44,
+              width: 40,
               minHeight: 44,
               alignItems: 'center',
               justifyContent: 'center',
-              borderRadius: 22,
+              borderRadius: 20,
               backgroundColor: set.completedAt ? c.accent : 'transparent',
               opacity: pending || !valid ? 0.45 : pressed ? 0.7 : 1,
             })}
@@ -422,6 +426,14 @@ export const SetRow = memo(function SetRow({
               }}
             />
           </Row>
+          {trackingType === 'WEIGHT_REPS' && onOpenPlateCalculator && (
+            <Button
+              title={t('plateCalculator')}
+              secondary
+              disabled={locked}
+              onPress={() => onOpenPlateCalculator(set.weightKg, set.id)}
+            />
+          )}
           {trackingType === 'WEIGHT_REPS' &&
             set.type !== 'WARMUP' &&
             !set.completedAt && (

@@ -92,11 +92,17 @@ export function WorkoutRecords({
   return (
     <Card>
       <Label large>{t('personalRecords')}</Label>
-      {records.map((record) => (
-        <Label key={`${record.exerciseId}-${record.type}`}>
-          {`${exercises.find((e) => e.id === record.exerciseId)?.name ?? ''} · ${t(record.type)} · ${value(record, record.value)} · ${record.previousValue === null ? t('firstRecord') : `${t('previousRecord')} ${value(record, record.previousValue)}`}`}
-        </Label>
-      ))}
+      {records.map((record) => {
+        const exercise = exercises.find((e) => e.id === record.exerciseId);
+        const displayName = exercise
+          ? exerciseDisplayName(exercise, locale)
+          : '';
+        return (
+          <Label key={`${record.exerciseId}-${record.type}`}>
+            {`${displayName} · ${t(record.type)} · ${value(record, record.value)} · ${record.previousValue === null ? t('firstRecord') : `${t('previousRecord')} ${value(record, record.previousValue)}`}`}
+          </Label>
+        );
+      })}
       <Label muted>{t('recordsRule')}</Label>
     </Card>
   );

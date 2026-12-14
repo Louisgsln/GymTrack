@@ -56,6 +56,7 @@ export interface SocialFeedViewProps {
   authorNames?: Record<string, string>;
   commentsByTarget?: Record<string, readonly Comment[]>;
   shareableWorkouts?: readonly ShareableWorkoutOption[];
+  isLocalMode?: boolean;
   isSubmitting?: boolean;
   onChangeScope(scope: FeedScope): void;
   onCreatePost?(input: {
@@ -152,6 +153,7 @@ export function SocialFeedView({
   authorNames,
   commentsByTarget = {},
   shareableWorkouts = [],
+  isLocalMode = true,
   isSubmitting = false,
   onChangeScope,
   onCreatePost,
@@ -402,6 +404,24 @@ export function SocialFeedView({
 
   return (
     <View style={styles.container}>
+      {isLocalMode ? (
+        <View
+          testID="social-feed-local-mode-banner"
+          accessibilityRole="alert"
+          style={[
+            styles.localBanner,
+            { backgroundColor: theme.raised, borderColor: theme.accent },
+          ]}
+        >
+          <Text style={[styles.localBannerTitle, { color: theme.accent }]}>
+            {t('socialFeed.localMode.title')}
+          </Text>
+          <Text style={[styles.metaText, { color: theme.muted }]}>
+            {t('socialFeed.localMode.body')}
+          </Text>
+        </View>
+      ) : null}
+
       <Card>
         <Label large>{t('socialFeed.title')}</Label>
         <Label muted>{t('socialFeed.subtitle')}</Label>
@@ -1020,6 +1040,16 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.sm,
     borderWidth: 1,
+  },
+  localBanner: {
+    padding: spacing.md,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    gap: spacing.xs,
+  },
+  localBannerTitle: {
+    fontSize: typography.caption,
+    fontWeight: '700',
   },
   errorText: {
     fontSize: typography.caption,

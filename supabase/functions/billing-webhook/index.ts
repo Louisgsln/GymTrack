@@ -101,6 +101,7 @@ export interface NormalizedBillingWebhookEvent {
   tier: SubscriptionTier;
   status: SubscriptionStatus;
   provider: WebhookBillingProvider;
+  store?: string | null;
   periodEnd: string | null;
   cancelAtPeriodEnd: boolean;
   eventType: string;
@@ -153,10 +154,36 @@ function isValidIsoTimestamp(value: string): boolean {
   return Number.isFinite(parsed);
 }
 
-function mapCanonicalProvider(
+export function mapCanonicalProvider(
   provider: WebhookBillingProvider,
+  store?: string | null,
 ): CanonicalBillingProvider {
   if (provider === 'REVENUECAT') {
+    const normalizedStore =
+      typeof store === 'string' ? store.trim().toUpperCase() : '';
+    if (
+      normalizedStore === 'PLAY_STORE' ||
+      normalizedStore === 'GOOGLE_PLAY' ||
+      normalizedStore === 'GOOGLE_PLAY_STORE'
+    ) {
+      return 'PLAY_STORE';
+    }
+    if (
+      normalizedStore === 'APP_STORE' ||
+      normalizedStore === 'MAC_APP_STORE' ||
+      normalizedStore === 'APPLE_APP_STORE'
+    ) {
+      return 'APP_STORE';
+    }
+    if (normalizedStore === 'STRIPE') {
+      return 'STRIPE';
+    }
+    if (
+      normalizedStore === 'PROMOTIONAL' ||
+      normalizedStore === 'SERVER_GRANT'
+    ) {
+      return 'SERVER_GRANT';
+    }
     return 'APP_STORE';
   }
   return provider;
@@ -225,6 +252,18 @@ function parseWebhookPayload(
       ? raw.eventType.trim().slice(0, 120)
       : `BILLING_${raw.status}`;
 
+  const nestedEvent = isPlainObject(raw.event) ? raw.event : null;
+  const rawStoreValue =
+    typeof raw.store === 'string'
+      ? raw.store
+      : typeof nestedEvent?.store === 'string'
+        ? nestedEvent.store
+        : null;
+  const store =
+    rawStoreValue && rawStoreValue.trim().length > 0
+      ? rawStoreValue.trim().toUpperCase().slice(0, 64)
+      : null;
+
   return {
     ok: true,
     event: {
@@ -233,6 +272,7 @@ function parseWebhookPayload(
       tier: raw.tier as SubscriptionTier,
       status: raw.status as SubscriptionStatus,
       provider: raw.provider as WebhookBillingProvider,
+      ...(store ? { store } : {}),
       periodEnd,
       cancelAtPeriodEnd,
       eventType,
@@ -391,7 +431,7 @@ export async function handleBillingWebhookRequest(
     tier: event.tier,
     effectiveTier,
     status: event.status,
-    billingProvider: mapCanonicalProvider(event.provider),
+    billingProvider: mapCanonicalProvider(event.provider, event.store),
     rawProvider: event.provider,
     currentPeriodEnd: event.periodEnd,
     cancelAtPeriodEnd: event.cancelAtPeriodEnd,

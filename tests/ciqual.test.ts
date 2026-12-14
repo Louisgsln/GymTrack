@@ -25,13 +25,45 @@ describe('Anses Ciqual 2025 offline extract', () => {
         data.baseUnit !== 'g' ||
         data.baseQuantity !== 100 ||
         data.servings[0]?.gramWeight !== 100 ||
-        data.servings.length !== 1 ||
+        data.servings.length < 1 ||
+        data.servings.length > 2 ||
         data.barcode ||
         data.brand
       )
         invalid.push(code);
     }
     expect(invalid).toEqual([]);
+  });
+
+  it('injects practical French household portions alongside 100 g for yogurt, bread, egg, beverage, and tablespoon categories', async () => {
+    const yogurt = (await provider.search('yaourt nature ciqual')).data;
+    const ciqualYogurt = (await provider.search('yaourt nature')).data.find(
+      (f) => f.externalId?.startsWith('ciqual-'),
+    );
+    expect(yogurt).toBeDefined();
+    expect(ciqualYogurt).toBeDefined();
+    expect(ciqualYogurt!.servings[0]?.gramWeight).toBe(100);
+    expect(ciqualYogurt!.servings.some((s) => s.gramWeight === 125)).toBe(true);
+
+    const ciqualBread = (await provider.search('pain complet')).data.find((f) =>
+      f.externalId?.startsWith('ciqual-'),
+    );
+    expect(ciqualBread).toBeDefined();
+    expect(ciqualBread!.servings[0]?.gramWeight).toBe(100);
+    expect(
+      ciqualBread!.servings.some(
+        (s) => s.unit === 'slice' && s.gramWeight === 35,
+      ),
+    ).toBe(true);
+
+    const ciqualOil = (await provider.search('huile de colza')).data.find((f) =>
+      f.externalId?.startsWith('ciqual-'),
+    );
+    expect(ciqualOil).toBeDefined();
+    expect(ciqualOil!.servings[0]?.gramWeight).toBe(100);
+    expect(
+      ciqualOil!.servings.some((s) => s.unit === 'tbsp' && s.gramWeight === 15),
+    ).toBe(true);
   });
 
   it('uses the EU columns, keeps true zeros, omits non-numeric cells and restores the same ID', async () => {

@@ -20,7 +20,18 @@ import type { ProgramService } from '../../services/programs';
 import { weekdayForDate } from '../programs/week';
 import { useDiaryDates } from '../nutrition/useDiaryDates';
 import { computeFastingProgress } from '../health/fasting';
+import { FastingCard } from '../health/FastingCard';
+import type {
+  SaveFastingPlanInput,
+  StartFastInput,
+} from '../../services/fasting';
 import { CompleteDayModal } from '../progress/CompleteDayModal';
+import {
+  getTrainingStreakFreeze,
+  saveTrainingStreakFreeze,
+  type UserStreakSummary,
+  type WeeklyTrainingStreakResult,
+} from '../progress/overview';
 import {
   buildTodayDashboardSummary,
   type TodayDashboardInput,
@@ -50,7 +61,9 @@ export interface BoundTodayViewProps {
   onOpenDiary?: () => void;
   onLogFood?: () => void;
   onScanBarcode?: () => void;
-  onOpenProgress?: (section?: 'body' | 'activity' | 'water') => void;
+  onOpenProgress?: (
+    section?: 'body' | 'activity' | 'water' | 'fasting' | 'medication',
+  ) => void;
   onQuickAddFood?: () => void;
 }
 
@@ -147,9 +160,11 @@ export function BoundTodayView({
         activitySummary,
         activeFast,
         fastingPlan,
+        fastingHistory,
         completion,
         homePreferences,
         week,
+        streaks,
       ] = await Promise.all([
         computeDailyAggregateFromSources(
           healthProgress.repo,
@@ -161,11 +176,18 @@ export function BoundTodayView({
         healthProgress.getDayActivitySummary(diaryDate),
         healthProgress.getActiveFast(),
         healthProgress.getFastingPlan(),
+        healthProgress.listFastingHistory({ limit: 10 }),
         healthProgress.getDayCompletion(diaryDate),
         ecosystemPlatform
           ? ecosystemPlatform.personalization.getHomePreferences()
           : Promise.resolve(null),
         programs?.week(),
+        typeof healthProgress.computeUserStreaks === 'function'
+          ? healthProgress.computeUserStreaks(diaryDate).catch((error) => {
+              reportError('today.streaks', error);
+              return null;
+            })
+          : Promise.resolve(null),
       ]);
       const day = weekdayForDate(diaryDate);
       const entry = week?.find((row) => row.weekdays.includes(day));
@@ -211,10 +233,25 @@ export function BoundTodayView({
                 targetEndAt: activeFast.targetEndAt,
               }
             : null,
+        streaks,
         dayCompleted: completion?.status === 'COMPLETED',
       } satisfies TodayDashboardInput;
 
-      return { summaryInput, completion, homePreferences, scheduledWorkout };
+      const trainingStreak: WeeklyTrainingStreakResult | undefined =
+        streaks && 'trainingWeekly' in streaks
+          ? (streaks as UserStreakSummary).trainingWeekly
+          : undefined;
+
+      return {
+        summaryInput,
+        activeFast,
+        fastingPlan,
+        fastingHistory,
+        completion,
+        homePreferences,
+        scheduledWorkout,
+        trainingStreak,
+      };
     },
   });
 
@@ -288,6 +325,28 @@ export function BoundTodayView({
     [healthProgress, queryClient],
   );
 
+  const handleToggleStreakFreeze = useCallback(async () => {
+    const current = await getTrainingStreakFreeze(
+      healthProgress.repo.db,
+      healthProgress.ownerId,
+    );
+    const existingDates = new Set(current.frozenDates ?? []);
+    if (existingDates.has(diaryDate)) {
+      existingDates.delete(diaryDate);
+    } else {
+      existingDates.add(diaryDate);
+    }
+    await saveTrainingStreakFreeze(
+      healthProgress.repo.db,
+      healthProgress.ownerId,
+      {
+        ...current,
+        frozenDates: [...existingDates],
+      },
+    );
+    await invalidateAll();
+  }, [diaryDate, healthProgress, invalidateAll]);
+
   const handleQuickAddWater = useCallback(
     async (amountMl: number) => {
       await healthProgress.logWater({ diaryDate, amountMl });
@@ -317,6 +376,38 @@ export function BoundTodayView({
       await healthProgress.reopenDay(targetDate);
       await healthProgress.recomputeDailyAggregate(targetDate);
       setCompleteModalOpen(false);
+      await invalidateAll();
+    },
+    [healthProgress, invalidateAll],
+  );
+
+  const handleSaveFastingPlan = useCallback(
+    async (input: SaveFastingPlanInput) => {
+      await healthProgress.saveFastingPlan(input);
+      await invalidateAll();
+    },
+    [healthProgress, invalidateAll],
+  );
+
+  const handleStartFast = useCallback(
+    async (input?: StartFastInput) => {
+      await healthProgress.startFast(input);
+      await invalidateAll();
+    },
+    [healthProgress, invalidateAll],
+  );
+
+  const handleEndFast = useCallback(
+    async (fastId: string) => {
+      await healthProgress.endFast(fastId);
+      await invalidateAll();
+    },
+    [healthProgress, invalidateAll],
+  );
+
+  const handleCancelFast = useCallback(
+    async (fastId: string) => {
+      await healthProgress.cancelFast(fastId);
       await invalidateAll();
     },
     [healthProgress, invalidateAll],
@@ -407,6 +498,16 @@ export function BoundTodayView({
         onScanBarcode={onScanBarcode}
         onResumeWorkout={onResumeWorkout}
         scheduledWorkout={planned ? { ...planned, done } : undefined}
+        trainingStreak={data.trainingStreak}
+        onToggleStreakFreeze={
+          data.trainingStreak &&
+          (data.trainingStreak.currentWeeks > 0 ||
+            data.trainingStreak.isFreezeActive)
+            ? () => {
+                void handleToggleStreakFreeze();
+              }
+            : undefined
+        }
         onOpenPrograms={onOpenPrograms}
         onOpenHistory={onOpenHistory}
         onStartWorkout={startToday}
@@ -418,6 +519,22 @@ export function BoundTodayView({
         }}
         onOpenHydration={() => onOpenProgress?.('water')}
         onLogActivity={() => onOpenProgress?.('activity')}
+        onOpenFasting={() => onOpenProgress?.('fasting')}
+        fastingCard={
+          data.activeFast ? (
+            <FastingCard
+              plan={data.fastingPlan}
+              activeFast={data.activeFast}
+              history={data.fastingHistory}
+              nowIso={healthProgress.repo.runtime.now()}
+              locale={locale}
+              onSavePlan={handleSaveFastingPlan}
+              onStartFast={handleStartFast}
+              onEndFast={handleEndFast}
+              onCancelFast={handleCancelFast}
+            />
+          ) : undefined
+        }
         onCompleteDay={() => setCompleteModalOpen(true)}
         onReopenDay={() => setCompleteModalOpen(true)}
         weightUnit={weightUnit}

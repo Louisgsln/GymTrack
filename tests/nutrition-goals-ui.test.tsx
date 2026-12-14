@@ -10,6 +10,11 @@ import {
   nutritionGoalsFr,
   tNutritionGoals,
 } from '../src/i18n/nutritionGoals';
+import {
+  resolveDailyNutritionGoal,
+  saveNutritionGoal,
+} from '../src/services/nutritionGoals';
+import { setup } from './helpers/database';
 
 vi.mock('react-native', () => ({
   Text: 'Text',
@@ -297,5 +302,87 @@ describe('GoalSettings UI', () => {
     expect(allText()).toContain(
       nutritionCoreEn['nutrition.goals.savedSuccess'],
     );
+  });
+
+  it('P1-11: includes activity_entries in resolveDailyNutritionGoal and deduplicates overlapping workout calories', async () => {
+    const s = await setup();
+    try {
+      await saveNutritionGoal(s.db, s.repo, s.ownerId, {
+        mode: 'GRAMS',
+        targetCalories: 2000,
+        proteinG: 150,
+        carbsG: 200,
+        fatG: 65,
+        exerciseCalorieMode: 'ADD_TO_GOAL',
+      });
+
+      // Log a 45-min run (~400 kcal) as an activity_entry
+      await s.repo.save(
+        'activity_entries',
+        {
+          ...s.repo.base(),
+          diaryDate: '2026-09-05',
+          activityType: 'RUNNING',
+          label: 'Course 45 min',
+          durationMinutes: 45,
+          caloriesEstimated: 400,
+          source: 'MANUAL_CARDIO',
+          startedAt: '2026-09-05T07:00:00.000Z',
+          endedAt: '2026-09-05T07:45:00.000Z',
+          deletedAt: null,
+        },
+        s.db,
+      );
+
+      const withActivity = await resolveDailyNutritionGoal(
+        s.repo,
+        s.ownerId,
+        '2026-09-05',
+      );
+      expect(withActivity?.baseCalories).toBe(2000);
+      expect(withActivity?.exerciseCaloriesAdded).toBe(400);
+      expect(withActivity?.effectiveCalories).toBe(2400);
+
+      // Add a finished workout with 300 kcal AND a duplicate activity_entry pointing to the same externalEventId
+      const workout = await s.training.start('Séance Force');
+      await s.training.finish(workout.id);
+      const savedWorkout = (await s.repo.list('workouts')).find(
+        (w) => w.id === workout.id,
+      )!;
+      await s.repo.save(
+        'workouts',
+        {
+          ...savedWorkout,
+          caloriesKcal: 300,
+        },
+        s.db,
+      );
+      await s.repo.save(
+        'activity_entries',
+        {
+          ...s.repo.base(),
+          diaryDate: '2026-09-05',
+          activityType: 'OTHER',
+          label: 'Séance Force (doublon)',
+          durationMinutes: 60,
+          caloriesEstimated: 300,
+          source: 'APPLE_HEALTH',
+          externalEventId: workout.id,
+          deletedAt: null,
+        },
+        s.db,
+      );
+
+      const deduplicated = await resolveDailyNutritionGoal(
+        s.repo,
+        s.ownerId,
+        '2026-09-05',
+      );
+      // 400 (run) + 300 (workout, deduplicated against duplicate activity) = 700, NOT 1000
+      expect(deduplicated?.exerciseCaloriesAdded).toBe(700);
+      expect(deduplicated?.effectiveCalories).toBe(2700);
+    } finally {
+      s.close();
+    }
   });
 });

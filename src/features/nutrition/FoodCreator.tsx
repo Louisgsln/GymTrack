@@ -86,7 +86,8 @@ function findInitialCustomServing(food?: UserFood | CanonicalFoodItem): {
   grams: string;
 } {
   const custom = food?.servings.find(
-    (s) => s.id !== 'base' && s.gramWeight !== undefined,
+    (s) =>
+      s.id !== 'base' && s.id !== 'serving-base' && s.gramWeight !== undefined,
   );
   if (!custom) return { label: '', grams: '' };
   return {

@@ -1,24 +1,37 @@
 import { useCallback, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, Label, Row } from '../../components/ui';
+import { Button, Card, Field, Label, Row } from '../../components/ui';
 import {
-  withNativeLocalGuestDb,
+  visitNativeLocalMigrationSources,
   type LocalMigrationSource,
 } from './guestDatabase';
 import { tAuth } from '../../i18n/auth';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useAppSession, useServices } from '../../providers/AppProvider';
-import type { OAuthProviderKind } from '../../providers/supabaseAuth';
+import {
+  isDeviceSession,
+  listDeviceAccountIds,
+  type DeviceAuthTransport,
+} from '../../providers/deviceAuth';
+import {
+  createExpoSecureSessionStore,
+  resolveAvailableOAuthProviders,
+  type OAuthIdTokenProvider,
+  type OAuthProviderKind,
+  type SecureSessionStore,
+} from '../../providers/supabaseAuth';
 import type { LocalMigrationCandidates } from '../../services/accountMigration';
 import { hasUserCreatedLocalData } from '../../services/auth';
 import type { AuthSyncServices } from '../../services/authSync';
+import { clearRegisteredCompanionSnapshot } from '../../services/gdpr';
 import { usePreferences } from '../../store/preferences';
 import type { ResolveSyncConflictInput } from '../../sync/conflicts';
 import type { BidirectionalSyncTransport } from '../../sync/pull';
 import { SYNCABLE_ENTITY_ORDER } from '../../types/authSync';
 import type { EntityType } from '../../types/entities';
 import { DomainError, reportError } from '../../utils/errors';
+import { localDiaryDate } from '../nutrition/calculations';
 import type {
   OnboardingProfilePatch,
   OnboardingStepIndex,
@@ -42,6 +55,11 @@ export interface BoundAccountViewProps {
   asModal?: boolean;
   syncTransport?: BidirectionalSyncTransport | null;
   localMigrationSource?: LocalMigrationSource | null;
+  localMigrationSources?: readonly LocalMigrationSource[] | null;
+  deviceAccountIds?: readonly string[];
+  sessionStore?: SecureSessionStore;
+  deviceAuthTransport?: DeviceAuthTransport | null;
+  oauthIdTokenProvider?: OAuthIdTokenProvider | null;
   autoPromptMigration?: boolean;
   onLocaleChange?: (locale: 'fr' | 'en') => void;
   onWeightUnitChange?: (unit: 'kg' | 'lb') => void;
@@ -69,6 +87,38 @@ function emptyMigrationCandidates(
     totalEntities: 0,
     tables,
     domains: { training: 0, nutrition: 0, health: 0, profile: 0 },
+  };
+}
+
+function mergeMigrationCandidates(
+  fallbackOwnerId: string,
+  list: readonly LocalMigrationCandidates[],
+): LocalMigrationCandidates {
+  const active = list.filter((item) => item.totalEntities > 0);
+  if (active.length === 0) {
+    return list[0] ?? emptyMigrationCandidates(fallbackOwnerId);
+  }
+  const tables = {} as Record<EntityType, number>;
+  for (const entity of SYNCABLE_ENTITY_ORDER) {
+    tables[entity] = 0;
+  }
+  let totalEntities = 0;
+  const domains = { training: 0, nutrition: 0, health: 0, profile: 0 };
+  for (const item of active) {
+    totalEntities += item.totalEntities;
+    domains.training += item.domains.training;
+    domains.nutrition += item.domains.nutrition;
+    domains.health += item.domains.health;
+    domains.profile += item.domains.profile;
+    for (const entity of SYNCABLE_ENTITY_ORDER) {
+      tables[entity] = (tables[entity] ?? 0) + (item.tables[entity] ?? 0);
+    }
+  }
+  return {
+    sourceOwnerId: active[0]!.sourceOwnerId,
+    totalEntities,
+    tables,
+    domains,
   };
 }
 
@@ -120,6 +170,11 @@ export function BoundAccountView({
   asModal = true,
   syncTransport = null,
   localMigrationSource = null,
+  localMigrationSources = null,
+  deviceAccountIds,
+  sessionStore,
+  deviceAuthTransport = null,
+  oauthIdTokenProvider = null,
   autoPromptMigration = false,
   onLocaleChange,
   onWeightUnitChange,
@@ -144,10 +199,58 @@ export function BoundAccountView({
   const [migrating, setMigrating] = useState(false);
   const [migrationError, setMigrationError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [retryingFailed, setRetryingFailed] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [showConflicts, setShowConflicts] = useState(false);
   const [resolvingOpId, setResolvingOpId] = useState<string | null>(null);
   const [conflictError, setConflictError] = useState<string | null>(null);
+  const [localRecoveryCode, setLocalRecoveryCode] = useState<string | null>(
+    null,
+  );
+  const [localResetOpen, setLocalResetOpen] = useState(false);
+  const [localResetEmail, setLocalResetEmail] = useState('');
+  const [localResetCode, setLocalResetCode] = useState('');
+  const [localResetChallengeIssued, setLocalResetChallengeIssued] = useState<
+    string | null
+  >(null);
+  const [localResetPassword, setLocalResetPassword] = useState('');
+  const [localRecoveryError, setLocalRecoveryError] = useState<string | null>(
+    null,
+  );
+  const [localRecoveryInfo, setLocalRecoveryInfo] = useState<string | null>(
+    null,
+  );
+  const [localRecoveryBusy, setLocalRecoveryBusy] = useState(false);
+
+  const availableOAuthProviders = useMemo(
+    () => resolveAvailableOAuthProviders(oauthIdTokenProvider),
+    [oauthIdTokenProvider],
+  );
+
+  const explicitMigrationSources = useMemo(() => {
+    const sources: LocalMigrationSource[] = [];
+    if (localMigrationSource) {
+      sources.push(localMigrationSource);
+    }
+    if (localMigrationSources) {
+      for (const src of localMigrationSources) {
+        if (!sources.some((item) => item.ownerId === src.ownerId)) {
+          sources.push(src);
+        }
+      }
+    }
+    return sources;
+  }, [localMigrationSource, localMigrationSources]);
+
+  const resolveDeviceAccountIds = useCallback(async () => {
+    if (deviceAccountIds) return [...deviceAccountIds];
+    try {
+      const store = sessionStore ?? createExpoSecureSessionStore();
+      return await listDeviceAccountIds(store);
+    } catch {
+      return [];
+    }
+  }, [deviceAccountIds, sessionStore]);
 
   const queryKey = useMemo(
     () => ['authSync', authSync.ownerId] as const,
@@ -199,17 +302,40 @@ export function BoundAccountView({
           };
         };
 
-        if (localMigrationSource) {
-          const inspected = await inspectSource(localMigrationSource);
-          migrationCandidates = inspected.candidates;
+        if (explicitMigrationSources.length > 0) {
+          const inspectedList = await Promise.all(
+            explicitMigrationSources.map((src) => inspectSource(src)),
+          );
+          const unmigratedList = inspectedList.filter(
+            (item) => item.unmigrated,
+          );
+          migrationCandidates = mergeMigrationCandidates(
+            authSync.ownerId,
+            (unmigratedList.length > 0 ? unmigratedList : inspectedList).map(
+              (item) => item.candidates,
+            ),
+          );
           hasUnmigratedGuestData =
-            hasUnmigratedGuestData || inspected.unmigrated;
+            hasUnmigratedGuestData || unmigratedList.length > 0;
         } else {
-          const inspected = await withNativeLocalGuestDb(inspectSource);
-          if (inspected) {
-            migrationCandidates = inspected.candidates;
+          const knownDeviceIds = await resolveDeviceAccountIds();
+          const inspectedList = await visitNativeLocalMigrationSources(
+            knownDeviceIds,
+            accountId,
+            inspectSource,
+          );
+          if (inspectedList.length > 0) {
+            const unmigratedList = inspectedList.filter(
+              (item) => item.unmigrated,
+            );
+            migrationCandidates = mergeMigrationCandidates(
+              authSync.ownerId,
+              (unmigratedList.length > 0 ? unmigratedList : inspectedList).map(
+                (item) => item.candidates,
+              ),
+            );
             hasUnmigratedGuestData =
-              hasUnmigratedGuestData || inspected.unmigrated;
+              hasUnmigratedGuestData || unmigratedList.length > 0;
           } else {
             migrationCandidates =
               await authSync.inspectLocalMigrationCandidates();
@@ -320,15 +446,137 @@ export function BoundAccountView({
 
   const handleSignInWithOAuth = useCallback(
     async (provider: OAuthProviderKind) => {
+      if (!availableOAuthProviders.includes(provider)) {
+        setAuthErrorCode('AUTH_PROVIDER_UNSUPPORTED');
+        setAuthInfo(
+          locale === 'fr'
+            ? 'La connexion native Apple/Google n’est pas activée dans cette version. Utilisez votre e-mail et mot de passe.'
+            : 'Native Apple/Google sign-in is not enabled in this build. Please use email and password.',
+        );
+        return;
+      }
       await runAuthAction(async () => {
-        await authSync.auth.signInWithOAuth(provider);
+        const idToken = oauthIdTokenProvider
+          ? await oauthIdTokenProvider.getIdToken(provider)
+          : undefined;
+        await authSync.auth.signInWithOAuth(provider, idToken);
       });
     },
-    [authSync.auth, runAuthAction],
+    [
+      authSync.auth,
+      availableOAuthProviders,
+      locale,
+      oauthIdTokenProvider,
+      runAuthAction,
+    ],
   );
+
+  const handleGenerateLocalRecoveryCode = useCallback(async () => {
+    const session = authSync.auth.getState().session;
+    if (!deviceAuthTransport || !session || !isDeviceSession(session)) return;
+    setLocalRecoveryBusy(true);
+    setLocalRecoveryError(null);
+    setLocalRecoveryInfo(null);
+    try {
+      const result =
+        await deviceAuthTransport.generateLocalRecoveryCode(session);
+      setLocalRecoveryCode(result.code);
+      setLocalRecoveryInfo(
+        locale === 'fr'
+          ? 'Conservez ce code hors ligne : il permet de réinitialiser votre mot de passe local sans perdre vos données.'
+          : 'Save this code offline: it lets you reset your local password without losing your data.',
+      );
+    } catch (error) {
+      reportError('account.deviceRecoveryCode', error);
+      setLocalRecoveryError(tAuth(locale, 'auth.error.UNKNOWN'));
+    } finally {
+      setLocalRecoveryBusy(false);
+    }
+  }, [authSync.auth, deviceAuthTransport, locale]);
+
+  const handleIssueLocalResetChallenge = useCallback(async () => {
+    if (!deviceAuthTransport) return;
+    setLocalRecoveryBusy(true);
+    setLocalRecoveryError(null);
+    setLocalRecoveryInfo(null);
+    try {
+      const result =
+        await deviceAuthTransport.issueLocalResetChallenge(localResetEmail);
+      setLocalResetChallengeIssued(result.challengeCode);
+      setLocalResetCode(result.challengeCode);
+      setLocalRecoveryInfo(
+        locale === 'fr'
+          ? `Code de confirmation local généré : ${result.challengeCode}. Saisissez votre nouveau mot de passe pour confirmer.`
+          : `Local confirmation code generated: ${result.challengeCode}. Enter your new password to confirm.`,
+      );
+    } catch (error) {
+      reportError('account.deviceResetChallenge', error);
+      const code = extractErrorCode(error);
+      setLocalRecoveryError(
+        code === 'AUTH_INVALID_CREDENTIALS'
+          ? tAuth(locale, 'auth.error.AUTH_INVALID_CREDENTIALS')
+          : tAuth(locale, 'auth.error.UNKNOWN'),
+      );
+    } finally {
+      setLocalRecoveryBusy(false);
+    }
+  }, [deviceAuthTransport, localResetEmail, locale]);
+
+  const handleConfirmLocalPasswordReset = useCallback(async () => {
+    if (!deviceAuthTransport) return;
+    setLocalRecoveryBusy(true);
+    setLocalRecoveryError(null);
+    setLocalRecoveryInfo(null);
+    try {
+      if (localResetChallengeIssued) {
+        await deviceAuthTransport.confirmLocalResetChallenge(
+          localResetEmail,
+          localResetCode,
+          localResetPassword,
+        );
+      } else {
+        await deviceAuthTransport.resetPasswordWithRecoveryCode(
+          localResetEmail,
+          localResetCode,
+          localResetPassword,
+        );
+      }
+      setLocalResetPassword('');
+      setLocalResetCode('');
+      setLocalResetChallengeIssued(null);
+      setLocalResetOpen(false);
+      setLocalRecoveryInfo(
+        locale === 'fr'
+          ? 'Mot de passe local réinitialisé. Vous pouvez maintenant vous connecter avec votre nouveau mot de passe.'
+          : 'Local password reset. You can now sign in with your new password.',
+      );
+      await refresh();
+    } catch (error) {
+      reportError('account.deviceResetConfirm', error);
+      const code = extractErrorCode(error);
+      setLocalRecoveryError(
+        code === 'AUTH_WEAK_PASSWORD'
+          ? tAuth(locale, 'auth.error.AUTH_WEAK_PASSWORD')
+          : code === 'AUTH_SESSION_EXPIRED'
+            ? tAuth(locale, 'auth.error.AUTH_SESSION_EXPIRED')
+            : tAuth(locale, 'auth.error.AUTH_INVALID_CREDENTIALS'),
+      );
+    } finally {
+      setLocalRecoveryBusy(false);
+    }
+  }, [
+    deviceAuthTransport,
+    localResetChallengeIssued,
+    localResetCode,
+    localResetEmail,
+    localResetPassword,
+    locale,
+    refresh,
+  ]);
 
   const handleSignOut = useCallback(async () => {
     await runAuthAction(async () => {
+      await clearRegisteredCompanionSnapshot();
       await authSync.auth.signOut();
     });
   }, [authSync.auth, runAuthAction]);
@@ -345,6 +593,18 @@ export function BoundAccountView({
           throw new DomainError('CONFIG_REQUIRED');
         }
         const runMigration = async (source: LocalMigrationSource) => {
+          if (source.ownerId === session.accountId) return false;
+          const alreadyMigrated = await authSync.hasCompletedMigration(
+            authSync.db,
+            source.ownerId,
+            session.accountId,
+          );
+          if (alreadyMigrated) return false;
+          const candidates = await authSync.inspectLocalMigrationCandidates(
+            source.db,
+            source.ownerId,
+          );
+          if (candidates.totalEntities === 0) return false;
           await authSync.migrateLocalOwnerToAccount(source.db, authSync.db, {
             sourceOwnerId: source.ownerId,
             targetAccountId: session.accountId,
@@ -352,11 +612,32 @@ export function BoundAccountView({
           });
           return true;
         };
-        if (localMigrationSource) {
-          await runMigration(localMigrationSource);
+        if (explicitMigrationSources.length > 0) {
+          let migratedAny = false;
+          for (const source of explicitMigrationSources) {
+            if (await runMigration(source)) {
+              migratedAny = true;
+            }
+          }
+          if (!migratedAny) {
+            await authSync.migrateLocalOwnerToAccount(
+              explicitMigrationSources[0]!.db,
+              authSync.db,
+              {
+                sourceOwnerId: explicitMigrationSources[0]!.ownerId,
+                targetAccountId: session.accountId,
+                confirmed: true,
+              },
+            );
+          }
         } else {
-          const ran = await withNativeLocalGuestDb(runMigration);
-          if (!ran) {
+          const knownDeviceIds = await resolveDeviceAccountIds();
+          const results = await visitNativeLocalMigrationSources(
+            knownDeviceIds,
+            session.accountId,
+            runMigration,
+          );
+          if (!results.some(Boolean)) {
             throw new DomainError('CONFIG_REQUIRED');
           }
         }
@@ -378,11 +659,12 @@ export function BoundAccountView({
     }
   }, [
     authSync,
+    explicitMigrationSources,
     locale,
-    localMigrationSource,
     onMigrateLocalData,
     onMigrationFinished,
     queryClient,
+    resolveDeviceAccountIds,
     t,
   ]);
 
@@ -414,7 +696,7 @@ export function BoundAccountView({
     setSyncError(null);
     try {
       await authSync.syncBidirectional(syncTransport);
-      await refresh();
+      await queryClient.invalidateQueries();
     } catch (error) {
       reportError('account.sync', error);
       setSyncError(
@@ -425,7 +707,37 @@ export function BoundAccountView({
     } finally {
       setSyncing(false);
     }
-  }, [authSync, locale, refresh, syncTransport]);
+  }, [authSync, locale, queryClient, syncTransport]);
+
+  const handleRetryFailed = useCallback(async () => {
+    setRetryingFailed(true);
+    setSyncError(null);
+    try {
+      const resetCount = await authSync.retryFailedOperations();
+      if (
+        resetCount > 0 &&
+        isOnline &&
+        (syncTransport !== null || authSync.isCloudConfigured())
+      ) {
+        try {
+          await authSync.syncBidirectional(syncTransport);
+        } catch (error) {
+          reportError('account.sync.retry', error);
+          setSyncError(
+            error instanceof DomainError && error.code === 'CONFIG_REQUIRED'
+              ? tAuth(locale, 'auth.error.CONFIG_REQUIRED')
+              : tAuth(locale, 'auth.error.UNKNOWN'),
+          );
+        }
+      }
+      await queryClient.invalidateQueries();
+    } catch (error) {
+      reportError('account.sync.retryFailed', error);
+      setSyncError(tAuth(locale, 'auth.error.UNKNOWN'));
+    } finally {
+      setRetryingFailed(false);
+    }
+  }, [authSync, isOnline, locale, queryClient, syncTransport]);
 
   const handleResolveConflict = useCallback(
     async (input: ResolveSyncConflictInput) => {
@@ -433,7 +745,7 @@ export function BoundAccountView({
       setConflictError(null);
       try {
         await authSync.resolveSyncConflict(input);
-        await refresh();
+        await queryClient.invalidateQueries();
       } catch (error) {
         reportError('account.conflict', error);
         setConflictError(tAuth(locale, 'auth.error.UNKNOWN'));
@@ -441,7 +753,7 @@ export function BoundAccountView({
         setResolvingOpId(null);
       }
     },
-    [authSync, locale, refresh],
+    [authSync, locale, queryClient],
   );
 
   const data = overviewQuery.data;
@@ -490,10 +802,167 @@ export function BoundAccountView({
             onSignInWithEmail={handleSignInWithEmail}
             onSignUpWithEmail={handleSignUpWithEmail}
             onRequestPasswordReset={handleRequestPasswordReset}
-            onSignInWithOAuth={handleSignInWithOAuth}
+            onSignInWithOAuth={
+              availableOAuthProviders.length > 0
+                ? handleSignInWithOAuth
+                : undefined
+            }
             onSignOut={handleSignOut}
             onOpenLocalMigration={() => setMigrationChoice('open')}
           />
+          {data.authState.status !== 'AUTHENTICATED' &&
+          data.authState.status !== 'UNCONFIGURED' &&
+          availableOAuthProviders.length === 0 ? (
+            <Card>
+              <Label muted>
+                {locale === 'fr'
+                  ? 'Apple / Google Sign-In natif non configuré dans cette version : utilisez la connexion par e-mail et mot de passe.'
+                  : 'Native Apple / Google Sign-In is not configured in this build: use email and password sign-in.'}
+              </Label>
+            </Card>
+          ) : null}
+          {deviceAuthTransport &&
+          data.authState.session &&
+          isDeviceSession(data.authState.session) ? (
+            <Card>
+              <Label large>
+                {locale === 'fr'
+                  ? 'Récupération du compte local'
+                  : 'Local account recovery'}
+              </Label>
+              <Label muted>
+                {locale === 'fr'
+                  ? 'Générez un code de récupération local pour réinitialiser votre mot de passe hors ligne sans perdre votre historique.'
+                  : 'Generate an offline recovery code so you can reset your local password without losing your history.'}
+              </Label>
+              <Button
+                testID="device-generate-recovery-code"
+                secondary
+                disabled={localRecoveryBusy}
+                title={
+                  locale === 'fr'
+                    ? 'Générer un code de récupération local'
+                    : 'Generate local recovery code'
+                }
+                onPress={() => {
+                  void handleGenerateLocalRecoveryCode();
+                }}
+              />
+              {localRecoveryCode ? (
+                <Label testID="device-recovery-code-value">
+                  {localRecoveryCode}
+                </Label>
+              ) : null}
+              {localRecoveryInfo ? (
+                <Label muted>{localRecoveryInfo}</Label>
+              ) : null}
+              {localRecoveryError ? (
+                <Label muted>{localRecoveryError}</Label>
+              ) : null}
+            </Card>
+          ) : null}
+          {deviceAuthTransport && data.authState.status !== 'AUTHENTICATED' ? (
+            <Card>
+              <Label large>
+                {locale === 'fr'
+                  ? 'Mot de passe local oublié ?'
+                  : 'Forgot local password?'}
+              </Label>
+              <Label muted>
+                {locale === 'fr'
+                  ? 'Réinitialisez un compte enregistré sur cet appareil avec un code de récupération ou un code de confirmation local.'
+                  : 'Reset a device-only account using a recovery code or a local confirmation code.'}
+              </Label>
+              <Button
+                testID="device-toggle-local-reset"
+                secondary
+                disabled={localRecoveryBusy}
+                title={
+                  localResetOpen
+                    ? locale === 'fr'
+                      ? 'Masquer la réinitialisation locale'
+                      : 'Hide local reset'
+                    : locale === 'fr'
+                      ? 'Réinitialiser mon mot de passe local'
+                      : 'Reset my local password'
+                }
+                onPress={() => {
+                  setLocalResetOpen((prev) => !prev);
+                  setLocalRecoveryError(null);
+                }}
+              />
+              {localResetOpen ? (
+                <>
+                  <Field
+                    label={
+                      locale === 'fr'
+                        ? 'E-mail du compte local'
+                        : 'Local account email'
+                    }
+                    value={localResetEmail}
+                    onChangeText={setLocalResetEmail}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="email-address"
+                  />
+                  <Button
+                    testID="device-issue-reset-challenge"
+                    secondary
+                    disabled={localRecoveryBusy}
+                    title={
+                      locale === 'fr'
+                        ? 'Générer un code de confirmation local'
+                        : 'Generate local confirmation code'
+                    }
+                    onPress={() => {
+                      void handleIssueLocalResetChallenge();
+                    }}
+                  />
+                  <Field
+                    label={
+                      locale === 'fr'
+                        ? 'Code de récupération ou de confirmation'
+                        : 'Recovery or confirmation code'
+                    }
+                    value={localResetCode}
+                    onChangeText={setLocalResetCode}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                  />
+                  <Field
+                    label={
+                      locale === 'fr'
+                        ? 'Nouveau mot de passe local'
+                        : 'New local password'
+                    }
+                    value={localResetPassword}
+                    onChangeText={setLocalResetPassword}
+                    secureTextEntry
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                  <Button
+                    testID="device-confirm-local-reset"
+                    disabled={localRecoveryBusy}
+                    title={
+                      locale === 'fr'
+                        ? 'Confirmer le nouveau mot de passe'
+                        : 'Confirm new password'
+                    }
+                    onPress={() => {
+                      void handleConfirmLocalPasswordReset();
+                    }}
+                  />
+                </>
+              ) : null}
+              {localRecoveryInfo ? (
+                <Label muted>{localRecoveryInfo}</Label>
+              ) : null}
+              {localRecoveryError ? (
+                <Label muted>{localRecoveryError}</Label>
+              ) : null}
+            </Card>
+          ) : null}
           <LocalMigrationPrompt
             visible={migrationVisible}
             candidates={data.migrationCandidates}
@@ -526,7 +995,9 @@ export function BoundAccountView({
             initialProfile={data.profile}
             onStepChange={onStepChange}
             locale={locale}
-            nowDate={nowDate ?? authSync.repo.runtime.now().slice(0, 10)}
+            nowDate={
+              nowDate ?? localDiaryDate(new Date(authSync.repo.runtime.now()))
+            }
             onSaveStep={handleSaveStep}
             onComplete={handleCompleteOnboarding}
             onSkipAll={handleSkipOnboarding}
@@ -546,12 +1017,33 @@ export function BoundAccountView({
               isOnline,
             })}
             summary={data.syncSummary}
-            syncing={syncing}
+            syncing={syncing || retryingFailed}
             locale={locale}
             onSyncNow={handleSyncNow}
             onResolveConflicts={() => setShowConflicts(true)}
             errorMessage={syncError}
           />
+          {(data.syncSummary.failedCount ?? 0) > 0 ? (
+            <Card>
+              <Label muted>
+                {locale === 'fr'
+                  ? `${data.syncSummary.failedCount} élément(s) ont atteint la limite de tentatives.`
+                  : `${data.syncSummary.failedCount} item(s) reached the maximum sync retry limit.`}
+              </Label>
+              <Button
+                secondary
+                title={
+                  locale === 'fr'
+                    ? 'Réessayer les éléments en échec'
+                    : 'Retry failed items'
+                }
+                disabled={retryingFailed || syncing}
+                onPress={() => {
+                  void handleRetryFailed();
+                }}
+              />
+            </Card>
+          ) : null}
           {showConflicts || data.conflicts.length > 0 ? (
             <ConflictResolver
               conflicts={data.conflicts}

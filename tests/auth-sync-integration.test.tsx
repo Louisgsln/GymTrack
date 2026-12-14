@@ -374,4 +374,63 @@ describe('ConnectedAccountView offline SQLite v12 integration (§10, §11, §163
       account.close();
     }
   });
+
+  it('invalidates all UI queries on sync/conflict resolution (P0-06) and exposes retry button for MAX_RETRIES_EXCEEDED ops (P0-08)', async () => {
+    const activeDb = await setup(':memory:');
+    try {
+      const ownerId = activeDb.ownerId;
+      const workout = await activeDb.training.start('Failed Sync Workout');
+      await activeDb.db.run(
+        "UPDATE sync_queue SET status='ERROR', retry_count=10, error_code='MAX_RETRIES_EXCEEDED' WHERE owner_id=? AND entity_id=?",
+        [ownerId, workout.id],
+      );
+
+      const qc = createLocalQueryClient();
+      const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={qc}>
+            <BoundAccountView
+              authSync={activeDb.authSync}
+              initialSection="sync"
+              sectionOnly
+              locale="fr"
+              asModal={false}
+              syncTransport={{
+                applyOperation: async () => 'APPLIED',
+                pullOwnerChanges: async () => ({ rows: [], hasMore: false }),
+                getRemoteEntity: async () => null,
+              }}
+            />
+          </QueryClientProvider>,
+        );
+      });
+      await waitUntil(() =>
+        allText().includes('Réessayer les éléments en échec'),
+      );
+
+      expect(allText()).toContain('Réessayer les éléments en échec');
+      invalidateSpy.mockClear();
+
+      await tap('Réessayer les éléments en échec');
+      await waitUntil(
+        () => !allText().includes('Réessayer les éléments en échec'),
+      );
+
+      // Retried op is now SYNCED via transport and all React Query caches were invalidated
+      const summary = await activeDb.authSync.getSyncStatusSummary();
+      expect(summary.failedCount).toBe(0);
+      expect(summary.synced).toBe(1);
+      expect(invalidateSpy).toHaveBeenCalledWith();
+    } finally {
+      if (root) {
+        await act(async () => {
+          root!.unmount();
+        });
+        root = undefined;
+      }
+      activeDb.close();
+    }
+  });
 });

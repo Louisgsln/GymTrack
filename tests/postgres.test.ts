@@ -29,7 +29,7 @@ it('syncs catalog metadata, accepts legacy payloads and rejects invalid aliases/
   await pg.query('insert into auth.users(id) values ($1)', [owner]);
   const s = await setup(':memory:', owner);
   try {
-    await installExerciseCatalog(s.repo);
+    await installExerciseCatalog(s.repo, { enqueueSync: true });
     await s.training.createExercise(exerciseInput);
     const ops = await s.db.all<SyncOperation>(
       'SELECT * FROM sync_queue ORDER BY rowid',
@@ -93,11 +93,15 @@ it('syncs rest deadlines and skip with existing workout constraints while device
       workoutId: workout.id,
       action: { type: 'START', seconds: 37 },
     });
+    // Mark synced between commands to exercise each distinct rest deadline transition
+    // against Postgres constraints (offline consecutive commands coalesce under P1-23).
+    await s.db.run("UPDATE sync_queue SET status = 'SYNCED'");
     await s.restTimer.command({
       requestId: randomUUID(),
       workoutId: workout.id,
       action: { type: 'ADJUST', seconds: 15 },
     });
+    await s.db.run("UPDATE sync_queue SET status = 'SYNCED'");
     await s.restTimer.command({
       requestId: randomUUID(),
       workoutId: workout.id,

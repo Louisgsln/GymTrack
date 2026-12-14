@@ -15,6 +15,7 @@ import { tMineral } from '../../i18n/mineralCopy';
 import { Page, Label, Button } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useTraining } from '../../hooks/useTraining';
+import type { AiSmartHealthServices } from '../../services/aiSmartHealth';
 import { HistoryBrowser } from './HistoryBrowser';
 import { WorkoutStatistics } from '../statistics/WorkoutStatistics';
 import { MuscleStatistics } from '../statistics/MuscleStatistics';
@@ -30,12 +31,14 @@ export function HistoryScreen({
   onBack,
   progressTab,
   referenceDate,
+  aiSmartHealth,
 }: {
   initialView: HistoryView;
   isFocused?: boolean;
   onBack?(): void;
   progressTab?: ProgressSubTab;
   referenceDate?: string;
+  aiSmartHealth?: AiSmartHealthServices;
 }) {
   const t = useTranslation();
   const c = useTheme();
@@ -45,19 +48,23 @@ export function HistoryScreen({
   const locale = usePreferences((s) => s.locale),
     [options, setOptions] = useState(false),
     [tab, setTab] = useState<ProgressSubTab>(progressTab ?? 'OVERVIEW');
-  const sections = {
+  const sections: Record<ProgressSubTab, string> = {
     OVERVIEW: t('progressSubOverview'),
     BODY: t('progressSubBody'),
     WATER: t('progressSubWater'),
     ACTIVITY: t('progressSubActivity'),
+    FASTING: t('progressSubFasting'),
     PHOTOS: t('progressSubPhotos'),
+    MEDICATION: t('progressSubMedication'),
   };
   const sectionIcons: Record<ProgressSubTab, IconName> = {
     OVERVIEW: 'activity',
     BODY: 'scale',
     WATER: 'droplets',
     ACTIVITY: 'footprints',
+    FASTING: 'timer',
     PHOTOS: 'eye',
+    MEDICATION: 'info',
   };
   const toolTitle = tMineral(locale, 'mineral.history.exploreProgress');
   useEffect(() => {
@@ -200,7 +207,10 @@ export function HistoryScreen({
         <ConnectedProgressView
           initialTab={tab}
           onSelectTab={selectTab}
+          onOpenWorkoutStats={() => selectView('WORKOUT')}
+          onOpenMuscleStats={() => selectView('MUSCLE')}
           referenceDate={referenceDate}
+          aiSmartHealth={aiSmartHealth}
         />
       ) : (
         <>

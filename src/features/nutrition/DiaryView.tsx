@@ -10,10 +10,11 @@ import { DiaryEntryRow } from './DiaryEntryRow';
 import { SwipeableDiaryRow } from './SwipeableDiaryRow';
 import { localDiaryDate } from './calculations';
 import { getWeekDates, shiftDiaryDate } from './diaryOperations';
+import { computeDisplayedCarbs } from './goals';
 import { NutritionSummary } from '../../components/NutritionSummary';
 import { matchLegacyMealSlot } from '../../services/mealSlots';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tNutrition, type NutritionCoreKey } from '../../i18n/nutritionCore';
@@ -27,6 +28,10 @@ import type {
   MealSlot,
   Nutrients,
 } from '../../types/nutrition';
+import type {
+  CarbDisplayMode,
+  NetCarbsRegion,
+} from '../../types/nutritionAdvanced';
 import { FoodCreator, type FoodCreatorSubmitInput } from './FoodCreator';
 import { FoodDetails, type FoodDetailsLogInput } from './FoodDetails';
 import { MealOrderSheet } from './MealOrderSheet';
@@ -40,9 +45,15 @@ import { QuickAdd, type QuickAddSubmitInput } from './QuickAdd';
 
 export interface DiaryViewProps {
   onOpenFoodPage?: () => void;
+  headerAction?: ReactNode;
   title?: string;
   initialAction?: 'quick-add' | 'barcode' | 'search';
   calorieGoal?: number;
+  baseCalorieGoal?: number;
+  exerciseCaloriesAdded?: number;
+  carbDisplayMode?: CarbDisplayMode;
+  netCarbsRegion?: NetCarbsRegion;
+  closeSearchOnQuickLog?: boolean;
   proteinGoalG?: number;
   carbsGoalG?: number;
   fatGoalG?: number;
@@ -154,8 +165,14 @@ function sumEntryNutrients(entries: DiaryEntry[]): Nutrients {
 
 export function DiaryView({
   title,
+  headerAction,
   initialAction,
   calorieGoal,
+  baseCalorieGoal,
+  exerciseCaloriesAdded,
+  carbDisplayMode = 'TOTAL_CARBS',
+  netCarbsRegion = 'EU',
+  closeSearchOnQuickLog = false,
   proteinGoalG,
   carbsGoalG,
   fatGoalG,
@@ -255,9 +272,12 @@ export function DiaryView({
   const [openScanner, setOpenScanner] = useState(initialAction === 'barcode');
   const [searchText, setSearchText] = useState('');
   const [searchTab, setSearchTab] = useState<FoodSearchTab>('SEARCH');
+  const [searchAddedCount, setSearchAddedCount] = useState(0);
   const exitSearch = () => {
     setSearchText('');
     setSearchTab('SEARCH');
+    setSearchAddedCount(0);
+    setEditingCustomFood(null);
     void onSearchFoods?.('');
     setSubView('DIARY');
   };
@@ -265,6 +285,8 @@ export function DiaryView({
   const [selectedFood, setSelectedFood] = useState<CanonicalFoodItem | null>(
     null,
   );
+  const [editingCustomFood, setEditingCustomFood] =
+    useState<CanonicalFoodItem | null>(null);
   const [creatorBarcode, setCreatorBarcode] = useState<string | undefined>(
     undefined,
   );
@@ -297,6 +319,12 @@ export function DiaryView({
   const computedTotals = useMemo(
     () => dailyTotals ?? sumEntryNutrients(activeEntries),
     [dailyTotals, activeEntries],
+  );
+
+  const displayedCarbs = useMemo(
+    () =>
+      computeDisplayedCarbs(computedTotals, carbDisplayMode, netCarbsRegion),
+    [computedTotals, carbDisplayMode, netCarbsRegion],
   );
 
   const hasPartialTotals = useMemo(
@@ -451,11 +479,13 @@ export function DiaryView({
       <View style={styles.container}>
         {subHeader}
         <FoodCreator
+          initialFood={editingCustomFood ?? undefined}
           initialBarcode={creatorBarcode}
           locale={locale}
           onSubmit={async (input) => {
             const created = await onCreateCustomFood?.(input);
             setCreatorBarcode(undefined);
+            setEditingCustomFood(null);
             if (created) {
               setSelectedFood(created);
               setSubView('DETAILS');
@@ -465,7 +495,8 @@ export function DiaryView({
           }}
           onCancel={() => {
             setCreatorBarcode(undefined);
-            setSubView('SEARCH');
+            setEditingCustomFood(null);
+            setSubView(selectedFood ? 'DETAILS' : 'SEARCH');
           }}
         />
       </View>
@@ -483,6 +514,15 @@ export function DiaryView({
         userAllergens={userAllergens}
         locale={locale}
         onToggleFavorite={onToggleFavorite}
+        onEditFood={
+          onCreateCustomFood && selectedFood.provider === 'CUSTOM'
+            ? (food) => {
+                setEditingCustomFood(food);
+                setCreatorBarcode(undefined);
+                setSubView('CREATOR');
+              }
+            : undefined
+        }
         onLog={async (input) => {
           await onLogFood?.(input);
           setSelectedFood(null);
@@ -520,6 +560,8 @@ export function DiaryView({
           hasMore={searchHasMore}
           debounceMs={searchDebounceMs}
           locale={locale}
+          addedCount={searchAddedCount}
+          onFinishMultiAdd={exitSearch}
           onSearch={onSearchFoods}
           onTabChange={(tab) => {
             setSearchTab(tab);
@@ -532,15 +574,31 @@ export function DiaryView({
             setSelectedFood(food);
             setSubView('DETAILS');
           }}
+          onEditFood={
+            onCreateCustomFood
+              ? (food) => {
+                  setSelectedFood(null);
+                  setEditingCustomFood(food);
+                  setCreatorBarcode(undefined);
+                  setSubView('CREATOR');
+                }
+              : undefined
+          }
           onQuickLog={
             onQuickLogFood
               ? async (food) => {
                   await onQuickLogFood(food, activeSlot);
-                  exitSearch();
+                  if (closeSearchOnQuickLog) {
+                    exitSearch();
+                  } else {
+                    setSearchAddedCount((count) => count + 1);
+                  }
                 }
               : undefined
           }
           onCreateFood={(prefillBarcode) => {
+            setSelectedFood(null);
+            setEditingCustomFood(null);
             setCreatorBarcode(prefillBarcode);
             setSubView('CREATOR');
           }}
@@ -668,6 +726,7 @@ export function DiaryView({
           >
             <Icon name="chevron-right" size={17} color={c.muted} />
           </Pressable>
+          {headerAction}
         </View>
       </View>
       <View style={{ flexDirection: 'row', gap: 4 }}>
@@ -743,12 +802,67 @@ export function DiaryView({
           caloriesConsumed={computedTotals.energy_kcal?.value}
           caloriesGoal={calorieGoal}
           proteinG={computedTotals.protein?.value}
-          carbsG={computedTotals.carbohydrates?.value}
+          carbsG={displayedCarbs.value}
           fatG={computedTotals.fat?.value}
           proteinGoalG={proteinGoalG}
           carbsGoalG={carbsGoalG}
           fatGoalG={fatGoalG}
         />
+        {((exerciseCaloriesAdded !== undefined &&
+          exerciseCaloriesAdded > 0 &&
+          baseCalorieGoal !== undefined &&
+          calorieGoal !== undefined) ||
+          carbDisplayMode === 'NET_CARBS') && (
+          <View style={styles.summaryMetaRow}>
+            {exerciseCaloriesAdded !== undefined &&
+              exerciseCaloriesAdded > 0 &&
+              baseCalorieGoal !== undefined &&
+              calorieGoal !== undefined && (
+                <View
+                  testID="diary-activity-budget"
+                  style={[styles.summaryMetaPill, { backgroundColor: c.soft }]}
+                >
+                  <Text style={[styles.summaryMetaText, { color: c.accent }]}>
+                    {t('nutrition.diary.activityBudget', {
+                      base: Math.round(baseCalorieGoal),
+                      activity: Math.round(exerciseCaloriesAdded),
+                      total: Math.round(calorieGoal),
+                    })}
+                  </Text>
+                </View>
+              )}
+            {carbDisplayMode === 'NET_CARBS' && (
+              <View
+                testID="diary-net-carbs-badge"
+                style={[styles.summaryMetaPill, { backgroundColor: c.soft }]}
+              >
+                <Text style={[styles.summaryMetaText, { color: c.accent }]}>
+                  {displayedCarbs.value !== undefined &&
+                  displayedCarbs.totalCarbsG !== undefined &&
+                  displayedCarbs.value !== displayedCarbs.totalCarbsG
+                    ? t('nutrition.diary.netCarbsDetail', {
+                        region:
+                          netCarbsRegion === 'US'
+                            ? 'US'
+                            : locale === 'fr'
+                              ? 'UE'
+                              : 'EU',
+                        net: Number(displayedCarbs.value.toFixed(1)),
+                        total: Number(displayedCarbs.totalCarbsG.toFixed(1)),
+                      })
+                    : t('nutrition.diary.netCarbsBadge', {
+                        region:
+                          netCarbsRegion === 'US'
+                            ? 'US'
+                            : locale === 'fr'
+                              ? 'UE'
+                              : 'EU',
+                      })}
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
         {hasPartialTotals && (
           <Label muted>{t('nutrition.diary.partialTotals')}</Label>
         )}
@@ -1072,6 +1186,31 @@ export function DiaryView({
                   }}
                 />
               )}
+              {slot && !hasEntries && onCopyFromYesterday && !bulkMode && (
+                <Pressable
+                  testID={'meal-copy-yesterday-' + slot.key}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t('nutrition.diary.copyYesterdayInline')} · ${slot.label}`}
+                  disabled={busy}
+                  onPress={() => {
+                    setRevealedKey(null);
+                    void runAction(() => onCopyFromYesterday(slot.id));
+                  }}
+                  style={({ pressed }) => [
+                    styles.copyYesterdayPill,
+                    {
+                      backgroundColor: c.soft,
+                      opacity: busy ? 0.45 : pressed ? 0.65 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.copyYesterdayLabel, { color: c.accent }]}
+                  >
+                    {`↻ ${t('nutrition.diary.copyYesterdayInline')}`}
+                  </Text>
+                </Pressable>
+              )}
               {slot && (
                 <Pressable
                   accessibilityRole="button"
@@ -1079,6 +1218,7 @@ export function DiaryView({
                   disabled={busy}
                   onPress={() => {
                     setRevealedKey(null);
+                    setSearchAddedCount(0);
                     setActiveSlotId(slot.id);
                     setSubView('SEARCH');
                   }}
@@ -1655,6 +1795,33 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  copyYesterdayPill: {
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    minHeight: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 4,
+  },
+  copyYesterdayLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  summaryMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6,
+  },
+  summaryMetaPill: {
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  summaryMetaText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   foodList: {
     borderRadius: radius.md,

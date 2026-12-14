@@ -263,7 +263,8 @@ describe('ExportImportView UI', () => {
 
     await tap('Generate Printable Report');
     expect(allText()).toContain('Printable Report Preview Ready');
-    expect(allText()).toContain('<!DOCTYPE html>');
+    expect(allText()).not.toContain('<!DOCTYPE html>');
+    expect(allText()).toContain('Report');
 
     // Import flow: confirm button hidden until preview succeeds
     expect(findPressable('Confirm Import')).toBeUndefined();
@@ -402,5 +403,201 @@ describe('ExportImportView UI', () => {
         mimeType: 'text/html',
       }),
     );
+  });
+
+  it('P1-20: imports a large JSON backup via file picker without choking TextInput and renders a readable structured HTML report preview', async () => {
+    const bigPayload = JSON.stringify({
+      schemaVersion: 1,
+      workouts: Array.from({ length: 1200 }, (_, i) => ({
+        id: `w-${i}`,
+        title: `Workout Session ${i} with full volume details`,
+      })),
+    });
+    expect(bigPayload.length).toBeGreaterThan(50_000);
+
+    const onPickImportFile = vi.fn(async () => ({
+      status: 'PICKED' as const,
+      filename: 'gymtrack-backup-90d.json',
+      content: bigPayload,
+      bytes: bigPayload.length,
+    }));
+    const onPreviewImport = vi.fn(async () => ({
+      validCount: 1200,
+      errorRows: [],
+    }));
+    const onConfirmImport = vi.fn(async () => ({ importedCount: 1200 }));
+
+    const richReportHtml = `<!DOCTYPE html><html lang="fr"><head><title>Rapport imprimable Orbit</title><style>body { color: #111; }</style></head><body><header><h1>Rapport imprimable Orbit</h1><p class="meta">Période: 2026-08-06 — 2026-09-05</p><div class="privacy">Les notes privées sont exclues.</div></header><section><h2>Entraînement &amp; Volume</h2><div class="grid"><div class="stat"><span>Séances terminées</span><strong>18</strong></div><div class="stat"><span>Volume de travail total</span><strong>42500 kg</strong></div></div></section></body></html>`;
+
+    await mount(
+      <ExportImportView
+        locale="fr"
+        onPickImportFile={onPickImportFile}
+        onExportJson={async () => '{}'}
+        onExportDiaryCsv={async () => ''}
+        onExportWorkoutsCsv={async () => ''}
+        onGenerateReportHtml={async () => richReportHtml}
+        onPreviewImport={onPreviewImport}
+        onConfirmImport={onConfirmImport}
+      />,
+    );
+
+    // Structured readable HTML preview (zero raw HTML/CSS tags)
+    await tap('Générer le rapport imprimable');
+    const previewText = allText();
+    expect(previewText).toContain('Rapport imprimable Orbit');
+    expect(previewText).toContain('Période: 2026-08-06 — 2026-09-05');
+    expect(previewText).toContain('Entraînement & Volume');
+    expect(previewText).toContain('Séances terminées : 18');
+    expect(previewText).toContain('Volume de travail total : 42500 kg');
+    expect(previewText).not.toContain('<!DOCTYPE html>');
+    expect(previewText).not.toContain('<style>');
+
+    // Pick JSON file flow
+    await tap('Sauvegarde JSON');
+    await tap('Choisir un fichier JSON');
+    expect(onPickImportFile).toHaveBeenCalledWith('GYMTRACK_JSON');
+    expect(allText()).toContain('gymtrack-backup-90d.json');
+    // TextInput stays empty for >50 KB files to prevent mobile UI lag
+    expect(findInput('Contenu CSV ou JSON à importer')?.props.value).toBe('');
+
+    await tap('Prévisualiser l’import');
+    expect(onPreviewImport).toHaveBeenCalledWith({
+      format: 'GYMTRACK_JSON',
+      rawText: bigPayload,
+    });
+    await tap('Confirmer et importer');
+    expect(onConfirmImport).toHaveBeenCalledWith({
+      format: 'GYMTRACK_JSON',
+      rawText: bigPayload,
+    });
+    expect(allText()).toContain('1200 élément(s)');
+  });
+
+  it('P1-20: falls back cleanly when native document picker is unavailable', async () => {
+    const { pickMobileImportFile, summarizePrintableReportHtml } =
+      await import('../src/features/privacy/ExportImportView');
+
+    const picked = await pickMobileImportFile('GYMTRACK_JSON', {
+      pickDocument: async () => ({
+        canceled: false,
+        assets: [{ uri: 'file:///tmp/b.json', name: 'b.json', size: 14 }],
+      }),
+      readFileText: async () => '{"ok":true}',
+    });
+    expect(picked).toEqual({
+      status: 'PICKED',
+      filename: 'b.json',
+      content: '{"ok":true}',
+      bytes: 14,
+    });
+
+    const summary = summarizePrintableReportHtml(
+      '<!DOCTYPE html><html><style>.x{}</style><body><h1>Weekly</h1><section><h2>Water</h2><div class="stat"><span>Avg</span><strong>2100 ml</strong></div></section></body></html>',
+      'en',
+    );
+    expect(summary.title).toBe('Weekly');
+    expect(summary.sections[0]?.stats).toEqual([
+      { label: 'Avg', value: '2100 ml' },
+    ]);
+
+    await mount(
+      <ExportImportView
+        locale="fr"
+        onPickImportFile={async () => ({ status: 'UNAVAILABLE' })}
+        onExportJson={async () => '{}'}
+        onExportDiaryCsv={async () => ''}
+        onExportWorkoutsCsv={async () => ''}
+        onGenerateReportHtml={async () => ''}
+        onPreviewImport={() => ({ validCount: 0, errorRows: [] })}
+        onConfirmImport={() => ({ importedCount: 0 })}
+      />,
+    );
+    await tap('Sauvegarde JSON');
+    await tap('Choisir un fichier JSON');
+    expect(allText()).toContain('collez le contenu ci-dessous');
+  });
+
+  it('P2-17: DiarySharingView supports expiry presets (24h/7d/30d/none) and target permission selector without raw ISO input', async () => {
+    const { DiarySharingView } =
+      await import('../src/features/social/DiarySharingView');
+    const onCreateLink = vi.fn();
+    const fixedNow = Date.parse('2026-09-05T12:00:00.000Z');
+    const perm1 = {
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+      ownerId: OWNER_ID,
+      revision: 1,
+      createdAt: '2026-09-01T00:00:00.000Z',
+      updatedAt: '2026-09-01T00:00:00.000Z',
+      scope: 'FRIENDS' as const,
+      shareCalories: true,
+      shareMacros: false,
+      shareFoods: false,
+      shareWater: false,
+      shareNotes: false as const,
+      shareMedication: false as const,
+      revokedAt: null,
+      deletedAt: null,
+    };
+    const perm2 = {
+      ...perm1,
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+      scope: 'ACCESS_LINK' as const,
+      shareCalories: true,
+      shareMacros: true,
+      shareFoods: true,
+    };
+
+    await mount(
+      <DiarySharingView
+        locale="fr"
+        permissions={[perm1, perm2]}
+        shareLinks={[]}
+        now={() => fixedNow}
+        onCreatePermission={vi.fn()}
+        onRevokePermission={vi.fn()}
+        onCreateLink={onCreateLink}
+        onRevokeLink={vi.fn()}
+      />,
+    );
+
+    // No manual ISO input exposed
+    expect(findInput('Expiration ISO (facultatif)')).toBeUndefined();
+
+    // Select second permission & 7 j preset
+    const perm2Btn = nodes('Pressable').find(
+      (n) => n.props.testID === `select-link-permission-${perm2.id}`,
+    );
+    expect(perm2Btn).toBeDefined();
+    await act(async () => {
+      await perm2Btn!.props.onPress();
+    });
+
+    const preset7d = nodes('Pressable').find(
+      (n) => n.props.testID === 'share-link-expiry-7d',
+    );
+    expect(preset7d).toBeDefined();
+    await act(async () => {
+      await preset7d!.props.onPress();
+    });
+
+    await tap('Créer un lien révocable');
+    expect(onCreateLink).toHaveBeenCalledWith({
+      permissionId: perm2.id,
+      expiresAt: '2026-09-12T12:00:00.000Z',
+    });
+
+    // 24 h preset
+    const preset24h = nodes('Pressable').find(
+      (n) => n.props.testID === 'share-link-expiry-24h',
+    );
+    await act(async () => {
+      await preset24h!.props.onPress();
+    });
+    await tap('Créer un lien révocable');
+    expect(onCreateLink).toHaveBeenLastCalledWith({
+      permissionId: perm2.id,
+      expiresAt: '2026-09-06T12:00:00.000Z',
+    });
   });
 });

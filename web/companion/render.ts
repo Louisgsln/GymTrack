@@ -13,14 +13,18 @@ import {
   type WebCompanionLocale,
   type WebCompanionSnapshot,
 } from './model';
-import { WebCompanionApp } from './WebCompanionApp';
+import {
+  WebCompanionApp,
+  type CompanionProgramSummary,
+  type ReportRangeDays,
+} from './WebCompanionApp';
 
 interface ReactDomServerModule {
-  renderToStaticMarkup(element: React.ReactElement): string;
+  renderToString(element: React.ReactElement): string;
 }
 
 const loadNodeModule = createRequire(import.meta.url);
-const { renderToStaticMarkup } = loadNodeModule(
+const { renderToString } = loadNodeModule(
   'react-dom/server',
 ) as ReactDomServerModule;
 
@@ -30,6 +34,8 @@ export interface WebCompanionRenderOptions {
   route?: WebCompanionRoute;
   locale?: WebCompanionLocale;
   theme?: WebCompanionTheme;
+  rangeDays?: ReportRangeDays;
+  programs?: readonly CompanionProgramSummary[];
 }
 
 const ROUTE_TITLES: Readonly<
@@ -311,16 +317,30 @@ iframe {
 }
 
 @media print {
+  :root,
+  :root[data-theme='dark'] {
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --raised: #f6f8fc;
+    --text: #09132d;
+    --muted: #435275;
+    --border: #d4ddeb;
+    --soft: #f0f5ff;
+    color-scheme: light;
+  }
+
   header[role='banner'],
   nav,
-  .skip-link {
+  .skip-link,
+  .header-controls {
     display: none;
   }
 
+  html,
   body,
   main {
-    background: var(--bg);
-    color: var(--text);
+    background: #ffffff !important;
+    color: #09132d !important;
     border: none;
   }
 }
@@ -368,16 +388,24 @@ export function renderWebCompanionDocument(
   const locale = resolveValidLocale(options.locale, snapshot.locale);
   const theme = resolveValidTheme(options.theme);
 
+  const rangeDays: ReportRangeDays =
+    options.rangeDays === 7 || options.rangeDays === 90
+      ? options.rangeDays
+      : 30;
+  const programs = options.programs ?? [];
+
   const subtitle = locale === 'fr' ? 'Compagnon Web' : 'Web Companion';
   const routeTitle = ROUTE_TITLES[locale][route];
   const documentTitle = `${APP_NAME} — ${subtitle} · ${routeTitle}`;
 
-  const markup = renderToStaticMarkup(
+  const markup = renderToString(
     React.createElement(WebCompanionApp, {
       snapshot,
+      programs,
       initialRoute: route,
-      documentTheme: theme,
+      theme,
       locale,
+      reportRangeDays: rangeDays,
     }),
   );
 
@@ -385,10 +413,13 @@ export function renderWebCompanionDocument(
     route,
     locale,
     theme,
+    rangeDays,
     diaryDate: snapshot.diary.diaryDate,
     startDate: snapshot.reports.startDate,
     endDate: snapshot.reports.endDate,
     displayName: snapshot.profile.profile?.displayName ?? null,
+    programs,
+    snapshot,
   });
 
   return `<!DOCTYPE html>

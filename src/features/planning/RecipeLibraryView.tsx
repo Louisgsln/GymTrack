@@ -3,20 +3,25 @@ import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import {
+  localizeIngredientName,
   RECIPE_LIBRARY_ALLERGENS,
   RECIPE_LIBRARY_DIETARY_TAGS,
   type RecipeLibraryAllergen,
   type RecipeLibraryDietaryTag,
 } from '../../data/recipeLibrary';
+import { tGrocery } from '../../i18n/grocery';
 import {
   mealPlannerFr,
   tMealPlanner,
   type MealPlannerKey,
 } from '../../i18n/mealPlanner';
 import { tUiPolish, uiPolishFr, type UiPolishKey } from '../../i18n/uiPolish';
+import { normalizeFoodSearchText } from '../nutrition/providers/types';
+import type { MealPlanDetails } from '../../services/mealPlanner';
 import { evaluateAllergenWarnings } from '../../services/personalization';
 import {
   filterRecipeLibrary,
+  normalizeMealSlotKey,
   type RecipeLibraryFilter,
 } from '../../services/recipeLibrary';
 import {
@@ -42,13 +47,24 @@ const BUDGET_OPTIONS: readonly ('ALL' | MealPlanBudgetLevel)[] = [
   'FLEXIBLE',
 ] as const;
 
+export interface InsertRecipeInPlanSelection {
+  recipe: RecipeLibraryItem;
+  dayId: string;
+  slotKey: string;
+  mealId?: string;
+}
+
 export interface RecipeLibraryViewProps {
   recipes: readonly RecipeLibraryItem[];
   locale?: 'fr' | 'en';
   userAllergens?: string[];
+  activePlan?: MealPlanDetails | null;
   initialFilter?: RecipeLibraryFilter;
   onSelectRecipe?: (recipe: RecipeLibraryItem) => void;
   onUseInPlan?: (recipe: RecipeLibraryItem) => void;
+  onInsertRecipeInPlan?: (
+    selection: InsertRecipeInPlanSelection,
+  ) => Promise<void> | void;
   onSearchExternalRecipes?: (
     query: string,
   ) => Promise<ExternalRecipeSearchResult>;
@@ -93,9 +109,11 @@ export function RecipeLibraryView({
   recipes,
   locale = 'fr',
   userAllergens,
+  activePlan = null,
   initialFilter,
   onSelectRecipe,
   onUseInPlan,
+  onInsertRecipeInPlan,
   onSearchExternalRecipes,
   onImportExternalRecipe,
 }: RecipeLibraryViewProps) {
@@ -127,7 +145,59 @@ export function RecipeLibraryView({
   >([]);
   const [onlineLoading, setOnlineLoading] = useState(false);
   const [onlineNotice, setOnlineNotice] = useState<string | null>(null);
+  const [onlineTranslatedInfo, setOnlineTranslatedInfo] = useState<{
+    from: string;
+    to: string;
+  } | null>(null);
   const [importedIds, setImportedIds] = useState<Record<string, boolean>>({});
+  const [pickingRecipeId, setPickingRecipeId] = useState<string | null>(null);
+  const [selectedDayId, setSelectedDayId] = useState<string | null>(null);
+  const [selectedSlotKey, setSelectedSlotKey] = useState<string>('LUNCH');
+  const [insertingToPlan, setInsertingToPlan] = useState(false);
+
+  const openPlanPicker = (recipe: RecipeLibraryItem) => {
+    if (!onInsertRecipeInPlan) {
+      onUseInPlan?.(recipe);
+      return;
+    }
+    if (!activePlan || activePlan.days.length === 0) {
+      onUseInPlan?.(recipe);
+      return;
+    }
+    const defaultDay = activePlan.days[0]!;
+    const defaultSlot =
+      recipe.mealSlots[0] !== undefined
+        ? normalizeMealSlotKey(recipe.mealSlots[0])
+        : 'LUNCH';
+    setPickingRecipeId(recipe.id);
+    setSelectedDayId(defaultDay.day.id);
+    setSelectedSlotKey(defaultSlot);
+  };
+
+  const confirmPlanInsert = async (recipe: RecipeLibraryItem) => {
+    if (!onInsertRecipeInPlan || !activePlan || insertingToPlan) return;
+    const resolvedDay =
+      activePlan.days.find((entry) => entry.day.id === selectedDayId) ??
+      activePlan.days[0];
+    if (!resolvedDay) return;
+    const matchingMeal = resolvedDay.meals.find(
+      (meal) =>
+        normalizeMealSlotKey(meal.slotKey) ===
+        normalizeMealSlotKey(selectedSlotKey),
+    );
+    setInsertingToPlan(true);
+    try {
+      await onInsertRecipeInPlan({
+        recipe,
+        dayId: resolvedDay.day.id,
+        slotKey: selectedSlotKey,
+        ...(matchingMeal ? { mealId: matchingMeal.id } : {}),
+      });
+      setPickingRecipeId(null);
+    } finally {
+      setInsertingToPlan(false);
+    }
+  };
 
   const handleOnlineSearch = async () => {
     const trimmed = query.trim();
@@ -137,11 +207,15 @@ export function RecipeLibraryView({
     }
     setOnlineLoading(true);
     setOnlineNotice(null);
+    setOnlineTranslatedInfo(null);
     try {
       const result = onSearchExternalRecipes
         ? await onSearchExternalRecipes(trimmed)
         : await searchExternalRecipes(trimmed);
       setOnlineRecipes(result.recipes);
+      if (result.translatedQuery) {
+        setOnlineTranslatedInfo({ from: trimmed, to: result.translatedQuery });
+      }
       if (result.status === 'OFFLINE') {
         setOnlineNotice(t('mealPlanner.library.onlineOffline'));
       } else if (result.status === 'UNAVAILABLE') {
@@ -171,31 +245,50 @@ export function RecipeLibraryView({
     return Number.isFinite(numeric) && numeric >= 0 ? numeric : undefined;
   }, [maxPrepText]);
 
-  const filteredRecipes = useMemo(
-    () =>
-      filterRecipeLibrary(
-        {
-          ...(query.trim() ? { query: query.trim() } : {}),
-          ...(mealSlot !== 'ALL' ? { mealSlot } : {}),
-          ...(budgetLevel !== 'ALL' ? { budgetLevel } : {}),
-          ...(parsedMaxPrep !== undefined
-            ? { maxPrepMinutes: parsedMaxPrep }
-            : {}),
-          ...(dietaryPreferences.length > 0 ? { dietaryPreferences } : {}),
-          ...(allergensExcluded.length > 0 ? { allergensExcluded } : {}),
-        },
-        recipes,
-      ),
-    [
+  const filteredRecipes = useMemo(() => {
+    const baseFiltered = filterRecipeLibrary(
+      {
+        ...(mealSlot !== 'ALL' ? { mealSlot } : {}),
+        ...(budgetLevel !== 'ALL' ? { budgetLevel } : {}),
+        ...(parsedMaxPrep !== undefined
+          ? { maxPrepMinutes: parsedMaxPrep }
+          : {}),
+        ...(dietaryPreferences.length > 0 ? { dietaryPreferences } : {}),
+        ...(allergensExcluded.length > 0 ? { allergensExcluded } : {}),
+      },
       recipes,
-      query,
-      mealSlot,
-      budgetLevel,
-      parsedMaxPrep,
-      dietaryPreferences,
-      allergensExcluded,
-    ],
-  );
+    );
+    const normalizedQuery = query.trim()
+      ? normalizeFoodSearchText(query.trim())
+      : '';
+    if (!normalizedQuery) return baseFiltered;
+    return baseFiltered.filter((recipe) => {
+      const haystack = normalizeFoodSearchText(
+        [
+          recipe.title,
+          recipe.titleFr,
+          recipe.titleEn,
+          recipe.descriptionFr,
+          recipe.descriptionEn,
+          ...recipe.dietaryTags,
+          ...recipe.ingredients.flatMap((ingredient) => [
+            ingredient.name,
+            ingredient.normalizedName,
+            localizeIngredientName(ingredient.name, 'fr'),
+          ]),
+        ].join(' '),
+      );
+      return haystack.includes(normalizedQuery);
+    });
+  }, [
+    recipes,
+    query,
+    mealSlot,
+    budgetLevel,
+    parsedMaxPrep,
+    dietaryPreferences,
+    allergensExcluded,
+  ]);
 
   const resetFilters = () => {
     setQuery('');
@@ -206,6 +299,87 @@ export function RecipeLibraryView({
     setAllergensExcluded([]);
     setOnlineRecipes([]);
     setOnlineNotice(null);
+    setOnlineTranslatedInfo(null);
+  };
+
+  const renderPlanPicker = (
+    recipe: RecipeLibraryItem,
+    displayTitle: string,
+  ) => {
+    if (
+      pickingRecipeId !== recipe.id ||
+      !onInsertRecipeInPlan ||
+      !activePlan ||
+      activePlan.days.length === 0
+    ) {
+      return null;
+    }
+    const pickerSlots = ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACKS'] as const;
+    return (
+      <View
+        testID={`recipe-plan-picker-${recipe.id}`}
+        style={[
+          styles.detailsBox,
+          { backgroundColor: c.background, borderColor: c.accent },
+        ]}
+      >
+        <Label large>
+          {t('mealPlanner.library.pickSlotTitle', { title: displayTitle })}
+        </Label>
+        <Label muted>{t('mealPlanner.library.pickDayLabel')}</Label>
+        <Row>
+          {activePlan.days.map((dayEntry) => {
+            const isSelected = selectedDayId === dayEntry.day.id;
+            return (
+              <Button
+                key={dayEntry.day.id}
+                testID={`recipe-pick-day-${dayEntry.day.dayIndex}`}
+                title={`${t('mealPlanner.plan.dayLabel', {
+                  day: dayEntry.day.dayIndex + 1,
+                })} · ${dayEntry.day.diaryDate}`}
+                secondary={!isSelected}
+                selected={isSelected}
+                disabled={insertingToPlan}
+                onPress={() => setSelectedDayId(dayEntry.day.id)}
+              />
+            );
+          })}
+        </Row>
+        <Label muted>{t('mealPlanner.library.pickSlotLabel')}</Label>
+        <Row>
+          {pickerSlots.map((slot) => {
+            const isSelected = selectedSlotKey === slot;
+            return (
+              <Button
+                key={slot}
+                testID={`recipe-pick-slot-${slot}`}
+                title={t(`mealPlanner.slot.${slot}` as MealPlannerKey)}
+                secondary={!isSelected}
+                selected={isSelected}
+                disabled={insertingToPlan}
+                onPress={() => setSelectedSlotKey(slot)}
+              />
+            );
+          })}
+        </Row>
+        <Row>
+          <Button
+            testID="recipe-confirm-insert-in-plan"
+            title={t('mealPlanner.library.confirmInsertInPlan')}
+            disabled={insertingToPlan}
+            onPress={() => {
+              void confirmPlanInsert(recipe);
+            }}
+          />
+          <Button
+            title={t('mealPlanner.library.cancelInsertInPlan')}
+            secondary
+            disabled={insertingToPlan}
+            onPress={() => setPickingRecipeId(null)}
+          />
+        </Row>
+      </View>
+    );
   };
 
   const dash = t('mealPlanner.dash');
@@ -350,6 +524,15 @@ export function RecipeLibraryView({
               count: onlineRecipes.length,
             })}
           </Label>
+          <Label muted>{t('mealPlanner.library.onlineDisclaimer')}</Label>
+          {onlineTranslatedInfo ? (
+            <Label muted>
+              {t('mealPlanner.library.onlineTranslatedQuery', {
+                from: onlineTranslatedInfo.from,
+                to: onlineTranslatedInfo.to,
+              })}
+            </Label>
+          ) : null}
           {onlineRecipes.map((recipe) => {
             const perServing = nutrientsToNutrientValues(
               recipe.nutrientsPerServing,
@@ -387,14 +570,15 @@ export function RecipeLibraryView({
                       void handleImportOnline(recipe);
                     }}
                   />
-                  {onUseInPlan ? (
+                  {onInsertRecipeInPlan || onUseInPlan ? (
                     <Button
                       title={`${t('mealPlanner.library.useInPlan')} — ${recipe.title}`}
                       secondary
-                      onPress={() => onUseInPlan(recipe)}
+                      onPress={() => openPlanPicker(recipe)}
                     />
                   ) : null}
                 </Row>
+                {renderPlanPicker(recipe, recipe.title)}
               </Card>
             );
           })}
@@ -533,13 +717,15 @@ export function RecipeLibraryView({
                     }
                   }}
                 />
-                {onUseInPlan ? (
+                {onInsertRecipeInPlan || onUseInPlan ? (
                   <Button
                     title={`${t('mealPlanner.library.useInPlan')} — ${title}`}
-                    onPress={() => onUseInPlan(recipe)}
+                    onPress={() => openPlanPicker(recipe)}
                   />
                 ) : null}
               </Row>
+
+              {renderPlanPicker(recipe, title)}
 
               {isExpanded ? (
                 <View
@@ -556,8 +742,9 @@ export function RecipeLibraryView({
                       key={`${recipe.id}-ing-${idx}`}
                       style={[styles.detailLine, { color: c.text }]}
                     >
-                      • {ingredient.name}: {ingredient.quantity}{' '}
-                      {ingredient.unit} (
+                      • {localizeIngredientName(ingredient.name, locale)}:{' '}
+                      {ingredient.quantity}{' '}
+                      {tGrocery(locale, `grocery.unit.${ingredient.unit}`)} (
                       {formatIngredientCategory(ingredient.category, locale)})
                     </Text>
                   ))}

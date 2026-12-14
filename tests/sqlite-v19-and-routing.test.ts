@@ -6,6 +6,10 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { migrations } from '../src/database/migrations';
 import { performanceIndexesMigration } from '../src/database/performanceIndexesMigration';
+import {
+  purgeExpiredOpReceipts,
+  v20SyncPerfMigration,
+} from '../src/database/v20SyncPerfMigration';
 import { expoDatabase, type ExpoConnection } from '../src/database/expo';
 import {
   DEFAULT_AUTO_COMPACT_SYNCED_THRESHOLD,
@@ -22,10 +26,11 @@ import {
 } from '../src/i18n/mineralCopy';
 import { setup } from './helpers/database';
 
-describe('SQLite v19 performance indexes migration', () => {
-  it('registers version 19 and eliminates full table SCAN on every owner_id table + sync_queue composite lookup', () => {
-    expect(migrations[migrations.length - 1]?.version).toBe(19);
+describe('SQLite v19 & v20 performance indexes migrations', () => {
+  it('registers versions 19 and 20, eliminates full table SCAN on every owner_id table + sync_queue composite lookup and ORDER BY created_at temp B-tree', () => {
+    expect(migrations[migrations.length - 1]?.version).toBe(20);
     expect(performanceIndexesMigration.version).toBe(19);
+    expect(v20SyncPerfMigration.version).toBe(20);
 
     const db = new DatabaseSync(':memory:');
     try {
@@ -72,8 +77,100 @@ describe('SQLite v19 performance indexes migration', () => {
           p.detail.includes('idx_sync_queue_owner_entity_status'),
         ),
       ).toBe(true);
+
+      const syncOrderPlan = db
+        .prepare(
+          "EXPLAIN QUERY PLAN SELECT * FROM sync_queue WHERE owner_id = 'u1' AND status = 'PENDING' ORDER BY created_at",
+        )
+        .all() as { detail: string }[];
+      expect(
+        syncOrderPlan.some((p) =>
+          p.detail.includes('idx_sync_queue_owner_status_created'),
+        ),
+      ).toBe(true);
+      expect(
+        syncOrderPlan.some((p) => p.detail.includes('USE TEMP B-TREE')),
+      ).toBe(false);
     } finally {
       db.close();
+    }
+  });
+
+  it('purges old nutrition-op and health-op receipts from local_settings while preserving recent receipts and unrelated settings (P2-27)', async () => {
+    const ownerId = randomUUID();
+    const otherOwnerId = randomUUID();
+    const app = await setup(':memory:', ownerId);
+    try {
+      await app.db.transaction(async (tx) => {
+        await tx.run(
+          "INSERT INTO local_settings(key, value) VALUES ('local_owner_id', ?)",
+          [ownerId],
+        );
+        await tx.run('INSERT INTO local_settings(key, value) VALUES (?, ?)', [
+          `rest-timer:${ownerId}`,
+          '{"version":1,"seconds":90,"notifications":false}',
+        ]);
+        await tx.run('INSERT INTO local_settings(key, value) VALUES (?, ?)', [
+          `nutrition-op:${otherOwnerId}:keep-other`,
+          '{"kind":"single"}',
+        ]);
+        // 110 nutrition-op + 20 health-op receipts (130 total for ownerId)
+        for (let i = 0; i < 110; i++) {
+          await tx.run('INSERT INTO local_settings(key, value) VALUES (?, ?)', [
+            `nutrition-op:${ownerId}:req-${i}`,
+            JSON.stringify({ kind: 'single', seq: i }),
+          ]);
+        }
+        for (let i = 0; i < 20; i++) {
+          await tx.run('INSERT INTO local_settings(key, value) VALUES (?, ?)', [
+            `health-op:${ownerId}:req-${i}`,
+            JSON.stringify({ kind: 'water', seq: i }),
+          ]);
+        }
+        // Plus one recent-rowid receipt explicitly stamped >30 days old
+        await tx.run('INSERT INTO local_settings(key, value) VALUES (?, ?)', [
+          `health-op:${ownerId}:stale-ts`,
+          JSON.stringify({ createdAt: '2026-07-01T00:00:00.000Z' }),
+        ]);
+      });
+
+      const deleted = await purgeExpiredOpReceipts(app.db, ownerId, {
+        retainLatest: 100,
+        maxAgeDays: 30,
+        nowIso: '2026-09-15T12:00:00.000Z',
+      });
+      // 131 total owner receipts -> 1 stale timestamp + 30 over retainLatest = 31 deleted
+      expect(deleted).toBe(31);
+
+      const remainingOwnerReceipts = await app.db.all<{ key: string }>(
+        'SELECT key FROM local_settings WHERE key LIKE ? OR key LIKE ?',
+        [`nutrition-op:${ownerId}:%`, `health-op:${ownerId}:%`],
+      );
+      expect(remainingOwnerReceipts).toHaveLength(100);
+      expect(
+        remainingOwnerReceipts.some(
+          (r) => r.key === `health-op:${ownerId}:stale-ts`,
+        ),
+      ).toBe(false);
+
+      // Unrelated settings & other owners untouched
+      expect(
+        await app.db.first(
+          "SELECT value FROM local_settings WHERE key = 'local_owner_id'",
+        ),
+      ).not.toBeNull();
+      expect(
+        await app.db.first('SELECT value FROM local_settings WHERE key = ?', [
+          `rest-timer:${ownerId}`,
+        ]),
+      ).not.toBeNull();
+      expect(
+        await app.db.first('SELECT value FROM local_settings WHERE key = ?', [
+          `nutrition-op:${otherOwnerId}:keep-other`,
+        ]),
+      ).not.toBeNull();
+    } finally {
+      app.close();
     }
   });
 });

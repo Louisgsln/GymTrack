@@ -21,8 +21,13 @@ import {
   getSharedSyncEngine,
   getSyncStatusSummary,
   pushProfileChanges,
+  retryFailedOperations,
   syncBidirectional,
 } from '../src/sync/coordinator';
+import { installExerciseCatalog } from '../src/services/exerciseCatalog';
+import { exerciseCatalog } from '../src/features/training/catalog';
+import { DEFAULT_MEASUREMENT_TYPES } from '../src/features/progress/body';
+import { defaultMealSlotKeys } from '../src/types/nutrition';
 import {
   computeBackoffDelayMs,
   SyncEngine,
@@ -1298,6 +1303,271 @@ describe('Bidirectional Sync Engine (§163–§165)', () => {
       deviceB?.close();
       deviceA.close();
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('converges 2 devices on the same ownerId to exact catalog, meal slots, and measurement types with 0 duplicates (P0-05)', async () => {
+    const ownerId = randomUUID();
+    const server = new ReferenceSyncServer();
+    const deviceA = await setup(':memory:', ownerId);
+    const deviceB = await setup(':memory:', ownerId);
+    const deviceC = await setup(':memory:', ownerId);
+    try {
+      // Both Device A and Device B seed independently offline before syncing
+      const exIdsA = await installExerciseCatalog(deviceA.repo);
+      const slotsA = await deviceA.nutritionCore.ensureDefaultMealSlots('fr');
+      const typesA =
+        await deviceA.healthProgress.ensureDefaultMeasurementTypes('fr');
+
+      const exIdsB = await installExerciseCatalog(deviceB.repo);
+      const slotsB = await deviceB.nutritionCore.ensureDefaultMealSlots('fr');
+      const typesB =
+        await deviceB.healthProgress.ensureDefaultMeasurementTypes('fr');
+
+      // Deterministic UUIDv5 parity across devices before any sync
+      expect(exIdsA).toEqual(exIdsB);
+      expect(slotsA.map((s) => s.id)).toEqual(slotsB.map((s) => s.id));
+      expect(typesA.map((t) => t.id)).toEqual(typesB.map((t) => t.id));
+
+      // Device A logs a workout using a static GYMTRACK catalog exercise
+      const workout = await deviceA.training.start('Bench Session');
+      await deviceA.training.addExercise(workout.id, exIdsA[0]!);
+      await deviceA.training.finish(workout.id);
+
+      const syncA1 = await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+      expect(syncA1.unresolvedConflictCount).toBe(0);
+
+      // Device B syncs: adopts default seed collisions cleanly without fake conflicts
+      const syncB1 = await syncBidirectional(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+      expect(syncB1.pushedConflicts).toBe(0);
+      expect(syncB1.unresolvedConflictCount).toBe(0);
+
+      // Device A syncs again
+      const syncA2 = await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+      expect(syncA2.unresolvedConflictCount).toBe(0);
+
+      // Exact counts with zero duplicates on both devices
+      expect(await deviceA.repo.list('exercises')).toHaveLength(
+        exerciseCatalog.length,
+      );
+      expect(await deviceB.repo.list('exercises')).toHaveLength(
+        exerciseCatalog.length,
+      );
+      expect(await deviceA.nutritionCore.listMealSlots()).toHaveLength(
+        defaultMealSlotKeys.length,
+      );
+      expect(await deviceB.nutritionCore.listMealSlots()).toHaveLength(
+        defaultMealSlotKeys.length,
+      );
+      expect(await deviceA.healthProgress.listMeasurementTypes()).toHaveLength(
+        DEFAULT_MEASUREMENT_TYPES.length,
+      );
+      expect(await deviceB.healthProgress.listMeasurementTypes()).toHaveLength(
+        DEFAULT_MEASUREMENT_TYPES.length,
+      );
+      expect((await deviceB.repo.get('workouts', workout.id)).title).toBe(
+        'Bench Session',
+      );
+
+      // Fresh Device C pulls from cloud BEFORE seeding -> 0 duplicates, 0 new outbox ops
+      await pullRemoteChanges(deviceC.db, ownerId, server, {
+        now: () => deviceC.clock.value,
+      });
+      await installExerciseCatalog(deviceC.repo);
+      await deviceC.nutritionCore.ensureDefaultMealSlots('fr');
+      await deviceC.healthProgress.ensureDefaultMeasurementTypes('fr');
+      expect(await deviceC.repo.list('exercises')).toHaveLength(
+        exerciseCatalog.length,
+      );
+      expect(await deviceC.nutritionCore.listMealSlots()).toHaveLength(
+        defaultMealSlotKeys.length,
+      );
+      expect(await deviceC.healthProgress.listMeasurementTypes()).toHaveLength(
+        DEFAULT_MEASUREMENT_TYPES.length,
+      );
+      expect(await deviceC.db.all('SELECT * FROM sync_queue')).toHaveLength(0);
+    } finally {
+      deviceA.close();
+      deviceB.close();
+      deviceC.close();
+    }
+  });
+
+  it('isolates conflicts per (entity_type, entity_id) without blocking other entities and retries MAX_RETRIES_EXCEEDED via retryFailedOperations (P0-08)', async () => {
+    const ownerId = randomUUID();
+    const server = new ReferenceSyncServer();
+    const deviceA = await setup(':memory:', ownerId);
+    const deviceB = await setup(':memory:', ownerId);
+    try {
+      // Seed food v1 on A and pull to B
+      const food = await deviceA.repo.db.transaction((tx) =>
+        deviceA.repo.save(
+          'user_foods',
+          userFoodInput(deviceA.repo, { name: 'Oats v1' }),
+          tx,
+        ),
+      );
+      await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+      await syncBidirectional(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+
+      // Device A edits food to v2 and pushes
+      deviceA.clock.value = '2026-09-05T15:00:00.000Z';
+      const foodA = await deviceA.repo.get('user_foods', food.id);
+      await deviceA.repo.db.transaction((tx) =>
+        deviceA.repo.save('user_foods', { ...foodA, name: 'Oats A v2' }, tx),
+      );
+      await syncBidirectional(deviceA.db, ownerId, server, {
+        now: () => deviceA.clock.value,
+      });
+
+      // Device B edits the same food offline (causing a CONFLICT on op1),
+      // THEN logs an unrelated workout and an unrelated water log after it in the outbox.
+      deviceB.clock.value = '2026-09-05T15:01:00.000Z';
+      const foodB1 = await deviceB.repo.get('user_foods', food.id);
+      await deviceB.repo.db.transaction((tx) =>
+        deviceB.repo.save('user_foods', { ...foodB1, name: 'Oats B v2' }, tx),
+      );
+
+      const workoutB = await deviceB.training.start('Unblocked Session');
+      const waterB = await deviceB.repo.db.transaction((tx) =>
+        deviceB.repo.save(
+          'water_logs',
+          waterLogInput(deviceB.repo, { amountMl: 600 }),
+          tx,
+        ),
+      );
+
+      // Sync Device B: food op1 conflicts, while workoutB and waterB MUST still sync cleanly!
+      const syncB = await syncBidirectional(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+      expect(syncB.pushedConflicts).toBe(1);
+      expect(syncB.pushedApplied).toBe(2);
+      expect(syncB.unresolvedConflictCount).toBe(1);
+
+      expect(
+        await server.getRemoteEntity({
+          ownerId,
+          entityType: 'workouts',
+          entityId: workoutB.id,
+        }),
+      ).not.toBeNull();
+      expect(
+        await server.getRemoteEntity({
+          ownerId,
+          entityType: 'water_logs',
+          entityId: waterB.id,
+        }),
+      ).not.toBeNull();
+
+      // A subsequent edit on the conflicted food queues a new PENDING op (cannot coalesce
+      // into ERROR/CONFLICT) that remains held behind its own conflict on the next sync.
+      const foodB2 = await deviceB.repo.get('user_foods', food.id);
+      await deviceB.repo.db.transaction((tx) =>
+        deviceB.repo.save('user_foods', { ...foodB2, name: 'Oats B v3' }, tx),
+      );
+      const syncB2 = await syncBidirectional(deviceB.db, ownerId, server, {
+        now: () => deviceB.clock.value,
+      });
+      expect(syncB2.pushedApplied).toBe(0);
+      expect(syncB2.unresolvedConflictCount).toBe(1);
+
+      // Food's second op remains PENDING behind its own CONFLICT (per-entity FIFO preserved)
+      const foodOps = await deviceB.db.all<{
+        status: string;
+        error_code: string | null;
+      }>(
+        "SELECT status, error_code FROM sync_queue WHERE entity_type='user_foods' AND entity_id=? ORDER BY rowid ASC",
+        [food.id],
+      );
+      expect(foodOps).toEqual([
+        { status: 'ERROR', error_code: 'CONFLICT' },
+        { status: 'PENDING', error_code: null },
+      ]);
+
+      // Test retryFailedOperations() on MAX_RETRIES_EXCEEDED without touching PERMANENT_ERROR
+      const failedLog = await deviceB.repo.db.transaction((tx) =>
+        deviceB.repo.save(
+          'water_logs',
+          waterLogInput(deviceB.repo, { amountMl: 350 }),
+          tx,
+        ),
+      );
+      const permLog = await deviceB.repo.db.transaction((tx) =>
+        deviceB.repo.save(
+          'water_logs',
+          waterLogInput(deviceB.repo, { amountMl: 150 }),
+          tx,
+        ),
+      );
+      await deviceB.db.run(
+        "UPDATE sync_queue SET status='ERROR', retry_count=10, error_code='MAX_RETRIES_EXCEEDED', next_attempt_at='2099-01-01T00:00:00.000Z' WHERE entity_id=?",
+        [failedLog.id],
+      );
+      await deviceB.db.run(
+        "UPDATE sync_queue SET status='ERROR', retry_count=1, error_code='PERMANENT_ERROR' WHERE entity_id=?",
+        [permLog.id],
+      );
+
+      const beforeSummary = await getSyncStatusSummary(deviceB.db, ownerId);
+      expect(beforeSummary.failedCount).toBe(1);
+
+      const resetCount = await retryFailedOperations(deviceB.db, ownerId, {
+        now: () => '2026-09-05T15:05:00.000Z',
+      });
+      expect(resetCount).toBe(1);
+
+      const resetRow = await deviceB.db.first<{
+        status: string;
+        retry_count: number;
+        error_code: string | null;
+        next_attempt_at: string;
+      }>(
+        'SELECT status, retry_count, error_code, next_attempt_at FROM sync_queue WHERE entity_id=?',
+        [failedLog.id],
+      );
+      expect(resetRow).toEqual({
+        status: 'PENDING',
+        retry_count: 0,
+        error_code: null,
+        next_attempt_at: '2026-09-05T15:05:00.000Z',
+      });
+
+      const permRow = await deviceB.db.first<{
+        status: string;
+        error_code: string | null;
+      }>('SELECT status, error_code FROM sync_queue WHERE entity_id=?', [
+        permLog.id,
+      ]);
+      expect(permRow).toEqual({
+        status: 'ERROR',
+        error_code: 'PERMANENT_ERROR',
+      });
+
+      deviceB.clock.value = '2026-09-05T15:06:00.000Z';
+      const syncAfterRetry = await syncBidirectional(
+        deviceB.db,
+        ownerId,
+        server,
+        { now: () => deviceB.clock.value },
+      );
+      expect(syncAfterRetry.pushedApplied).toBe(1);
+      expect(
+        (await getSyncStatusSummary(deviceB.db, ownerId)).failedCount,
+      ).toBe(0);
+    } finally {
+      deviceA.close();
+      deviceB.close();
     }
   });
 });

@@ -3,6 +3,8 @@ import type { Database, SqlConnection } from '../database/connection';
 import {
   activitiesAndStepsToExerciseEntries,
   assertValidStepCount,
+  isPhoneStepTotal,
+  phoneStepsEventId,
 } from '../features/health/activity';
 import { localDiaryDate } from '../features/nutrition/calculations';
 import { assertValidDiaryDate } from '../features/nutrition/diaryOperations';
@@ -262,6 +264,7 @@ export interface SyncHealthPlatformOptions {
   adapter: HealthPlatformAdapter;
   diaryDate: string;
   sinceIso?: string;
+  baseCalories?: number;
   exerciseCalorieMode?: ExerciseCalorieMode;
   exerciseCaloriePercent?: number;
   activitySourcePriority?: readonly ActivitySource[];
@@ -484,7 +487,7 @@ export async function syncHealthPlatformData(
     const validSteps = assertValidStepCount(stepsResult.steps);
     const extIdRaw =
       stepsResult.externalEventId ??
-      `${adapter.provider.toLowerCase()}:steps:${diaryDate}`;
+      phoneStepsEventId(adapter.provider, diaryDate);
     const parsedExt = externalEventIdSchema.safeParse(extIdRaw);
     if (!parsedExt.success) {
       throw new DomainError('INVALID_STEPS');
@@ -569,7 +572,10 @@ export async function syncHealthPlatformData(
       const matchingStep = existingSteps.find(
         (entry) =>
           entry.source === adapter.provider &&
-          entry.externalEventId === validatedSteps.externalEventId,
+          (entry.externalEventId === validatedSteps.externalEventId ||
+            (validatedSteps.externalEventId ===
+              phoneStepsEventId(adapter.provider, diaryDate) &&
+              isPhoneStepTotal(entry))),
       );
 
       if (
@@ -650,8 +656,14 @@ export async function syncHealthPlatformData(
       allExerciseEntries,
       options.activitySourcePriority ?? ACTIVITY_SOURCE_PRIORITY,
     );
+    const resolvedBaseCalories =
+      typeof options.baseCalories === 'number' &&
+      Number.isFinite(options.baseCalories) &&
+      options.baseCalories > 0
+        ? options.baseCalories
+        : 2000;
     const calorieAdj = applyExerciseCalorieSetting(
-      2000,
+      resolvedBaseCalories,
       dedup.totalExerciseCalories,
       exerciseCalorieMode,
       options.exerciseCaloriePercent,

@@ -12,6 +12,45 @@ function assertWeekday(day: number) {
     throw new DomainError('INVALID_DATE_RANGE');
 }
 
+export const activeProgramSettingKey = (ownerId: string) =>
+  `active-program:${ownerId}`;
+
+export type ProgramScheduleMode = 'WEEKLY' | 'ROTATION';
+
+export type ProgramScheduleSettings = {
+  mode: ProgramScheduleMode;
+  deloadWeek: boolean;
+  nextRotationIndex: number;
+};
+
+export const programScheduleSettingKey = (ownerId: string, programId: string) =>
+  `program-schedule:${ownerId}:${programId}`;
+
+const DEFAULT_SCHEDULE_SETTINGS: ProgramScheduleSettings = {
+  mode: 'WEEKLY',
+  deloadWeek: false,
+  nextRotationIndex: 0,
+};
+
+function parseScheduleSettings(raw?: string | null): ProgramScheduleSettings {
+  if (!raw) return { ...DEFAULT_SCHEDULE_SETTINGS };
+  try {
+    const parsed = JSON.parse(raw) as Partial<ProgramScheduleSettings>;
+    const mode: ProgramScheduleMode =
+      parsed.mode === 'ROTATION' ? 'ROTATION' : 'WEEKLY';
+    const deloadWeek = parsed.deloadWeek === true;
+    const nextRotationIndex =
+      typeof parsed.nextRotationIndex === 'number' &&
+      Number.isInteger(parsed.nextRotationIndex) &&
+      parsed.nextRotationIndex >= 0
+        ? parsed.nextRotationIndex
+        : 0;
+    return { mode, deloadWeek, nextRotationIndex };
+  } catch {
+    return { ...DEFAULT_SCHEDULE_SETTINGS };
+  }
+}
+
 export class ProgramService {
   private readonly routines: RoutineRepository;
   constructor(private readonly repo: EntityRepository) {
@@ -21,6 +60,36 @@ export class ProgramService {
     const program = await this.repo.get('programs', id, tx);
     if (program.deletedAt) throw new DomainError('NOT_FOUND');
     return program;
+  }
+  async activeProgramId(
+    tx: SqlConnection = this.repo.db,
+  ): Promise<string | null> {
+    const row = await tx.first<{ value: string }>(
+      'SELECT value FROM local_settings WHERE key=?',
+      [activeProgramSettingKey(this.repo.ownerId)],
+    );
+    if (!row?.value) return null;
+    try {
+      const program = await this.live(row.value, tx);
+      return program.id;
+    } catch {
+      return null;
+    }
+  }
+  setActiveProgram(id: string | null) {
+    return this.repo.db.transaction(async (tx) => {
+      const key = activeProgramSettingKey(this.repo.ownerId);
+      if (id === null) {
+        await tx.run('DELETE FROM local_settings WHERE key=?', [key]);
+        return null;
+      }
+      const program = await this.live(id, tx);
+      await tx.run(
+        'INSERT INTO local_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+        [key, program.id],
+      );
+      return program.id;
+    });
   }
   async list(tx: SqlConnection = this.repo.db) {
     return (await this.repo.list('programs', tx))
@@ -38,7 +107,18 @@ export class ProgramService {
     await this.live(entry.programId, tx);
     return entry;
   }
-  async week(tx: SqlConnection = this.repo.db) {
+  async week(
+    tx: SqlConnection = this.repo.db,
+    options?: { allPrograms?: boolean; programId?: string | null },
+  ) {
+    const filterProgramId = options?.allPrograms
+      ? null
+      : options?.programId !== undefined
+        ? options.programId
+        : await this.activeProgramId(tx);
+    const params: string[] = [this.repo.ownerId];
+    const programClause = filterProgramId ? ' AND p.id = ?' : '';
+    if (filterProgramId) params.push(filterProgramId);
     const rows = await tx.all<{
       program: string;
       item: string;
@@ -49,9 +129,9 @@ export class ProgramService {
        JOIN programs p ON p.id = e.program_id AND p.owner_id = e.owner_id
        JOIN routines r ON r.id = e.routine_id AND r.owner_id = e.owner_id
        WHERE e.owner_id = ? AND p.deleted_at IS NULL AND r.deleted_at IS NULL
-         AND json_extract(e.payload, '$.deletedAt') IS NULL
+         AND json_extract(e.payload, '$.deletedAt') IS NULL${programClause}
        ORDER BY p.position, p.id, e.position, e.id`,
-      [this.repo.ownerId],
+      params,
     );
     return resolveWeek(
       rows.map((row) => ({
@@ -66,6 +146,149 @@ export class ProgramService {
       assertWeekday(day);
       const items = (await this.week(tx)).map(({ item }) => item);
       return this.writeDay(day, entryId, items, tx);
+    });
+  }
+  shiftWeeklySchedule(
+    days = 1,
+    options?: { allPrograms?: boolean; programId?: string | null },
+  ) {
+    return this.repo.db.transaction(async (tx) => {
+      if (!Number.isInteger(days)) throw new DomainError('INVALID_DATE_RANGE');
+      const delta = ((days % 7) + 7) % 7;
+      const current = await this.week(tx, options);
+      if (delta === 0) return current;
+      for (const { item, weekdays } of current) {
+        const previous = item.weekdays ?? [];
+        if (weekdays.length === 0 && previous.length === 0) continue;
+        const shifted = [
+          ...new Set(weekdays.map((d) => ((d - 1 + delta) % 7) + 1)),
+        ].sort((a, b) => a - b);
+        const unchanged =
+          shifted.length === previous.length &&
+          shifted.every((d, idx) => d === previous[idx]);
+        if (unchanged) continue;
+        await this.repo.save(
+          'program_routines',
+          { ...item, weekdays: shifted },
+          tx,
+        );
+      }
+      return this.week(tx, options);
+    });
+  }
+  async getScheduleSettings(
+    programId: string,
+    tx: SqlConnection = this.repo.db,
+  ): Promise<ProgramScheduleSettings> {
+    await this.live(programId, tx);
+    const row = await tx.first<{ value: string }>(
+      'SELECT value FROM local_settings WHERE key=?',
+      [programScheduleSettingKey(this.repo.ownerId, programId)],
+    );
+    return parseScheduleSettings(row?.value);
+  }
+  setScheduleSettings(
+    programId: string,
+    patch: Partial<ProgramScheduleSettings>,
+  ): Promise<ProgramScheduleSettings> {
+    return this.repo.db.transaction(async (tx) => {
+      const current = await this.getScheduleSettings(programId, tx);
+      if (
+        patch.mode !== undefined &&
+        patch.mode !== 'WEEKLY' &&
+        patch.mode !== 'ROTATION'
+      ) {
+        throw new DomainError('INVALID_DATE_RANGE');
+      }
+      if (
+        patch.nextRotationIndex !== undefined &&
+        (!Number.isInteger(patch.nextRotationIndex) ||
+          patch.nextRotationIndex < 0)
+      ) {
+        throw new DomainError('INVALID_DATE_RANGE');
+      }
+      const next: ProgramScheduleSettings = {
+        mode: patch.mode ?? current.mode,
+        deloadWeek: patch.deloadWeek ?? current.deloadWeek,
+        nextRotationIndex: patch.nextRotationIndex ?? current.nextRotationIndex,
+      };
+      await tx.run(
+        'INSERT INTO local_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+        [
+          programScheduleSettingKey(this.repo.ownerId, programId),
+          JSON.stringify(next),
+        ],
+      );
+      return next;
+    });
+  }
+  async nextRotationEntry(programId: string, tx: SqlConnection = this.repo.db) {
+    await this.live(programId, tx);
+    const items = await this.entries(programId, tx);
+    if (items.length === 0) return null;
+    const settings = await this.getScheduleSettings(programId, tx);
+    const index =
+      ((settings.nextRotationIndex % items.length) + items.length) %
+      items.length;
+    const item = items[index]!;
+    const routine = await this.routines.live(item.routineId, tx);
+    return {
+      index,
+      total: items.length,
+      item,
+      routine,
+      deloadWeek: settings.deloadWeek,
+    };
+  }
+  advanceRotation(programId: string, step = 1) {
+    return this.repo.db.transaction(async (tx) => {
+      if (!Number.isInteger(step)) throw new DomainError('INVALID_DATE_RANGE');
+      await this.live(programId, tx);
+      const items = await this.entries(programId, tx);
+      const settings = await this.getScheduleSettings(programId, tx);
+      const nextIndex =
+        items.length === 0
+          ? 0
+          : (((settings.nextRotationIndex + step) % items.length) +
+              items.length) %
+            items.length;
+      const next: ProgramScheduleSettings = {
+        ...settings,
+        nextRotationIndex: nextIndex,
+      };
+      await tx.run(
+        'INSERT INTO local_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+        [
+          programScheduleSettingKey(this.repo.ownerId, programId),
+          JSON.stringify(next),
+        ],
+      );
+      return next;
+    });
+  }
+  startNextRotation(programId: string) {
+    return this.repo.db.transaction(async (tx) => {
+      const next = await this.nextRotationEntry(programId, tx);
+      if (!next) throw new DomainError('EMPTY_ROUTINE');
+      const workout = await new WorkoutTemplateService(
+        this.repo,
+      ).startRoutineInTransaction(next.item.routineId, tx);
+      const settings = await this.getScheduleSettings(programId, tx);
+      const nextIndex = (next.index + 1) % next.total;
+      await tx.run(
+        'INSERT INTO local_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+        [
+          programScheduleSettingKey(this.repo.ownerId, programId),
+          JSON.stringify({ ...settings, nextRotationIndex: nextIndex }),
+        ],
+      );
+      return {
+        workout,
+        entry: next.item,
+        routine: next.routine,
+        nextIndex,
+        deloadWeek: next.deloadWeek,
+      };
     });
   }
   scheduleRoutine(
@@ -86,7 +309,10 @@ export class ProgramService {
         ).id;
       }
 
-      const items = (await this.week(tx)).map(({ item }) => item);
+      const activeId = await this.activeProgramId(tx);
+      const items = (
+        await this.week(tx, activeId ? { programId } : { allPrograms: true })
+      ).map(({ item }) => item);
       const siblings = items.filter((item) => item.programId === programId);
       let entry = siblings.find((item) => item.routineId === routineId);
       if (!entry) {
@@ -263,6 +489,15 @@ export class ProgramService {
       for (const item of await this.entries(id, tx))
         await this.repo.save('program_routines', { ...item, deletedAt }, tx);
       await this.repo.save('programs', { ...program, deletedAt }, tx);
+      const activeId = await this.activeProgramId(tx);
+      if (activeId === id) {
+        await tx.run('DELETE FROM local_settings WHERE key=?', [
+          activeProgramSettingKey(this.repo.ownerId),
+        ]);
+      }
+      await tx.run('DELETE FROM local_settings WHERE key=?', [
+        programScheduleSettingKey(this.repo.ownerId, id),
+      ]);
     });
   }
   startEntry(id: string) {

@@ -1,5 +1,5 @@
 import { TaxonomyPicker } from './TaxonomyPicker';
-import { muscles, equipment, taxonomyLabel } from './taxonomy';
+import { muscles, equipment, taxonomyLabel, taxonomyValue } from './taxonomy';
 import { usePreferences } from '../../store/preferences';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as RN from 'react-native';
@@ -42,6 +42,7 @@ export type ExerciseLibraryProps = {
   pending: boolean;
   filters?: ExerciseFilters;
   onFiltersChange?(next: ExerciseFilters): void;
+  availableEquipment?: readonly string[];
 };
 
 export function ExerciseLibrary({
@@ -56,12 +57,14 @@ export function ExerciseLibrary({
   onCreate,
   filters: controlledFilters,
   onFiltersChange,
+  availableEquipment: availableEquipmentProp,
 }: ExerciseLibraryProps) {
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
   const c = useTheme();
-  const { exerciseMedia } = useServices();
+  const { exerciseMedia, authSync } = useServices();
   const [internalFilters, setInternalFilters] = useState(emptyExerciseFilters);
+  const [myEquipmentOnly, setMyEquipmentOnly] = useState(false);
   const filters = controlledFilters ?? internalFilters;
   const setFilters = (
     updater: ExerciseFilters | ((prev: ExerciseFilters) => ExerciseFilters),
@@ -98,6 +101,28 @@ export function ExerciseLibrary({
     queryKey: ['exerciseLibrary', training.library.ownerId],
     queryFn: () => training.library.state(),
   });
+  const profileQuery = useQuery({
+    queryKey: ['userProfile', authSync?.ownerId ?? training.library.ownerId],
+    enabled:
+      availableEquipmentProp === undefined &&
+      typeof authSync?.getUserProfile === 'function',
+    queryFn: () => authSync.getUserProfile(),
+  });
+  const userEquipmentIds = useMemo(() => {
+    const raw =
+      availableEquipmentProp ?? profileQuery.data?.availableEquipment ?? [];
+    return [
+      ...new Set(
+        raw
+          .map((item) => taxonomyValue(equipment, item))
+          .filter((id) => id.length > 0),
+      ),
+    ];
+  }, [availableEquipmentProp, profileQuery.data?.availableEquipment]);
+  const userEquipmentSet = useMemo(
+    () => new Set(userEquipmentIds),
+    [userEquipmentIds],
+  );
   const locked = pending || submitted;
   const state = useMemo(
     () => query.data ?? { favorites: [], recent: {} },
@@ -107,10 +132,13 @@ export function ExerciseLibrary({
     () => buildExerciseIndex(exercises, locale),
     [exercises, locale],
   );
-  const matches = useMemo(
-    () => matchExerciseIndex(index, filters, state),
-    [index, filters, state],
-  );
+  const matches = useMemo(() => {
+    const base = matchExerciseIndex(index, filters, state);
+    if (!myEquipmentOnly || userEquipmentSet.size === 0) return base;
+    return base.filter((item) =>
+      userEquipmentSet.has(taxonomyValue(equipment, item.exercise.equipment)),
+    );
+  }, [index, filters, state, myEquipmentOnly, userEquipmentSet]);
   const results = useMemo(() => matches.map((m) => m.exercise), [matches]);
   const lastPage = Math.max(0, Math.ceil(results.length / 30) - 1);
   const visiblePage = Math.min(page, lastPage);
@@ -510,6 +538,48 @@ export function ExerciseLibrary({
         unavailable={!query.data || query.isError}
         onCreate={onCreate}
       />
+      {userEquipmentIds.length > 0 && (
+        <View style={s.equipmentBar}>
+          <Pressable
+            testID="exercise-filter-my-equipment"
+            accessibilityRole="button"
+            accessibilityLabel={
+              locale === 'fr' ? 'Mon matériel' : 'My equipment'
+            }
+            accessibilityState={{
+              selected: myEquipmentOnly,
+              disabled: locked,
+            }}
+            disabled={locked}
+            onPress={() => {
+              setMyEquipmentOnly((prev) => !prev);
+              setPage(0);
+            }}
+            style={({ pressed }) => [
+              s.equipmentChip,
+              {
+                backgroundColor: myEquipmentOnly ? c.primary : c.soft,
+                opacity: locked ? 0.45 : pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <Icon
+              name="dumbbell"
+              size={15}
+              color={myEquipmentOnly ? c.onPrimary : c.accent}
+            />
+            <AppText
+              style={[
+                s.equipmentChipLabel,
+                { color: myEquipmentOnly ? c.onPrimary : c.text },
+              ]}
+            >
+              {locale === 'fr' ? 'Mon matériel' : 'My equipment'} (
+              {userEquipmentIds.length})
+            </AppText>
+          </Pressable>
+        </View>
+      )}
       {expanded && (
         <ScrollView
           keyboardShouldPersistTaps="handled"
@@ -565,6 +635,7 @@ export function ExerciseLibrary({
             onPress={() => {
               setExpanded(false);
               setFilters(emptyExerciseFilters);
+              setMyEquipmentOnly(false);
               setPage(0);
               setWgerStatus(null);
               setWgerResults([]);
@@ -764,4 +835,20 @@ const s = StyleSheet.create({
     gap: 6,
   },
   clear: { minHeight: 42, justifyContent: 'center' },
+  equipmentBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  equipmentChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 20,
+    paddingHorizontal: 13,
+    minHeight: 36,
+  },
+  equipmentChipLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
 });

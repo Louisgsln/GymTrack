@@ -44,6 +44,30 @@ export interface BillingRestoreResult {
   message?: string;
 }
 
+export type FeatureAccessDisplayState = 'ACTIVE' | 'BETA_INCLUDED' | 'DISABLED';
+
+/**
+ * Resolves the honest user-facing availability state of a feature flag.
+ * While store billing is unconfigured (open beta), tier-gated features that are
+ * not blocked by a kill-switch or server deny are honestly surfaced as
+ * `BETA_INCLUDED` instead of falsely saying "Disabled / PRO required".
+ */
+export function resolveBillingFeatureDisplayState(input: {
+  billingConfigured: boolean;
+  enabled: boolean;
+  reason: string;
+}): FeatureAccessDisplayState {
+  if (input.enabled) return 'ACTIVE';
+  if (
+    !input.billingConfigured &&
+    (input.reason === 'TIER_REQUIRED' ||
+      input.reason === 'SUBSCRIPTION_INACTIVE')
+  ) {
+    return 'BETA_INCLUDED';
+  }
+  return 'DISABLED';
+}
+
 /**
  * Abstraction for store billing / RevenueCat adapters (§160).
  * Purchase & restore operations may only yield receipts for server verification;
@@ -53,6 +77,7 @@ export interface BillingProvider {
   readonly id: string;
   readonly name?: string;
   isConfigured(): boolean;
+  isPaywallEnforced?(): boolean;
   fetchOfferings(): Promise<BillingOfferingsResult>;
   purchasePackage(packageId: string): Promise<BillingPurchaseResult>;
   restorePurchases(): Promise<BillingRestoreResult>;
@@ -77,6 +102,10 @@ export class UnconfiguredBillingProvider implements BillingProvider {
   }
 
   isConfigured(): boolean {
+    return false;
+  }
+
+  isPaywallEnforced(): boolean {
     return false;
   }
 
