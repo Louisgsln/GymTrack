@@ -281,8 +281,10 @@ export async function computeTrainingAggregatesFromSources(
 }
 
 /**
- * Refresh `daily_aggregates` for affected diary dates and recompute
- * `training_aggregates` inside an active write transaction.
+ * Refresh already-cached `daily_aggregates` for affected diary dates and
+ * already-cached `training_aggregates` inside an active write transaction.
+ * Uncached dates/scopes are left empty so lazy compute-on-read cache-miss
+ * semantics stay intact.
  */
 export async function refreshFinishedAggregatesTx(
   tx: SqlConnection,
@@ -291,10 +293,22 @@ export async function refreshFinishedAggregatesTx(
   now: string,
 ): Promise<void> {
   for (const diaryDate of new Set(diaryDates)) {
-    await refreshDailyAggregateTx(tx, repo, diaryDate, now);
+    const existingDaily = await tx.first<{ diary_date: string }>(
+      'SELECT diary_date FROM daily_aggregates WHERE owner_id = ? AND diary_date = ?',
+      [repo.ownerId, diaryDate],
+    );
+    if (existingDaily) {
+      await refreshDailyAggregateTx(tx, repo, diaryDate, now);
+    }
   }
-  const snapshot = await computeTrainingAggregatesTx(tx, repo, repo.ownerId);
-  await persistTrainingAggregatesTx(tx, repo.ownerId, snapshot, now);
+  const existingTraining = await tx.first<{ scope_key: string }>(
+    'SELECT scope_key FROM training_aggregates WHERE owner_id = ? LIMIT 1',
+    [repo.ownerId],
+  );
+  if (existingTraining) {
+    const snapshot = await computeTrainingAggregatesTx(tx, repo, repo.ownerId);
+    await persistTrainingAggregatesTx(tx, repo.ownerId, snapshot, now);
+  }
 }
 
 /**

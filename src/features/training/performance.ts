@@ -53,6 +53,7 @@ export function buildPerformance(
   const itemsByWorkout = new Map<string, WorkoutExercise[]>();
   const setsByItem = new Map<string, WorkoutSet[]>();
   for (const item of input.workoutExercises) {
+    if (item.deletedAt) continue;
     const items = itemsByWorkout.get(item.workoutId) ?? [];
     items.push(item);
     itemsByWorkout.set(item.workoutId, items);

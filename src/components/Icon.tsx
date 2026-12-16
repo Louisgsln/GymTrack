@@ -1,4 +1,3 @@
-import { memo } from 'react';
 import { Pressable, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { iconPaths, type IconName } from '../theme/icons';
@@ -6,7 +5,7 @@ import { radius } from '../theme/radius';
 import { useTheme } from '../theme/useTheme';
 import { AppText } from './AppText';
 
-export const Icon = memo(function Icon({
+export function Icon({
   name,
   color,
   size = 21,
@@ -26,7 +25,7 @@ export const Icon = memo(function Icon({
     iconPaths[name].replaceAll('currentColor', color) +
     '</svg>';
   return <SvgXml xml={xml} width={size} height={size} accessible={false} />;
-});
+}
 export function IconButton({
   name,
   label,

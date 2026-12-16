@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import type { EntityRepository } from '../repositories/entities';
 import type { SqlConnection } from '../database/connection';
-import { workoutSchema } from '../types/entities';
 import { DomainError } from '../utils/errors';
 
 export const restPresets = [30, 45, 60, 90, 120, 150, 180, 300] as const;
@@ -131,16 +130,11 @@ export class RestTimerService {
         );
         deadline = end > now ? new Date(end).toISOString() : null;
       }
-      const saved = workoutSchema.parse({
-        ...workout,
-        restEndsAt: deadline,
-      });
-      if (workout.restEndsAt !== deadline) {
-        await tx.run(
-          'UPDATE workouts SET payload = ? WHERE id = ? AND owner_id = ?',
-          [JSON.stringify(saved), saved.id, this.repo.ownerId],
-        );
-      }
+      const saved = await this.repo.save(
+        'workouts',
+        { ...workout, restEndsAt: deadline },
+        tx,
+      );
       await tx.run('INSERT INTO local_settings(key,value) VALUES (?,?)', [
         key,
         JSON.stringify(request),

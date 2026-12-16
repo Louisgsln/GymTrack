@@ -753,13 +753,10 @@ describe('Cime Train & Media regression fixes (TR-1..TR-12, CR-11)', () => {
     }
   });
 
-  it('TR-9: RestTimerService.command() keeps restEndsAt local without bumping revision/sync_queue and prunes stale receipts', async () => {
+  it('TR-9: RestTimerService.command() syncs restEndsAt via coalesced sync_queue ops and prunes stale receipts', async () => {
     const s = await setup();
     try {
-      const workout = await s.training.start('Rest Local');
-      const initialRev = workout.revision;
-      const initialQueue = await s.db.all('SELECT * FROM sync_queue');
-      const reviewBefore = await s.workoutSummary.review(workout.id);
+      const workout = await s.training.start('Rest Sync');
 
       // Run 60 rest commands on this workout
       for (let i = 0; i < 60; i++) {
@@ -774,21 +771,17 @@ describe('Cime Train & Media regression fixes (TR-1..TR-12, CR-11)', () => {
       }
 
       const activeAfter = (await s.training.state()).active!;
-      expect(activeAfter.revision).toBe(initialRev);
-      expect(await s.db.all('SELECT * FROM sync_queue')).toEqual(initialQueue);
+      expect(activeAfter.restEndsAt).toBeTruthy();
 
-      // Snapshot in WorkoutSummary is NOT invalidated by rest timer taps
-      await expect(
-        s.workoutSummary.finalize({
-          review: reviewBefore.review,
-          metadata: {
-            title: 'Rest Local',
-            notes: '',
-            privacy: 'PRIVATE',
-            caloriesKcal: null,
-          },
-        }),
-      ).resolves.toMatchObject({ status: 'FINISHED' });
+      // Pending sync_queue entries coalesce: 1 initial start op + 1 coalesced rest update (not 61 rows)
+      const queued = await s.db.all<{ payload: string }>(
+        "SELECT payload FROM sync_queue WHERE entity_type = 'workouts' AND entity_id = ? AND status = 'PENDING' ORDER BY rowid",
+        [workout.id],
+      );
+      expect(queued).toHaveLength(2);
+      expect(JSON.parse(queued.at(-1)!.payload).restEndsAt).toBe(
+        activeAfter.restEndsAt,
+      );
 
       // Receipt table is bounded (<= 50)
       const receipts1 = await s.db.all(
@@ -796,6 +789,8 @@ describe('Cime Train & Media regression fixes (TR-1..TR-12, CR-11)', () => {
         [`rest-command:${s.ownerId}:%`],
       );
       expect(receipts1.length).toBeLessThanOrEqual(50);
+
+      await s.training.finish(workout.id);
 
       // Starting a rest command on a new workout prunes previous workout's receipts
       const w2 = await s.training.start('Next Workout');
@@ -965,6 +960,32 @@ describe('Cime Train & Media regression fixes (TR-1..TR-12, CR-11)', () => {
       expect(listSpy).not.toHaveBeenCalledWith('exercises');
       expect(afterTracked.exercises).toBe(afterExternal.exercises);
       expect(afterTracked.sets[0]!.weightKg).toBe(140);
+
+      // Concurrent external write queued right behind a tracked write is never masked
+      const [_, newEx] = await Promise.all([
+        training.updateSet(setId, { weightKg: 145, reps: 5 }),
+        repo.db.transaction((tx) =>
+          repo.save(
+            'exercises',
+            {
+              ...repo.base(),
+              name: 'External Sync Exercise',
+              primaryMuscle: 'chest',
+              secondaryMuscles: [],
+              equipment: 'barbell',
+              trackingType: 'WEIGHT_REPS',
+              instructions: '',
+              defaultRestSeconds: 90,
+            },
+            tx,
+          ),
+        ),
+      ]);
+      const afterConcurrent = await training.state();
+      expect(afterConcurrent.exercises.some((e) => e.id === newEx.id)).toBe(
+        true,
+      );
+      expect(afterConcurrent.sets[0]!.weightKg).toBe(145);
     } finally {
       readerRaw.close();
       writerRaw.close();

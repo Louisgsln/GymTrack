@@ -187,6 +187,28 @@ export class TrainingService {
   private async runTrackedTx<T>(
     work: (tx: SqlConnection) => Promise<T>,
   ): Promise<T> {
+    const getWriteEpoch = this.repo.db.getWriteEpoch;
+    if (getWriteEpoch) {
+      const epochTracked: { start: number | null } = { start: null };
+      const result = await this.repo.db.transaction(async (tx) => {
+        // Read writeEpoch inside writes.run + BEGIN IMMEDIATE so all prior
+        // queued writes have already committed and incremented commitCount.
+        epochTracked.start = getWriteEpoch();
+        return work(tx);
+      });
+      const epochAfter = getWriteEpoch();
+      if (
+        epochTracked.start !== null &&
+        this.cache.dbFingerprint === `epoch:${epochTracked.start}` &&
+        epochAfter === epochTracked.start + 1
+      ) {
+        this.cache.dbFingerprint = `epoch:${epochAfter}`;
+      } else {
+        this.invalidateAllCache();
+      }
+      return result;
+    }
+
     const tracked: {
       readerFpAtStart: { dv: number; tc: number; key: string } | null;
       writerTcEnd: number | null;
@@ -351,9 +373,12 @@ export class TrainingService {
     await this.saveLocalRestEndsAt(workout, null, tx);
   }
   async state() {
-    const fpBefore = await this.readDbFingerprint(this.repo.db);
+    const getWriteEpoch = this.repo.db.getWriteEpoch;
+    const fpBefore = getWriteEpoch
+      ? `epoch:${getWriteEpoch()}`
+      : ((await this.readDbFingerprint(this.repo.db))?.key ?? null);
     const externalWrite =
-      fpBefore === null || this.cache.dbFingerprint !== fpBefore.key;
+      fpBefore === null || this.cache.dbFingerprint !== fpBefore;
     if (externalWrite) {
       this.invalidateAllCache();
     }
@@ -385,9 +410,11 @@ export class TrainingService {
               .then((rows) => rows.filter((g) => g.workoutId && !g.deletedAt)),
       ]);
 
-    const fpAfter = await this.readDbFingerprint(this.repo.db);
-    if (fpAfter !== null && fpBefore !== null && fpAfter.key === fpBefore.key) {
-      this.cache.dbFingerprint = fpAfter.key;
+    const fpAfter = getWriteEpoch
+      ? `epoch:${getWriteEpoch()}`
+      : ((await this.readDbFingerprint(this.repo.db))?.key ?? null);
+    if (fpAfter !== null && fpBefore !== null && fpAfter === fpBefore) {
+      this.cache.dbFingerprint = fpAfter;
       this.cache.dirty.clear();
       this.cache.workouts = workouts;
       this.cache.exercises = exercises;

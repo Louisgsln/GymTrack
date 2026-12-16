@@ -675,13 +675,14 @@ async function queryWorkoutsAndSetsForRange(
     const chunk = workoutIds.slice(i, i + 200);
     const placeholders = chunk.map(() => '?').join(',');
     const rows = await repo.db.all<{ payload: string }>(
-      `SELECT payload FROM workout_exercises WHERE owner_id = ? AND workout_id IN (${placeholders}) ORDER BY rowid`,
+      `SELECT payload FROM workout_exercises WHERE owner_id = ? AND workout_id IN (${placeholders}) AND json_extract(payload, '$.deletedAt') IS NULL ORDER BY rowid`,
       [ownerId, ...chunk],
     );
     for (const row of rows) {
-      workoutExercises.push(
-        schemas.workout_exercises.parse(JSON.parse(row.payload)),
-      );
+      const item = schemas.workout_exercises.parse(JSON.parse(row.payload));
+      if (!item.deletedAt) {
+        workoutExercises.push(item);
+      }
     }
   }
 

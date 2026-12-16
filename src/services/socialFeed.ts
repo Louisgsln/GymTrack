@@ -383,12 +383,13 @@ export async function publishWorkoutPost(
       throw new DomainError('CONFLICT');
     }
 
-    const [workouts, exercises, workoutExercises, sets] = await Promise.all([
+    const [workouts, exercises, allWorkoutExercises, sets] = await Promise.all([
       repo.list('workouts', tx),
       repo.list('exercises', tx),
       repo.list('workout_exercises', tx),
       repo.list('workout_sets', tx),
     ]);
+    const workoutExercises = allWorkoutExercises.filter((e) => !e.deletedAt);
 
     const computed = workoutSummary(
       workout,

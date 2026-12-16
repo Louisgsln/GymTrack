@@ -7,6 +7,7 @@ export interface SqlConnection {
 }
 export interface Database extends SqlConnection {
   transaction<T>(work: (tx: SqlConnection) => Promise<T>): Promise<T>;
+  getWriteEpoch?: () => number;
 }
 
 /** Every writer, including migration and sync, uses the same FIFO. */

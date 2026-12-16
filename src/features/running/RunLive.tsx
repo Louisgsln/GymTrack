@@ -41,7 +41,6 @@ const fill = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 7" preser
   <rect width="100" height="7" fill="url(#lapBlue)"/>
 </svg>`;
 
-const MemoRidgeBackdrop = memo(RidgeBackdrop);
 const MemoLapFill = memo(function LapFill() {
   return <SvgXml xml={fill} width="100%" height="100%" accessible={false} />;
 });
@@ -82,7 +81,7 @@ function RunDistanceHero({
   return (
     <View style={[s.hero, { backgroundColor: '#0D293C' }]}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <MemoRidgeBackdrop />
+        <RidgeBackdrop />
       </View>
       {complete ? (
         <View style={s.summary}>

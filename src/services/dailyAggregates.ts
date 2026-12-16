@@ -116,6 +116,7 @@ function buildDailyAggregatePayload(
   const workoutIds = new Set(activeWorkouts.map((workout) => workout.id));
   const itemById = new Map<string, WorkoutExercise>();
   for (const item of slice.workoutExercises) {
+    if (item.deletedAt) continue;
     if (workoutIds.has(item.workoutId)) {
       itemById.set(item.id, item);
     }
@@ -275,12 +276,12 @@ async function computeDailyAggregateTx(
     const workoutIds = workoutsOnDate.map((w) => w.id);
     const wePlaceholders = workoutIds.map(() => '?').join(',');
     const weRows = await tx.all<{ payload: string }>(
-      `SELECT payload FROM workout_exercises WHERE owner_id = ? AND workout_id IN (${wePlaceholders}) ORDER BY rowid`,
+      `SELECT payload FROM workout_exercises WHERE owner_id = ? AND workout_id IN (${wePlaceholders}) AND json_extract(payload, '$.deletedAt') IS NULL ORDER BY rowid`,
       [ownerId, ...workoutIds],
     );
-    workoutExercises = weRows.map((row) =>
-      schemas.workout_exercises.parse(JSON.parse(row.payload)),
-    );
+    workoutExercises = weRows
+      .map((row) => schemas.workout_exercises.parse(JSON.parse(row.payload)))
+      .filter((item) => !item.deletedAt);
 
     const weIds = workoutExercises.map((we) => we.id);
     const exIds = [...new Set(workoutExercises.map((we) => we.exerciseId))];
@@ -569,6 +570,7 @@ export async function rebuildAllDailyAggregates(
 
     const workoutExercisesByWorkout = new Map<string, WorkoutExercise[]>();
     for (const item of workoutExercises) {
+      if (item.deletedAt) continue;
       const list = workoutExercisesByWorkout.get(item.workoutId);
       if (list) list.push(item);
       else workoutExercisesByWorkout.set(item.workoutId, [item]);

@@ -211,11 +211,12 @@ async function loadActiveWorkoutSnapshot(
   }
 
   const weRows = await repo.db.all<{ payload: string }>(
-    'SELECT payload FROM workout_exercises WHERE owner_id = ? AND workout_id = ? ORDER BY rowid',
+    `SELECT payload FROM workout_exercises WHERE owner_id = ? AND workout_id = ? AND json_extract(payload, '$.deletedAt') IS NULL ORDER BY rowid`,
     [repo.ownerId, active.id],
   );
   const workoutExercises = weRows
     .map((row) => workoutExerciseSchema.parse(JSON.parse(row.payload)))
+    .filter((item) => !item.deletedAt)
     .sort((a, b) => a.position - b.position);
 
   const workoutExerciseIds = workoutExercises.map((item) => item.id);

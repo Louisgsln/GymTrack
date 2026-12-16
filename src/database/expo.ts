@@ -32,6 +32,7 @@ export function expoDatabase(
   writer: ExpoConnection,
 ): ExpoDatabase {
   const writes = new WriteQueue();
+  let commitCount = 0;
   let readerReady: Promise<void> | null = null;
   let writerReady: Promise<void> | null = null;
   const ensureReaderPragmas = () => {
@@ -54,12 +55,14 @@ export function expoDatabase(
     exec: (sql) =>
       writes.run(async () => {
         await ensureWriterPragmas();
-        return writerConn.exec(sql);
+        await writerConn.exec(sql);
+        commitCount += 1;
       }),
     run: (sql, params) =>
       writes.run(async () => {
         await ensureWriterPragmas();
-        return writerConn.run(sql, params);
+        await writerConn.run(sql, params);
+        commitCount += 1;
       }),
     all: async <T>(sql: string, params?: SqlValue[]) => {
       await ensureReaderPragmas();
@@ -78,6 +81,7 @@ export function expoDatabase(
         try {
           const result = await work(writerConn);
           await writer.execAsync('COMMIT');
+          commitCount += 1;
           return result;
         } catch (error) {
           try {
@@ -89,6 +93,7 @@ export function expoDatabase(
           throw error;
         }
       }),
+    getWriteEpoch: () => commitCount,
     drain: () => writes.run(async () => undefined),
   };
 }
