@@ -962,7 +962,7 @@ describe('Cime Train & Media regression fixes (TR-1..TR-12, CR-11)', () => {
       expect(afterTracked.sets[0]!.weightKg).toBe(140);
 
       // Concurrent external write queued right behind a tracked write is never masked
-      const [_, newEx] = await Promise.all([
+      const [, newEx] = await Promise.all([
         training.updateSet(setId, { weightKg: 145, reps: 5 }),
         repo.db.transaction((tx) =>
           repo.save(

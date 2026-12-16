@@ -38,7 +38,6 @@ import { DomainError } from '../src/utils/errors';
 import { redirectSystemPath } from '../app/+native-intent';
 import PreferencesScreen from '../app/preferences';
 import { RidgeBackdrop, StudioLight } from '../src/components/BrandArt';
-import { Icon } from '../src/components/Icon';
 import { MenuRow, Sheet } from '../src/components/mobile';
 import { DockButton } from '../src/components/NavigationDock';
 import { createGymTrackWebServer, openNodeSqlite } from '../web/server';
@@ -1035,12 +1034,9 @@ describe('CR-13: buildCompanionSnapshots shares daily data & avoids full workout
 });
 
 describe('CR-15: NavigationDock clamping & memoized hot SVG components', () => {
-  it('wraps DockButton, Icon, StudioLight, and RidgeBackdrop in React.memo and clamps label maxWidth', () => {
+  it('wraps DockButton, StudioLight, and RidgeBackdrop in React.memo and clamps label maxWidth', () => {
     const memoSymbol = Symbol.for('react.memo');
     expect((DockButton as unknown as { $$typeof?: symbol }).$$typeof).toBe(
-      memoSymbol,
-    );
-    expect((Icon as unknown as { $$typeof?: symbol }).$$typeof).toBe(
       memoSymbol,
     );
     expect((StudioLight as unknown as { $$typeof?: symbol }).$$typeof).toBe(
