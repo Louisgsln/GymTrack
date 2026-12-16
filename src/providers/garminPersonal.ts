@@ -348,7 +348,14 @@ export async function fetchGarminRunList(
       if (!days.has(date)) throw new GarminPersonalError('INVALID_DATA');
       if (!duration || Math.round(duration) === 0 || !distance || runs.has(id))
         continue;
-      const cadence = activity.averageRunningCadenceInStepsPerMinute;
+      const avgHeartRate =
+        activity.averageHR != null ? Math.round(activity.averageHR) : 0;
+      const maxHeartRate =
+        activity.maxHR != null ? Math.round(activity.maxHR) : 0;
+      const avgCadence =
+        activity.averageRunningCadenceInStepsPerMinute != null
+          ? Math.round(activity.averageRunningCadenceInStepsPerMinute)
+          : 0;
       runs.set(id, {
         id,
         title: activity.activityName?.slice(0, 160) || 'Garmin',
@@ -357,11 +364,9 @@ export async function fetchGarminRunList(
         seconds: Math.round(duration),
         meters: distance,
         ...(activity.calories != null && { calories: activity.calories }),
-        ...(activity.averageHR && {
-          avgHeartRate: Math.round(activity.averageHR),
-        }),
-        ...(activity.maxHR && { maxHeartRate: Math.round(activity.maxHR) }),
-        ...(cadence && { avgCadence: Math.round(cadence) }),
+        ...(avgHeartRate > 0 && { avgHeartRate }),
+        ...(maxHeartRate > 0 && { maxHeartRate }),
+        ...(avgCadence > 0 && { avgCadence }),
         ...(activity.elevationGain != null && { gain: activity.elevationGain }),
       });
     }

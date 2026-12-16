@@ -90,13 +90,12 @@ function climb(
   };
 }
 
-/** All distances are cumulative. Times exclude pauses, including fixes delivered in batches. */
-export function addFix(
+function computeFix(
   track: RunTrack,
   fix: RunFix,
   elapsedMs: number,
   newSegment: boolean,
-): RunTrack {
+) {
   const { latitude, longitude, accuracy, timestamp } = fix;
   const last = track.points.at(-1);
   if (
@@ -115,7 +114,7 @@ export function addFix(
     elapsedMs < 0 ||
     (last && elapsedMs < last.elapsedMs)
   )
-    return track;
+    return null;
 
   const gap = last ? elapsedMs - last.elapsedMs : 0;
   const reset =
@@ -130,7 +129,7 @@ export function addFix(
     // while stationary drift inside the GPS error radius does not.
     const radius = Math.max(2.5, accuracy, track.lastAccuracy ?? 0);
     if (step + epsilon < radius || step > (gap / 1000) * 12.5 + epsilon)
-      return track;
+      return null;
     meters += step;
   }
   const point: TrackPoint = {
@@ -141,11 +140,54 @@ export function addFix(
     ...(last && reset && { breakBefore: true }),
   };
   return {
-    points: [...track.points, point],
+    point,
     meters,
     lastTimestamp: timestamp,
     lastAccuracy: accuracy,
     ...climb(track, fix, elapsedMs, reset),
+  };
+}
+
+/** All distances are cumulative. Times exclude pauses, including fixes delivered in batches. */
+export function addFix(
+  track: RunTrack,
+  fix: RunFix,
+  elapsedMs: number,
+  newSegment: boolean,
+): RunTrack {
+  const next = computeFix(track, fix, elapsedMs, newSegment);
+  if (!next) return track;
+  const { point, ...meta } = next;
+  return {
+    points: [...track.points, point],
+    ...meta,
+  };
+}
+
+/**
+ * Append-only variant of addFix for live GPS sessions to avoid O(N^2) point
+ * array copies. Call cloneTrack() before exposing a finished snapshot.
+ */
+export function appendFix(
+  track: RunTrack,
+  fix: RunFix,
+  elapsedMs: number,
+  newSegment: boolean,
+): RunTrack {
+  const next = computeFix(track, fix, elapsedMs, newSegment);
+  if (!next) return track;
+  const { point, ...meta } = next;
+  track.points.push(point);
+  return {
+    points: track.points,
+    ...meta,
+  };
+}
+
+export function cloneTrack(track: RunTrack): RunTrack {
+  return {
+    ...track,
+    points: track.points.slice(),
   };
 }
 

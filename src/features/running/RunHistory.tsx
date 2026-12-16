@@ -392,6 +392,17 @@ export function RunHistoryDetail({
   const c = useTheme();
   const fr = locale === 'fr';
   const record = useRunRecord(useServices().healthProgress, entry);
+  const previousRuns = useMemo(
+    () =>
+      entries?.filter(
+        (r) =>
+          r.diaryDate < entry.diaryDate ||
+          (r.diaryDate === entry.diaryDate &&
+            (r.startedAt ?? r.createdAt) <
+              (entry.startedAt ?? entry.createdAt)),
+      ),
+    [entries, entry.diaryDate, entry.startedAt, entry.createdAt],
+  );
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -436,13 +447,7 @@ export function RunHistoryDetail({
           elapsedSeconds={Math.round(entry.durationMinutes * 60)}
           locale={locale}
           unit={unit}
-          previousRuns={entries?.filter(
-            (r) =>
-              r.diaryDate < entry.diaryDate ||
-              (r.diaryDate === entry.diaryDate &&
-                (r.startedAt ?? r.createdAt) <
-                  (entry.startedAt ?? entry.createdAt)),
-          )}
+          previousRuns={previousRuns}
         />
       ) : (
         <Metrics

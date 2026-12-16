@@ -66,7 +66,8 @@ export function RunLogSheet({
     initialTime === null ? '' : String(initialTime % 60).padStart(2, '0'),
   );
   const measured = track ? formatDistance(track.meters, unit, locale, 3) : '';
-  const [distance, setDistance] = useState(measured);
+  const [editedDistance, setEditedDistance] = useState<string | null>(null);
+  const distance = editedDistance ?? measured;
   const [keepRoute, setKeepRoute] = useState(true);
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState('');
@@ -178,7 +179,7 @@ export function RunLogSheet({
     if (editing && initialTime) {
       setMinutes(String(Math.floor(initialTime / 60)));
       setSeconds(String(initialTime % 60).padStart(2, '0'));
-      setDistance(measured);
+      setEditedDistance(null);
       setTitle(plan?.title ?? (fr ? 'Course à pied' : 'Run'));
       setDate(today);
       setMonth(null);
@@ -357,7 +358,7 @@ export function RunLogSheet({
             label={`Distance (${unit}) · ${fr ? 'facultative' : 'optional'}`}
             keyboardType="decimal-pad"
             value={distance}
-            onChangeText={setDistance}
+            onChangeText={setEditedDistance}
             editable={!saving}
           />
           <View style={[s.row, s.pace, { backgroundColor: c.background }]}>

@@ -108,14 +108,41 @@ export async function readRunRecord(
     entry.activityType !== 'RUNNING'
   )
     return null;
-  const row = await repo.db.first<{ value: string }>(
-    'SELECT value FROM local_settings WHERE key = ?',
-    [key(entry)],
+  const recordKey = key(entry);
+  const row = await repo.db.first<{
+    value: string;
+    source: string | null;
+    deleted_at: string | null;
+  }>(
+    `SELECT l.value, a.source, a.deleted_at
+     FROM local_settings l
+     LEFT JOIN activity_entries a ON a.id = ? AND a.owner_id = ?
+     WHERE l.key = ?`,
+    [entry.id, entry.ownerId, recordKey],
   );
-  if (!row) return null;
+  if (!row || !row.source || row.deleted_at) return null;
+  const effectiveEntry =
+    row.source === 'GARMIN'
+      ? entry
+      : { ...entry, source: row.source as ActivityEntry['source'] };
   try {
-    const data = validated(JSON.parse(row.value), entry);
-    if (!data) return null;
+    const raw: unknown = JSON.parse(row.value);
+    const data = validated(raw, effectiveEntry);
+    if (!data) {
+      // CR-14: v21 trigger omits source changes on activity_entries; clean up
+      // stale Garmin records when the stored activity is no longer GARMIN.
+      const parsed = recordSchema.safeParse(raw);
+      if (parsed.success && parsed.data.garmin && row.source !== 'GARMIN') {
+        try {
+          await repo.db.transaction((tx) =>
+            tx.run('DELETE FROM local_settings WHERE key = ?', [recordKey]),
+          );
+        } catch {
+          // Best-effort cleanup; read still fails closed by returning null.
+        }
+      }
+      return null;
+    }
     return { track: data.track, plan: data.plan, garmin: data.garmin };
   } catch {
     // A corrupt local trace should not block access to the activity summary

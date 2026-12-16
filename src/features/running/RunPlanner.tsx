@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { View, Pressable, StyleSheet } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon, IconButton } from '../../components/Icon';
@@ -167,12 +167,18 @@ export function RunPlanner({
   const c = useTheme(),
     fr = locale === 'fr';
   const [month, setMonth] = useState<string | null>(null);
-  const week = getWeekDates(anchor);
+  const week = useMemo(() => getWeekDates(anchor), [anchor]);
   const monday = week[0]!,
     sunday = week[6]!;
-  const thisWeek = plansForDates(schedule, week);
-  const upcoming = upcomingPlan(schedule, today, completed);
-  const weekdayNames = shortWeekdays(locale);
+  const thisWeek = useMemo(
+    () => plansForDates(schedule, week),
+    [schedule, week],
+  );
+  const upcoming = useMemo(
+    () => upcomingPlan(schedule, today, completed),
+    [schedule, today, completed],
+  );
+  const weekdayNames = useMemo(() => shortWeekdays(locale), [locale]);
   const isToday = upcoming?.date === today;
   const current = week.includes(today);
   const first = displayDay(monday, locale, {

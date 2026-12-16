@@ -1,6 +1,7 @@
 import type { RunPlan } from './runPlan';
 import {
   addFix,
+  appendFix,
   emptyTrack,
   elapsedAtMeters,
   metersAt,
@@ -86,18 +87,20 @@ export function advance(
   phases: Phase[] | undefined,
   now: number,
   fixes: RunFix[] = [],
+  options?: { appendTrack?: boolean },
 ): Clock {
   if (clock.runningSince === null) return clock;
   const tick = Math.max(now, clock.runningSince);
   const elapsed = clock.elapsed + tick - clock.runningSince;
   let { index, phaseStart, track, newSegment, signalAt } = clock;
+  const pushFix = options?.appendTrack ? appendFix : addFix;
   for (const fix of fixes) {
     if (fix.timestamp < clock.resumedAt || fix.timestamp > tick + 1000)
       continue;
     const time = Math.min(elapsed, elapsed + fix.timestamp - tick);
     if (fix.accuracy !== null && fix.accuracy >= 0 && fix.accuracy <= 25)
       signalAt = Math.max(time, signalAt ?? 0);
-    const updated = addFix(track, fix, time, newSegment);
+    const updated = pushFix(track, fix, time, newSegment);
     if (updated !== track) newSegment = false;
     track = updated;
   }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Linking,
@@ -30,6 +30,13 @@ export function RunGps({ locale, mode, good, onEnable }: Props) {
   const c = useTheme();
   const fr = locale === 'fr';
   const [requesting, setRequesting] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const watching = mode === 'foreground' || mode === 'background';
   const active = watching && good;
   const title = active
@@ -73,6 +80,7 @@ export function RunGps({ locale, mode, good, onEnable }: Props) {
   const lock = async () => {
     setRequesting(true);
     const granted = await allowLockedRun();
+    if (!mountedRef.current) return;
     setRequesting(false);
     if (granted) onEnable(true);
     else

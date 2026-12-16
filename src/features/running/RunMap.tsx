@@ -7,16 +7,87 @@ import { AppText } from '../../components/AppText';
 import { useTheme } from '../../theme/useTheme';
 import type { RunTrack } from './runTrack';
 
+const MAX_RAW_SEGMENT_POINTS = 500;
+
+function perpendicularDistanceSq(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) {
+    const ex = px - ax;
+    const ey = py - ay;
+    return ex * ex + ey * ey;
+  }
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  const ex = px - (ax + t * dx);
+  const ey = py - (ay + t * dy);
+  return ex * ex + ey * ey;
+}
+
+function simplifySegment(
+  points: LatLng[],
+  tolerance: number,
+  scale: number,
+): LatLng[] {
+  const n = points.length;
+  if (n <= MAX_RAW_SEGMENT_POINTS || tolerance <= 0) return points;
+  const refLon = points[0]!.longitude;
+  const xs = new Float64Array(n);
+  const ys = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const p = points[i]!;
+    xs[i] = (((p.longitude - refLon + 540) % 360) - 180) * scale;
+    ys[i] = p.latitude;
+  }
+  const keep = new Uint8Array(n);
+  keep[0] = 1;
+  keep[n - 1] = 1;
+  const tolSq = tolerance * tolerance;
+  const stack: [number, number][] = [[0, n - 1]];
+  while (stack.length > 0) {
+    const [first, last] = stack.pop()!;
+    let maxDistSq = -1;
+    let index = first;
+    const ax = xs[first]!;
+    const ay = ys[first]!;
+    const bx = xs[last]!;
+    const by = ys[last]!;
+    for (let i = first + 1; i < last; i++) {
+      const distSq = perpendicularDistanceSq(xs[i]!, ys[i]!, ax, ay, bx, by);
+      if (distSq > maxDistSq) {
+        maxDistSq = distSq;
+        index = i;
+      }
+    }
+    if (maxDistSq > tolSq && index > first && index < last) {
+      keep[index] = 1;
+      stack.push([first, index], [index, last]);
+    }
+  }
+  const simplified: LatLng[] = [];
+  for (let i = 0; i < n; i++) {
+    if (keep[i]) simplified.push(points[i]!);
+  }
+  return simplified;
+}
+
 function geometry(track: RunTrack) {
-  const segments: LatLng[][] = [];
+  const rawSegments: LatLng[][] = [];
   let top = -90,
     bottom = 90,
     left = Infinity,
     right = -Infinity;
   const start = track.points[0]?.longitude ?? 0;
   for (const point of track.points) {
-    if (!segments.length || point.breakBefore) segments.push([]);
-    segments[segments.length - 1]!.push({
+    if (!rawSegments.length || point.breakBefore) rawSegments.push([]);
+    rawSegments[rawSegments.length - 1]!.push({
       latitude: point.latitude,
       longitude: point.longitude,
     });
@@ -28,6 +99,11 @@ function geometry(track: RunTrack) {
   }
   const latitude = (bottom + top) / 2;
   const scale = Math.max(Math.cos((latitude * Math.PI) / 180), 0.01);
+  const extent = Math.max(1e-5, top - bottom, (right - left) * scale);
+  const tolerance = extent / 600;
+  const segments = rawSegments.map((line) =>
+    simplifySegment(line, tolerance, scale),
+  );
   const height =
     Math.max(0.001, top - bottom, ((right - left) * scale) / 2) * 1.65;
   return {

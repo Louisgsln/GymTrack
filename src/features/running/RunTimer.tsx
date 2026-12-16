@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
@@ -23,12 +23,13 @@ import {
   newClock,
   phasesFor,
   toggleClock,
+  type Clock,
   type Phase,
 } from './runClock';
 import { watchRun, canRunLocked, type GpsMode } from './runLocation';
 import { RunGps, KeepRunAwake } from './RunGps';
 import { RunLive } from './RunLive';
-import { metersAt, type RunTrack } from './runTrack';
+import { cloneTrack, metersAt, type RunTrack } from './runTrack';
 import {
   formatDistance,
   formatDuration,
@@ -36,6 +37,29 @@ import {
   metersPerUnit,
   type RunUnit,
 } from './runStats';
+
+const MemoRidgeBackdrop = memo(RidgeBackdrop);
+
+function sameLiveDisplay(rendered: Clock, next: Clock) {
+  if (next === rendered) return true;
+  if (
+    next.index !== rendered.index ||
+    next.runningSince !== rendered.runningSince ||
+    next.phaseStart !== rendered.phaseStart ||
+    next.track !== rendered.track
+  )
+    return false;
+  const prevGood =
+    rendered.signalAt !== null && rendered.elapsed - rendered.signalAt < 15000;
+  const nextGood =
+    next.signalAt !== null && next.elapsed - next.signalAt < 15000;
+  if (prevGood !== nextGood) return false;
+  return (
+    Math.floor(next.elapsed / 1000) === Math.floor(rendered.elapsed / 1000) &&
+    Math.floor((next.elapsed - next.phaseStart) / 1000) ===
+      Math.floor((rendered.elapsed - rendered.phaseStart) / 1000)
+  );
+}
 
 type Props = {
   fullScreen?: boolean;
@@ -58,12 +82,30 @@ export function RunTimer({
   const fr = locale === 'fr';
   const phases = useMemo(() => plan && phasesFor(plan, fr), [plan, fr]);
   const [clock, setClock] = useState(() => newClock(Date.now()));
+  const clockRef = useRef(clock);
+  const renderedClockRef = useRef(clock);
   const [mode, setMode] = useState<GpsMode | 'off'>('starting');
+  const modeRef = useRef<GpsMode | 'off'>('starting');
   const [attempt, setAttempt] = useState(1);
   const exited = useRef(false);
   const started = useRef(false);
   const lastPhase = useRef(0);
   const lastLap = useRef(0);
+  const applyClock = useCallback(
+    (fn: (previous: Clock) => Clock, throttle = false) => {
+      const next = fn(clockRef.current);
+      clockRef.current = next;
+      if (!throttle || !sameLiveDisplay(renderedClockRef.current, next)) {
+        renderedClockRef.current = next;
+        setClock(next);
+      }
+    },
+    [],
+  );
+  const updateMode = useCallback((value: GpsMode | 'off') => {
+    modeRef.current = value;
+    setMode(value);
+  }, []);
   const phase = phases?.[clock.index];
   const next = phases?.[clock.index + 1];
   const complete = !!plan && !phase;
@@ -78,9 +120,13 @@ export function RunTimer({
   const lap = Math.floor((track.meters + 1e-6) / metersPerUnit(unit));
   const enableGps = (enable: boolean) => {
     started.current = true;
-    setMode(enable ? 'starting' : 'off');
+    updateMode(enable ? 'starting' : 'off');
     setAttempt((previous) => (enable ? previous + 1 : 0));
-    setClock((previous) => ({ ...previous, newSegment: true, signalAt: null }));
+    applyClock((previous) => ({
+      ...previous,
+      newSegment: true,
+      signalAt: null,
+    }));
   };
 
   useEffect(() => {
@@ -91,33 +137,36 @@ export function RunTimer({
         // Exclude the system permission dialog from the very first interval.
         if (started.current || exited.current) return;
         started.current = true;
-        setClock(newClock(Date.now()));
+        applyClock(() => newClock(Date.now()));
       },
       onMode: (value) => {
         started.current = true;
-        setMode(value);
+        updateMode(value);
         if (value === 'blocked' || value === 'denied') setAttempt(0);
       },
       onFixes: (fixes) => {
         if (exited.current) return;
         const now = Date.now();
-        setClock((prev) => advance(prev, phases, now, fixes));
+        applyClock(
+          (prev) => advance(prev, phases, now, fixes, { appendTrack: true }),
+          true,
+        );
       },
     });
-  }, [running, attempt, locale, phases]);
+  }, [running, attempt, locale, phases, applyClock, updateMode]);
 
   useEffect(() => {
     if (!running) return;
     const tick = () => {
       if (!started.current) return;
       const now = Date.now();
-      setClock((previous) => advance(previous, phases, now));
+      applyClock((previous) => advance(previous, phases, now), true);
     };
     const timer = setInterval(tick, 500);
     const listener = AppState.addEventListener('change', (state) => {
       if (state === 'active') tick();
-      if (state === 'background' && mode === 'foreground')
-        setClock((previous) => ({
+      if (state === 'background' && modeRef.current === 'foreground')
+        applyClock((previous) => ({
           ...previous,
           newSegment: true,
           signalAt: null,
@@ -127,7 +176,7 @@ export function RunTimer({
       clearInterval(timer);
       listener.remove();
     };
-  }, [running, phases, mode]);
+  }, [running, phases, applyClock]);
 
   useEffect(() => {
     if (
@@ -172,12 +221,13 @@ export function RunTimer({
   const toggle = () => {
     started.current = true;
     const now = Date.now();
-    setClock((previous) => toggleClock(previous, phases, now));
+    applyClock((previous) => toggleClock(previous, phases, now));
   };
 
   const skip = () => {
+    started.current = true;
     const now = Date.now();
-    setClock((previous) => {
+    applyClock((previous) => {
       const current = advance(previous, phases, now);
       // A boundary or a second tap must not skip the following phase too.
       if (current.index !== clock.index || !phase) return current;
@@ -193,10 +243,17 @@ export function RunTimer({
   const finish = () => {
     if (exited.current) return;
     exited.current = true;
-    const final = advance(clock, phases, Date.now());
-    setClock({ ...final, runningSince: null });
-    const seconds = Math.floor(final.elapsed / 1000);
-    if (final.track.meters > 0) onFinish(Math.max(1, seconds), final.track);
+    const now = Date.now();
+    const final = started.current
+      ? advance(clockRef.current, phases, now)
+      : newClock(now);
+    const stopped = { ...final, runningSince: null };
+    clockRef.current = stopped;
+    renderedClockRef.current = stopped;
+    setClock(stopped);
+    const seconds = Math.floor(stopped.elapsed / 1000);
+    if (stopped.track.meters > 0)
+      onFinish(Math.max(1, seconds), cloneTrack(stopped.track));
     else onFinish(seconds);
   };
 
@@ -208,7 +265,8 @@ export function RunTimer({
   };
   const phaseSeconds = (clock.elapsed - clock.phaseStart) / 1000;
   const timed = phase && 'seconds' in phase;
-  const covered = track.meters - metersAt(track, clock.phaseStart);
+  const covered =
+    phase && !timed ? track.meters - metersAt(track, clock.phaseStart) : 0;
   const remaining = phase && !timed ? Math.max(0, phase.meters - covered) : 0;
   const autoDistance = !timed && hasTrack && good;
   const skipLabel = timed
@@ -273,7 +331,7 @@ export function RunTimer({
         ) : (
           <View style={s.hero}>
             <View style={StyleSheet.absoluteFill} pointerEvents="none">
-              <RidgeBackdrop />
+              <MemoRidgeBackdrop />
             </View>
             <View style={s.row}>
               <Icon

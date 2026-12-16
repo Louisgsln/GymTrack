@@ -44,9 +44,9 @@ public final class OrbitStepsModule: Module {
                   formatter.string(from: first) == startDate,
                   formatter.string(from: last) == endDate,
                   let distance = calendar.dateComponents([.day], from: first, to: last).day,
-                  (0..<7).contains(distance),
+                  (0..<30).contains(distance),
                   let end = calendar.dateInterval(of: .day, for: last)?.end else {
-                throw Exception(name: "StepsDateRange", description: "Expected one to seven local days.")
+                throw Exception(name: "StepsDateRange", description: "Expected one to thirty local days.")
             }
 
             // HealthKit merges overlapping sources (e.g. Garmin and iPhone).

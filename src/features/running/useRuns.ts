@@ -92,14 +92,18 @@ export function useRunSessions(
     }
     return map;
   }, [week, mixed, enabled]);
-  const days = getWeekDates(anchor).map((date) => ({
-    date,
-    selected:
-      enabled && schedule.data
-        ? weeklyTemplate(schedule.data, date)
-        : undefined,
-    strength: strength.get(weekdayForDate(date)),
-  }));
+  const days = useMemo(
+    () =>
+      getWeekDates(anchor).map((date) => ({
+        date,
+        selected:
+          enabled && schedule.data
+            ? weeklyTemplate(schedule.data, date)
+            : undefined,
+        strength: strength.get(weekdayForDate(date)),
+      })),
+    [anchor, enabled, schedule.data, strength],
+  );
   async function save(change: ScheduleChange) {
     const updated = await changeSchedule(health.repo, change);
     client.setQueryData(scheduleKey, updated);

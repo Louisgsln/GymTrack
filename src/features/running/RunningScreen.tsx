@@ -398,7 +398,7 @@ function RunningWorkspace({
           }}
         />
       )}
-      {panel?.kind === 'log' && (
+      {panel?.kind === 'log' && profile.isFetched && (
         <RunLogSheet
           locale={locale}
           today={today}

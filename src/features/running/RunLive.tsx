@@ -1,5 +1,5 @@
 import { RidgeBackdrop } from '../../components/BrandArt';
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { AppText as Text } from '../../components/AppText';
@@ -41,6 +41,11 @@ const fill = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 7" preser
   <rect width="100" height="7" fill="url(#lapBlue)"/>
 </svg>`;
 
+const MemoRidgeBackdrop = memo(RidgeBackdrop);
+const MemoLapFill = memo(function LapFill() {
+  return <SvgXml xml={fill} width="100%" height="100%" accessible={false} />;
+});
+
 function paceText(secondsPerKm: number | null, unit: RunUnit) {
   return formatPace(secondsPerKm, unit).replace(/(\d+):(\d+)/, '$1′$2″');
 }
@@ -77,7 +82,7 @@ function RunDistanceHero({
   return (
     <View style={[s.hero, { backgroundColor: '#0D293C' }]}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <RidgeBackdrop />
+        <MemoRidgeBackdrop />
       </View>
       {complete ? (
         <View style={s.summary}>
@@ -186,7 +191,7 @@ function shortDistance(
   return distance + (value > 1 ? ' restants' : ' restant');
 }
 
-export function RunSplits({
+export const RunSplits = memo(function RunSplits({
   splits,
   locale,
   unit,
@@ -234,7 +239,7 @@ export function RunSplits({
       })}
     </View>
   );
-}
+});
 
 export function RunLiveHeader(
   props: LiveProps & { splits: readonly RunSplit[]; backgroundColor?: string },
@@ -248,9 +253,20 @@ export function RunLiveHeader(
     complete,
     splits,
     backgroundColor,
+    signal,
   } = props;
   const fr = locale === 'fr';
-  const best = complete && bestSplit(splits);
+  const best = useMemo(
+    () => (complete ? bestSplit(splits) : undefined),
+    [complete, splits],
+  );
+  const rollingPace = useMemo(
+    () =>
+      !complete && running && signal !== false
+        ? paceLast30(track, elapsedMs)
+        : null,
+    [complete, running, signal, track, elapsedMs],
+  );
   const lapUnit = unit === 'mi' ? 'mile' : unit;
   return (
     <View style={s.stack}>
@@ -267,11 +283,7 @@ export function RunLiveHeader(
         {!complete && (
           <RunPaceTile
             label={fr ? 'Allure sur 30 s' : '30 s pace'}
-            secondsPerKm={
-              running && props.signal !== false
-                ? paceLast30(track, elapsedMs)
-                : null
-            }
+            secondsPerKm={rollingPace}
             unit={unit}
             backgroundColor={backgroundColor}
           />
@@ -293,7 +305,10 @@ export function RunLive(props: LiveProps) {
   const [expanded, setExpanded] = useState(false);
   const fr = locale === 'fr';
   const size = metersPerUnit(unit);
-  const splits = splitsFor(track, elapsedMs, unit);
+  const splits = useMemo(
+    () => splitsFor(track, elapsedMs, unit),
+    [track, elapsedMs, unit],
+  );
   const last = splits.at(-1);
   const count = last && !last.complete ? splits.length - 1 : splits.length;
   const previous = splits[count - 1];
@@ -346,12 +361,7 @@ export function RunLive(props: LiveProps) {
           <View style={[s.bar, { backgroundColor: c.soft }]}>
             {covered > 0 && (
               <View style={[s.bar, { width: `${(covered / size) * 100}%` }]}>
-                <SvgXml
-                  xml={fill}
-                  width="100%"
-                  height="100%"
-                  accessible={false}
-                />
+                <MemoLapFill />
               </View>
             )}
           </View>

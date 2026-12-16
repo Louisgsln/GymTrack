@@ -238,9 +238,13 @@ export function decodeGarminRun(bytes: Uint8Array): GarminRun {
     // FIT running cadence is strides/min, Cime displays steps/min.
     const cadence = session.avgRunningCadence ?? session.avgCadence;
     const fraction =
-      finite(avgFractionalCadence) && avgFractionalCadence < 1
+      finite(avgFractionalCadence) &&
+      avgFractionalCadence >= 0 &&
+      avgFractionalCadence < 1
         ? avgFractionalCadence
         : 0;
+    const avgCadence =
+      finite(cadence) && cadence > 0 ? Math.round(2 * (cadence + fraction)) : 0;
     return {
       startedAt: start.toISOString(),
       endedAt: new Date(start.getTime() + elapsed * 1000).toISOString(),
@@ -253,8 +257,7 @@ export function decodeGarminRun(bytes: Uint8Array): GarminRun {
         totalCalories <= 25_000 && { calories: totalCalories }),
       ...(finite(avgHeartRate) && avgHeartRate > 0 && { avgHeartRate }),
       ...(finite(maxHeartRate) && maxHeartRate > 0 && { maxHeartRate }),
-      ...(finite(cadence) &&
-        cadence > 0 && { avgCadence: Math.round(2 * (cadence + fraction)) }),
+      ...(avgCadence > 0 && { avgCadence }),
       ...readTrack(messages, startTime, elapsed, seconds, meters),
     };
   } catch {

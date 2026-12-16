@@ -103,7 +103,7 @@ export class PhoneStepSync {
             date,
             steps: row?.deletedAt ? undefined : row?.steps,
             excluded: !!row?.deletedAt,
-            missing: !row || before.day?.date !== date || before.day.missing,
+            missing: !row || (before.day?.date === date && before.day.missing),
           },
         });
     } catch {

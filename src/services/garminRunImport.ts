@@ -63,9 +63,9 @@ export async function importGarminRun(
        WHERE owner_id=? AND deleted_at IS NULL
        AND json_extract(payload,'$.activityType')='RUNNING'
        AND (external_event_id=? OR
-         substr(json_extract(payload,'$.startedAt'),1,19)=?)
+         unixepoch(json_extract(payload,'$.startedAt'))=?)
        LIMIT 1`,
-      [repo.ownerId, eventId, startedAt.slice(0, 19)],
+      [repo.ownerId, eventId, start],
     );
     if (exists) return { status: 'duplicate' as const };
     const entry = await logActivityTx(tx, repo, {

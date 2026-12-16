@@ -55,7 +55,10 @@ if (canRunLocked) {
         return;
       }
       if (error) receiver.onMode('unavailable');
-      else if (data?.locations?.length) receiver.onFixes(fixes(data.locations));
+      else if (data?.locations?.length) {
+        receiver.onMode('background');
+        receiver.onFixes(fixes(data.locations));
+      }
     },
   );
 }

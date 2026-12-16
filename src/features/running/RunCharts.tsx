@@ -167,6 +167,8 @@ export function RunRoute({ track, locale, unit }: Props) {
   );
 }
 
+const MAX_PACE_AXIS_SECONDS_PER_KM = 1800;
+
 function pacePlot(track: RunTrack, seconds: number, target?: number) {
   if (seconds <= 0) return null;
   // Sample the same rolling pace as the live view. A break must not become
@@ -190,14 +192,23 @@ function pacePlot(track: RunTrack, seconds: number, target?: number) {
       segment,
     };
   });
-  const paces = samples.flatMap(({ pace }) => (pace === null ? [] : [pace]));
+  // Cap extreme stationary pace outliers when scaling the Y-axis so brief stops
+  // do not flatten the running curve or produce a non-positive top tick label.
+  const paces = samples.flatMap(({ pace }) =>
+    pace === null ? [] : [Math.min(pace, MAX_PACE_AXIS_SECONDS_PER_KM)],
+  );
   if (paces.length < 2) return null;
-  if (target) paces.push(target);
+  if (target) paces.push(Math.min(target, MAX_PACE_AXIS_SECONDS_PER_KM));
   const min = Math.min(...paces),
     max = Math.max(...paces);
   const mid = (min + max) / 2;
   const spread = Math.max(15, (max - min) * 0.55);
-  const y = (pace: number) => 56 + ((pace - mid) * 47) / spread;
+  const minLabel = Math.max(1, mid - spread);
+  const maxLabel = mid + spread;
+  const midLabel = (minLabel + maxLabel) / 2;
+  const halfRange = Math.max(1, (maxLabel - minLabel) / 2);
+  const y = (pace: number) =>
+    Math.max(9, Math.min(103, 56 + ((pace - midLabel) * 47) / halfRange));
   let d = '';
   const readings = [];
   for (const [i, sample] of samples.entries()) {
@@ -218,7 +229,7 @@ function pacePlot(track: RunTrack, seconds: number, target?: number) {
     ? {
         d,
         readings,
-        labels: [mid - spread, mid, mid + spread],
+        labels: [minLabel, midLabel, maxLabel],
         targetY: target && y(target),
       }
     : null;
