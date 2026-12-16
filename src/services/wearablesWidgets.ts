@@ -290,30 +290,72 @@ async function loadActiveWorkoutSnapshot(
   };
 }
 
-/**
- * Build compact structured payload for Apple Watch / Wear OS companion sync (§155–§156).
- * Includes active workout sets & rest timer, today's calories/protein remaining, hydration ml, and steps.
- */
-export async function buildWatchSyncSnapshot(
+interface SharedDailyCompanionData {
+  diaryEntries: DiaryEntry[];
+  waterSummary: Awaited<ReturnType<typeof getDayWater>>;
+  activitySummary: Awaited<ReturnType<typeof getDayActivitySummary>>;
+  dailyGoal: Awaited<ReturnType<typeof resolveDailyNutritionGoal>>;
+}
+
+interface WeeklyWorkoutActivitySummary {
+  hasActiveWorkout: boolean;
+  workoutsThisWeek: number;
+}
+
+async function loadSharedDailyCompanionData(
   repo: EntityRepository,
   ownerId: string,
   diaryDate: string,
-): Promise<WatchSyncSnapshot> {
-  assertOwner(repo, ownerId);
-  assertValidDiaryDate(diaryDate);
-
-  const [activeWorkout, diaryEntries, waterSummary, activitySummary] =
-    await Promise.all([
-      loadActiveWorkoutSnapshot(repo),
-      queryDiaryEntriesForDate(repo, diaryDate),
-      getDayWater(repo.db, repo, ownerId, diaryDate),
-      getDayActivitySummary(repo, ownerId, diaryDate),
-    ]);
+): Promise<SharedDailyCompanionData> {
+  const [diaryEntries, waterSummary, activitySummary] = await Promise.all([
+    queryDiaryEntriesForDate(repo, diaryDate),
+    getDayWater(repo.db, repo, ownerId, diaryDate),
+    getDayActivitySummary(repo, ownerId, diaryDate),
+  ]);
 
   const dailyGoal = await resolveDailyNutritionGoal(repo, ownerId, diaryDate, {
     exerciseEntries: activitySummary.acceptedEntries,
   });
 
+  return { diaryEntries, waterSummary, activitySummary, dailyGoal };
+}
+
+async function loadWeeklyAndActiveWorkouts(
+  repo: EntityRepository,
+  diaryDate: string,
+): Promise<WeeklyWorkoutActivitySummary> {
+  const weekDates = getWeekDates(diaryDate, 1);
+  const weekDateSet = new Set(weekDates);
+  const minStartedAt = `${shiftDiaryDate(weekDates[0]!, -1)}T00:00:00.000Z`;
+  const rows = await repo.db.all<{ status: string; started_at: string }>(
+    `SELECT status, started_at
+     FROM workouts
+     WHERE owner_id = ?
+       AND (status = 'ACTIVE' OR (status = 'FINISHED' AND started_at >= ?))`,
+    [repo.ownerId, minStartedAt],
+  );
+  let hasActiveWorkout = false;
+  let workoutsThisWeek = 0;
+  for (const row of rows) {
+    if (row.status === 'ACTIVE') {
+      hasActiveWorkout = true;
+    } else if (
+      row.status === 'FINISHED' &&
+      weekDateSet.has(localDay(row.started_at))
+    ) {
+      workoutsThisWeek += 1;
+    }
+  }
+  return { hasActiveWorkout, workoutsThisWeek };
+}
+
+function composeWatchSyncSnapshot(
+  generatedAt: string,
+  diaryDate: string,
+  activeWorkout: WatchActiveWorkoutSnapshot | null,
+  shared: SharedDailyCompanionData,
+): WatchSyncSnapshot {
+  const { diaryEntries, waterSummary, activitySummary, dailyGoal } = shared;
   const totals = aggregateEntryTotals(diaryEntries);
   const consumedCalories = round1(totals.calories);
   const consumedProteinG = round1(totals.protein);
@@ -323,7 +365,7 @@ export async function buildWatchSyncSnapshot(
 
   return {
     schemaVersion: 1,
-    generatedAt: repo.runtime.now(),
+    generatedAt,
     diaryDate,
     previousDayDate: shiftDiaryDate(diaryDate, -1),
     activeWorkout,
@@ -360,38 +402,15 @@ export async function buildWatchSyncSnapshot(
   };
 }
 
-/**
- * Build structured snapshot models for Home & Lock Screen widgets (§157):
- * `CALORIES_MACROS`, `HYDRATION`, `WORKOUT_STREAK`, and `QUICK_LOG_ACTIONS`.
- */
-export async function buildWidgetSnapshots(
-  repo: EntityRepository,
-  ownerId: string,
+function composeWidgetSnapshots(
+  generatedAt: string,
   diaryDate: string,
-): Promise<WidgetSnapshotsBundle> {
-  assertOwner(repo, ownerId);
-  assertValidDiaryDate(diaryDate);
-
-  const [
-    diaryEntries,
-    waterSummary,
-    waterPrefs,
-    activitySummary,
-    streaks,
-    workouts,
-  ] = await Promise.all([
-    queryDiaryEntriesForDate(repo, diaryDate),
-    getDayWater(repo.db, repo, ownerId, diaryDate),
-    getWaterPrefs(repo.db, ownerId),
-    getDayActivitySummary(repo, ownerId, diaryDate),
-    computeUserStreaks(repo, ownerId, diaryDate),
-    repo.list('workouts'),
-  ]);
-
-  const dailyGoal = await resolveDailyNutritionGoal(repo, ownerId, diaryDate, {
-    exerciseEntries: activitySummary.acceptedEntries,
-  });
-
+  shared: SharedDailyCompanionData,
+  waterPrefs: Awaited<ReturnType<typeof getWaterPrefs>>,
+  streaks: Awaited<ReturnType<typeof computeUserStreaks>>,
+  workoutActivity: WeeklyWorkoutActivitySummary,
+): WidgetSnapshotsBundle {
+  const { diaryEntries, waterSummary, dailyGoal } = shared;
   const totals = aggregateEntryTotals(diaryEntries);
   const consumedCalories = round1(totals.calories);
   const proteinG = round1(totals.protein);
@@ -440,15 +459,7 @@ export async function buildWidgetSnapshots(
     quickAddPresetsMl: [...waterPrefs.quickPresetsMl],
   };
 
-  const weekDates = new Set(getWeekDates(diaryDate, 1));
-  const hasActiveWorkout = workouts.some(
-    (workout) => workout.status === 'ACTIVE',
-  );
-  const workoutsThisWeek = workouts.filter(
-    (workout) =>
-      workout.status === 'FINISHED' &&
-      weekDates.has(localDay(workout.startedAt)),
-  ).length;
+  const { hasActiveWorkout, workoutsThisWeek } = workoutActivity;
 
   const workoutStreak: WorkoutStreakWidgetSnapshot = {
     kind: 'WORKOUT_STREAK',
@@ -495,7 +506,7 @@ export async function buildWidgetSnapshots(
 
   return {
     schemaVersion: 1,
-    generatedAt: repo.runtime.now(),
+    generatedAt,
     diaryDate,
     widgets: {
       CALORIES_MACROS: caloriesMacros,
@@ -504,6 +515,100 @@ export async function buildWidgetSnapshots(
       QUICK_LOG_ACTIONS: quickLogActions,
     },
     list: [caloriesMacros, hydration, workoutStreak, quickLogActions],
+  };
+}
+
+/**
+ * Build compact structured payload for Apple Watch / Wear OS companion sync (§155–§156).
+ * Includes active workout sets & rest timer, today's calories/protein remaining, hydration ml, and steps.
+ */
+export async function buildWatchSyncSnapshot(
+  repo: EntityRepository,
+  ownerId: string,
+  diaryDate: string,
+): Promise<WatchSyncSnapshot> {
+  assertOwner(repo, ownerId);
+  assertValidDiaryDate(diaryDate);
+
+  const [activeWorkout, shared] = await Promise.all([
+    loadActiveWorkoutSnapshot(repo),
+    loadSharedDailyCompanionData(repo, ownerId, diaryDate),
+  ]);
+
+  return composeWatchSyncSnapshot(
+    repo.runtime.now(),
+    diaryDate,
+    activeWorkout,
+    shared,
+  );
+}
+
+/**
+ * Build structured snapshot models for Home & Lock Screen widgets (§157):
+ * `CALORIES_MACROS`, `HYDRATION`, `WORKOUT_STREAK`, and `QUICK_LOG_ACTIONS`.
+ */
+export async function buildWidgetSnapshots(
+  repo: EntityRepository,
+  ownerId: string,
+  diaryDate: string,
+): Promise<WidgetSnapshotsBundle> {
+  assertOwner(repo, ownerId);
+  assertValidDiaryDate(diaryDate);
+
+  const [shared, waterPrefs, streaks, workoutActivity] = await Promise.all([
+    loadSharedDailyCompanionData(repo, ownerId, diaryDate),
+    getWaterPrefs(repo.db, ownerId),
+    computeUserStreaks(repo, ownerId, diaryDate),
+    loadWeeklyAndActiveWorkouts(repo, diaryDate),
+  ]);
+
+  return composeWidgetSnapshots(
+    repo.runtime.now(),
+    diaryDate,
+    shared,
+    waterPrefs,
+    streaks,
+    workoutActivity,
+  );
+}
+
+/**
+ * Build both Watch and Widget companion snapshots in a single shared pass,
+ * avoiding duplicate diary, water, activity, and goal queries.
+ */
+export async function buildCompanionSnapshots(
+  repo: EntityRepository,
+  ownerId: string,
+  diaryDate: string,
+): Promise<{ watch: WatchSyncSnapshot; widgets: WidgetSnapshotsBundle }> {
+  assertOwner(repo, ownerId);
+  assertValidDiaryDate(diaryDate);
+
+  const [activeWorkout, shared, waterPrefs, streaks, workoutActivity] =
+    await Promise.all([
+      loadActiveWorkoutSnapshot(repo),
+      loadSharedDailyCompanionData(repo, ownerId, diaryDate),
+      getWaterPrefs(repo.db, ownerId),
+      computeUserStreaks(repo, ownerId, diaryDate),
+      loadWeeklyAndActiveWorkouts(repo, diaryDate),
+    ]);
+
+  const generatedAt = repo.runtime.now();
+  return {
+    watch: composeWatchSyncSnapshot(
+      generatedAt,
+      diaryDate,
+      activeWorkout,
+      shared,
+    ),
+    widgets: composeWidgetSnapshots(
+      generatedAt,
+      diaryDate,
+      shared,
+      waterPrefs,
+      streaks,
+      workoutActivity,
+    ),
   };
 }
 

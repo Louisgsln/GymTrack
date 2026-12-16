@@ -1,4 +1,5 @@
 import type { EntityRepository } from '../repositories/entities';
+import { schemas } from '../types/entities';
 import { readRestSettings, RestTimerService } from './restTimer';
 import { reportError } from '../utils/errors';
 
@@ -54,20 +55,24 @@ export class RestNotifications {
     await new RestTimerService(this.repo).notifications(false);
     return this.reconcile();
   }
+  private async readActiveWorkout() {
+    const row = await this.repo.db.first<{ payload: string }>(
+      "SELECT payload FROM workouts WHERE owner_id = ? AND status = 'ACTIVE' LIMIT 1",
+      [this.repo.ownerId],
+    );
+    if (!row) return null;
+    return schemas.workouts.parse(JSON.parse(row.payload));
+  }
   async shouldPresent(id: string) {
     try {
-      return await this.repo.db.transaction(async (tx) => {
-        if (!(await readRestSettings(this.repo, tx)).notifications)
-          return false;
-        const workout = (await this.repo.list('workouts', tx)).find(
-          (w) => w.status === 'ACTIVE',
-        );
-        return (
-          !!workout?.restEndsAt &&
-          id ===
-            `${restNotificationPrefix}${this.repo.ownerId}:${workout.id}:${workout.restEndsAt}:${this.locale()}`
-        );
-      });
+      if (!(await readRestSettings(this.repo, this.repo.db)).notifications)
+        return false;
+      const workout = await this.readActiveWorkout();
+      return (
+        !!workout?.restEndsAt &&
+        id ===
+          `${restNotificationPrefix}${this.repo.ownerId}:${workout.id}:${workout.restEndsAt}:${this.locale()}`
+      );
     } catch {
       return false;
     }
@@ -89,14 +94,10 @@ export class RestNotifications {
   }
   private async reconcileOnce() {
     try {
-      const { settings, workout } = await this.repo.db.transaction(
-        async (tx) => ({
-          settings: await readRestSettings(this.repo, tx),
-          workout: (await this.repo.list('workouts', tx)).find(
-            (w) => w.status === 'ACTIVE',
-          ),
-        }),
-      );
+      const [settings, workout] = await Promise.all([
+        readRestSettings(this.repo, this.repo.db),
+        this.readActiveWorkout(),
+      ]);
       const allowed =
         settings.notifications && (await this.adapter.permission(false));
       const deadline = workout?.restEndsAt;

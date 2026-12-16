@@ -39,7 +39,7 @@ export default function PreferencesScreen() {
   const setHapticsEnabled = usePreferences((s) => s.setHapticsEnabled);
   const t = useTranslation(),
     { settings, restTimer, training } = useServices();
-  const { run, retry, error, pending } = useAction();
+  const { run, retry, clearError, error, pending } = useAction(null);
   const [defaultRestSeconds, setDefaultRestSeconds] = useState<number>(90);
   const [restSheetOpen, setRestSheetOpen] = useState(false);
   useEffect(() => {
@@ -122,7 +122,7 @@ export default function PreferencesScreen() {
       await run(async () => {
         await settings.save(next);
         usePreferences.setState(next);
-      })
+      }, `preference:${key}`)
     )
       choose(null);
   }
@@ -139,7 +139,7 @@ export default function PreferencesScreen() {
     await run(async () => {
       await settings.save(next);
       setHapticsEnabled(nextEnabled);
-    });
+    }, 'preference:haptics');
   }
   const titles = {
     settings: tMineral(locale, 'mineral.profile.preferences'),
@@ -169,7 +169,10 @@ export default function PreferencesScreen() {
     <MenuRow
       label={names[key]}
       trailing={valueLabel(prefValues[key])}
-      onPress={() => choose(key)}
+      onPress={() => {
+        clearError?.();
+        choose(key);
+      }}
       testID={'preference-' + key}
     />
   );
@@ -241,7 +244,10 @@ export default function PreferencesScreen() {
                 label={t('defaultRestDuration')}
                 trailing={restTime(defaultRestSeconds)}
                 disabled={pending}
-                onPress={() => setRestSheetOpen(true)}
+                onPress={() => {
+                  clearError?.();
+                  setRestSheetOpen(true);
+                }}
                 testID="preference-default-rest"
               />
             )}
@@ -321,7 +327,10 @@ export default function PreferencesScreen() {
       <Sheet
         visible={restSheetOpen}
         title={t('defaultRestDuration')}
-        onClose={() => setRestSheetOpen(false)}
+        onClose={() => {
+          clearError?.();
+          setRestSheetOpen(false);
+        }}
       >
         <Group>
           {restPresets.map((seconds) => (
@@ -339,7 +348,10 @@ export default function PreferencesScreen() {
       <Sheet
         visible={choice !== null}
         title={choice ? names[choice] : ''}
-        onClose={() => choose(null)}
+        onClose={() => {
+          clearError?.();
+          choose(null);
+        }}
       >
         {choice && (
           <Group>

@@ -322,6 +322,16 @@ export async function migrateLocalOwnerToAccount(
   const migratedAt = (options.now ?? (() => new Date().toISOString()))();
   const nextId = options.id ?? generateUuid;
   const sourceExercises = await installedExercises(localDb, sourceOwnerId);
+  const sourceScheduleKey = `running-schedule:${sourceOwnerId}`;
+  const sourceScheduleRow = await localDb.first<{ value: string }>(
+    'SELECT value FROM local_settings WHERE key = ?',
+    [sourceScheduleKey],
+  );
+  const sourceTrackPrefix = `run-track:${sourceOwnerId}:`;
+  const sourceRunTracks = await localDb.all<{ key: string; value: string }>(
+    'SELECT key, value FROM local_settings WHERE key LIKE ? ORDER BY key ASC',
+    [`${sourceTrackPrefix}%`],
+  );
 
   return targetDb.transaction(async (tx) => {
     const existingInsideTx = await readMigrationReceipt(
@@ -362,6 +372,7 @@ export async function migrateLocalOwnerToAccount(
       [targetAccountId],
     );
     const tablesCopied: Record<string, number> = {};
+    const migratedActivityIds = new Set<string>();
     let totalEntitiesMigrated = 0;
     let outboxOpsEnqueued = 0;
 
@@ -439,6 +450,9 @@ export async function migrateLocalOwnerToAccount(
           `INSERT INTO ${entityType}(id, owner_id, revision, payload, updated_at) VALUES (?,?,?,?,?)`,
           [row.id, targetAccountId, 1, serialized, migratedAt],
         );
+        if (entityType === 'activity_entries' && !parsedPayload.deletedAt) {
+          migratedActivityIds.add(row.id);
+        }
 
         await tx.run(
           `INSERT INTO sync_queue(operation_id, owner_id, entity_type, entity_id, operation, payload, base_revision, created_at, next_attempt_at)
@@ -463,6 +477,21 @@ export async function migrateLocalOwnerToAccount(
       if (copiedInTable > 0) {
         tablesCopied[entityType] = copiedInTable;
       }
+    }
+
+    if (sourceScheduleRow) {
+      await tx.run(
+        'INSERT OR IGNORE INTO local_settings(key, value) VALUES (?, ?)',
+        [`running-schedule:${targetAccountId}`, sourceScheduleRow.value],
+      );
+    }
+    for (const trackRow of sourceRunTracks) {
+      const entryId = trackRow.key.slice(sourceTrackPrefix.length);
+      if (!migratedActivityIds.has(entryId)) continue;
+      await tx.run(
+        'INSERT OR IGNORE INTO local_settings(key, value) VALUES (?, ?)',
+        [`run-track:${targetAccountId}:${entryId}`, trackRow.value],
+      );
     }
 
     const summary = localMigrationSummarySchema.parse({

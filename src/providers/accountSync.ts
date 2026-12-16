@@ -135,38 +135,51 @@ export function createAccountSyncTransport(
     let session = auth.getState().session;
     if (session?.accountId !== owner)
       throw new DomainError('AUTH_SESSION_EXPIRED');
-    if (Date.parse(session.expiresAt) <= Date.now() + 15000)
+    let refreshedBeforeRequest = false;
+    if (Date.parse(session.expiresAt) <= Date.now() + 15000) {
       session = (await auth.refreshSession()).session;
+      refreshedBeforeRequest = true;
+    }
     if (session?.accountId !== owner)
       throw new DomainError('AUTH_SESSION_EXPIRED');
-    const response = await fetchFn(
-      url.replace(/\/+$/, '') + '/rest/v1/rpc/' + name,
-      {
+    const send = (accessToken: string) =>
+      fetchFn(url.replace(/\/+$/, '') + '/rest/v1/rpc/' + name, {
         method: 'POST',
         headers: {
           apikey: key,
-          Authorization: 'Bearer ' + session.accessToken,
+          Authorization: 'Bearer ' + accessToken,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(params),
-      },
-    );
+      });
+    let response = await send(session.accessToken);
     if (!response.ok) {
-      const errDetails = await readRpcErrorDetails(response);
-      if (isAuthExpiredRpcError(errDetails)) {
+      let errDetails = await readRpcErrorDetails(response);
+      if (isAuthExpiredRpcError(errDetails) && !refreshedBeforeRequest) {
+        const refreshed = (await auth.refreshSession()).session;
+        if (refreshed?.accountId !== owner)
+          throw new DomainError('AUTH_SESSION_EXPIRED');
+        response = await send(refreshed.accessToken);
+        if (!response.ok) {
+          errDetails = await readRpcErrorDetails(response);
+        }
+      }
+      if (!response.ok) {
+        if (isAuthExpiredRpcError(errDetails)) {
+          throw new SyncRpcError(
+            'AUTH_SESSION_EXPIRED',
+            errDetails.status,
+            errDetails.code,
+            errDetails.message,
+          );
+        }
         throw new SyncRpcError(
-          'AUTH_SESSION_EXPIRED',
+          'SYNC_TRANSPORT',
           errDetails.status,
           errDetails.code,
           errDetails.message,
         );
       }
-      throw new SyncRpcError(
-        'SYNC_TRANSPORT',
-        errDetails.status,
-        errDetails.code,
-        errDetails.message,
-      );
     }
     return response.json() as Promise<unknown>;
   }

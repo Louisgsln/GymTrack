@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { PlatformPressable } from 'expo-router/react-navigation';
 import type { BottomTabBarButtonProps } from 'expo-router/js-tabs';
 import { Platform, StyleSheet, View } from 'react-native';
@@ -85,7 +86,7 @@ const glacier = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="10
   <rect width="100%" height="100%" fill="url(#ice)"/>
 </svg>`;
 
-export function DockButton({
+export const DockButton = memo(function DockButton({
   button,
   icon,
   label,
@@ -99,11 +100,13 @@ export function DockButton({
   const c = useTheme();
   const selected = button['aria-selected'] === true;
   const labelSpace = Math.max(0, item + extra - iconSize - 16);
-  const focus = useDerivedValue(() =>
-    withTiming(selected ? 1 : 0, {
-      duration: tabTransitionMs,
-      easing: Easing.out(Easing.cubic),
-    }),
+  const focus = useDerivedValue(
+    () =>
+      withTiming(selected ? 1 : 0, {
+        duration: tabTransitionMs,
+        easing: Easing.out(Easing.cubic),
+      }),
+    [selected],
   );
   const slot = useAnimatedStyle(() => ({ width: item + extra * focus.get() }));
   const highlight = useAnimatedStyle(() => ({ opacity: focus.get() }));
@@ -142,7 +145,10 @@ export function DockButton({
             numberOfLines={1}
             adjustsFontSizeToFit
             maxFontSizeMultiplier={1.3}
-            style={[styles.label, { maxWidth: labelSpace - labelGap }]}
+            style={[
+              styles.label,
+              { maxWidth: Math.max(0, labelSpace - labelGap) },
+            ]}
           >
             {label}
           </AppText>
@@ -150,7 +156,7 @@ export function DockButton({
       </PlatformPressable>
     </Animated.View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   capsule: {

@@ -130,7 +130,9 @@ export interface LoadWebCompanionOptions {
  */
 export interface WebCompanionServices {
   training: Pick<TrainingService, 'state'>;
-  routines: Pick<RoutineService, 'list' | 'detail'>;
+  routines: Pick<RoutineService, 'list' | 'detail'> & {
+    repository?: Pick<RoutineService['repository'], 'summaries'>;
+  };
   routineFolders: Pick<RoutineFolderService, 'library'>;
   nutritionCore: Pick<NutritionCoreServices, 'getDayDiary'>;
   nutritionAdvanced: Pick<
@@ -488,18 +490,31 @@ export async function loadWebCompanionSnapshot(
   const folderNameById = new Map(
     routineLibrary.folders.map((folder) => [folder.id, folder.name]),
   );
-  const routineSummaries: CompanionRoutineSummary[] = await Promise.all(
-    routineLibrary.routines.map(async (routine) => {
-      const detail = await services.routines.detail(routine.id);
-      return {
-        routine,
-        folderName: routine.folderId
-          ? (folderNameById.get(routine.folderId) ?? null)
-          : null,
-        exerciseCount: detail.exercises.length,
-      };
-    }),
-  );
+  const routineSummaries: CompanionRoutineSummary[] = services.routines
+    .repository
+    ? await services.routines.repository
+        .summaries(routineLibrary.routines.map((routine) => routine.id))
+        .then((summariesById) =>
+          routineLibrary.routines.map((routine) => ({
+            routine,
+            folderName: routine.folderId
+              ? (folderNameById.get(routine.folderId) ?? null)
+              : null,
+            exerciseCount: summariesById[routine.id]?.exerciseIds.length ?? 0,
+          })),
+        )
+    : await Promise.all(
+        routineLibrary.routines.map(async (routine) => {
+          const detail = await services.routines.detail(routine.id);
+          return {
+            routine,
+            folderName: routine.folderId
+              ? (folderNameById.get(routine.folderId) ?? null)
+              : null,
+            exerciseCount: detail.exercises.length,
+          };
+        }),
+      );
 
   const curatedLibrary = services.planningPhotos.recipeLibrary.list();
 

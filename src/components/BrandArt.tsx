@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   Image,
   StyleSheet,
@@ -40,7 +41,11 @@ export function BrandPhoto({
 }
 
 /** The light fades into the page color below the artwork, even on tall screens. */
-export function StudioLight({ height = 540 }: { height?: DimensionValue }) {
+export const StudioLight = memo(function StudioLight({
+  height = 540,
+}: {
+  height?: DimensionValue;
+}) {
   const c = useTheme();
   const dark = c === palettes.dark;
   return (
@@ -67,7 +72,7 @@ export function StudioLight({ height = 540 }: { height?: DimensionValue }) {
       />
     </View>
   );
-}
+});
 
 const s = StyleSheet.create({
   light: { position: 'absolute', left: 0, right: 0, top: 0 },
@@ -99,6 +104,6 @@ const ridge = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 140" pre
   <path d="M180 140 293 71 313 88 360 56V140Z" fill="#061A2A" opacity=".38"/>
 </svg>`;
 
-export function RidgeBackdrop() {
+export const RidgeBackdrop = memo(function RidgeBackdrop() {
   return <SvgXml xml={ridge} width="100%" height="100%" accessible={false} />;
-}
+});

@@ -23,12 +23,17 @@ const connection = (db: ExpoConnection): SqlConnection => ({
     db.getFirstAsync<T>(sql, params),
 });
 
+export interface ExpoDatabase extends Database {
+  drain(): Promise<void>;
+}
+
 export function expoDatabase(
   reader: ExpoConnection,
   writer: ExpoConnection,
-): Database {
+): ExpoDatabase {
   const writes = new WriteQueue();
   let readerReady: Promise<void> | null = null;
+  let writerReady: Promise<void> | null = null;
   const ensureReaderPragmas = () => {
     readerReady ??= reader.execAsync(READER_PRAGMAS).catch((error: unknown) => {
       readerReady = null;
@@ -36,16 +41,26 @@ export function expoDatabase(
     });
     return readerReady;
   };
+  const ensureWriterPragmas = () => {
+    writerReady ??= writer.execAsync(WRITER_PRAGMAS).catch((error: unknown) => {
+      writerReady = null;
+      throw error;
+    });
+    return writerReady;
+  };
   const readerConn = connection(reader);
+  const writerConn = connection(writer);
   return {
-    exec: async (sql) => {
-      await ensureReaderPragmas();
-      return readerConn.exec(sql);
-    },
-    run: async (sql, params) => {
-      await ensureReaderPragmas();
-      return readerConn.run(sql, params);
-    },
+    exec: (sql) =>
+      writes.run(async () => {
+        await ensureWriterPragmas();
+        return writerConn.exec(sql);
+      }),
+    run: (sql, params) =>
+      writes.run(async () => {
+        await ensureWriterPragmas();
+        return writerConn.run(sql, params);
+      }),
     all: async <T>(sql: string, params?: SqlValue[]) => {
       await ensureReaderPragmas();
       return readerConn.all<T>(sql, params);
@@ -57,11 +72,11 @@ export function expoDatabase(
     transaction: <T>(work: (tx: SqlConnection) => Promise<T>) =>
       writes.run(async () => {
         // Expo's exclusive helper opens a fresh connection, losing per-connection
-        // PRAGMAs. Keep our own writer, configure it before BEGIN, and serialize it.
-        await writer.execAsync(WRITER_PRAGMAS);
+        // PRAGMAs. Keep our own writer, configure it once before BEGIN, and serialize it.
+        await ensureWriterPragmas();
         await writer.execAsync('BEGIN IMMEDIATE');
         try {
-          const result = await work(connection(writer));
+          const result = await work(writerConn);
           await writer.execAsync('COMMIT');
           return result;
         } catch (error) {
@@ -74,5 +89,6 @@ export function expoDatabase(
           throw error;
         }
       }),
+    drain: () => writes.run(async () => undefined),
   };
 }

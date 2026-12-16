@@ -16,7 +16,12 @@ import { palettes } from '../src/theme/colors';
 import { fontAssets } from '../src/theme/fontAssets';
 import { fontFace } from '../src/theme/typography';
 import { usePreferences } from '../src/store/preferences';
+import { setSystemColorSchemeResolver } from '../src/services/personalization';
 void SplashScreen.preventAutoHideAsync().catch(() => {});
+setSystemColorSchemeResolver(() => {
+  const scheme = Appearance?.getColorScheme?.();
+  return scheme === 'dark' ? 'dark' : scheme === 'light' ? 'light' : null;
+});
 export function canAccessAccountRoutes(
   entryStage: 'welcome' | 'onboarding' | 'ready',
   hasSession: boolean,
@@ -98,7 +103,8 @@ export default function RootLayout() {
   const [launchReady, setLaunchReady] = useState(false);
   const c = useTheme();
   const fontsReady = loaded || Boolean(error);
-  const canReveal = launchReady || (fontsReady && appReady);
+  const ready = fontsReady && appReady;
+  const canReveal = launchReady || ready;
   const handleAppReady = useCallback(() => {
     setAppReady(true);
   }, []);
@@ -109,14 +115,14 @@ export default function RootLayout() {
   }, [canReveal]);
   return (
     <SafeAreaProvider style={{ backgroundColor: c.background }}>
-      {fontsReady ? (
-        <AppProvider onReady={handleAppReady}>
+      <AppProvider onReady={handleAppReady}>
+        {fontsReady ? (
           <Navigation />
-        </AppProvider>
-      ) : (
-        <View style={{ flex: 1, backgroundColor: c.background }} />
-      )}
-      <LaunchOverlay ready={appReady} onLayout={() => setLaunchReady(true)} />
+        ) : (
+          <View style={{ flex: 1, backgroundColor: c.background }} />
+        )}
+      </AppProvider>
+      <LaunchOverlay ready={ready} onLayout={() => setLaunchReady(true)} />
     </SafeAreaProvider>
   );
 }

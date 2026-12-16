@@ -238,11 +238,18 @@ export class AuthService {
     return this.getState();
   }
 
-  async signUpWithEmail(email: string, password: string): Promise<AuthState> {
+  async signUpWithEmail(
+    email: string,
+    password: string,
+    deviceOnly = false,
+  ): Promise<AuthState> {
     const normalizedEmail = validateEmail(email);
     validatePasswordStrength(password);
+    // An explicitly local registration must never send credentials to Supabase.
+    const transport = deviceOnly ? this.deviceSignIn : this.transport;
+    if (!transport) throw new DomainError('CONFIG_REQUIRED');
     return this.acceptSession(
-      this.transport.signUpWithEmail(normalizedEmail, password),
+      transport.signUpWithEmail(normalizedEmail, password),
     );
   }
 

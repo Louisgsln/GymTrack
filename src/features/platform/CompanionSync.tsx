@@ -9,6 +9,7 @@ import { localDiaryDate } from '../nutrition/calculations';
 import { reportError } from '../../utils/errors';
 import { useTheme } from '../../theme/useTheme';
 import {
+  buildCompanionSnapshots,
   COMPANION_SYNC_DEBOUNCE_MS,
   isCompanionRelevantQueryKey,
 } from '../../services/wearablesWidgets';
@@ -33,7 +34,7 @@ export async function clearCompanionSnapshot(): Promise<void> {
 registerCompanionSnapshotCleaner(clearCompanionSnapshot);
 
 export function CompanionSync() {
-  const { ecosystemPlatform: services, authSync } = useServices(),
+  const { ecosystemPlatform: services, authSync, routines } = useServices(),
     client = useQueryClient();
   const locale = usePreferences((s) => s.locale),
     dark = useTheme() === palettes.dark;
@@ -74,10 +75,14 @@ export function CompanionSync() {
       reading = true;
       try {
         const date = localDiaryDate(new Date());
-        const [watch, bundle] = await Promise.all([
-          services.wearablesWidgets.buildWatchSyncSnapshot(date),
-          services.wearablesWidgets.buildWidgetSnapshots(date),
-        ]);
+        const repo = routines?.repository?.entities;
+        const { watch, widgets: bundle } =
+          repo && repo.ownerId === activeAccountId
+            ? await buildCompanionSnapshots(repo, activeAccountId, date)
+            : await Promise.all([
+                services.wearablesWidgets.buildWatchSyncSnapshot(date),
+                services.wearablesWidgets.buildWidgetSnapshots(date),
+              ]).then(([w, b]) => ({ watch: w, widgets: b }));
         const payload = JSON.stringify({
           version: 1,
           locale,
@@ -137,6 +142,6 @@ export function CompanionSync() {
       mutations();
       foreground.remove();
     };
-  }, [activeAccountId, services, client, locale, dark]);
+  }, [activeAccountId, services, routines, client, locale, dark]);
   return null;
 }

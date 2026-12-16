@@ -4,6 +4,7 @@ import { searchFrProducts } from '../features/nutrition/providers/frProducts';
 import { InternalFoodProvider } from '../features/nutrition/providers/internal';
 import { exerciseDisplayName } from '../features/training/exerciseSearch';
 import type { EntityRepository } from '../repositories/entities';
+import type { Exercise } from '../types/entities';
 import {
   searchHistoryRecordSchema,
   searchHistoryScopeSchema,
@@ -185,10 +186,18 @@ function sortAndSlice(
 // Local SQLite Global Search Provider (§176, §241)
 // ---------------------------------------------------------------------------
 
+interface ExerciseCatalogCache {
+  count: number;
+  maxUpdatedAt: string | null;
+  revisionSum: number;
+  exercises: readonly Exercise[];
+}
+
 export class SqliteGlobalSearchProvider implements SearchEngineProvider {
   readonly id = 'sqlite-local';
   private readonly internalFoodProvider: InternalFoodProvider;
   private readonly includeCuratedRecipes: boolean;
+  private exerciseCache: ExerciseCatalogCache | null = null;
 
   constructor(
     private readonly db: Database,
@@ -202,6 +211,35 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
     this.internalFoodProvider =
       options.internalFoodProvider ?? new InternalFoodProvider();
     this.includeCuratedRecipes = options.includeCuratedRecipes ?? true;
+  }
+
+  private async loadExercises(): Promise<readonly Exercise[]> {
+    const fingerprint = await this.db.first<{
+      count: number;
+      maxUpdatedAt: string | null;
+      revisionSum: number;
+    }>(
+      `SELECT COUNT(*) AS count,
+              MAX(updated_at) AS maxUpdatedAt,
+              COALESCE(SUM(revision), 0) AS revisionSum
+       FROM exercises
+       WHERE owner_id = ?`,
+      [this.ownerId],
+    );
+    const count = Number(fingerprint?.count ?? 0);
+    const maxUpdatedAt = fingerprint?.maxUpdatedAt ?? null;
+    const revisionSum = Number(fingerprint?.revisionSum ?? 0);
+    if (
+      this.exerciseCache &&
+      this.exerciseCache.count === count &&
+      this.exerciseCache.maxUpdatedAt === maxUpdatedAt &&
+      this.exerciseCache.revisionSum === revisionSum
+    ) {
+      return this.exerciseCache.exercises;
+    }
+    const exercises = await this.repo.list('exercises', this.db);
+    this.exerciseCache = { count, maxUpdatedAt, revisionSum, exercises };
+    return exercises;
   }
 
   async search(params: GlobalSearchQuery): Promise<GlobalSearchResultGroup[]> {
@@ -219,400 +257,404 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
         : GLOBAL_SEARCH_DOMAINS,
     );
 
-    const groups: GlobalSearchResultGroup[] = [];
-
-    if (domains.has('EXERCISES')) {
+    const searchDomain = async (
+      domain: GlobalSearchDomain,
+    ): Promise<GlobalSearchResultGroup | null> => {
       throwIfAborted(params.signal);
-      const exercises = await this.repo.list('exercises', this.db);
-      const matched: GlobalSearchResultItem[] = [];
-      for (const ex of exercises) {
-        const displayName = exerciseDisplayName(ex, locale);
-        const score = scoreMatch(normalizedQuery, tokens, displayName, [
-          ex.name,
-          ex.primaryMuscle,
-          ex.equipment,
-          ...(ex.aliases ?? []),
-        ]);
-        if (score > 0) {
-          matched.push({
-            id: ex.id,
-            domain: 'EXERCISES',
-            title: displayName,
-            subtitle: `${ex.primaryMuscle} · ${ex.equipment}`,
-            badge: ex.trackingType,
-            route: 'train',
-            params: {
-              entityId: ex.id,
-              exerciseId: ex.id,
-              section: 'exercises',
-              query: trimmedQuery,
-            },
-            score,
-          });
+      switch (domain) {
+        case 'EXERCISES': {
+          const exercises = await this.loadExercises();
+          throwIfAborted(params.signal);
+          const matched: GlobalSearchResultItem[] = [];
+          for (const ex of exercises) {
+            const displayName = exerciseDisplayName(ex, locale);
+            const score = scoreMatch(normalizedQuery, tokens, displayName, [
+              ex.name,
+              ex.primaryMuscle,
+              ex.equipment,
+              ...(ex.aliases ?? []),
+            ]);
+            if (score > 0) {
+              matched.push({
+                id: ex.id,
+                domain: 'EXERCISES',
+                title: displayName,
+                subtitle: `${ex.primaryMuscle} · ${ex.equipment}`,
+                badge: ex.trackingType,
+                route: 'train',
+                params: {
+                  entityId: ex.id,
+                  exerciseId: ex.id,
+                  section: 'exercises',
+                  query: trimmedQuery,
+                },
+                score,
+              });
+            }
+          }
+          return matched.length > 0
+            ? {
+                domain: 'EXERCISES',
+                items: sortAndSlice(matched, limit),
+                totalCount: matched.length,
+              }
+            : null;
         }
-      }
-      if (matched.length > 0) {
-        groups.push({
-          domain: 'EXERCISES',
-          items: sortAndSlice(matched, limit),
-          totalCount: matched.length,
-        });
-      }
-    }
-
-    if (domains.has('ROUTINES')) {
-      throwIfAborted(params.signal);
-      const routines = (await this.repo.list('routines', this.db)).filter(
-        (r) => !r.deletedAt,
-      );
-      const matched: GlobalSearchResultItem[] = [];
-      for (const routine of routines) {
-        const score = scoreMatch(normalizedQuery, tokens, routine.name, [
-          routine.notes,
-        ]);
-        if (score > 0) {
-          matched.push({
-            id: routine.id,
-            domain: 'ROUTINES',
-            title: routine.name,
-            subtitle: routine.notes || undefined,
-            route: 'plan',
-            params: {
-              entityId: routine.id,
-              routineId: routine.id,
-              section: 'routines',
-              query: trimmedQuery,
-            },
-            score,
-          });
+        case 'ROUTINES': {
+          const routines = (await this.repo.list('routines', this.db)).filter(
+            (r) => !r.deletedAt,
+          );
+          throwIfAborted(params.signal);
+          const matched: GlobalSearchResultItem[] = [];
+          for (const routine of routines) {
+            const score = scoreMatch(normalizedQuery, tokens, routine.name, [
+              routine.notes,
+            ]);
+            if (score > 0) {
+              matched.push({
+                id: routine.id,
+                domain: 'ROUTINES',
+                title: routine.name,
+                subtitle: routine.notes || undefined,
+                route: 'plan',
+                params: {
+                  entityId: routine.id,
+                  routineId: routine.id,
+                  section: 'routines',
+                  query: trimmedQuery,
+                },
+                score,
+              });
+            }
+          }
+          return matched.length > 0
+            ? {
+                domain: 'ROUTINES',
+                items: sortAndSlice(matched, limit),
+                totalCount: matched.length,
+              }
+            : null;
         }
-      }
-      if (matched.length > 0) {
-        groups.push({
-          domain: 'ROUTINES',
-          items: sortAndSlice(matched, limit),
-          totalCount: matched.length,
-        });
-      }
-    }
-
-    if (domains.has('WORKOUTS')) {
-      throwIfAborted(params.signal);
-      const workouts = (await this.repo.list('workouts', this.db)).filter(
-        (w) => w.status !== 'DISCARDED',
-      );
-      const matched: GlobalSearchResultItem[] = [];
-      for (const workout of workouts) {
-        const score = scoreMatch(normalizedQuery, tokens, workout.title, [
-          workout.notes,
-          workout.startedAt.slice(0, 10),
-        ]);
-        if (score > 0) {
-          matched.push({
-            id: workout.id,
-            domain: 'WORKOUTS',
-            title: workout.title,
-            subtitle: workout.startedAt.slice(0, 10),
-            badge: workout.status,
-            route: '/history',
-            params: {
-              entityId: workout.id,
-              workoutId: workout.id,
-              section: 'history',
-              query: trimmedQuery,
-            },
-            score,
-          });
+        case 'WORKOUTS': {
+          const workouts = (await this.repo.list('workouts', this.db)).filter(
+            (w) => w.status !== 'DISCARDED',
+          );
+          throwIfAborted(params.signal);
+          const matched: GlobalSearchResultItem[] = [];
+          for (const workout of workouts) {
+            const score = scoreMatch(normalizedQuery, tokens, workout.title, [
+              workout.notes,
+              workout.startedAt.slice(0, 10),
+            ]);
+            if (score > 0) {
+              matched.push({
+                id: workout.id,
+                domain: 'WORKOUTS',
+                title: workout.title,
+                subtitle: workout.startedAt.slice(0, 10),
+                badge: workout.status,
+                route: '/history',
+                params: {
+                  entityId: workout.id,
+                  workoutId: workout.id,
+                  section: 'history',
+                  query: trimmedQuery,
+                },
+                score,
+              });
+            }
+          }
+          return matched.length > 0
+            ? {
+                domain: 'WORKOUTS',
+                items: sortAndSlice(matched, limit),
+                totalCount: matched.length,
+              }
+            : null;
         }
-      }
-      if (matched.length > 0) {
-        groups.push({
-          domain: 'WORKOUTS',
-          items: sortAndSlice(matched, limit),
-          totalCount: matched.length,
-        });
-      }
-    }
-
-    if (domains.has('FOODS')) {
-      throwIfAborted(params.signal);
-      const [userFoods, internalResult] = await Promise.all([
-        this.repo.list('user_foods', this.db),
-        this.internalFoodProvider.search(params.query, {
-          limit: limit * 2,
-          signal: params.signal,
-        }),
-      ]);
-      throwIfAborted(params.signal);
-      const frProducts = searchFrProducts(params.query, limit * 2);
-      throwIfAborted(params.signal);
-
-      const matched: GlobalSearchResultItem[] = [];
-      const seenFoodIds = new Set<string>();
-
-      for (const food of userFoods) {
-        if (food.deletedAt) continue;
-        const score = scoreMatch(normalizedQuery, tokens, food.name, [
-          food.brand,
-          food.category,
-          ...(food.aliases ?? []),
-          food.barcode,
-        ]);
-        if (score > 0) {
-          seenFoodIds.add(food.id);
-          const kcal = food.nutrients.energy_kcal?.value;
-          matched.push({
-            id: food.id,
-            domain: 'FOODS',
-            title: food.name,
-            subtitle:
-              kcal !== undefined
-                ? `${Math.round(kcal)} kcal / ${food.baseQuantity}${food.baseUnit}`
-                : food.brand,
-            badge: 'CUSTOM',
-            route: 'diary',
-            params: {
-              entityId: food.id,
-              foodId: food.id,
-              action: 'search',
-              section: 'diary',
-              query: food.name,
-            },
-            score: score + 30,
-          });
-        }
-      }
-
-      for (const food of internalResult.data) {
-        if (seenFoodIds.has(food.id)) continue;
-        const rawScore = scoreMatch(normalizedQuery, tokens, food.name, [
-          food.brand,
-          food.category,
-          ...(food.aliases ?? []),
-        ]);
-        const score = (rawScore > 0 ? rawScore : 45) + 25;
-        seenFoodIds.add(food.id);
-        const kcal = food.nutrients.energy_kcal?.value;
-        matched.push({
-          id: food.id,
-          domain: 'FOODS',
-          title: food.name,
-          subtitle:
-            kcal !== undefined
-              ? `${Math.round(kcal)} kcal / ${food.baseQuantity}${food.baseUnit}`
-              : food.category,
-          badge: 'INTERNAL',
-          route: 'diary',
-          params: {
-            entityId: food.id,
-            foodId: food.id,
-            action: 'search',
-            section: 'diary',
-            query: food.name,
-          },
-          score,
-        });
-      }
-
-      for (const food of frProducts) {
-        if (seenFoodIds.has(food.id)) continue;
-        const rawScore = scoreMatch(normalizedQuery, tokens, food.name, [
-          food.brand,
-          food.category,
-          ...(food.aliases ?? []),
-          food.barcode,
-        ]);
-        const score = rawScore > 0 ? Math.min(rawScore, 74) : 44;
-        seenFoodIds.add(food.id);
-        const kcal = food.nutrients.energy_kcal?.value;
-        const brandPrefix = food.brand ? `${food.brand} · ` : '';
-        matched.push({
-          id: food.id,
-          domain: 'FOODS',
-          title: food.name,
-          subtitle:
-            kcal !== undefined
-              ? `${brandPrefix}${Math.round(kcal)} kcal / ${food.baseQuantity}${food.baseUnit}`
-              : food.brand || food.category,
-          badge: 'OFF_FR',
-          route: 'diary',
-          params: {
-            entityId: food.id,
-            foodId: food.id,
-            action: 'search',
-            section: 'diary',
-            query: food.name,
-          },
-          score,
-        });
-      }
-
-      if (matched.length > 0) {
-        groups.push({
-          domain: 'FOODS',
-          items: sortAndSlice(matched, limit),
-          totalCount: matched.length,
-        });
-      }
-    }
-
-    if (domains.has('RECIPES')) {
-      throwIfAborted(params.signal);
-      const ownerRecipes = (await this.repo.list('recipes', this.db)).filter(
-        (r) => !r.deletedAt && !r.archived,
-      );
-      const matched: GlobalSearchResultItem[] = [];
-      const seenIds = new Set<string>();
-
-      for (const recipe of ownerRecipes) {
-        const score = scoreMatch(normalizedQuery, tokens, recipe.name, [
-          recipe.description,
-          ...(recipe.tags ?? []),
-        ]);
-        if (score > 0) {
-          seenIds.add(recipe.id);
-          matched.push({
-            id: recipe.id,
-            domain: 'RECIPES',
-            title: recipe.name,
-            subtitle:
-              recipe.description ||
-              (locale === 'fr'
-                ? `${recipe.totalServings} portion(s)`
-                : `${recipe.totalServings} servings`),
-            badge: 'CUSTOM',
-            route: '/meal-plan',
-            params: {
-              entityId: recipe.id,
-              recipeId: recipe.id,
-              section: 'recipes',
-              query: trimmedQuery,
-            },
-            score: score + 5,
-          });
-        }
-      }
-
-      if (this.includeCuratedRecipes) {
-        for (const item of RECIPE_LIBRARY_ITEMS) {
-          if (seenIds.has(item.id)) continue;
-          const primaryTitle = locale === 'fr' ? item.titleFr : item.titleEn;
-          const secondaryTitle = locale === 'fr' ? item.titleEn : item.titleFr;
-          const description =
-            locale === 'fr' ? item.descriptionFr : item.descriptionEn;
-          const score = scoreMatch(normalizedQuery, tokens, primaryTitle, [
-            secondaryTitle,
-            item.descriptionEn,
-            item.descriptionFr,
-            ...item.dietaryTags,
+        case 'FOODS': {
+          const [userFoods, internalResult] = await Promise.all([
+            this.repo.list('user_foods', this.db),
+            this.internalFoodProvider.search(params.query, {
+              limit: limit * 2,
+              signal: params.signal,
+            }),
           ]);
-          if (score > 0) {
-            seenIds.add(item.id);
+          throwIfAborted(params.signal);
+          const frProducts = searchFrProducts(params.query, limit * 2);
+          throwIfAborted(params.signal);
+
+          const matched: GlobalSearchResultItem[] = [];
+          const seenFoodIds = new Set<string>();
+
+          for (const food of userFoods) {
+            if (food.deletedAt) continue;
+            const score = scoreMatch(normalizedQuery, tokens, food.name, [
+              food.brand,
+              food.category,
+              ...(food.aliases ?? []),
+              food.barcode,
+            ]);
+            if (score > 0) {
+              seenFoodIds.add(food.id);
+              const kcal = food.nutrients.energy_kcal?.value;
+              matched.push({
+                id: food.id,
+                domain: 'FOODS',
+                title: food.name,
+                subtitle:
+                  kcal !== undefined
+                    ? `${Math.round(kcal)} kcal / ${food.baseQuantity}${food.baseUnit}`
+                    : food.brand,
+                badge: 'CUSTOM',
+                route: 'diary',
+                params: {
+                  entityId: food.id,
+                  foodId: food.id,
+                  action: 'search',
+                  section: 'diary',
+                  query: food.name,
+                },
+                score: score + 30,
+              });
+            }
+          }
+
+          for (const food of internalResult.data) {
+            if (seenFoodIds.has(food.id)) continue;
+            const rawScore = scoreMatch(normalizedQuery, tokens, food.name, [
+              food.brand,
+              food.category,
+              ...(food.aliases ?? []),
+            ]);
+            const score = (rawScore > 0 ? rawScore : 45) + 25;
+            seenFoodIds.add(food.id);
+            const kcal = food.nutrients.energy_kcal?.value;
             matched.push({
-              id: item.id,
-              domain: 'RECIPES',
-              title: primaryTitle,
-              subtitle: description || secondaryTitle,
-              badge: 'LIBRARY',
-              route: '/meal-plan',
+              id: food.id,
+              domain: 'FOODS',
+              title: food.name,
+              subtitle:
+                kcal !== undefined
+                  ? `${Math.round(kcal)} kcal / ${food.baseQuantity}${food.baseUnit}`
+                  : food.category,
+              badge: 'INTERNAL',
+              route: 'diary',
               params: {
-                entityId: item.id,
-                libraryRecipeId: item.id,
-                section: 'recipes',
-                query: trimmedQuery,
+                entityId: food.id,
+                foodId: food.id,
+                action: 'search',
+                section: 'diary',
+                query: food.name,
               },
               score,
             });
           }
+
+          for (const food of frProducts) {
+            if (seenFoodIds.has(food.id)) continue;
+            const rawScore = scoreMatch(normalizedQuery, tokens, food.name, [
+              food.brand,
+              food.category,
+              ...(food.aliases ?? []),
+              food.barcode,
+            ]);
+            const score = rawScore > 0 ? Math.min(rawScore, 74) : 44;
+            seenFoodIds.add(food.id);
+            const kcal = food.nutrients.energy_kcal?.value;
+            const brandPrefix = food.brand ? `${food.brand} · ` : '';
+            matched.push({
+              id: food.id,
+              domain: 'FOODS',
+              title: food.name,
+              subtitle:
+                kcal !== undefined
+                  ? `${brandPrefix}${Math.round(kcal)} kcal / ${food.baseQuantity}${food.baseUnit}`
+                  : food.brand || food.category,
+              badge: 'OFF_FR',
+              route: 'diary',
+              params: {
+                entityId: food.id,
+                foodId: food.id,
+                action: 'search',
+                section: 'diary',
+                query: food.name,
+              },
+              score,
+            });
+          }
+
+          return matched.length > 0
+            ? {
+                domain: 'FOODS',
+                items: sortAndSlice(matched, limit),
+                totalCount: matched.length,
+              }
+            : null;
+        }
+        case 'RECIPES': {
+          const ownerRecipes = (
+            await this.repo.list('recipes', this.db)
+          ).filter((r) => !r.deletedAt && !r.archived);
+          throwIfAborted(params.signal);
+          const matched: GlobalSearchResultItem[] = [];
+          const seenIds = new Set<string>();
+
+          for (const recipe of ownerRecipes) {
+            const score = scoreMatch(normalizedQuery, tokens, recipe.name, [
+              recipe.description,
+              ...(recipe.tags ?? []),
+            ]);
+            if (score > 0) {
+              seenIds.add(recipe.id);
+              matched.push({
+                id: recipe.id,
+                domain: 'RECIPES',
+                title: recipe.name,
+                subtitle:
+                  recipe.description ||
+                  (locale === 'fr'
+                    ? `${recipe.totalServings} portion(s)`
+                    : `${recipe.totalServings} servings`),
+                badge: 'CUSTOM',
+                route: '/meal-plan',
+                params: {
+                  entityId: recipe.id,
+                  recipeId: recipe.id,
+                  section: 'recipes',
+                  query: trimmedQuery,
+                },
+                score: score + 5,
+              });
+            }
+          }
+
+          if (this.includeCuratedRecipes) {
+            for (const item of RECIPE_LIBRARY_ITEMS) {
+              if (seenIds.has(item.id)) continue;
+              const primaryTitle =
+                locale === 'fr' ? item.titleFr : item.titleEn;
+              const secondaryTitle =
+                locale === 'fr' ? item.titleEn : item.titleFr;
+              const description =
+                locale === 'fr' ? item.descriptionFr : item.descriptionEn;
+              const score = scoreMatch(normalizedQuery, tokens, primaryTitle, [
+                secondaryTitle,
+                item.descriptionEn,
+                item.descriptionFr,
+                ...item.dietaryTags,
+              ]);
+              if (score > 0) {
+                seenIds.add(item.id);
+                matched.push({
+                  id: item.id,
+                  domain: 'RECIPES',
+                  title: primaryTitle,
+                  subtitle: description || secondaryTitle,
+                  badge: 'LIBRARY',
+                  route: '/meal-plan',
+                  params: {
+                    entityId: item.id,
+                    libraryRecipeId: item.id,
+                    section: 'recipes',
+                    query: trimmedQuery,
+                  },
+                  score,
+                });
+              }
+            }
+          }
+
+          return matched.length > 0
+            ? {
+                domain: 'RECIPES',
+                items: sortAndSlice(matched, limit),
+                totalCount: matched.length,
+              }
+            : null;
+        }
+        case 'SAVED_MEALS': {
+          const savedMeals = (
+            await this.repo.list('saved_meals', this.db)
+          ).filter((m) => !m.deletedAt && !m.archived);
+          throwIfAborted(params.signal);
+          const matched: GlobalSearchResultItem[] = [];
+          for (const meal of savedMeals) {
+            const score = scoreMatch(normalizedQuery, tokens, meal.name, [
+              meal.description,
+              ...(meal.tags ?? []),
+            ]);
+            if (score > 0) {
+              matched.push({
+                id: meal.id,
+                domain: 'SAVED_MEALS',
+                title: meal.name,
+                subtitle: meal.description || undefined,
+                route: 'diary',
+                params: {
+                  entityId: meal.id,
+                  savedMealId: meal.id,
+                  section: 'meals',
+                  query: trimmedQuery,
+                },
+                score,
+              });
+            }
+          }
+          return matched.length > 0
+            ? {
+                domain: 'SAVED_MEALS',
+                items: sortAndSlice(matched, limit),
+                totalCount: matched.length,
+              }
+            : null;
+        }
+        case 'MEAL_PLANS': {
+          const mealPlans = (
+            await this.repo.list('meal_plans', this.db)
+          ).filter((p) => !p.deletedAt);
+          throwIfAborted(params.signal);
+          const matched: GlobalSearchResultItem[] = [];
+          for (const plan of mealPlans) {
+            const score = scoreMatch(normalizedQuery, tokens, plan.name, [
+              plan.status,
+              ...(plan.dietaryPreferences ?? []),
+            ]);
+            if (score > 0) {
+              matched.push({
+                id: plan.id,
+                domain: 'MEAL_PLANS',
+                title: plan.name,
+                subtitle: `${plan.daysCount}${locale === 'fr' ? 'j' : 'd'} · ${plan.targetCalories} kcal`,
+                badge: plan.status,
+                route: '/meal-plan',
+                params: {
+                  entityId: plan.id,
+                  mealPlanId: plan.id,
+                  section: 'planner',
+                  query: trimmedQuery,
+                },
+                score,
+              });
+            }
+          }
+          return matched.length > 0
+            ? {
+                domain: 'MEAL_PLANS',
+                items: sortAndSlice(matched, limit),
+                totalCount: matched.length,
+              }
+            : null;
         }
       }
+    };
 
-      if (matched.length > 0) {
-        groups.push({
-          domain: 'RECIPES',
-          items: sortAndSlice(matched, limit),
-          totalCount: matched.length,
-        });
-      }
-    }
-
-    if (domains.has('SAVED_MEALS')) {
-      throwIfAborted(params.signal);
-      const savedMeals = (await this.repo.list('saved_meals', this.db)).filter(
-        (m) => !m.deletedAt && !m.archived,
-      );
-      const matched: GlobalSearchResultItem[] = [];
-      for (const meal of savedMeals) {
-        const score = scoreMatch(normalizedQuery, tokens, meal.name, [
-          meal.description,
-          ...(meal.tags ?? []),
-        ]);
-        if (score > 0) {
-          matched.push({
-            id: meal.id,
-            domain: 'SAVED_MEALS',
-            title: meal.name,
-            subtitle: meal.description || undefined,
-            route: 'diary',
-            params: {
-              entityId: meal.id,
-              savedMealId: meal.id,
-              section: 'meals',
-              query: trimmedQuery,
-            },
-            score,
-          });
-        }
-      }
-      if (matched.length > 0) {
-        groups.push({
-          domain: 'SAVED_MEALS',
-          items: sortAndSlice(matched, limit),
-          totalCount: matched.length,
-        });
-      }
-    }
-
-    if (domains.has('MEAL_PLANS')) {
-      throwIfAborted(params.signal);
-      const mealPlans = (await this.repo.list('meal_plans', this.db)).filter(
-        (p) => !p.deletedAt,
-      );
-      const matched: GlobalSearchResultItem[] = [];
-      for (const plan of mealPlans) {
-        const score = scoreMatch(normalizedQuery, tokens, plan.name, [
-          plan.status,
-          ...(plan.dietaryPreferences ?? []),
-        ]);
-        if (score > 0) {
-          matched.push({
-            id: plan.id,
-            domain: 'MEAL_PLANS',
-            title: plan.name,
-            subtitle: `${plan.daysCount}${locale === 'fr' ? 'j' : 'd'} · ${plan.targetCalories} kcal`,
-            badge: plan.status,
-            route: '/meal-plan',
-            params: {
-              entityId: plan.id,
-              mealPlanId: plan.id,
-              section: 'planner',
-              query: trimmedQuery,
-            },
-            score,
-          });
-        }
-      }
-      if (matched.length > 0) {
-        groups.push({
-          domain: 'MEAL_PLANS',
-          items: sortAndSlice(matched, limit),
-          totalCount: matched.length,
-        });
-      }
-    }
-
+    const enabledDomains = GLOBAL_SEARCH_DOMAINS.filter((d) => domains.has(d));
+    const results = await Promise.all(enabledDomains.map(searchDomain));
     throwIfAborted(params.signal);
-    return groups;
+    return results.filter(
+      (group): group is GlobalSearchResultGroup => group !== null,
+    );
   }
 }
 

@@ -53,13 +53,37 @@ export function AppProvider({
   const [queryClient, setQueryClient] = useState(createLocalQueryClient);
   const switching = useRef<Promise<void> | null>(null);
   const servicesRef = useRef<Services | null>(null);
+  const pendingCloseRef = useRef<Services[]>([]);
+  const mountedRef = useRef(true);
   const queryClientRef = useRef(queryClient);
   const readyNotifiedRef = useRef(false);
   const t = useTranslation();
   const c = useTheme();
 
   useEffect(() => {
+    mountedRef.current = true;
+    const pendingClose = pendingCloseRef.current;
+    return () => {
+      mountedRef.current = false;
+      const stale = pendingClose.splice(0);
+      for (const previous of stale) {
+        void previous
+          .close()
+          .catch((error: unknown) => reportError('close-account', error));
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     servicesRef.current = services;
+    const stale = pendingCloseRef.current.splice(0);
+    for (const previous of stale) {
+      if (previous.close !== services?.close) {
+        void previous
+          .close()
+          .catch((error: unknown) => reportError('close-account', error));
+      }
+    }
   }, [services]);
 
   useEffect(() => {
@@ -95,11 +119,15 @@ export function AppProvider({
   useEffect(() => {
     if (!services) return;
     void services.restNotifications.reconcile();
-    const subscription = AppState.addEventListener('change', () => {
-      void services.restNotifications.reconcile();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void services.restNotifications.reconcile();
     });
-    const stop = usePreferences.subscribe(() => {
-      void services.restNotifications.reconcile();
+    let lastLocale = usePreferences.getState().locale;
+    const stop = usePreferences.subscribe((state) => {
+      if (state.locale !== lastLocale) {
+        lastLocale = state.locale;
+        void services.restNotifications.reconcile();
+      }
     });
     return () => {
       subscription.remove();
@@ -148,9 +176,13 @@ export function AppProvider({
         } finally {
           currentClient.clear();
           if (active) {
-            void active
-              .close()
-              .catch((error: unknown) => reportError('close-account', error));
+            if (mountedRef.current) {
+              pendingCloseRef.current.push(active);
+            } else {
+              void active
+                .close()
+                .catch((error: unknown) => reportError('close-account', error));
+            }
           }
           switching.current = null;
         }

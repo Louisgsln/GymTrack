@@ -22,8 +22,6 @@ import { tMineral, type MineralCopyKey } from '../../src/i18n/mineralCopy';
 import { useTranslation } from '../../src/i18n/useTranslation';
 import { useTheme } from '../../src/theme/useTheme';
 import { radius } from '../../src/theme/radius';
-import { createDeviceAuthTransport } from '../../src/providers/deviceAuth';
-import { createExpoSecureSessionStore } from '../../src/providers/supabaseAuth';
 import {
   MIN_PASSWORD_LENGTH,
   MAX_PASSWORD_LENGTH,
@@ -118,15 +116,7 @@ function AccountForm({
         setDone('changed');
       } else {
         if (mode === 'register') {
-          if (cloud && deviceOnly) {
-            const localTransport = createDeviceAuthTransport(
-              createExpoSecureSessionStore(),
-            );
-            await localTransport.signUpWithEmail(email, password);
-            await authSync.auth.signInWithEmail(email, password, true);
-          } else {
-            await authSync.auth.signUpWithEmail(email, password);
-          }
+          await authSync.auth.signUpWithEmail(email, password, deviceOnly);
         } else {
           await authSync.auth.signInWithEmail(email, password, deviceOnly);
         }

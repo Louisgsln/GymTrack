@@ -616,7 +616,11 @@ export function openNodeSqlite(dbPath = ':memory:'): NodeSqliteHandle {
           sqlite.exec('COMMIT');
           return value;
         } catch (error) {
-          sqlite.exec('ROLLBACK');
+          try {
+            sqlite.exec('ROLLBACK');
+          } catch {
+            // Preserve the original transaction failure when SQLite already rolled back.
+          }
           throw error;
         }
       }),
@@ -1255,6 +1259,9 @@ export async function createGymTrackWebServer(
     throw error;
   }
 
+  const urlHost =
+    host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+
   const handleRequest = async (
     req: IncomingMessage,
     res: ServerResponse,
@@ -1264,7 +1271,7 @@ export async function createGymTrackWebServer(
     const isGetOrHead = method === 'GET' || isHead;
     const isPost = method === 'POST';
 
-    const parsedUrl = new URL(req.url ?? '/', `http://${host}`);
+    const parsedUrl = new URL(req.url ?? '/', `http://${urlHost}`);
     const pathname = parsedUrl.pathname;
     const normalizedPath =
       pathname.length > 1 && pathname.endsWith('/')
@@ -2382,8 +2389,6 @@ export async function createGymTrackWebServer(
 
   const address = server.address() as AddressInfo | null;
   const boundPort = address?.port ?? requestedPort;
-  const urlHost =
-    host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
   const url = `http://${urlHost}:${boundPort}`;
 
   let closePromise: Promise<void> | null = null;

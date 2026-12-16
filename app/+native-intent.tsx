@@ -71,7 +71,7 @@ export function redirectSystemPath({
   initial: boolean;
 }): string {
   const relative =
-    /^\/?(today|diary|workout|train|plan|profile|progress|history|notifications|meal-plan|account)(?:[/?#]|$)/i.test(
+    /^\/?(today|diary|workout|train|plan|profile|progress|history|notifications|meal-plan|account|water)(?:[/?#]|$)/i.test(
       path,
     );
   if (
@@ -107,6 +107,16 @@ export function redirectSystemPath({
       if (mode === 'register') return '/account/register';
       if (mode === 'forgot') return '/account/forgot';
       return '/account/login';
+    }
+
+    if (name === 'water') {
+      const query = new URLSearchParams();
+      const rawDate = url.searchParams.get('date');
+      if (rawDate && isValidDiaryDate(rawDate)) {
+        query.set('date', rawDate);
+      }
+      query.set('section', 'water');
+      return '/progress?' + query.toString();
     }
 
     if (
