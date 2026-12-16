@@ -1,0 +1,5 @@
+# Copies locales de la galerie animée et des médias déjà gérés dans assets/orbit-training.
+/GIF/
+/Videos-et-images/
+# Démonstrations privées sous licence et vignettes associées.
+/MoveKit-prive/

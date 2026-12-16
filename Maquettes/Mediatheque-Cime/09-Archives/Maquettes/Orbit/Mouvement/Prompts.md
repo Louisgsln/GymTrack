@@ -1,0 +1,69 @@
+# Orbit · Six symboles en mouvement
+
+[Planche claire](Orbit-Clair.png) · [Planche sombre](Orbit-Sombre.png)
+
+Chaque piste dispose d’un symbole seul et de deux logos horizontaux sur fond transparent. Les versions « clair » utilisent des lettres bleu nuit, les versions « sombre » des lettres blanches. Le nom Orbit est écrit en entier. La couleur et les reflets proviennent du [disque de droite](../../../assets/images/orbite.jpg).
+
+## Création
+
+Les symboles ont été générés avec l’outil intégré ImageGen, avec pour référence `assets/images/orbite.jpg` et un fond transparent. La composition et le lettrage inspiré de Manrope sont réalisés séparément.
+
+### 01 · Série
+
+[Symbole](01-Serie/Symbole-01-Serie.png) · [Sur fond clair](01-Serie/Orbit-01-Serie-clair.png) · [Sur fond sombre](01-Serie/Orbit-01-Serie-sombre.png)
+
+```text
+Use case: logo-brand. Design a single iconic stand-alone symbol for the new sports and strength tracking brand Orbit. Build a modern flat 2D graphic with the polish of a high-end international sports identity. IMAGE 1 is only the material moodboard: use the gorgeous rich electric ultramarine blue and luminous cyan and white light reflections of the RIGHTMOST FRONT disc. Disregard the other colors, ignore all physical objects in the photo.
+Design concept "Série": a rising rhythm of EXACTLY THREE separate, bold and softly rounded sculpted blue fins, as if three weight plates turned almost edge-on became an abstract progress graph. They stand nearly upright with a dynamic parallel 17 degree lean to the right, substantial and of identical thickness, with small clean slanting gaps of transparent air. The bottom edges are aligned. Their smoothly rounded tops rise left to right, short (52 percent), medium (76 percent), tall (100 percent). Beautiful soft elliptical end cuts like the edges of the blue plate, not ordinary rectangles. A sweeping cyan highlight across the three blades ties them into a single striking motif. Fresh, minimal and contemporary. No arrows. Don't use stripes cut off into a triangle, no chart axes or bars around it.
+Design as if masterfully drawn with a few perfect Bézier paths. Keep a strong, ownable compact silhouette that still reads at 24px, beautifully resolved negative space. Use the blue from the reference with stunning controlled light reflections rendered as clean graphic ribbons of brilliant cyan to ice-white over areas of blue, deep cobalt in the folds. Color and reflected light live INSIDE the silhouette. No harsh outlines, no fussy texture, no chrome or silver, no photorealistic 3D rendering, no cast shadows, no background or icon tile. Do not draw any alphabet letter, especially not an O. No rings, no circular enclosure, no typography or writing whatsoever. Strictly ONE emblem, no wordmark, no extra elements. Transparent alpha, centered square canvas, approximately 14% clear margin on the longest dimension.
+```
+
+### 02 · Faucon
+
+[Symbole](02-Faucon/Symbole-02-Faucon.png) · [Sur fond clair](02-Faucon/Orbit-02-Faucon-clair.png) · [Sur fond sombre](02-Faucon/Orbit-02-Faucon-sombre.png)
+
+```text
+Use case: logo-brand. Design a single iconic stand-alone symbol for the new sports and strength tracking brand Orbit. Build a modern flat 2D graphic with the polish of a high-end international sports identity. IMAGE 1 is only the material moodboard: use the gorgeous rich electric ultramarine blue and luminous cyan and white light reflections of the RIGHTMOST FRONT disc. Disregard the other colors, ignore all physical objects in the photo.
+Design concept "Faucon": one sharp, poised, minimalist abstract falcon head in profile facing right. A single fluid, confident sweep of electric blue folds into the downward point of its hooked beak on the right, with two dynamic tapered feather planes streaming backwards to the left. A single sharply cut tapered streak of negative space implies the eye beneath a strong brow. Maximum economy of shape, quiet confidence, aerial velocity. Beautifully sculpted graphic intersections. Aim for a premium minimal fashion sports brand, never a detailed bird drawing, never an aggressive esports mascot. No eyeball, no pupils, no feather details, no crest, no shield, no borders, no outlines.
+Design as if masterfully drawn with a few perfect Bézier paths. Keep a strong, ownable compact silhouette that still reads at 24px, beautifully resolved negative space. Use the blue from the reference with stunning controlled light reflections rendered as clean graphic ribbons of brilliant cyan to ice-white over areas of blue, deep cobalt in the folds. Color and reflected light live INSIDE the silhouette. No harsh outlines, no fussy texture, no chrome or silver, no photorealistic 3D rendering, no cast shadows, no background or icon tile. Do not draw any alphabet letter, especially not an O. No rings, no circular enclosure, no typography or writing whatsoever. Strictly ONE emblem, no wordmark, no extra elements. Transparent alpha, centered square canvas, approximately 14% clear margin on the longest dimension.
+```
+
+### 03 · Force
+
+[Symbole](03-Force/Symbole-03-Force.png) · [Sur fond clair](03-Force/Orbit-03-Force-clair.png) · [Sur fond sombre](03-Force/Orbit-03-Force-sombre.png)
+
+```text
+Use case: logo-brand. Design a single iconic stand-alone symbol for the new sports and strength tracking brand Orbit. Build a modern flat 2D graphic with the polish of a high-end international sports identity. IMAGE 1 is only the material moodboard: use the gorgeous rich electric ultramarine blue and luminous cyan and white light reflections of the RIGHTMOST FRONT disc. Disregard the other colors, ignore all physical objects in the photo.
+Design concept "Force": distil a dumbbell into a bold minimal abstract glyph angled upward 35 degrees from lower left to upper right. Two oversized, softly bevelled, thick electric-blue rounded trapezoid end blocks connected by one very short integral blue grip. Each end is a SINGLE broad solid shape. Feels like an exquisitely shaped piece of folded cobalt glass with a narrow waist. Exactly symmetrical under 180 degree rotation. Strong and simple as a sports pictogram. Bright matching cyan crescent glints on the two opposite outer edges evoke the original plate. No separate plates, no axles sticking out, no metal, no holes. Avoid generic thin outlines or gym clip art. The final compact symbol could also look like two equal forces pushing together.
+Design as if masterfully drawn with a few perfect Bézier paths. Keep a strong, ownable compact silhouette that still reads at 24px, beautifully resolved negative space. Use the blue from the reference with stunning controlled light reflections rendered as clean graphic ribbons of brilliant cyan to ice-white over areas of blue, deep cobalt in the folds. Color and reflected light live INSIDE the silhouette. No harsh outlines, no fussy texture, no chrome or silver, no photorealistic 3D rendering, no cast shadows, no background or icon tile. Do not draw any alphabet letter, especially not an O. No rings, no circular enclosure, no typography or writing whatsoever. Strictly ONE emblem, no wordmark, no extra elements. Transparent alpha, centered square canvas, approximately 14% clear margin on the longest dimension.
+```
+
+### 04 · Impulsion
+
+[Symbole](04-Impulsion/Symbole-04-Impulsion.png) · [Sur fond clair](04-Impulsion/Orbit-04-Impulsion-clair.png) · [Sur fond sombre](04-Impulsion/Orbit-04-Impulsion-sombre.png)
+
+```text
+Use case: logo-brand. Design a SINGLE striking emblem for a contemporary premium performance sports brand, as a pure two dimensional graphic symbol with no lettering. Use image 1 for the color palette and gleaming reflections of ONLY the front right vivid electric-blue disc. Do NOT draw the disc or any actual object in the reference image. 
+Concept "Impulsion". A highly distinctive compact lightning bolt made from a SINGLE WIDE pleated ribbon of electric blue, twisting once through the centre like folded origami. Two oblique cuts and a strong diagonal, upper blade pointing towards the upper right and the lower blade ending in a sharp point at lower left. Clear and iconic lightning silhouette, extremely bold and deliberate. A brilliant white and cyan light reflection runs across the crease, making the two planes easy to read. A gently curved outer edge, no thin speed marks, no extra bolts, a powerful, striking designer's mark.
+Graphic art direction: timeless flat vector-like 2D silhouette constructed from expressive, smooth, sharply resolved Bézier curves, with generous negative space. Shape must be unmistakable even at 24px, and stylish enough for a professional athlete's clothing label. Illuminate the shape with broad glossy electric royal blue gradients, deep ultramarine blue shadows and a few very precise, vibrant cyan and ice-white glints of reflected light on the curves, like the rightmost blue disc in the reference. All highlights inside the silhouette. No letters, no O, no rings, no loops with a central hole, no orbit lines, no borders, no outlines, no literal gym equipment, no text, no writing. Avoid 3D mockups, physical sidewalls, texture, clutter, cast shadows, glow outside the mark, extra parts, logos or backgrounds. One symbol alone and centered, no tile, genuine alpha transparent background. Square composition with about 14 percent margin on each side of the largest dimension.
+```
+
+### 05 · Cadence
+
+[Symbole](05-Cadence/Symbole-05-Cadence.png) · [Sur fond clair](05-Cadence/Orbit-05-Cadence-clair.png) · [Sur fond sombre](05-Cadence/Orbit-05-Cadence-sombre.png)
+
+```text
+Use case: logo-brand. Design a SINGLE striking emblem for a contemporary premium performance sports brand, as a pure two dimensional graphic symbol with no lettering. Use image 1 for the color palette and gleaming reflections of ONLY the front right vivid electric-blue disc. Do NOT draw the disc or any actual object in the reference image. 
+Concept "Cadence". An original abstract waveform, an undulating single deep-blue fluid stroke rising and falling gracefully, like the rhythm of a repetition. Draw one thick continuous sine wave, one rounded high crest on the left flowing into one low trough on the right, two elegant slightly tapered ends that sweep upward from lower left to upper right. Its graphic width is about 1.65 times its height. Beautifully sculpted negative space and smooth rounded curves, rhythmic and bold like a custom calligraphic stroke drawn in motion. Keep the peaks rounded, amplitude quite high. Luminous cyan caustic reflection along the crest and trough. No ocean waves, no splashes, no little ripples, no ECG baseline, no mountain, no letterforms.
+Graphic art direction: timeless flat vector-like 2D silhouette constructed from expressive, smooth, sharply resolved Bézier curves, with generous negative space. Shape must be unmistakable even at 24px, and stylish enough for a professional athlete's clothing label. Illuminate the shape with broad glossy electric royal blue gradients, deep ultramarine blue shadows and a few very precise, vibrant cyan and ice-white glints of reflected light on the curves, like the rightmost blue disc in the reference. All highlights inside the silhouette. No letters, no O, no rings, no loops with a central hole, no orbit lines, no borders, no outlines, no literal gym equipment, no text, no writing. Avoid 3D mockups, physical sidewalls, texture, clutter, cast shadows, glow outside the mark, extra parts, logos or backgrounds. One symbol alone and centered, no tile, genuine alpha transparent background. Square composition with about 14 percent margin on each side of the largest dimension.
+```
+
+### 06 · Élan
+
+[Symbole](06-Elan/Symbole-06-Elan.png) · [Sur fond clair](06-Elan/Orbit-06-Elan-clair.png) · [Sur fond sombre](06-Elan/Orbit-06-Elan-sombre.png)
+
+```text
+Use case: logo-brand. Design a SINGLE striking emblem for a contemporary premium performance sports brand, as a pure two dimensional graphic symbol with no lettering. Use image 1 for the color palette and gleaming reflections of ONLY the front right vivid electric-blue disc. Do NOT draw the disc or any actual object in the reference image. 
+Concept "Élan". A highly abstract sprinting athlete launching diagonally forward to the right, reduced to one compact, inventive dynamic pictogram. Only three or four bold, harmoniously interlocking shapes: one small solid blue circular head, and two or three sculptural tapered arcs for the leaning torso and the powerful running legs and arms in full stride. Airy gaps and streamlined cuts imply anatomy, almost like calligraphy. Emphasize acceleration and vitality. Refined graphic design, sophisticated stylized human movement, no literal anatomy or body detail. No face, no individual hands, no realistic limbs, no stroke outlines, no speed lines, no stick figure or generic signage.
+Graphic art direction: timeless flat vector-like 2D silhouette constructed from expressive, smooth, sharply resolved Bézier curves, with generous negative space. Shape must be unmistakable even at 24px, and stylish enough for a professional athlete's clothing label. Illuminate the shape with broad glossy electric royal blue gradients, deep ultramarine blue shadows and a few very precise, vibrant cyan and ice-white glints of reflected light on the curves, like the rightmost blue disc in the reference. All highlights inside the silhouette. No letters, no O, no rings, no loops with a central hole, no orbit lines, no borders, no outlines, no literal gym equipment, no text, no writing. Avoid 3D mockups, physical sidewalls, texture, clutter, cast shadows, glow outside the mark, extra parts, logos or backgrounds. One symbol alone and centered, no tile, genuine alpha transparent background. Square composition with about 14 percent margin on each side of the largest dimension.
+```

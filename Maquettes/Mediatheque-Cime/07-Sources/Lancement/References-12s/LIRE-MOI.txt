@@ -1,0 +1,16 @@
+Cime · Références de production pour Seedance 2.5
+
+Film vertical de 12 secondes, format 9:16. Ce dossier contient la maquette
+de mouvement et les éléments de montage. Le rendu Seedance reste à générer.
+
+Dans le mode References de Runway, associer @Video 1 à Cime-Mouvement-12s.mp4
+et @Image 1 à Cime-Logo.png. Utiliser le texte de Prompt-Seedance.txt.
+Laisser l’audio désactivé pour conserver la signature sonore de Cime.
+
+Montage à partir de la première image du rendu
+
+Superposer Cime-Titres-12s.mov sur une séquence verticale de 1 080 × 1 920.
+Le calque est transparent et porte le nom de marque et la date 01/02/2027.
+Ajouter Cime-Signature-12s.wav en stéréo à partir de la première image.
+La lumière frappe le grand sommet à 8,2 s, le nom arrive vers 9,5 s
+et la date vers 10,35 s.

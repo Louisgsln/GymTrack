@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-labelledby="titre" viewBox="0 0 2560 912" width="2560" height="912">
+  <title id="titre">Orbit</title>
+<defs><g id="symbole">  <defs>
+    <linearGradient id="bleu" gradientUnits="userSpaceOnUse" x1="106" y1="810" x2="768" y2="10">
+      <stop stop-color="#031994"/>
+      <stop offset=".23" stop-color="#004BF5"/>
+      <stop offset=".51" stop-color="#0027BF"/>
+      <stop offset=".74" stop-color="#003FED"/>
+      <stop offset="1" stop-color="#021999"/>
+    </linearGradient>
+    <radialGradient cx="0" cy="0" id="lumiere" gradientUnits="userSpaceOnUse" r="440" gradientTransform="translate(345 211) rotate(-32) scale(1 .48)">
+      <stop stop-color="#13EFFF"/>
+      <stop offset=".42" stop-color="#007EFF"/>
+      <stop offset=".78" stop-color="#003DEE" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#0021B9" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tranche" gradientUnits="userSpaceOnUse" x1="108" y1="450" x2="783" y2="36">
+      <stop stop-color="#004CFF"/>
+      <stop offset=".24" stop-color="#00DCFF"/>
+      <stop offset=".47" stop-color="#09CDFF"/>
+      <stop offset=".72" stop-color="#0074FF"/>
+      <stop offset="1" stop-color="#0043F7"/>
+    </linearGradient>
+    <radialGradient cx="0" cy="0" id="reflet" gradientUnits="userSpaceOnUse" r="327" gradientTransform="translate(320 222) rotate(-31) scale(1 .37)">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset=".15" stop-color="#EDFFFF"/>
+      <stop offset=".38" stop-color="#66FCFF" stop-opacity=".95"/>
+      <stop offset=".7" stop-color="#00DEFF" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#00BFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="azur" gradientUnits="userSpaceOnUse" x1="136" y1="374" x2="592" y2="151">
+      <stop stop-color="#0259FF" stop-opacity="0"/>
+      <stop offset=".39" stop-color="#14E9FF" stop-opacity=".96"/>
+      <stop offset=".72" stop-color="#0068FE"/>
+      <stop offset="1" stop-color="#0021CA" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="ombre" gradientUnits="userSpaceOnUse" x1="51" y1="699" x2="411" y2="803">
+      <stop stop-color="#011491"/>
+      <stop offset=".6" stop-color="#002DD4"/>
+      <stop offset="1" stop-color="#0062FF"/>
+    </linearGradient>
+    <linearGradient id="eclat" gradientUnits="userSpaceOnUse" x1="150" y1="355" x2="546" y2="141">
+      <stop stop-color="#24F8FF" stop-opacity="0"/>
+      <stop offset=".27" stop-color="#92FEFF"/>
+      <stop offset=".51" stop-color="white"/>
+      <stop offset=".82" stop-color="#59FFFF"/>
+      <stop offset="1" stop-color="#07CEFF" stop-opacity="0"/>
+    </linearGradient>
+    <path id="ruban" d="M922 178C860 84 771 37 635 37C341 37 24 356 24 640C24 809 154 855 452 770C341 802 244 751 244 617C244 465 395 294 548 230C708 163 847 143 922 178Z"/>
+    <path id="face" d="M69 451C187 262 681 4 856 106C683 -22 259 87 69 451Z"/>
+    <clipPath id="decoupe"><use xlink:href="#ruban"/></clipPath>
+    <g id="arc">
+      <use xlink:href="#ruban" fill="url(#bleu)"/>
+      <g clip-path="url(#decoupe)">
+        <use xlink:href="#ruban" fill="url(#lumiere)"/>
+        <path d="M33 741C48 653 192 521 316 435L398 670L480 810L145 864Z" fill="url(#ombre)"/>
+        <path d="M69 451C167 294 418 215 613 205L759 37L434 56Q184 166 69 451Z" fill="url(#azur)"/>
+        <use xlink:href="#face" fill="url(#tranche)"/>
+        <use xlink:href="#face" fill="url(#reflet)"/>
+        <path d="M102 405C185 293 399 170 553 119C401 175 190 294 102 405Z" fill="url(#eclat)"/>
+      </g>
+    </g>
+  </defs>
+  <use xlink:href="#arc"/>
+  <use xlink:href="#arc" transform="rotate(180 500 500)"/>
+</g></defs><g transform="translate(1280 456) scale(0.997537190052844) translate(-1197.950323974082 0)"><use xlink:href="#symbole" transform="translate(400.9503239740821 0) scale(0.8423326133909287) translate(-500 -500)"/><g transform="translate(846.9006479481642 364)"><g fill="#101E44">
+  <path d="M137 0H0V-540H121V-454C152-523 231-552 317-541V-414C217-432 137-383 137-273Z"/>
+  <path d="M387 0V-720H524V-496C562-535 610-555 674-555C829-555 911-436 911-270C911-105 822 15 672 15C603 15 546-10 508-59V0Z M649-106C733-106 767-176 767-270C767-366 731-434 646-434C560-434 515-372 515-270C515-169 561-106 649-106Z" fill-rule="evenodd"/>
+  <circle cx="1054" cy="-675" r="77"/>
+  <path d="M986 0V-540H1122V0Z"/>
+  <path d="M1549-113V0C1459 18 1342 20 1290-58C1264-98 1257-139 1257-215V-429H1174V-540H1257V-688H1393V-540H1549V-429H1393V-222C1393-130 1412-95 1549-113Z"/>
+</g></g></g>
+</svg>

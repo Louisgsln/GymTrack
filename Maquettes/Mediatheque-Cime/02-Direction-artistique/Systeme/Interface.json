@@ -1,0 +1,31 @@
+{
+  "spacing": {
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 20,
+    "xl": 28,
+    "xxl": 40
+  },
+  "radius": {
+    "sm": 10,
+    "md": 14,
+    "lg": 20,
+    "pill": 999
+  },
+  "motion": {
+    "quick": 120,
+    "standard": 200,
+    "reduced": 0
+  },
+  "typography": {
+    "title": 34,
+    "heading": 20,
+    "cardTitle": 16,
+    "body": 16,
+    "caption": 14,
+    "micro": 11,
+    "metric": 32,
+    "stat": 26
+  }
+}

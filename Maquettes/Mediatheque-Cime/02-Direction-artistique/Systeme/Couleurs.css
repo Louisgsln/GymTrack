@@ -1,0 +1,54 @@
+[data-theme="light"] {
+  --cime-background: #E8FBFF;
+  --cime-surface: #FFFFFF;
+  --cime-raised: #F1FBFE;
+  --cime-text: #061A2A;
+  --cime-muted: #496577;
+  --cime-accent: #00689E;
+  --cime-accent-text: #FFFFFF;
+  --cime-primary: #00689E;
+  --cime-on-primary: #FFFFFF;
+  --cime-border: #CDE6EF;
+  --cime-danger: #AC294E;
+  --cime-danger-fill: #C52E48;
+  --cime-soft: #D8F3FB;
+  --cime-edge: #C9E6EE;
+  --cime-highlight: #E4F6FA;
+  --cime-selected: #C9F2FC;
+  --cime-icon-surface: #E2F8FD;
+  --cime-icon-edge: #BFE9F3;
+  --cime-azure: #007FC9;
+  --cime-success: #146851;
+  --cime-warning: #805515;
+  --cime-protein: #007FC9;
+  --cime-carbs: #087F78;
+  --cime-fat: #7965BC;
+  --cime-navigation: #FFFFFF;
+}
+[data-theme="dark"] {
+  --cime-background: #061A2A;
+  --cime-surface: #0D293C;
+  --cime-raised: #153749;
+  --cime-text: #E8FBFF;
+  --cime-muted: #A3BDCB;
+  --cime-accent: #70E8FF;
+  --cime-accent-text: #061A2A;
+  --cime-primary: #70E8FF;
+  --cime-on-primary: #061A2A;
+  --cime-border: #23465A;
+  --cime-danger: #FFACC1;
+  --cime-danger-fill: #FF899C;
+  --cime-soft: #124156;
+  --cime-edge: #1B4054;
+  --cime-highlight: #285366;
+  --cime-selected: #12495E;
+  --cime-icon-surface: #113F54;
+  --cime-icon-edge: #23566A;
+  --cime-azure: #199FE4;
+  --cime-success: #83DCBC;
+  --cime-warning: #FFD18D;
+  --cime-protein: #70E8FF;
+  --cime-carbs: #76E2B3;
+  --cime-fat: #C0ADFF;
+  --cime-navigation: #0D293C;
+}
