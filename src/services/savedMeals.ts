@@ -27,6 +27,7 @@ import {
 } from '../features/nutrition/diaryOperations';
 import { normalizeFoodSearchText } from '../features/nutrition/providers/types';
 import { sumItemNutrients } from '../features/nutrition/recipes';
+import { invalidateDailyAggregateTx } from './dailyAggregates';
 import { nutritionOpReceiptKey } from './nutritionDiary';
 
 const mealNameSchema = z.string().trim().min(1).max(100);
@@ -676,6 +677,7 @@ export async function logSavedMeal(
       );
     }
 
+    await invalidateDailyAggregateTx(tx, ownerId, input.diaryDate);
     return loggedEntries;
   });
 }

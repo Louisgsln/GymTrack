@@ -400,6 +400,27 @@ export function scaleFoodForQuantity(
   }
 
   if (resolvedUnit === 'g') {
+    if (food.baseUnit === 'serving') {
+      const ref =
+        food.servings.find(
+          (s) => s.isDefault && s.gramWeight !== undefined && s.gramWeight > 0,
+        ) ??
+        food.servings.find(
+          (s) => s.gramWeight !== undefined && s.gramWeight > 0,
+        );
+      const baseQty = food.baseQuantity > 0 ? food.baseQuantity : 1;
+      const factor =
+        ref && ref.gramWeight
+          ? (effectiveQty / ref.gramWeight) *
+            ((ref.unit === 'serving' && ref.amount > 0 ? ref.amount : 1) /
+              baseQty)
+          : 1;
+      return {
+        nutrients: scaleNutrients(food.nutrients, factor),
+        estimatedGrams: effectiveQty,
+        resolvedUnit: 'g',
+      };
+    }
     const factor = effectiveQty / food.baseQuantity;
     return {
       nutrients: scaleNutrients(food.nutrients, factor),
@@ -410,6 +431,27 @@ export function scaleFoodForQuantity(
 
   if (resolvedUnit === 'oz') {
     const grams = effectiveQty * OUNCE_TO_GRAMS;
+    if (food.baseUnit === 'serving') {
+      const ref =
+        food.servings.find(
+          (s) => s.isDefault && s.gramWeight !== undefined && s.gramWeight > 0,
+        ) ??
+        food.servings.find(
+          (s) => s.gramWeight !== undefined && s.gramWeight > 0,
+        );
+      const baseQty = food.baseQuantity > 0 ? food.baseQuantity : 1;
+      const factor =
+        ref && ref.gramWeight
+          ? (grams / ref.gramWeight) *
+            ((ref.unit === 'serving' && ref.amount > 0 ? ref.amount : 1) /
+              baseQty)
+          : 1;
+      return {
+        nutrients: scaleNutrients(food.nutrients, factor),
+        estimatedGrams: grams,
+        resolvedUnit: 'oz',
+      };
+    }
     const factor = grams / food.baseQuantity;
     return {
       nutrients: scaleNutrients(food.nutrients, factor),
@@ -423,6 +465,48 @@ export function scaleFoodForQuantity(
       const factor = effectiveQty / food.baseQuantity;
       return {
         nutrients: scaleNutrients(food.nutrients, factor),
+        resolvedUnit: 'ml',
+      };
+    }
+    if (food.baseUnit === 'serving') {
+      const baseQty = food.baseQuantity > 0 ? food.baseQuantity : 1;
+      const refMl =
+        food.servings.find(
+          (s) => s.isDefault && s.mlVolume !== undefined && s.mlVolume > 0,
+        ) ??
+        food.servings.find((s) => s.mlVolume !== undefined && s.mlVolume > 0);
+      if (refMl && refMl.mlVolume) {
+        const refServings =
+          refMl.unit === 'serving' && refMl.amount > 0 ? refMl.amount : 1;
+        return {
+          nutrients: scaleNutrients(
+            food.nutrients,
+            (effectiveQty / refMl.mlVolume) * (refServings / baseQty),
+          ),
+          resolvedUnit: 'ml',
+        };
+      }
+      const refG =
+        food.servings.find(
+          (s) => s.isDefault && s.gramWeight !== undefined && s.gramWeight > 0,
+        ) ??
+        food.servings.find(
+          (s) => s.gramWeight !== undefined && s.gramWeight > 0,
+        );
+      if (refG && refG.gramWeight) {
+        const refServings =
+          refG.unit === 'serving' && refG.amount > 0 ? refG.amount : 1;
+        return {
+          nutrients: scaleNutrients(
+            food.nutrients,
+            (effectiveQty / refG.gramWeight) * (refServings / baseQty),
+          ),
+          estimatedGrams: effectiveQty,
+          resolvedUnit: 'ml',
+        };
+      }
+      return {
+        nutrients: scaleNutrients(food.nutrients, 1),
         resolvedUnit: 'ml',
       };
     }

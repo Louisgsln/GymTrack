@@ -2,9 +2,10 @@ import { z } from 'zod';
 import type { Database } from '../database/connection';
 import { assertValidDiaryDate } from '../features/nutrition/diaryOperations';
 import { EntityRepository } from '../repositories/entities';
-import type {
-  DailyCompletion,
-  DailyCompletionStatus,
+import {
+  dailyCompletionSchema,
+  type DailyCompletion,
+  type DailyCompletionStatus,
 } from '../types/healthProgress';
 import { DomainError } from '../utils/errors';
 
@@ -170,10 +171,17 @@ export async function getDayCompletion(
   assertOwner(repo, ownerId);
   assertValidDiaryDate(diaryDate);
 
-  const all = await repo.list('daily_completions');
-  return (
-    all.find((row) => !row.deletedAt && row.diaryDate === diaryDate) ?? null
+  const rows = await repo.db.all<{ payload: string }>(
+    'SELECT payload FROM daily_completions WHERE owner_id = ? AND diary_date = ? ORDER BY rowid',
+    [ownerId, diaryDate],
   );
+  for (const row of rows) {
+    const parsed = dailyCompletionSchema.parse(JSON.parse(row.payload));
+    if (!parsed.deletedAt && parsed.diaryDate === diaryDate) {
+      return parsed;
+    }
+  }
+  return null;
 }
 
 /** List active daily completion records, newest `diaryDate` first, optionally filtered by range and status. */
@@ -197,14 +205,25 @@ export async function listDayCompletions(
     throw new DomainError('INVALID_DATE_RANGE');
   }
 
-  const all = await repo.list('daily_completions');
-  return all
+  const conditions = ['owner_id = ?'];
+  const params: string[] = [ownerId];
+  if (options.startDate !== undefined) {
+    conditions.push('diary_date >= ?');
+    params.push(options.startDate);
+  }
+  if (options.endDate !== undefined) {
+    conditions.push('diary_date <= ?');
+    params.push(options.endDate);
+  }
+  const rows = await repo.db.all<{ payload: string }>(
+    `SELECT payload FROM daily_completions WHERE ${conditions.join(' AND ')} ORDER BY rowid`,
+    params,
+  );
+  return rows
+    .map((row) => dailyCompletionSchema.parse(JSON.parse(row.payload)))
     .filter(
       (row) =>
         !row.deletedAt &&
-        (options.startDate === undefined ||
-          row.diaryDate >= options.startDate) &&
-        (options.endDate === undefined || row.diaryDate <= options.endDate) &&
         (options.status === undefined || row.status === options.status),
     )
     .sort(

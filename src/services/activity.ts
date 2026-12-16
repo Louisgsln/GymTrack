@@ -12,8 +12,10 @@ import { localDiaryDate } from '../features/nutrition/calculations';
 import {
   assertValidDiaryDate,
   enumerateDateRange,
+  shiftDiaryDate,
 } from '../features/nutrition/diaryOperations';
 import { EntityRepository } from '../repositories/entities';
+import { workoutSchema } from '../types/entities';
 import {
   activityEntrySchema,
   stepEntrySchema,
@@ -545,13 +547,21 @@ export async function getDayActivitySummary(
   assertOwner(repo, ownerId);
   assertValidDiaryDate(diaryDate);
 
-  const [activities, stepsEntries, workouts] = await Promise.all([
+  const minStart = `${shiftDiaryDate(diaryDate, -1)}T00:00:00`;
+  const maxStart = `${shiftDiaryDate(diaryDate, 1)}T23:59:59.999Z`;
+  const [activities, stepsEntries, workoutRows] = await Promise.all([
     queryActivitiesForDate(repo, diaryDate, repo.db),
     queryStepsForDate(repo, diaryDate, repo.db),
     options.includeWorkoutLogs === false
       ? Promise.resolve([])
-      : repo.list('workouts'),
+      : repo.db.all<{ payload: string }>(
+          'SELECT payload FROM workouts WHERE owner_id = ? AND started_at >= ? AND started_at <= ? ORDER BY rowid',
+          [ownerId, minStart, maxStart],
+        ),
   ]);
+  const workouts = workoutRows.map((row) =>
+    workoutSchema.parse(JSON.parse(row.payload)),
+  );
 
   const workoutExerciseEntries: ExerciseCalorieEntry[] = workouts
     .filter(

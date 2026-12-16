@@ -355,13 +355,21 @@ export function BoundTodayView({
     [healthProgress, queryClient],
   );
 
+  const [actionError, setActionError] = useState<string | null>(null);
+
   const handleQuickAddWater = useCallback(
     async (amountMl: number) => {
-      await healthProgress.logWater({ diaryDate, amountMl });
-      await healthProgress.recomputeDailyAggregate(diaryDate);
-      await invalidateAll();
+      try {
+        setActionError(null);
+        await healthProgress.logWater({ diaryDate, amountMl });
+        await healthProgress.recomputeDailyAggregate(diaryDate);
+        await invalidateAll();
+      } catch (error) {
+        reportError('today.quickAddWater', error);
+        setActionError(t('error'));
+      }
     },
-    [diaryDate, healthProgress, invalidateAll],
+    [diaryDate, healthProgress, invalidateAll, t],
   );
 
   const handleCompleteDay = useCallback(
@@ -504,6 +512,7 @@ export function BoundTodayView({
 
   return (
     <View style={{ gap: 12 }}>
+      {actionError ? <Label>{actionError}</Label> : null}
       <TodayDashboard
         headerActions={headerActions}
         unreadCount={unreadCount}

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
@@ -19,7 +19,7 @@ import type {
   Nutrients,
   NutrientValues,
 } from '../../types/nutrition';
-import { scaleNutrients } from './nutrients';
+import { scaleCatalogFoodForEditor } from './diaryOperations';
 import { computeRecipeNutrition } from './recipes';
 
 export interface RecipeEditorProps {
@@ -119,9 +119,21 @@ export function RecipeEditor({
   // Quick catalog food search state (P1 #9)
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogAmountText, setCatalogAmountText] = useState('100');
+  const [catalogAmountEdited, setCatalogAmountEdited] = useState(false);
   const [catalogMatches, setCatalogMatches] = useState<CanonicalFoodItem[]>([]);
   const [catalogSearched, setCatalogSearched] = useState(false);
   const catalogSearchSeqRef = useRef(0);
+  const catalogSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
+  useEffect(() => {
+    return () => {
+      if (catalogSearchTimerRef.current) {
+        clearTimeout(catalogSearchTimerRef.current);
+      }
+    };
+  }, []);
 
   const [name, setName] = useState(initialRecipe?.recipe.name ?? '');
   const [description, setDescription] = useState(
@@ -188,19 +200,34 @@ export function RecipeEditor({
 
   const handleCatalogQueryChange = (next: string) => {
     setCatalogQuery(next);
+    if (catalogSearchTimerRef.current) {
+      clearTimeout(catalogSearchTimerRef.current);
+      catalogSearchTimerRef.current = null;
+    }
     const trimmed = next.trim();
     if (!trimmed) {
+      catalogSearchSeqRef.current += 1;
       setCatalogMatches([]);
       setCatalogSearched(false);
       return;
     }
     if (onSearchCatalogFoods) {
       const seq = ++catalogSearchSeqRef.current;
-      void Promise.resolve(onSearchCatalogFoods(trimmed)).then((items) => {
-        if (catalogSearchSeqRef.current !== seq) return;
-        setCatalogMatches(items.slice(0, 6));
-        setCatalogSearched(true);
-      });
+      catalogSearchTimerRef.current = setTimeout(() => {
+        catalogSearchTimerRef.current = null;
+        void Promise.resolve()
+          .then(() => onSearchCatalogFoods(trimmed))
+          .then((items) => {
+            if (catalogSearchSeqRef.current !== seq) return;
+            setCatalogMatches(items.slice(0, 6));
+            setCatalogSearched(true);
+          })
+          .catch(() => {
+            if (catalogSearchSeqRef.current !== seq) return;
+            setCatalogMatches([]);
+            setCatalogSearched(true);
+          });
+      }, 180);
     } else if (catalogFoods) {
       const lower = trimmed.toLowerCase();
       const filtered = catalogFoods
@@ -218,17 +245,11 @@ export function RecipeEditor({
   const handleAddCatalogFood = (food: CanonicalFoodItem) => {
     setErrorMessage(null);
     const parsedAmount = parsePositiveDecimal(catalogAmountText);
-    const defaultServing =
-      food.servings.find((s) => s.isDefault) ?? food.servings[0];
-    const fallbackAmount =
-      defaultServing?.gramWeight ??
-      defaultServing?.mlVolume ??
-      food.baseQuantity;
-    const amount = parsedAmount ?? (fallbackAmount > 0 ? fallbackAmount : 100);
-    const baseQty = food.baseQuantity > 0 ? food.baseQuantity : 100;
-    const factor = amount / baseQty;
-    const scaled = scaleNutrients(food.nutrients, factor);
-    const unitLabel = food.baseUnit === 'ml' ? 'ml' : 'g';
+    const scaled = scaleCatalogFoodForEditor(
+      food,
+      parsedAmount,
+      catalogAmountEdited,
+    );
 
     const nextDraft: RecipeIngredientDraft = {
       position: ingredients.length,
@@ -237,13 +258,20 @@ export function RecipeEditor({
       ...(food.barcode ? { foodBarcode: food.barcode } : {}),
       foodName: food.name,
       ...(food.brand ? { foodBrand: food.brand } : {}),
-      servingDescription: `${amount} ${unitLabel}`,
+      servingDescription: scaled.servingDescription,
       servings: 1,
-      gramWeight: amount,
-      nutrients: scaled,
+      ...(scaled.gramWeight !== undefined
+        ? { gramWeight: scaled.gramWeight }
+        : {}),
+      nutrients: scaled.nutrients,
     };
 
     setIngredients((prev) => [...prev, nextDraft]);
+    if (catalogSearchTimerRef.current) {
+      clearTimeout(catalogSearchTimerRef.current);
+      catalogSearchTimerRef.current = null;
+    }
+    catalogSearchSeqRef.current += 1;
     setCatalogQuery('');
     setCatalogMatches([]);
     setCatalogSearched(false);
@@ -539,7 +567,10 @@ export function RecipeEditor({
                   'nutrition.recipeEditor.catalogQuantity',
                 )}
                 value={catalogAmountText}
-                onChangeText={setCatalogAmountText}
+                onChangeText={(next) => {
+                  setCatalogAmountEdited(true);
+                  setCatalogAmountText(next);
+                }}
                 keyboardType="decimal-pad"
               />
             </Row>

@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { measurementLabel } from './body';
+import { buildProgressOverviewBundle } from './overview';
 import { ScrollView, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Label, Row } from '../../components/ui';
@@ -89,19 +90,6 @@ const PERIOD_DAYS: Record<OverviewPeriodOption, number> = {
   '90D': 90,
 };
 
-function shiftIsoDate(iso: string, deltaDays: number): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!match) return iso;
-  const date = new Date(
-    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
-  );
-  date.setUTCDate(date.getUTCDate() + deltaDays);
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(date.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
 export function ConnectedProgressView({
   aiSmartHealth: explicitAiSmartHealth,
   ...props
@@ -156,6 +144,28 @@ export function BoundProgressView({
   const [savedMedicationReminderStatus, setSavedMedicationReminderStatus] =
     useState<ReminderSyncStatus | null>(null);
 
+  const reminderQuery = useQuery({
+    queryKey: ['progress', healthProgress.ownerId, 'reminders'],
+    enabled: subTab === 'OVERVIEW',
+    queryFn: () => healthProgress.getLoggingReminderPrefs(),
+  });
+
+  useEffect(() => {
+    if (subTab !== 'OVERVIEW') return;
+    let active = true;
+    void healthProgress
+      .syncLoggingReminders({ locale, requestPermission: false })
+      .then((result) => {
+        if (active) setSavedReminderStatus(result.status);
+      })
+      .catch(() => {
+        if (active) setSavedReminderStatus('error');
+      });
+    return () => {
+      active = false;
+    };
+  }, [healthProgress, locale, subTab]);
+
   const overviewQuery = useQuery({
     queryKey: [
       'progress',
@@ -163,7 +173,6 @@ export function BoundProgressView({
       'overview',
       todayDate,
       period,
-      locale,
     ],
     enabled: subTab === 'OVERVIEW',
     placeholderData: (previous, query) => {
@@ -171,48 +180,26 @@ export function BoundProgressView({
       return key &&
         key[1] === healthProgress.ownerId &&
         key[2] === 'overview' &&
-        key[3] === todayDate &&
-        key[5] === locale
+        key[3] === todayDate
         ? previous
         : undefined;
     },
     queryFn: async () => {
       const periodDays = PERIOD_DAYS[period];
-      const periodStartDate = shiftIsoDate(todayDate, -(periodDays - 1));
-      const [
-        reminderPrefs,
-        reminderSyncResult,
-        overview,
-        weeklyDigest,
-        diaryEntries,
-      ] = await Promise.all([
-        healthProgress.getLoggingReminderPrefs(),
-        healthProgress
-          .syncLoggingReminders({ locale, requestPermission: false })
-          .catch(() => ({ status: 'error' as ReminderSyncStatus })),
-        healthProgress.buildProgressOverview({
+      const bundle = await buildProgressOverviewBundle(
+        healthProgress.repo,
+        healthProgress.ownerId,
+        {
           referenceDate: todayDate,
           periodDays,
-        }),
-        healthProgress.buildWeeklyDigest(todayDate),
-        healthProgress.repo.list('food_diary_entries'),
-      ]);
-
-      const scopedDiaryEntries = diaryEntries.filter(
-        (entry) =>
-          !entry.deletedAt &&
-          entry.diaryDate >= periodStartDate &&
-          entry.diaryDate <= todayDate,
+        },
       );
-      const foodGroupInsights =
-        healthProgress.buildFoodGroupInsights(scopedDiaryEntries);
-
       return {
-        reminderPrefs,
-        reminderStatus: reminderSyncResult.status,
-        overview,
-        weeklyDigest,
-        foodGroupInsights,
+        overview: bundle.overview,
+        weeklyDigest: bundle.weeklyDigest,
+        foodGroupInsights: healthProgress.buildFoodGroupInsights(
+          bundle.scopedDiaryEntries,
+        ),
       };
     },
   });
@@ -657,6 +644,7 @@ export function BoundProgressView({
       });
       setSavedReminderStatus(result.status);
       await invalidateScope([
+        ['progress', healthProgress.ownerId, 'reminders'],
         ['progress', healthProgress.ownerId, 'overview'],
         ['today'],
       ]);
@@ -733,10 +721,8 @@ export function BoundProgressView({
             overview={overviewQuery.data.overview}
             weeklyDigest={overviewQuery.data.weeklyDigest}
             foodGroupInsights={overviewQuery.data.foodGroupInsights}
-            reminderPrefs={overviewQuery.data.reminderPrefs}
-            reminderStatus={
-              savedReminderStatus ?? overviewQuery.data.reminderStatus
-            }
+            reminderPrefs={reminderQuery.data ?? { enabled: false }}
+            reminderStatus={savedReminderStatus ?? 'off'}
             onSaveReminders={handleSaveReminders}
           />
         ))}

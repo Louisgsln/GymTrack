@@ -1,5 +1,6 @@
 import type { Database, SqlConnection } from '../database/connection';
 import { localDiaryDate } from '../features/nutrition/calculations';
+import { shiftDiaryDate } from '../features/nutrition/diaryOperations';
 import {
   getDayOfWeekFromDate,
   macrosFromPercentages,
@@ -9,6 +10,8 @@ import {
 } from '../features/nutrition/goals';
 import { weekdayForDate } from '../features/programs/week';
 import { EntityRepository } from '../repositories/entities';
+import { workoutSchema } from '../types/entities';
+import { activityEntrySchema } from '../types/healthProgress';
 import type { CanonicalNutrientKey } from '../types/nutrition';
 import {
   dailyNutritionOverrideSchema,
@@ -202,9 +205,10 @@ export async function saveNutritionGoal(
   return db.transaction(async (tx) => {
     const existingGoals = await listLiveGoals(repo, tx);
     let targetBase = repo.base();
+    let existing: NutritionGoal | undefined;
 
     if (input.id !== undefined) {
-      const existing = existingGoals.find((goal) => goal.id === input.id);
+      existing = existingGoals.find((goal) => goal.id === input.id);
       if (!existing) {
         throw new DomainError('GOAL_NOT_FOUND');
       }
@@ -217,6 +221,30 @@ export async function saveNutritionGoal(
       };
     }
 
+    const resolved = <
+      K extends keyof SaveNutritionGoalInput & keyof NutritionGoal,
+    >(
+      key: K,
+    ): NutritionGoal[K] | undefined =>
+      key in input
+        ? (input[key] as NutritionGoal[K] | undefined)
+        : (existing?.[key] as NutritionGoal[K] | undefined);
+
+    const fiberG = resolved('fiberG');
+    const sodiumMg = resolved('sodiumMg');
+    const sugarG = resolved('sugarG');
+    const saturatedFatG = resolved('saturatedFatG');
+    const customDashboardNutrients = resolved('customDashboardNutrients');
+    const exerciseCaloriePercent = resolved('exerciseCaloriePercent');
+    const trainingDayCaloriesDelta = resolved('trainingDayCaloriesDelta');
+    const trainingDayCarbsDeltaG = resolved('trainingDayCarbsDeltaG');
+    const trainingDayProteinDeltaG = resolved('trainingDayProteinDeltaG');
+    const restDayCaloriesDelta = resolved('restDayCaloriesDelta');
+    const restDayCarbsDeltaG = resolved('restDayCarbsDeltaG');
+    const dayOfWeekTargets = resolved('dayOfWeekTargets');
+    const mealGoals = resolved('mealGoals');
+    const energyProfile = resolved('energyProfile');
+
     const candidate: NutritionGoal = {
       ...targetBase,
       mode: input.mode,
@@ -227,44 +255,36 @@ export async function saveNutritionGoal(
       ...(proteinPct !== undefined ? { proteinPct } : {}),
       ...(carbsPct !== undefined ? { carbsPct } : {}),
       ...(fatPct !== undefined ? { fatPct } : {}),
-      ...(input.fiberG !== undefined ? { fiberG: input.fiberG } : {}),
-      ...(input.sodiumMg !== undefined ? { sodiumMg: input.sodiumMg } : {}),
-      ...(input.sugarG !== undefined ? { sugarG: input.sugarG } : {}),
-      ...(input.saturatedFatG !== undefined
-        ? { saturatedFatG: input.saturatedFatG }
+      ...(fiberG !== undefined ? { fiberG } : {}),
+      ...(sodiumMg !== undefined ? { sodiumMg } : {}),
+      ...(sugarG !== undefined ? { sugarG } : {}),
+      ...(saturatedFatG !== undefined ? { saturatedFatG } : {}),
+      carbDisplayMode:
+        input.carbDisplayMode ?? existing?.carbDisplayMode ?? 'TOTAL_CARBS',
+      netCarbsRegion: input.netCarbsRegion ?? existing?.netCarbsRegion ?? 'EU',
+      dashboardMode: input.dashboardMode ?? existing?.dashboardMode ?? 'MACROS',
+      ...(customDashboardNutrients !== undefined
+        ? { customDashboardNutrients }
         : {}),
-      carbDisplayMode: input.carbDisplayMode ?? 'TOTAL_CARBS',
-      netCarbsRegion: input.netCarbsRegion ?? 'EU',
-      dashboardMode: input.dashboardMode ?? 'MACROS',
-      ...(input.customDashboardNutrients !== undefined
-        ? { customDashboardNutrients: input.customDashboardNutrients }
+      exerciseCalorieMode:
+        input.exerciseCalorieMode ?? existing?.exerciseCalorieMode ?? 'OFF',
+      ...(exerciseCaloriePercent !== undefined
+        ? { exerciseCaloriePercent }
         : {}),
-      exerciseCalorieMode: input.exerciseCalorieMode ?? 'OFF',
-      ...(input.exerciseCaloriePercent !== undefined
-        ? { exerciseCaloriePercent: input.exerciseCaloriePercent }
+      ...(trainingDayCaloriesDelta !== undefined
+        ? { trainingDayCaloriesDelta }
         : {}),
-      ...(input.trainingDayCaloriesDelta !== undefined
-        ? { trainingDayCaloriesDelta: input.trainingDayCaloriesDelta }
+      ...(trainingDayCarbsDeltaG !== undefined
+        ? { trainingDayCarbsDeltaG }
         : {}),
-      ...(input.trainingDayCarbsDeltaG !== undefined
-        ? { trainingDayCarbsDeltaG: input.trainingDayCarbsDeltaG }
+      ...(trainingDayProteinDeltaG !== undefined
+        ? { trainingDayProteinDeltaG }
         : {}),
-      ...(input.trainingDayProteinDeltaG !== undefined
-        ? { trainingDayProteinDeltaG: input.trainingDayProteinDeltaG }
-        : {}),
-      ...(input.restDayCaloriesDelta !== undefined
-        ? { restDayCaloriesDelta: input.restDayCaloriesDelta }
-        : {}),
-      ...(input.restDayCarbsDeltaG !== undefined
-        ? { restDayCarbsDeltaG: input.restDayCarbsDeltaG }
-        : {}),
-      ...(input.dayOfWeekTargets !== undefined
-        ? { dayOfWeekTargets: input.dayOfWeekTargets }
-        : {}),
-      ...(input.mealGoals !== undefined ? { mealGoals: input.mealGoals } : {}),
-      ...(input.energyProfile !== undefined
-        ? { energyProfile: input.energyProfile }
-        : {}),
+      ...(restDayCaloriesDelta !== undefined ? { restDayCaloriesDelta } : {}),
+      ...(restDayCarbsDeltaG !== undefined ? { restDayCarbsDeltaG } : {}),
+      ...(dayOfWeekTargets !== undefined ? { dayOfWeekTargets } : {}),
+      ...(mealGoals !== undefined ? { mealGoals } : {}),
+      ...(energyProfile !== undefined ? { energyProfile } : {}),
       active: true,
       deletedAt: null,
     };
@@ -448,11 +468,37 @@ export async function resolveDiaryWeekGoals(
   const activeGoal = await getActiveNutritionGoal(repo, ownerId);
   if (!activeGoal || !days.size) return { activeGoal, byDate };
 
-  const [overrides, workouts, activities] = await Promise.all([
-    listLiveOverrides(repo, repo.db),
-    repo.list('workouts'),
-    options.exerciseEntries === undefined ? repo.list('activity_entries') : [],
+  const sortedDays = [...days].sort();
+  const minDate = sortedDays[0]!;
+  const maxDate = sortedDays[sortedDays.length - 1]!;
+  const minWorkoutStart = `${shiftDiaryDate(minDate, -1)}T00:00:00`;
+  const maxWorkoutStart = `${shiftDiaryDate(maxDate, 1)}T23:59:59.999Z`;
+
+  const [overrideRows, workoutRows, activityRows] = await Promise.all([
+    repo.db.all<{ payload: string }>(
+      'SELECT payload FROM daily_nutrition_overrides WHERE owner_id = ? AND diary_date >= ? AND diary_date <= ? ORDER BY rowid',
+      [ownerId, minDate, maxDate],
+    ),
+    repo.db.all<{ payload: string }>(
+      'SELECT payload FROM workouts WHERE owner_id = ? AND started_at >= ? AND started_at <= ? ORDER BY rowid',
+      [ownerId, minWorkoutStart, maxWorkoutStart],
+    ),
+    options.exerciseEntries === undefined
+      ? repo.db.all<{ payload: string }>(
+          'SELECT payload FROM activity_entries WHERE owner_id = ? AND diary_date >= ? AND diary_date <= ? ORDER BY rowid',
+          [ownerId, minDate, maxDate],
+        )
+      : Promise.resolve([]),
   ]);
+  const overrides = overrideRows
+    .map((row) => dailyNutritionOverrideSchema.parse(JSON.parse(row.payload)))
+    .filter((row) => !row.deletedAt);
+  const workouts = workoutRows.map((row) =>
+    workoutSchema.parse(JSON.parse(row.payload)),
+  );
+  const activities = activityRows.map((row) =>
+    activityEntrySchema.parse(JSON.parse(row.payload)),
+  );
   const workoutDays = new Set<string>();
   const entries: ExerciseCalorieEntry[] = [];
   for (const workout of workouts) {

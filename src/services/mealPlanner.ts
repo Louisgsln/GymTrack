@@ -12,6 +12,7 @@ import {
   computeRecipeNutrition,
   sumItemNutrients,
 } from '../features/nutrition/recipes';
+import { invalidateDailyAggregateTx } from './dailyAggregates';
 import { EntityRepository } from '../repositories/entities';
 import {
   nutrientsToNutrientValues,
@@ -1673,6 +1674,7 @@ export async function logMealFromPlan(
       );
     }
 
+    await invalidateDailyAggregateTx(tx, ownerId, resolvedDiaryDate);
     return {
       diaryEntry: savedEntry,
       meal: updatedMeal,

@@ -21,6 +21,7 @@ import {
   daysOfWeek,
   type DayOfWeek,
 } from '../types/nutritionAdvanced';
+import { localDiaryDate } from '../features/nutrition/calculations';
 import { DomainError } from '../utils/errors';
 import type {
   DailyReminderScheduleRequest,
@@ -353,7 +354,7 @@ export async function logMedicationDose(
     : repo.runtime.now();
   const diaryDate = input.diaryDate
     ? isoDateSchema.parse(input.diaryDate)
-    : isoDateSchema.parse(takenAt.slice(0, 10));
+    : isoDateSchema.parse(localDiaryDate(new Date(takenAt)));
   const category = medicationCategorySchema.parse(input.category);
   const doseUnit = medicationDoseUnitSchema.parse(input.doseUnit);
   const injectionSite = normalizeOptionalTrimmed(input.injectionSite);
@@ -474,7 +475,7 @@ export async function logSideEffect(
     : repo.runtime.now();
   const diaryDate = input.diaryDate
     ? isoDateSchema.parse(input.diaryDate)
-    : isoDateSchema.parse(loggedAt.slice(0, 10));
+    : isoDateSchema.parse(localDiaryDate(new Date(loggedAt)));
   const symptom = sideEffectSymptomSchema.parse(input.symptom);
   const customSymptom = normalizeOptionalTrimmed(input.customSymptom);
   const note =
@@ -625,6 +626,7 @@ export function planMedicationReminders(
       id: `${prefix}${day.toLowerCase()}:${time}`,
       kind: 'WEIGH_IN',
       time,
+      weekday: day,
       title: copy.title,
       body: copy.body,
     };

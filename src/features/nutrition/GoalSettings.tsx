@@ -548,32 +548,43 @@ export function GoalSettings({
       ...(finalProteinPct !== undefined ? { proteinPct: finalProteinPct } : {}),
       ...(finalCarbsPct !== undefined ? { carbsPct: finalCarbsPct } : {}),
       ...(finalFatPct !== undefined ? { fatPct: finalFatPct } : {}),
-      ...(parsedFiber.value !== undefined ? { fiberG: parsedFiber.value } : {}),
+      ...(parsedFiber.value !== undefined
+        ? { fiberG: parsedFiber.value }
+        : { fiberG: undefined }),
       ...(parsedSodium.value !== undefined
         ? { sodiumMg: parsedSodium.value }
+        : { sodiumMg: undefined }),
+      ...(initialGoal?.sugarG !== undefined
+        ? { sugarG: initialGoal.sugarG }
+        : {}),
+      ...(initialGoal?.saturatedFatG !== undefined
+        ? { saturatedFatG: initialGoal.saturatedFatG }
         : {}),
       carbDisplayMode,
       netCarbsRegion,
       dashboardMode,
+      ...(initialGoal?.customDashboardNutrients !== undefined
+        ? { customDashboardNutrients: initialGoal.customDashboardNutrients }
+        : {}),
       exerciseCalorieMode,
       ...(parsedExercisePct !== undefined
         ? { exerciseCaloriePercent: parsedExercisePct }
-        : {}),
+        : { exerciseCaloriePercent: undefined }),
       ...(parsedTrainCal.value !== undefined
         ? { trainingDayCaloriesDelta: parsedTrainCal.value }
-        : {}),
+        : { trainingDayCaloriesDelta: undefined }),
       ...(parsedTrainCarbs.value !== undefined
         ? { trainingDayCarbsDeltaG: parsedTrainCarbs.value }
-        : {}),
+        : { trainingDayCarbsDeltaG: undefined }),
       ...(parsedTrainProt.value !== undefined
         ? { trainingDayProteinDeltaG: parsedTrainProt.value }
-        : {}),
+        : { trainingDayProteinDeltaG: undefined }),
       ...(parsedRestCal.value !== undefined
         ? { restDayCaloriesDelta: parsedRestCal.value }
-        : {}),
+        : { restDayCaloriesDelta: undefined }),
       ...(parsedRestCarbs.value !== undefined
         ? { restDayCarbsDeltaG: parsedRestCarbs.value }
-        : {}),
+        : { restDayCarbsDeltaG: undefined }),
       ...(initialGoal?.dayOfWeekTargets !== undefined
         ? { dayOfWeekTargets: initialGoal.dayOfWeekTargets }
         : {}),

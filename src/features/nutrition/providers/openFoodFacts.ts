@@ -4,6 +4,7 @@ import {
   findCachedByBarcode,
   searchFoodCache,
   upsertFoodCache,
+  upsertFoodCachePage,
 } from '../../../services/foodCache';
 import {
   canonicalFoodItemSchema,
@@ -622,13 +623,11 @@ export class OpenFoodFactsProvider implements FoodProvider {
       .map((product) => mapOpenFoodFactsProduct(product, now, trimmed))
       .filter((item): item is CanonicalFoodItem => item !== null);
 
-    if (this.cacheDb && mapped.length > 0) {
-      for (const item of mapped) {
-        await upsertFoodCache(this.cacheDb, item, {
-          now,
-          ttlMs: this.cacheTtlMs,
-        });
-      }
+    if (this.cacheDb && mapped.length > 0 && !options?.signal?.aborted) {
+      await upsertFoodCachePage(this.cacheDb, mapped, {
+        now,
+        ttlMs: this.cacheTtlMs,
+      });
     }
 
     return {

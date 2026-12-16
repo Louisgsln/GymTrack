@@ -34,6 +34,7 @@ import type {
   RecipeLibraryItem,
 } from '../../types/planningPhotos';
 import { usePreferences } from '../../store/preferences';
+import { reportError } from '../../utils/errors';
 import { localDiaryDate } from '../nutrition/calculations';
 import { GroceryListView } from './GroceryListView';
 import { MealPlannerView } from './MealPlannerView';
@@ -125,52 +126,63 @@ export function BoundPlanningView({
     };
   }, [goalQuery.data]);
 
-  const planningQuery = useQuery({
-    queryKey: [
-      'planning',
-      planningPhotos.ownerId,
-      selectedPlanId,
-      selectedGroceryListId,
-    ],
+  const plansQuery = useQuery({
+    queryKey: ['planning', 'plans', planningPhotos.ownerId, selectedPlanId],
+    enabled:
+      subTab === 'PLANNER' || subTab === 'RECIPES' || subTab === 'GROCERY',
     queryFn: async () => {
-      const [plans, groceryLists, pantryItems] = await Promise.all([
-        planningPhotos.mealPlanner.list(),
-        planningPhotos.grocery.listLists(),
-        planningPhotos.pantry.list(),
-      ]);
-
+      const plans = await planningPhotos.mealPlanner.list();
       const activePlanId =
         selectedPlanId && plans.some((p) => p.id === selectedPlanId)
           ? selectedPlanId
           : (plans[0]?.id ?? null);
+      const activePlanDetails = activePlanId
+        ? await planningPhotos.mealPlanner.getDetails(activePlanId)
+        : null;
+      return { plans, activePlanDetails };
+    },
+  });
 
+  const groceriesQuery = useQuery({
+    queryKey: [
+      'planning',
+      'groceries',
+      planningPhotos.ownerId,
+      selectedGroceryListId,
+    ],
+    enabled: subTab === 'GROCERY',
+    queryFn: async () => {
+      const groceryLists = await planningPhotos.grocery.listLists();
       const activeGroceryId =
         selectedGroceryListId &&
         groceryLists.some((l) => l.id === selectedGroceryListId)
           ? selectedGroceryListId
           : (groceryLists[0]?.id ?? null);
-
-      const [activePlanDetails, activeGroceryDetails] = await Promise.all([
-        activePlanId
-          ? planningPhotos.mealPlanner.getDetails(activePlanId)
-          : Promise.resolve(null),
-        activeGroceryId
-          ? planningPhotos.grocery.getListWithItems(activeGroceryId)
-          : Promise.resolve(null),
-      ]);
-
-      return {
-        plans,
-        activePlanDetails,
-        groceryLists,
-        activeGroceryDetails,
-        pantryItems,
-      };
+      const activeGroceryDetails = activeGroceryId
+        ? await planningPhotos.grocery.getListWithItems(activeGroceryId)
+        : null;
+      return { groceryLists, activeGroceryDetails };
     },
   });
 
-  const invalidatePlanning = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: ['planning'] });
+  const pantryQuery = useQuery({
+    queryKey: ['planning', 'pantry', planningPhotos.ownerId],
+    enabled: subTab === 'PANTRY',
+    queryFn: async () => planningPhotos.pantry.list(),
+  });
+
+  const invalidatePlans = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: ['planning', 'plans'] });
+  }, [queryClient]);
+
+  const invalidateGroceries = useCallback(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: ['planning', 'groceries'],
+    });
+  }, [queryClient]);
+
+  const invalidatePantry = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: ['planning', 'pantry'] });
   }, [queryClient]);
 
   const handleGeneratePlan = useCallback(
@@ -178,9 +190,9 @@ export function BoundPlanningView({
       const generated = await planningPhotos.mealPlanner.generate(input);
       setSelectedPlanId(generated.plan.id);
       setBannerMessage(null);
-      await invalidatePlanning();
+      await invalidatePlans();
     },
-    [invalidatePlanning, planningPhotos],
+    [invalidatePlans, planningPhotos],
   );
 
   const handleDeletePlan = useCallback(
@@ -189,28 +201,28 @@ export function BoundPlanningView({
       if (selectedPlanId === planId) {
         setSelectedPlanId(null);
       }
-      await invalidatePlanning();
+      await invalidatePlans();
     },
-    [invalidatePlanning, planningPhotos, selectedPlanId],
+    [invalidatePlans, planningPhotos, selectedPlanId],
   );
 
   const handleSwapMeal = useCallback(
     async (mealId: string) => {
       await planningPhotos.mealPlanner.swapMeal({ mealId, locale });
-      await invalidatePlanning();
+      await invalidatePlans();
     },
-    [invalidatePlanning, locale, planningPhotos],
+    [invalidatePlans, locale, planningPhotos],
   );
 
   const handleLogMeal = useCallback(
     async (mealId: string, requestId: string) => {
       await planningPhotos.mealPlanner.logMeal({ mealId, requestId });
-      await invalidatePlanning();
+      await invalidatePlans();
       await queryClient.invalidateQueries({ queryKey: ['nutrition'] });
       await queryClient.invalidateQueries({ queryKey: ['today'] });
       await queryClient.invalidateQueries({ queryKey: ['progress'] });
     },
-    [invalidatePlanning, planningPhotos, queryClient],
+    [invalidatePlans, planningPhotos, queryClient],
   );
 
   const handleGenerateGroceryFromPlan = useCallback(
@@ -223,9 +235,9 @@ export function BoundPlanningView({
       setSelectedGroceryListId(created.list.id);
       setBannerMessage(t('planningGroceryGenerated'));
       setSubTab('GROCERY');
-      await invalidatePlanning();
+      await invalidateGroceries();
     },
-    [invalidatePlanning, locale, planningPhotos, t],
+    [invalidateGroceries, locale, planningPhotos, t],
   );
 
   const handleCreateEmptyGroceryList = useCallback(async () => {
@@ -234,39 +246,39 @@ export function BoundPlanningView({
     });
     setSelectedGroceryListId(created.list.id);
     setBannerMessage(null);
-    await invalidatePlanning();
-  }, [invalidatePlanning, planningPhotos, t]);
+    await invalidateGroceries();
+  }, [invalidateGroceries, planningPhotos, t]);
 
   const handleToggleChecked = useCallback(
     async (itemId: string, nextChecked: boolean) => {
       await planningPhotos.grocery.toggleChecked(itemId, nextChecked);
-      await invalidatePlanning();
+      await invalidateGroceries();
     },
-    [invalidatePlanning, planningPhotos],
+    [invalidateGroceries, planningPhotos],
   );
 
   const handleToggleInPantry = useCallback(
     async (itemId: string, nextInPantry: boolean) => {
       await planningPhotos.grocery.toggleInPantry(itemId, nextInPantry);
-      await invalidatePlanning();
+      await invalidateGroceries();
     },
-    [invalidatePlanning, planningPhotos],
+    [invalidateGroceries, planningPhotos],
   );
 
   const handleAddGroceryItem = useCallback(
     async (listId: string, input: AddGroceryItemInput) => {
       await planningPhotos.grocery.addItem(listId, input);
-      await invalidatePlanning();
+      await invalidateGroceries();
     },
-    [invalidatePlanning, planningPhotos],
+    [invalidateGroceries, planningPhotos],
   );
 
   const handleDeleteGroceryItem = useCallback(
     async (itemId: string) => {
       await planningPhotos.grocery.deleteItem(itemId);
-      await invalidatePlanning();
+      await invalidateGroceries();
     },
-    [invalidatePlanning, planningPhotos],
+    [invalidateGroceries, planningPhotos],
   );
 
   const handleUndoDeleteGroceryItem = useCallback(
@@ -277,9 +289,9 @@ export function BoundPlanningView({
         planningPhotos.ownerId,
         item.id,
       );
-      await invalidatePlanning();
+      await invalidateGroceries();
     },
-    [invalidatePlanning, planningPhotos],
+    [invalidateGroceries, planningPhotos],
   );
 
   const handleDeleteGroceryList = useCallback(
@@ -289,9 +301,9 @@ export function BoundPlanningView({
         setSelectedGroceryListId(null);
       }
       setBannerMessage(null);
-      await invalidatePlanning();
+      await invalidateGroceries();
     },
-    [invalidatePlanning, planningPhotos, selectedGroceryListId],
+    [invalidateGroceries, planningPhotos, selectedGroceryListId],
   );
 
   const handleTransferCheckedToPantry = useCallback(
@@ -309,9 +321,9 @@ export function BoundPlanningView({
           }),
         );
       }
-      await invalidatePlanning();
+      await Promise.all([invalidateGroceries(), invalidatePantry()]);
     },
-    [invalidatePlanning, locale, planningPhotos],
+    [invalidateGroceries, invalidatePantry, locale, planningPhotos],
   );
 
   const handleShareChecklist = useCallback(
@@ -359,25 +371,25 @@ export function BoundPlanningView({
   const handleUpsertPantryItem = useCallback(
     async (input: UpsertPantryItemInput) => {
       await planningPhotos.pantry.upsert(input);
-      await invalidatePlanning();
+      await invalidatePantry();
     },
-    [invalidatePlanning, planningPhotos],
+    [invalidatePantry, planningPhotos],
   );
 
   const handleAdjustPantryQuantity = useCallback(
     async (itemId: string, delta: number) => {
       await planningPhotos.pantry.adjustQuantity(itemId, delta);
-      await invalidatePlanning();
+      await invalidatePantry();
     },
-    [invalidatePlanning, planningPhotos],
+    [invalidatePantry, planningPhotos],
   );
 
   const handleDeletePantryItem = useCallback(
     async (itemId: string) => {
       await planningPhotos.pantry.delete(itemId);
-      await invalidatePlanning();
+      await invalidatePantry();
     },
-    [invalidatePlanning, planningPhotos],
+    [invalidatePantry, planningPhotos],
   );
 
   const handleImportExternalRecipe = useCallback(
@@ -422,10 +434,9 @@ export function BoundPlanningView({
           ? `Recette « ${recipe.title} » importée depuis TheMealDB.`
           : `Recipe "${recipe.title}" imported from TheMealDB.`,
       );
-      await invalidatePlanning();
       await queryClient.invalidateQueries({ queryKey: ['nutrition'] });
     },
-    [invalidatePlanning, locale, planningPhotos, queryClient],
+    [locale, planningPhotos, queryClient],
   );
 
   const handleUseRecipeInPlan = useCallback(
@@ -440,7 +451,7 @@ export function BoundPlanningView({
 
   const handleInsertRecipeInPlan = useCallback(
     async (selection: InsertRecipeInPlanSelection) => {
-      const activePlanId = planningQuery.data?.activePlanDetails?.plan.id;
+      const activePlanId = plansQuery.data?.activePlanDetails?.plan.id;
       if (!activePlanId) {
         setBannerMessage(
           tMealPlanner(locale, 'mealPlanner.library.noActivePlanNotice'),
@@ -481,22 +492,43 @@ export function BoundPlanningView({
         }),
       );
       setSubTab('PLANNER');
-      await invalidatePlanning();
+      await invalidatePlans();
     },
-    [invalidatePlanning, locale, planningPhotos, planningQuery.data],
+    [invalidatePlans, locale, planningPhotos, plansQuery.data],
   );
 
-  if (planningQuery.isPending && !planningQuery.data) {
+  const activeQuery =
+    subTab === 'GROCERY'
+      ? groceriesQuery
+      : subTab === 'PANTRY'
+        ? pantryQuery
+        : plansQuery;
+
+  if (activeQuery.isPending && !activeQuery.data) {
     return <Label>{t('loading')}</Label>;
   }
 
-  const data = planningQuery.data;
-  if (!data) {
+  if (activeQuery.isError && !activeQuery.data) {
     return <Label>{t('error')}</Label>;
   }
 
-  const activePlan = data.activePlanDetails?.plan ?? null;
-  const activeGrocery = data.activeGroceryDetails;
+  const plans = plansQuery.data?.plans ?? [];
+  const activePlanDetails = plansQuery.data?.activePlanDetails ?? null;
+  const activePlan = activePlanDetails?.plan ?? null;
+  const groceryLists = groceriesQuery.data?.groceryLists ?? [];
+  const activeGrocery = groceriesQuery.data?.activeGroceryDetails ?? null;
+  const pantryItems = pantryQuery.data ?? [];
+
+  const runFireAndForget = (scope: string, task: () => Promise<void>) => {
+    void (async () => {
+      try {
+        await task();
+      } catch (error) {
+        reportError(scope, error);
+        setBannerMessage(t('error'));
+      }
+    })();
+  };
 
   return (
     <View style={{ gap: 12 }}>
@@ -534,16 +566,15 @@ export function BoundPlanningView({
             <Button
               title={t('planningGenerateGroceryFromPlan')}
               onPress={() => {
-                void handleGenerateGroceryFromPlan(
-                  activePlan.id,
-                  activePlan.name,
+                runFireAndForget('planning.generateGroceryFromPlan', () =>
+                  handleGenerateGroceryFromPlan(activePlan.id, activePlan.name),
                 );
               }}
             />
           ) : null}
           <MealPlannerView
-            plan={data.activePlanDetails}
-            plans={data.plans}
+            plan={activePlanDetails}
+            plans={plans}
             userAllergens={resolvedUserAllergens}
             initialTargets={initialTargets}
             locale={locale}
@@ -561,7 +592,7 @@ export function BoundPlanningView({
         <RecipeLibraryView
           recipes={recipes}
           userAllergens={resolvedUserAllergens}
-          activePlan={data.activePlanDetails}
+          activePlan={activePlanDetails}
           locale={locale}
           onUseInPlan={handleUseRecipeInPlan}
           onInsertRecipeInPlan={handleInsertRecipeInPlan}
@@ -577,9 +608,11 @@ export function BoundPlanningView({
               <Button
                 title={t('planningGenerateGroceryFromPlan')}
                 onPress={() => {
-                  void handleGenerateGroceryFromPlan(
-                    activePlan.id,
-                    activePlan.name,
+                  runFireAndForget('planning.generateGroceryFromPlan', () =>
+                    handleGenerateGroceryFromPlan(
+                      activePlan.id,
+                      activePlan.name,
+                    ),
                   );
                 }}
               />
@@ -588,14 +621,16 @@ export function BoundPlanningView({
               title={t('planningCreateEmptyGrocery')}
               secondary
               onPress={() => {
-                void handleCreateEmptyGroceryList();
+                runFireAndForget('planning.createEmptyGroceryList', () =>
+                  handleCreateEmptyGroceryList(),
+                );
               }}
             />
           </Row>
 
-          {data.groceryLists.length > 1 ? (
+          {groceryLists.length > 1 ? (
             <Row>
-              {data.groceryLists.map((list) => (
+              {groceryLists.map((list) => (
                 <Button
                   key={list.id}
                   title={list.name}
@@ -630,7 +665,7 @@ export function BoundPlanningView({
 
       {subTab === 'PANTRY' && (
         <PantryView
-          items={data.pantryItems}
+          items={pantryItems}
           locale={locale}
           referenceDate={todayDate}
           onUpsertItem={handleUpsertPantryItem}

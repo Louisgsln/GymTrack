@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import type { Database, SqlConnection } from '../database/connection';
-import { nutrientTotals } from '../features/nutrition/calculations';
+import {
+  localDiaryDate,
+  nutrientTotals,
+} from '../features/nutrition/calculations';
 import {
   assertValidDiaryDate,
   buildFoodSnapshot,
@@ -33,6 +36,7 @@ import {
   type Nutrients,
 } from '../types/nutrition';
 import { DomainError } from '../utils/errors';
+import { invalidateDailyAggregateTx } from './dailyAggregates';
 import type { FoodCatalogService } from './foodCatalog';
 
 /** Default TTL (minutes) for temporary AI meal scan images before automatic purge (§179). */
@@ -344,7 +348,7 @@ export async function scanMealPhoto(
     ? isoDatetimeSchema.parse(options.nowIso)
     : new Date().toISOString();
   const diaryDate = assertValidDiaryDate(
-    options.diaryDate ?? nowIso.slice(0, 10),
+    options.diaryDate ?? localDiaryDate(new Date(nowIso)),
   );
   const keepExplicit = options.keepExplicit === true;
   const provider = options.mealVisionProvider ?? unconfiguredMealVisionProvider;
@@ -639,6 +643,7 @@ export async function commitSmartLogProposalItems(
       );
     }
 
+    await invalidateDailyAggregateTx(tx, ownerId, diaryDate);
     return {
       entries: savedEntries,
       totalNutrients: nutrientTotals(

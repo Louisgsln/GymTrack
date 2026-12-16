@@ -8,7 +8,9 @@ import {
 import { assertValidDiaryDate } from '../features/nutrition/diaryOperations';
 import { EntityRepository } from '../repositories/entities';
 import {
+  measurementEntrySchema,
   measurementUnitSchema,
+  weightEntrySchema,
   type MeasurementEntry,
   type MeasurementType,
   type MeasurementUnit,
@@ -391,15 +393,23 @@ export async function listWeightHistory(
     throw new DomainError('INVALID_DATE_RANGE');
   }
 
-  const all = await repo.list('weight_entries');
-  const filtered = all
-    .filter(
-      (entry) =>
-        !entry.deletedAt &&
-        (options.startDate === undefined ||
-          entry.diaryDate >= options.startDate) &&
-        (options.endDate === undefined || entry.diaryDate <= options.endDate),
-    )
+  const conditions = ['owner_id = ?'];
+  const params: string[] = [ownerId];
+  if (options.startDate !== undefined) {
+    conditions.push('diary_date >= ?');
+    params.push(options.startDate);
+  }
+  if (options.endDate !== undefined) {
+    conditions.push('diary_date <= ?');
+    params.push(options.endDate);
+  }
+  const rows = await repo.db.all<{ payload: string }>(
+    `SELECT payload FROM weight_entries WHERE ${conditions.join(' AND ')} ORDER BY rowid`,
+    params,
+  );
+  const filtered = rows
+    .map((row) => weightEntrySchema.parse(JSON.parse(row.payload)))
+    .filter((entry) => !entry.deletedAt)
     .sort(
       (a, b) =>
         b.diaryDate.localeCompare(a.diaryDate) ||
@@ -535,17 +545,27 @@ export async function listMeasurementHistory(
     throw new DomainError('INVALID_DATE_RANGE');
   }
 
-  const all = await repo.list('measurement_entries');
-  const filtered = all
-    .filter(
-      (entry) =>
-        !entry.deletedAt &&
-        (options.measurementTypeId === undefined ||
-          entry.measurementTypeId === options.measurementTypeId) &&
-        (options.startDate === undefined ||
-          entry.diaryDate >= options.startDate) &&
-        (options.endDate === undefined || entry.diaryDate <= options.endDate),
-    )
+  const conditions = ['owner_id = ?'];
+  const params: string[] = [ownerId];
+  if (options.measurementTypeId !== undefined) {
+    conditions.push('measurement_type_id = ?');
+    params.push(options.measurementTypeId);
+  }
+  if (options.startDate !== undefined) {
+    conditions.push('diary_date >= ?');
+    params.push(options.startDate);
+  }
+  if (options.endDate !== undefined) {
+    conditions.push('diary_date <= ?');
+    params.push(options.endDate);
+  }
+  const rows = await repo.db.all<{ payload: string }>(
+    `SELECT payload FROM measurement_entries WHERE ${conditions.join(' AND ')} ORDER BY rowid`,
+    params,
+  );
+  const filtered = rows
+    .map((row) => measurementEntrySchema.parse(JSON.parse(row.payload)))
+    .filter((entry) => !entry.deletedAt)
     .sort(
       (a, b) =>
         b.diaryDate.localeCompare(a.diaryDate) ||

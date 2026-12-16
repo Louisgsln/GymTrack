@@ -483,7 +483,10 @@ export function FastingCard({
         ) : (
           history.map((log) => {
             const progress = computeFastingProgress(log, effectiveNowIso);
-            const startLabel = log.startedAt.slice(0, 16).replace('T', ' ');
+            const startedDate = new Date(log.startedAt);
+            const startLabel = Number.isNaN(startedDate.getTime())
+              ? log.startedAt.slice(0, 16).replace('T', ' ')
+              : `${startedDate.getFullYear()}-${String(startedDate.getMonth() + 1).padStart(2, '0')}-${String(startedDate.getDate()).padStart(2, '0')} ${String(startedDate.getHours()).padStart(2, '0')}:${String(startedDate.getMinutes()).padStart(2, '0')}`;
             return (
               <View
                 key={log.id}

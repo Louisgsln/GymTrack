@@ -384,7 +384,8 @@ export class ProgressPhotoService {
         verified.size,
       );
       if (
-        verified.size !== info.size ||
+        verified.size !== copied.byteSize ||
+        verified.size < 4 ||
         verifiedDetected.mimeType !== detected.mimeType
       ) {
         throw new DomainError('MEDIA_MISSING');
@@ -507,21 +508,35 @@ export class ProgressPhotoService {
         })
         .sort((a, b) => compareChronological(b, a));
 
-      const results: ProgressPhotoItem[] = [];
-      for (const photo of matching) {
-        const fileRow = await this.repo.db.first<ProgressPhotoFileRecord>(
-          'SELECT * FROM progress_photo_files WHERE photo_id = ? AND owner_id = ? AND status = ?',
-          [photo.id, this.repo.ownerId, 'COMMITTED'],
+      if (matching.length === 0) return [];
+
+      const fileRowByPhotoId = new Map<string, ProgressPhotoFileRecord>();
+      const photoIds = matching.map((photo) => photo.id);
+      for (let i = 0; i < photoIds.length; i += 200) {
+        const chunk = photoIds.slice(i, i + 200);
+        const placeholders = chunk.map(() => '?').join(',');
+        const rows = await this.repo.db.all<ProgressPhotoFileRecord>(
+          `SELECT * FROM progress_photo_files WHERE owner_id = ? AND status = ? AND photo_id IN (${placeholders})`,
+          [this.repo.ownerId, 'COMMITTED', ...chunk],
         );
-        const extension = PROGRESS_PHOTO_EXTENSIONS[photo.mimeType];
-        const local = fileRow
-          ? await this.files.get(this.repo.ownerId, photo.id, extension)
-          : null;
-        results.push({
-          photo,
-          localUri: local && local.size === photo.byteSize ? local.uri : null,
-        });
+        for (const row of rows) {
+          fileRowByPhotoId.set(row.photo_id, row);
+        }
       }
+
+      const results = await Promise.all(
+        matching.map(async (photo) => {
+          const fileRow = fileRowByPhotoId.get(photo.id);
+          const extension = PROGRESS_PHOTO_EXTENSIONS[photo.mimeType];
+          const local = fileRow
+            ? await this.files.get(this.repo.ownerId, photo.id, extension)
+            : null;
+          return {
+            photo,
+            localUri: local && local.size === photo.byteSize ? local.uri : null,
+          };
+        }),
+      );
 
       return results;
     });

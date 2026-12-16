@@ -16,6 +16,7 @@ import {
   STARTER_BONUS,
   buildFoodQuery,
   foodMatchScore,
+  getCachedFoodTextIndex,
   indexFoodText,
   inferFrenchHouseholdServings,
   type FoodTextIndex,
@@ -1212,16 +1213,44 @@ const EXTENDED_FR_ACCENT_NAMES: Readonly<Record<string, string>> = {
   'mussels-cooked': 'Moules cuites décortiquées',
 };
 
-const ALL_INTERNAL_FOOD_SEEDS: readonly InternalFoodSeed[] = [
-  ...INTERNAL_FOOD_SEEDS,
-  ...EXTENDED_FOOD_SEEDS.map((seed) => {
-    const correctedName = EXTENDED_FR_ACCENT_NAMES[seed.id];
-    return correctedName ? { ...seed, name: correctedName } : seed;
-  }),
-];
+let cachedInternalCatalog: readonly CanonicalFoodItem[] | undefined;
 
-export const INTERNAL_FOOD_CATALOG: readonly CanonicalFoodItem[] =
-  ALL_INTERNAL_FOOD_SEEDS.map((seed) => buildInternalItem(seed));
+export function getInternalFoodCatalogRef(): readonly CanonicalFoodItem[] {
+  if (!cachedInternalCatalog) {
+    const allSeeds: readonly InternalFoodSeed[] = [
+      ...INTERNAL_FOOD_SEEDS,
+      ...EXTENDED_FOOD_SEEDS.map((seed) => {
+        const correctedName = EXTENDED_FR_ACCENT_NAMES[seed.id];
+        return correctedName ? { ...seed, name: correctedName } : seed;
+      }),
+    ];
+    cachedInternalCatalog = allSeeds.map((seed) => buildInternalItem(seed));
+  }
+  return cachedInternalCatalog;
+}
+
+export const INTERNAL_FOOD_CATALOG: readonly CanonicalFoodItem[] = new Proxy(
+  [] as CanonicalFoodItem[],
+  {
+    get(_target, prop) {
+      const real = getInternalFoodCatalogRef();
+      const value = Reflect.get(real, prop, real);
+      return typeof value === 'function' ? value.bind(real) : value;
+    },
+    has(_target, prop) {
+      return Reflect.has(getInternalFoodCatalogRef(), prop);
+    },
+    ownKeys() {
+      return Reflect.ownKeys(getInternalFoodCatalogRef());
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      return Reflect.getOwnPropertyDescriptor(
+        getInternalFoodCatalogRef(),
+        prop,
+      );
+    },
+  },
+);
 
 function copyFood(item: CanonicalFoodItem): CanonicalFoodItem {
   return {
@@ -1238,7 +1267,7 @@ function copyFood(item: CanonicalFoodItem): CanonicalFoodItem {
 
 /** Keep the starter list lightweight for the recipe matcher and initial screen. */
 export function getInternalFoodCatalog(): CanonicalFoodItem[] {
-  return INTERNAL_FOOD_CATALOG.map(copyFood);
+  return getInternalFoodCatalogRef().map(copyFood);
 }
 
 type SearchEntry = { index: FoodTextIndex } & (
@@ -1255,9 +1284,9 @@ function byName(a: SearchEntry, b: SearchEntry) {
 
 function getSearchIndex(): SearchEntry[] {
   if (searchIndex) return searchIndex;
-  const starters = INTERNAL_FOOD_CATALOG.map((starter) => ({
+  const starters = getInternalFoodCatalogRef().map((starter) => ({
     starter,
-    index: indexFoodText(starter),
+    index: getCachedFoodTextIndex(starter),
   }));
   // Keep the familiar household portions for duplicate unbranded labels.
   const seen = new Set(
@@ -1300,12 +1329,13 @@ export class InternalFoodProvider implements FoodProvider {
     const offset = Math.max(0, options?.offset ?? 0);
 
     if (!request.text) {
+      const catalog = getInternalFoodCatalogRef();
       return {
         provider: this.id,
         status: 'OK',
         data:
-          offset + limit <= INTERNAL_FOOD_CATALOG.length
-            ? INTERNAL_FOOD_CATALOG.slice(offset, offset + limit).map(copyFood)
+          offset + limit <= catalog.length
+            ? catalog.slice(offset, offset + limit).map(copyFood)
             : getSearchIndex()
                 .slice(offset, offset + limit)
                 .map(readEntry),
@@ -1347,7 +1377,7 @@ export class InternalFoodProvider implements FoodProvider {
     } catch {
       // Allow direct raw string match when called with unvalidated digits.
     }
-    const found = INTERNAL_FOOD_CATALOG.find(
+    const found = getInternalFoodCatalogRef().find(
       (item) => item.barcode === normalized,
     );
     return {
@@ -1370,7 +1400,7 @@ export class InternalFoodProvider implements FoodProvider {
         data: seed ? buildInternalItem(seed, CIQUAL_PUBLISHED_AT) : null,
       };
     }
-    const found = INTERNAL_FOOD_CATALOG.find(
+    const found = getInternalFoodCatalogRef().find(
       (item) => item.externalId === externalId || item.id === externalId,
     );
     return {

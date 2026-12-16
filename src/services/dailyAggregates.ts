@@ -4,6 +4,7 @@ import { selectedStepEntries } from '../features/health/activity';
 import {
   aggregateEntryTotals,
   assertValidDiaryDate,
+  shiftDiaryDate,
 } from '../features/nutrition/diaryOperations';
 import { deduplicateExerciseCalories } from '../features/nutrition/goals';
 import { EntityRepository } from '../repositories/entities';
@@ -234,6 +235,8 @@ async function computeDailyAggregateTx(
   ownerId: string,
   diaryDate: string,
 ): Promise<DailyAggregatePayload> {
+  const minStart = `${shiftDiaryDate(diaryDate, -1)}T00:00:00`;
+  const maxStart = `${shiftDiaryDate(diaryDate, 1)}T23:59:59.999Z`;
   const [
     diaryEntries,
     waterLogs,
@@ -241,7 +244,7 @@ async function computeDailyAggregateTx(
     stepEntries,
     weightEntries,
     dailyCompletions,
-    allWorkouts,
+    candidateWorkoutRows,
   ] = await Promise.all([
     queryByDiaryDate(tx, 'food_diary_entries', ownerId, diaryDate),
     queryByDiaryDate(tx, 'water_logs', ownerId, diaryDate),
@@ -249,31 +252,60 @@ async function computeDailyAggregateTx(
     queryByDiaryDate(tx, 'step_entries', ownerId, diaryDate),
     queryByDiaryDate(tx, 'weight_entries', ownerId, diaryDate),
     queryByDiaryDate(tx, 'daily_completions', ownerId, diaryDate),
-    repo.list('workouts', tx),
+    tx.all<{ payload: string }>(
+      `SELECT payload FROM workouts WHERE owner_id = ? AND started_at >= ? AND started_at <= ? ORDER BY rowid`,
+      [ownerId, minStart, maxStart],
+    ),
   ]);
 
-  const workoutsOnDate = allWorkouts.filter(
-    (workout) =>
-      workout.ownerId === ownerId &&
-      workout.status !== 'DISCARDED' &&
-      localDay(workout.startedAt) === diaryDate,
-  );
+  const workoutsOnDate = candidateWorkoutRows
+    .map((row) => schemas.workouts.parse(JSON.parse(row.payload)))
+    .filter(
+      (workout) =>
+        workout.ownerId === ownerId &&
+        workout.status !== 'DISCARDED' &&
+        localDay(workout.startedAt) === diaryDate,
+    );
 
   let exercisesById = new Map<string, Exercise>();
   let workoutExercises: WorkoutExercise[] = [];
   let workoutSets: WorkoutSet[] = [];
 
   if (workoutsOnDate.length > 0) {
-    const [exercises, allItems, allSets] = await Promise.all([
-      repo.list('exercises', tx),
-      repo.list('workout_exercises', tx),
-      repo.list('workout_sets', tx),
-    ]);
-    exercisesById = new Map(
-      exercises.map((exercise) => [exercise.id, exercise]),
+    const workoutIds = workoutsOnDate.map((w) => w.id);
+    const wePlaceholders = workoutIds.map(() => '?').join(',');
+    const weRows = await tx.all<{ payload: string }>(
+      `SELECT payload FROM workout_exercises WHERE owner_id = ? AND workout_id IN (${wePlaceholders}) ORDER BY rowid`,
+      [ownerId, ...workoutIds],
     );
-    workoutExercises = allItems;
-    workoutSets = allSets;
+    workoutExercises = weRows.map((row) =>
+      schemas.workout_exercises.parse(JSON.parse(row.payload)),
+    );
+
+    const weIds = workoutExercises.map((we) => we.id);
+    const exIds = [...new Set(workoutExercises.map((we) => we.exerciseId))];
+    const [setRows, exRows] = await Promise.all([
+      weIds.length > 0
+        ? tx.all<{ payload: string }>(
+            `SELECT payload FROM workout_sets WHERE owner_id = ? AND workout_exercise_id IN (${weIds.map(() => '?').join(',')}) ORDER BY rowid`,
+            [ownerId, ...weIds],
+          )
+        : Promise.resolve([]),
+      exIds.length > 0
+        ? tx.all<{ payload: string }>(
+            `SELECT payload FROM exercises WHERE owner_id = ? AND id IN (${exIds.map(() => '?').join(',')})`,
+            [ownerId, ...exIds],
+          )
+        : Promise.resolve([]),
+    ]);
+    workoutSets = setRows.map((row) =>
+      schemas.workout_sets.parse(JSON.parse(row.payload)),
+    );
+    exercisesById = new Map(
+      exRows
+        .map((row) => schemas.exercises.parse(JSON.parse(row.payload)))
+        .map((exercise) => [exercise.id, exercise]),
+    );
   }
 
   return buildDailyAggregatePayload({
@@ -289,6 +321,36 @@ async function computeDailyAggregateTx(
     weightEntries,
     dailyCompletions,
   });
+}
+
+/**
+ * Invalidate cached `daily_aggregates` rows for one or more dates inside the
+ * same transaction as a food diary mutation so `getDailyAggregate` recomputes lazily on read.
+ */
+export async function invalidateDailyAggregateTx(
+  tx: SqlConnection,
+  ownerId: string,
+  diaryDates: string | readonly string[],
+): Promise<void> {
+  const uniqueDates = Array.isArray(diaryDates)
+    ? [...new Set(diaryDates)]
+    : [diaryDates];
+  if (uniqueDates.length === 0) return;
+  if (uniqueDates.length === 1) {
+    await tx.run(
+      'DELETE FROM daily_aggregates WHERE owner_id = ? AND diary_date = ?',
+      [ownerId, uniqueDates[0]!],
+    );
+    return;
+  }
+  for (let i = 0; i < uniqueDates.length; i += 200) {
+    const chunk = uniqueDates.slice(i, i + 200);
+    const placeholders = chunk.map(() => '?').join(',');
+    await tx.run(
+      `DELETE FROM daily_aggregates WHERE owner_id = ? AND diary_date IN (${placeholders})`,
+      [ownerId, ...chunk],
+    );
+  }
 }
 
 async function upsertDailyAggregateTx(
@@ -505,6 +567,20 @@ export async function rebuildAllDailyAggregates(
       exercises.map((exercise) => [exercise.id, exercise]),
     );
 
+    const workoutExercisesByWorkout = new Map<string, WorkoutExercise[]>();
+    for (const item of workoutExercises) {
+      const list = workoutExercisesByWorkout.get(item.workoutId);
+      if (list) list.push(item);
+      else workoutExercisesByWorkout.set(item.workoutId, [item]);
+    }
+
+    const workoutSetsByExercise = new Map<string, WorkoutSet[]>();
+    for (const set of workoutSets) {
+      const list = workoutSetsByExercise.get(set.workoutExerciseId);
+      if (list) list.push(set);
+      else workoutSetsByExercise.set(set.workoutExerciseId, [set]);
+    }
+
     await tx.run('DELETE FROM daily_aggregates WHERE owner_id = ?', [ownerId]);
 
     const sortedDates = [...dates].sort();
@@ -512,16 +588,33 @@ export async function rebuildAllDailyAggregates(
     const rebuilt: DailyAggregatePayload[] = [];
 
     for (const diaryDate of sortedDates) {
+      const dayWorkouts = workoutByDate.get(diaryDate) ?? [];
+      const dayWorkoutExercises: WorkoutExercise[] = [];
+      const dayWorkoutSets: WorkoutSet[] = [];
+      for (const workout of dayWorkouts) {
+        const items = workoutExercisesByWorkout.get(workout.id);
+        if (!items) continue;
+        for (const item of items) {
+          dayWorkoutExercises.push(item);
+          const sets = workoutSetsByExercise.get(item.id);
+          if (sets) {
+            for (const set of sets) {
+              dayWorkoutSets.push(set);
+            }
+          }
+        }
+      }
+
       const aggregate = buildDailyAggregatePayload({
         diaryDate,
         diaryEntries: diaryByDate.get(diaryDate) ?? [],
         waterLogs: waterByDate.get(diaryDate) ?? [],
         activityEntries: activityByDate.get(diaryDate) ?? [],
         stepEntries: stepByDate.get(diaryDate) ?? [],
-        workouts: workoutByDate.get(diaryDate) ?? [],
+        workouts: dayWorkouts,
         exercisesById,
-        workoutExercises,
-        workoutSets,
+        workoutExercises: dayWorkoutExercises,
+        workoutSets: dayWorkoutSets,
         weightEntries: weightByDate.get(diaryDate) ?? [],
         dailyCompletions: completionByDate.get(diaryDate) ?? [],
       });

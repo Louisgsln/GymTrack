@@ -4,6 +4,7 @@ import {
   loggingReminderPrefsSchema,
   type LoggingReminderPrefs,
 } from '../types/healthProgress';
+import type { DayOfWeek } from '../types/nutritionAdvanced';
 import { DomainError, reportError } from '../utils/errors';
 
 export const loggingReminderPrefix = 'gymtrack-reminder:';
@@ -19,6 +20,8 @@ export interface DailyReminderScheduleRequest {
   kind: ReminderKind;
   /** Local 24h `HH:MM` clock time. */
   time: string;
+  /** Optional weekday for weekly reminders (when omitted, repeats daily). */
+  weekday?: DayOfWeek;
   title: string;
   body: string;
 }

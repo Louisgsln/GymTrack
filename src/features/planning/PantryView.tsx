@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tGrocery, type GroceryMessageKey } from '../../i18n/grocery';
+import { localDiaryDate } from '../nutrition/calculations';
 import {
   daysUntilDate,
   getPantryExpiryStatus,
@@ -72,8 +73,11 @@ export function PantryView({
     params?: Record<string, string | number>,
   ) => tGrocery(locale, key, params);
 
-  const effectiveRefDate =
-    referenceDate?.slice(0, 10) ?? new Date().toISOString().slice(0, 10);
+  const effectiveRefDate = referenceDate
+    ? /^\d{4}-\d{2}-\d{2}$/.test(referenceDate)
+      ? referenceDate
+      : localDiaryDate(new Date(referenceDate))
+    : localDiaryDate(new Date());
 
   const [nameInput, setNameInput] = useState('');
   const [quantityInput, setQuantityInput] = useState('1');

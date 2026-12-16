@@ -4,6 +4,7 @@ import {
   localizeIngredientName,
 } from '../data/recipeLibrary';
 import type { Database, SqlConnection } from '../database/connection';
+import { localDiaryDate } from '../features/nutrition/calculations';
 import { tGrocery } from '../i18n/grocery';
 import { EntityRepository } from '../repositories/entities';
 import {
@@ -1607,10 +1608,12 @@ export async function listExpiringPantryItems(
 
   const refIso =
     referenceDate instanceof Date
-      ? referenceDate.toISOString().slice(0, 10)
+      ? localDiaryDate(referenceDate)
       : typeof referenceDate === 'string'
-        ? referenceDate.slice(0, 10)
-        : repo.runtime.now().slice(0, 10);
+        ? /^\d{4}-\d{2}-\d{2}$/.test(referenceDate)
+          ? referenceDate
+          : localDiaryDate(new Date(referenceDate))
+        : localDiaryDate(new Date(repo.runtime.now()));
   const cutoffIso = addDaysIsoDate(refIso, Math.floor(withinDays));
 
   const items = await queryActivePantryItems(repo, repo.db);

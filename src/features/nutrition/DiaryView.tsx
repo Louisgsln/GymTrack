@@ -8,7 +8,7 @@ import {
 import { Icon, IconButton } from '../../components/Icon';
 import { DiaryEntryRow } from './DiaryEntryRow';
 import { SwipeableDiaryRow } from './SwipeableDiaryRow';
-import { localDiaryDate } from './calculations';
+import { localDiaryDate, nutrientTotals } from './calculations';
 import { getWeekDates, shiftDiaryDate } from './diaryOperations';
 import { computeDisplayedCarbs } from './goals';
 import { NutritionSummary } from '../../components/NutritionSummary';
@@ -150,6 +150,7 @@ export interface DiaryViewProps {
   onCreateCustomFood?: (
     input: FoodCreatorSubmitInput,
   ) => Promise<CanonicalFoodItem | void> | CanonicalFoodItem | void;
+  onSubViewChange?: (subView: SubView) => void;
 }
 
 type SubView = 'DIARY' | 'SEARCH' | 'DETAILS' | 'CREATOR' | 'QUICK_ADD';
@@ -161,19 +162,23 @@ function parseIsoDate(iso: string): Date | null {
 }
 
 function sumEntryNutrients(entries: DiaryEntry[]): Nutrients {
-  const totals: Nutrients = {};
-  for (const entry of entries) {
-    if (entry.deletedAt) continue;
-    for (const [key, nutrient] of Object.entries(entry.nutrients)) {
-      const current = totals[key];
-      if (!current) {
-        totals[key] = { ...nutrient };
-      } else if (current.unit === nutrient.unit) {
-        current.value += nutrient.value;
+  const active = entries.filter((entry) => !entry.deletedAt);
+  try {
+    return nutrientTotals(active.map((entry) => entry.nutrients));
+  } catch {
+    const totals: Nutrients = {};
+    for (const entry of active) {
+      for (const [key, nutrient] of Object.entries(entry.nutrients)) {
+        const current = totals[key];
+        if (!current) {
+          totals[key] = { ...nutrient };
+        } else if (current.unit === nutrient.unit) {
+          current.value += nutrient.value;
+        }
       }
     }
+    return totals;
   }
-  return totals;
 }
 
 export function DiaryView({
@@ -236,6 +241,7 @@ export function DiaryView({
   onBarcodeLookup,
   onToggleFavorite,
   onCreateCustomFood,
+  onSubViewChange,
 }: DiaryViewProps) {
   const c = useTheme();
   const t = (key: NutritionCoreKey, params?: Record<string, string | number>) =>
@@ -282,6 +288,9 @@ export function DiaryView({
   useLayoutEffect(() => {
     if (subView !== 'DIARY') onOpenFoodPage?.();
   }, [subView, onOpenFoodPage]);
+  useEffect(() => {
+    onSubViewChange?.(subView);
+  }, [onSubViewChange, subView]);
   const [openScanner, setOpenScanner] = useState(initialAction === 'barcode');
   const [searchText, setSearchText] = useState('');
   const [searchTab, setSearchTab] = useState<FoodSearchTab>('SEARCH');

@@ -16,9 +16,11 @@ import { usePreferences } from '../../store/preferences';
 import { useServices } from '../../providers/AppProvider';
 import {
   getWeekDates,
+  scaleCatalogFoodForEditor,
   scaleNutrients,
   type ProjectedFoodHistoryItem,
 } from './diaryOperations';
+import { getRecentAndFrequentFoods } from '../../services/nutritionDiary';
 import { useDiaryDates } from './useDiaryDates';
 import { userFoodToCanonical } from './providers/custom';
 import type { ProviderStatus } from './providers/types';
@@ -155,37 +157,102 @@ function deriveBannerStatus(
   return 'ONLINE';
 }
 
-function historyItemToCanonical(
+export function historyItemToCanonical(
   item: ProjectedFoodHistoryItem,
   catalogMap: ReadonlyMap<string, CanonicalFoodItem>,
 ): CanonicalFoodItem {
   const existing = catalogMap.get(item.foodKey.toLowerCase());
   if (existing) return existing;
-  const grams = item.lastGrams ?? 100;
-  return {
+
+  const baseCommon = {
     id: item.foodId ?? item.foodKey,
     externalId: item.externalId ?? undefined,
     provider: item.provider ?? 'CUSTOM',
     barcode: item.barcode ?? undefined,
     name: item.name,
     brand: item.brand ?? undefined,
-    baseQuantity: grams,
-    baseUnit: 'g',
     nutrients: item.lastNutrients,
-    servings: [
-      {
-        id: item.lastServingId ?? 'serving-last',
-        label: item.lastServingDescription ?? `${grams} g`,
-        unit: 'g',
-        amount: grams,
-        gramWeight: grams,
-        isDefault: true,
-      },
-    ],
     qualityScore: 70,
     qualityLabel: item.qualityLabel ?? 'PERSONAL',
     createdAt: item.lastLoggedAt,
     updatedAt: item.lastLoggedAt,
+  } as const;
+
+  if (item.lastGrams !== null && item.lastGrams > 0) {
+    const grams = item.lastGrams;
+    return {
+      ...baseCommon,
+      baseQuantity: grams,
+      baseUnit: 'g',
+      servings: [
+        {
+          id: item.lastServingId ?? 'serving-last',
+          label: item.lastServingDescription ?? `${grams} g`,
+          unit: 'g',
+          amount: grams,
+          gramWeight: grams,
+          isDefault: true,
+        },
+      ],
+    };
+  }
+
+  const parsedMl = parseEntryVolumeMl({
+    servingDescription: item.lastServingDescription,
+  });
+  if (parsedMl !== null && parsedMl > 0) {
+    return {
+      ...baseCommon,
+      baseQuantity: parsedMl,
+      baseUnit: 'ml',
+      servings: [
+        {
+          id: item.lastServingId ?? 'serving-last',
+          label: item.lastServingDescription ?? `${parsedMl} ml`,
+          unit: 'ml',
+          amount: parsedMl,
+          mlVolume: parsedMl,
+          isDefault: true,
+        },
+      ],
+    };
+  }
+
+  const parsedGrams = parseEntryMassGrams({
+    grams: null,
+    servingDescription: item.lastServingDescription,
+  });
+  if (parsedGrams !== null && parsedGrams > 0) {
+    return {
+      ...baseCommon,
+      baseQuantity: parsedGrams,
+      baseUnit: 'g',
+      servings: [
+        {
+          id: item.lastServingId ?? 'serving-last',
+          label: item.lastServingDescription ?? `${parsedGrams} g`,
+          unit: 'g',
+          amount: parsedGrams,
+          gramWeight: parsedGrams,
+          isDefault: true,
+        },
+      ],
+    };
+  }
+
+  return {
+    ...baseCommon,
+    baseQuantity: 1,
+    baseUnit: 'serving',
+    servings: [
+      {
+        id: item.lastServingId ?? 'serving-last',
+        label: item.lastServingDescription ?? '1 serving',
+        unit: 'serving',
+        amount: 1,
+        isDefault: true,
+      },
+    ],
   };
 }
 
@@ -416,6 +483,14 @@ export function parseEntryMassGrams(
   return convertMassToGrams(rawValue, unit) * multiplier;
 }
 
+export function entryHasMassOrVolumeReference(
+  entry: Pick<DiaryEntry, 'grams' | 'servingDescription'>,
+): boolean {
+  return (
+    parseEntryMassGrams(entry) !== null || parseEntryVolumeMl(entry) !== null
+  );
+}
+
 export function computeDiaryEntryEditPreview(
   editingEntry: DiaryEntry,
   editQuantityText: string,
@@ -436,24 +511,17 @@ export function computeDiaryEntryEditPreview(
   let nextServings: number = editingEntry.servings ?? 1;
   let nextServingDescription: string;
 
-  if (editUnit === 'ml') {
-    const baseAmount =
-      parseEntryVolumeMl(editingEntry) ??
-      parseEntryMassGrams(editingEntry) ??
-      (editingEntry.servings && editingEntry.servings > 0
-        ? editingEntry.servings
-        : 100);
+  const volumeRef = parseEntryVolumeMl(editingEntry);
+  const massRef = parseEntryMassGrams(editingEntry);
+
+  if (editUnit === 'ml' && (volumeRef !== null || massRef !== null)) {
+    const baseAmount = volumeRef ?? massRef!;
     ratio = qty / baseAmount;
     nextGrams = null;
     nextServings = 1;
     nextServingDescription = `${Number(qty.toFixed(1))} ml`;
-  } else if (editUnit === 'g') {
-    const baseAmount =
-      parseEntryMassGrams(editingEntry) ??
-      parseEntryVolumeMl(editingEntry) ??
-      (editingEntry.servings && editingEntry.servings > 0
-        ? editingEntry.servings
-        : 100);
+  } else if (editUnit === 'g' && (massRef !== null || volumeRef !== null)) {
+    const baseAmount = massRef ?? volumeRef!;
     ratio = qty / baseAmount;
     nextGrams = Number(qty.toFixed(1));
     nextServings = 1;
@@ -573,8 +641,28 @@ export function BoundDiaryView({
     [],
   );
   const [smAmountText, setSmAmountText] = useState('100');
+  const [smAmountEdited, setSmAmountEdited] = useState(false);
   const [smError, setSmError] = useState<string | null>(null);
   const [smSaving, setSmSaving] = useState(false);
+  const smSearchSeqRef = useRef(0);
+  const smSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [diarySubView, setDiarySubView] = useState<
+    'DIARY' | 'SEARCH' | 'DETAILS' | 'CREATOR' | 'QUICK_ADD'
+  >(
+    initialAction === 'quick-add'
+      ? 'QUICK_ADD'
+      : initialAction === 'barcode' || initialAction === 'search'
+        ? 'SEARCH'
+        : 'DIARY',
+  );
+
+  useEffect(() => {
+    return () => {
+      if (smSearchTimerRef.current) {
+        clearTimeout(smSearchTimerRef.current);
+      }
+    };
+  }, []);
 
   // Entry edit sheet state (P1 #6)
   const [editingEntry, setEditingEntry] = useState<DiaryEntry | null>(null);
@@ -687,8 +775,14 @@ export function BoundDiaryView({
     void queryClient.prefetchQuery(goalOptions(days));
   };
 
+  const needsSearchLists =
+    (section === 'DIARY' &&
+      (diarySubView === 'SEARCH' || diarySubView === 'DETAILS')) ||
+    (section === 'MEALS_RECIPES' && mealsSubView !== 'LIST');
+
   const mealsRecipesQuery = useQuery({
     queryKey: ['nutrition', 'mealsRecipes', core.ownerId],
+    enabled: section === 'MEALS_RECIPES',
     queryFn: async () => {
       const [savedMeals, recipes] = await Promise.all([
         advanced.listSavedMeals({ includeArchived: false }),
@@ -700,15 +794,18 @@ export function BoundDiaryView({
 
   const listsQuery = useQuery({
     queryKey: ['nutrition', 'lists', core.ownerId],
+    enabled: needsSearchLists,
     queryFn: async () => {
-      const [userFoods, favorites, recents, frequents, internalRes] =
-        await Promise.all([
-          core.listUserFoods({ includeArchived: false }),
-          core.listFavoriteFoods(),
-          core.getRecentFoods(20),
-          core.getFrequentFoods({ limit: 20 }),
-          core.internalProvider.search('', { limit: 100 }),
-        ]);
+      const [userFoods, favorites, history, internalRes] = await Promise.all([
+        core.listUserFoods({ includeArchived: false }),
+        core.listFavoriteFoods(),
+        getRecentAndFrequentFoods(core.repo, core.ownerId, {
+          recentLimit: 20,
+          frequentLimit: 20,
+        }),
+        core.internalProvider.search('', { limit: 100 }),
+      ]);
+      const { recents, frequents } = history;
 
       const myFoods = userFoods.map(userFoodToCanonical);
       const catalogMap = new Map<string, CanonicalFoodItem>();
@@ -729,33 +826,38 @@ export function BoundDiaryView({
         historyItemToCanonical(item, catalogMap),
       );
 
-      const favoriteCanonical: CanonicalFoodItem[] = [];
       const favoriteIds = new Set<string>();
-      for (const fav of favorites) {
-        favoriteIds.add(fav.foodId);
-        favoriteIds.add(`${fav.provider}:${fav.externalId ?? fav.foodId}`);
-        const resolved = favoriteRefToCanonical(fav, catalogMap, recentMap);
-        if (resolved) {
-          favoriteCanonical.push(resolved);
-          continue;
-        }
-        // Favorites can refer to products beyond the first page of the catalog.
-        const id = fav.externalId ?? fav.foodId;
-        if (fav.provider === 'INTERNAL') {
-          const { data } = await core.internalProvider.getById(id);
-          if (data) favoriteCanonical.push(data);
-        } else if (fav.provider !== 'CUSTOM') {
-          const cached = await core.foodCache.getCachedFood(fav.provider, id, {
-            allowStale: true,
-          });
-          const food =
-            cached?.food ??
-            (fav.provider === 'OPEN_FOOD_FACTS'
-              ? searchFrProducts(id, 1)[0]
-              : undefined);
-          if (food && food.externalId === id) favoriteCanonical.push(food);
-        }
-      }
+      const resolvedFavorites = await Promise.all(
+        favorites.map(async (fav): Promise<CanonicalFoodItem | null> => {
+          favoriteIds.add(fav.foodId);
+          favoriteIds.add(`${fav.provider}:${fav.externalId ?? fav.foodId}`);
+          const resolved = favoriteRefToCanonical(fav, catalogMap, recentMap);
+          if (resolved) return resolved;
+          // Favorites can refer to products beyond the first page of the catalog.
+          const id = fav.externalId ?? fav.foodId;
+          if (fav.provider === 'INTERNAL') {
+            const { data } = await core.internalProvider.getById(id);
+            return data ?? null;
+          }
+          if (fav.provider !== 'CUSTOM') {
+            const cached = await core.foodCache.getCachedFood(
+              fav.provider,
+              id,
+              { allowStale: true },
+            );
+            const food =
+              cached?.food ??
+              (fav.provider === 'OPEN_FOOD_FACTS'
+                ? searchFrProducts(id, 1)[0]
+                : undefined);
+            if (food && food.externalId === id) return food;
+          }
+          return null;
+        }),
+      );
+      const favoriteCanonical = resolvedFavorites.filter(
+        (food): food is CanonicalFoodItem => food !== null,
+      );
 
       return {
         myFoods,
@@ -771,15 +873,27 @@ export function BoundDiaryView({
     },
   });
 
+  const favoriteKeysFingerprint = useMemo(
+    () => (listsQuery.data?.favoriteKeys ?? []).join('|'),
+    [listsQuery.data?.favoriteKeys],
+  );
+  const recentKeysFingerprint = useMemo(
+    () => (listsQuery.data?.recentKeys ?? []).join('|'),
+    [listsQuery.data?.recentKeys],
+  );
+
   const defaultSearchQuery = useQuery({
     queryKey: [
       'nutrition',
       'defaultSearch',
       core.ownerId,
       locale,
-      listsQuery.data?.favoriteKeys.length ?? 0,
-      listsQuery.data?.recentKeys.length ?? 0,
+      favoriteKeysFingerprint,
+      recentKeysFingerprint,
     ],
+    enabled:
+      section === 'DIARY' &&
+      (diarySubView === 'SEARCH' || diarySubView === 'DETAILS'),
     queryFn: () =>
       core.searchFoods({
         query: '',
@@ -1099,16 +1213,25 @@ export function BoundDiaryView({
 
   const handleSelectEditUnit = useCallback(
     (nextUnit: EditEntryUnit) => {
+      if (
+        editingEntry &&
+        nextUnit !== 'portion' &&
+        !entryHasMassOrVolumeReference(editingEntry)
+      ) {
+        return;
+      }
       setEditUnit(nextUnit);
       setEditError(null);
       if (!editingEntry) return;
       if (nextUnit === 'ml') {
-        const currentMl = parseEntryVolumeMl(editingEntry);
+        const currentMl =
+          parseEntryVolumeMl(editingEntry) ?? parseEntryMassGrams(editingEntry);
         if (currentMl !== null) {
           setEditQuantityText(String(Number(currentMl.toFixed(1))));
         }
       } else if (nextUnit === 'g') {
-        const currentG = parseEntryMassGrams(editingEntry);
+        const currentG =
+          parseEntryMassGrams(editingEntry) ?? parseEntryVolumeMl(editingEntry);
         if (currentG !== null) {
           setEditQuantityText(String(Number(currentG.toFixed(1))));
         }
@@ -1390,6 +1513,7 @@ export function BoundDiaryView({
     setSmSearchQuery('');
     setSmSearchResults([]);
     setSmAmountText('100');
+    setSmAmountEdited(false);
     setSmError(null);
     setMealsSubView('SAVED_MEAL_EDITOR');
   }, [dayData?.slots]);
@@ -1423,6 +1547,7 @@ export function BoundDiaryView({
       setSmSearchQuery('');
       setSmSearchResults([]);
       setSmAmountText('100');
+      setSmAmountEdited(false);
       setSmError(null);
       setMealsSubView('SAVED_MEAL_EDITOR');
     },
@@ -1643,6 +1768,8 @@ export function BoundDiaryView({
             fatPct: goal.fatPct,
             fiberG: goal.fiberG,
             sodiumMg: goal.sodiumMg,
+            sugarG: goal.sugarG,
+            saturatedFatG: goal.saturatedFatG,
             carbDisplayMode: goal.carbDisplayMode,
             netCarbsRegion: goal.netCarbsRegion,
             dashboardMode: 'CUSTOM',
@@ -2182,6 +2309,7 @@ export function BoundDiaryView({
             onBarcodeLookup={handleBarcodeLookup}
             onToggleFavorite={handleToggleFavorite}
             onCreateCustomFood={handleCreateCustomFood}
+            onSubViewChange={setDiarySubView}
           />
           <Sheet
             title={tNutrition(locale, 'nutrition.diary.editTitle')}
@@ -2214,7 +2342,11 @@ export function BoundDiaryView({
                       )}
                       selected={editUnit === u}
                       secondary={editUnit !== u}
-                      disabled={editSaving}
+                      disabled={
+                        editSaving ||
+                        (u !== 'portion' &&
+                          !entryHasMassOrVolumeReference(editingEntry))
+                      }
                       onPress={() => handleSelectEditUnit(u)}
                     />
                   ))}
@@ -2584,13 +2716,28 @@ export function BoundDiaryView({
               editable={!smSaving}
               onChangeText={(next) => {
                 setSmSearchQuery(next);
-                if (!next.trim()) {
+                if (smSearchTimerRef.current) {
+                  clearTimeout(smSearchTimerRef.current);
+                  smSearchTimerRef.current = null;
+                }
+                const trimmed = next.trim();
+                const seq = ++smSearchSeqRef.current;
+                if (!trimmed) {
                   setSmSearchResults([]);
                   return;
                 }
-                void handleSearchCatalogForPicker(next.trim()).then((items) =>
-                  setSmSearchResults(items.slice(0, 5)),
-                );
+                smSearchTimerRef.current = setTimeout(() => {
+                  smSearchTimerRef.current = null;
+                  void handleSearchCatalogForPicker(trimmed)
+                    .then((items) => {
+                      if (smSearchSeqRef.current !== seq) return;
+                      setSmSearchResults(items.slice(0, 5));
+                    })
+                    .catch(() => {
+                      if (smSearchSeqRef.current !== seq) return;
+                      setSmSearchResults([]);
+                    });
+                }, 180);
               }}
             />
             <Field
@@ -2601,7 +2748,10 @@ export function BoundDiaryView({
               value={smAmountText}
               editable={!smSaving}
               keyboardType="decimal-pad"
-              onChangeText={setSmAmountText}
+              onChangeText={(next) => {
+                setSmAmountEdited(true);
+                setSmAmountText(next);
+              }}
             />
           </Row>
 
@@ -2616,11 +2766,15 @@ export function BoundDiaryView({
                 disabled={smSaving}
                 onPress={() => {
                   const rawAmount = Number(smAmountText.replace(',', '.'));
-                  const amount =
+                  const parsedAmount =
                     Number.isFinite(rawAmount) && rawAmount > 0
                       ? rawAmount
-                      : food.baseQuantity;
-                  const factor = amount / (food.baseQuantity || 100);
+                      : null;
+                  const scaled = scaleCatalogFoodForEditor(
+                    food,
+                    parsedAmount,
+                    smAmountEdited,
+                  );
                   setSmItems((prev) => [
                     ...prev,
                     {
@@ -2630,11 +2784,16 @@ export function BoundDiaryView({
                       ...(food.barcode ? { foodBarcode: food.barcode } : {}),
                       foodName: food.name,
                       ...(food.brand ? { foodBrand: food.brand } : {}),
-                      servingDescription: `${amount} ${food.baseUnit === 'ml' ? 'ml' : 'g'}`,
+                      servingDescription: scaled.servingDescription,
                       servings: 1,
-                      nutrients: scaleNutrients(food.nutrients, factor),
+                      nutrients: scaled.nutrients,
                     },
                   ]);
+                  if (smSearchTimerRef.current) {
+                    clearTimeout(smSearchTimerRef.current);
+                    smSearchTimerRef.current = null;
+                  }
+                  smSearchSeqRef.current += 1;
                   setSmSearchQuery('');
                   setSmSearchResults([]);
                   setSmError(null);

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import type { Database } from '../database/connection';
-import { nutrientTotals } from '../features/nutrition/calculations';
+import {
+  localDiaryDate,
+  nutrientTotals,
+} from '../features/nutrition/calculations';
 import { assertValidDiaryDate } from '../features/nutrition/diaryOperations';
 import {
   localFoodTextParser,
@@ -96,7 +99,7 @@ export async function transcribeAndParseVoiceMeal(
     ? isoDatetimeSchema.parse(options.nowIso)
     : new Date().toISOString();
   const diaryDate = assertValidDiaryDate(
-    options.diaryDate ?? nowIso.slice(0, 10),
+    options.diaryDate ?? localDiaryDate(new Date(nowIso)),
   );
   const speechProvider = options.speechProvider ?? unconfiguredSpeechProvider;
   const parser = options.parser ?? localFoodTextParser;

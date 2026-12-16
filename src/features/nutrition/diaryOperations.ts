@@ -163,6 +163,11 @@ export interface DiarySummaryResult {
   unassignedTotals: NutrientSummaryTotals;
 }
 
+const ENERGY_TO_KJ: Partial<Record<NutrientUnit, number>> = {
+  kJ: 1,
+  kcal: 4.184,
+};
+
 function readNutrientInUnit(
   nutrients: Nutrients,
   key: string,
@@ -175,6 +180,11 @@ function readNutrientInUnit(
   const toFactor = MASS_TO_GRAMS[targetUnit];
   if (fromFactor !== undefined && toFactor !== undefined) {
     return (entry.value * fromFactor) / toFactor;
+  }
+  const fromEnergy = ENERGY_TO_KJ[entry.unit];
+  const toEnergy = ENERGY_TO_KJ[targetUnit];
+  if (fromEnergy !== undefined && toEnergy !== undefined) {
+    return (entry.value * fromEnergy) / toEnergy;
   }
   return undefined;
 }
@@ -226,7 +236,6 @@ export function summarizeDiaryEntries(
       if (bucket) {
         bucket.push(entry);
       } else {
-        groupedBySlot.set(slotId, [entry]);
         unassigned.push(entry);
       }
     } else {
@@ -401,12 +410,16 @@ export function resolveServingScale(
   }
 
   // baseUnit === 'serving'
-  const totalGrams =
-    serving.gramWeight !== undefined
-      ? serving.gramWeight * servingsCount
-      : serving.unit === 'g'
-        ? serving.amount * servingsCount
-        : null;
+  const unitGrams =
+    serving.gramWeight ??
+    (serving.unit === 'g'
+      ? serving.amount
+      : serving.unit === 'oz'
+        ? serving.amount * 28.349523125
+        : undefined);
+  const unitMl =
+    serving.mlVolume ?? (serving.unit === 'ml' ? serving.amount : undefined);
+  const totalGrams = unitGrams !== undefined ? unitGrams * servingsCount : null;
 
   if (serving.unit === 'serving') {
     return {
@@ -418,21 +431,100 @@ export function resolveServingScale(
   const defaultServing =
     food.servings.find((option) => option.isDefault) ?? food.servings[0];
   if (
-    serving.gramWeight !== undefined &&
+    unitGrams !== undefined &&
     defaultServing?.gramWeight !== undefined &&
     defaultServing.gramWeight > 0
   ) {
     return {
       scale:
-        (serving.gramWeight * servingsCount) /
+        (unitGrams * servingsCount) /
         (defaultServing.gramWeight * food.baseQuantity),
+      grams: totalGrams,
+    };
+  }
+  if (
+    unitMl !== undefined &&
+    defaultServing?.mlVolume !== undefined &&
+    defaultServing.mlVolume > 0
+  ) {
+    return {
+      scale:
+        (unitMl * servingsCount) /
+        (defaultServing.mlVolume * food.baseQuantity),
       grams: totalGrams,
     };
   }
 
   return {
-    scale: servingsCount / food.baseQuantity,
+    scale: (serving.amount * servingsCount) / food.baseQuantity,
     grams: totalGrams,
+  };
+}
+
+/**
+ * Scale a catalog food item for Saved Meal / Recipe editors when the user enters
+ * a numeric amount (defaulting to `'100'` in the UI). Properly converts `baseUnit === 'serving'`
+ * via `defaultServing.gramWeight` / `mlVolume`, or treats it as serving count when none exists.
+ */
+export function scaleCatalogFoodForEditor(
+  food: CanonicalFoodItem,
+  parsedAmount: number | null,
+  amountExplicitlyEdited = true,
+): {
+  nutrients: Nutrients;
+  servingDescription: string;
+  gramWeight?: number;
+} {
+  const defaultServing =
+    food.servings.find((s) => s.isDefault) ?? food.servings[0];
+
+  if (food.baseUnit === 'serving') {
+    const baseQty = food.baseQuantity > 0 ? food.baseQuantity : 1;
+    const refServings =
+      defaultServing?.unit === 'serving' && defaultServing.amount > 0
+        ? defaultServing.amount
+        : 1;
+
+    if (defaultServing?.gramWeight && defaultServing.gramWeight > 0) {
+      const grams = parsedAmount ?? defaultServing.gramWeight;
+      const factor =
+        (grams / defaultServing.gramWeight) * (refServings / baseQty);
+      return {
+        nutrients: scaleNutrients(food.nutrients, factor),
+        servingDescription: `${grams} g`,
+        gramWeight: grams,
+      };
+    }
+
+    if (defaultServing?.mlVolume && defaultServing.mlVolume > 0) {
+      const ml = parsedAmount ?? defaultServing.mlVolume;
+      const factor = (ml / defaultServing.mlVolume) * (refServings / baseQty);
+      return {
+        nutrients: scaleNutrients(food.nutrients, factor),
+        servingDescription: `${ml} ml`,
+      };
+    }
+
+    const servingsCount =
+      amountExplicitlyEdited && parsedAmount !== null ? parsedAmount : baseQty;
+    const factor = servingsCount / baseQty;
+    return {
+      nutrients: scaleNutrients(food.nutrients, factor),
+      servingDescription: `${servingsCount} serving`,
+    };
+  }
+
+  const fallbackAmount =
+    defaultServing?.gramWeight ?? defaultServing?.mlVolume ?? food.baseQuantity;
+  const amount = parsedAmount ?? (fallbackAmount > 0 ? fallbackAmount : 100);
+  const baseQty = food.baseQuantity > 0 ? food.baseQuantity : 100;
+  const factor = amount / baseQty;
+  const unitLabel = food.baseUnit === 'ml' ? 'ml' : 'g';
+
+  return {
+    nutrients: scaleNutrients(food.nutrients, factor),
+    servingDescription: `${amount} ${unitLabel}`,
+    gramWeight: amount,
   };
 }
 

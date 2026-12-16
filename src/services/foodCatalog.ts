@@ -18,7 +18,7 @@ import { searchFrProducts } from '../features/nutrition/providers/frProducts';
 import {
   buildFoodQuery,
   foodMatchScore,
-  indexFoodText,
+  getCachedFoodTextIndex,
   STARTER_BONUS,
   type FoodQuery,
 } from '../features/nutrition/providers/matching';
@@ -158,7 +158,7 @@ function computeMatchScore(
   }
   // Keep the text score consistent with every source's pre-pagination ranking.
   // Quality is used for duplicate records, not to reshuffle earlier pages.
-  return foodMatchScore(indexFoodText(food), query) + boost;
+  return foodMatchScore(getCachedFoodTextIndex(food), query) + boost;
 }
 
 function deduplicateCandidates(candidates: CandidateEntry[]): CandidateEntry[] {

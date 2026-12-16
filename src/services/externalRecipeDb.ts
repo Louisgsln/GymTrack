@@ -1,4 +1,5 @@
-import { INTERNAL_FOOD_CATALOG } from '../features/nutrition/providers/internal';
+import { getInternalFoodCatalogRef } from '../features/nutrition/providers/internal';
+import { getCachedFoodTextIndex } from '../features/nutrition/providers/matching';
 import {
   normalizeFoodSearchText,
   type FetchLike,
@@ -328,12 +329,11 @@ function findMatchingInternalFood(
   if (tokens.length === 0) return null;
 
   let best: { item: CanonicalFoodItem; score: number } | null = null;
-  for (const item of INTERNAL_FOOD_CATALOG) {
-    const candidates = [
-      normalizeFoodSearchText(item.name),
-      ...(item.aliases ?? []).map(normalizeFoodSearchText),
-    ];
+  for (const item of getInternalFoodCatalogRef()) {
+    const indexed = getCachedFoodTextIndex(item);
+    const candidates = [indexed.name, ...indexed.aliases];
     for (const candidate of candidates) {
+      if (!candidate) continue;
       if (candidate === normalizedName) {
         return item;
       }
@@ -345,9 +345,10 @@ function findMatchingInternalFood(
         if (!best || score > best.score) best = { item, score };
         continue;
       }
-      const matchedCount = tokens.filter((token) =>
-        candidate.includes(token),
-      ).length;
+      let matchedCount = 0;
+      for (const token of tokens) {
+        if (candidate.includes(token)) matchedCount++;
+      }
       if (matchedCount > 0) {
         const score = matchedCount * 20;
         if (!best || score > best.score) best = { item, score };
@@ -479,17 +480,18 @@ function splitInstructions(raw: string | null | undefined): string[] {
       'Cook according to the recipe method and serve warm.',
     ];
   }
+  const bound = (step: string) => step.slice(0, 1000).trim();
   const lines = cleaned
     .split(/\r?\n+/)
-    .map((line) => line.replace(/^\d+[.)]\s*/, '').trim())
+    .map((line) => bound(line.replace(/^\d+[.)]\s*/, '').trim()))
     .filter((line) => line.length >= 4);
   if (lines.length >= 2) return lines.slice(0, 20);
   const sentences = cleaned
     .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
+    .map((s) => bound(s.trim()))
     .filter((s) => s.length >= 4);
   if (sentences.length >= 2) return sentences.slice(0, 20);
-  return [cleaned, 'Adjust seasoning and serve.'];
+  return [bound(cleaned) || 'Prepare and cook.', 'Adjust seasoning and serve.'];
 }
 
 /**
@@ -520,13 +522,29 @@ export function mapTheMealDbMealToRecipe(
       gramWeight,
     );
     rawNames.push(normalized);
+    const boundedQty = Math.max(
+      0.01,
+      Math.min(
+        100000,
+        Number.isFinite(quantity) ? Number(quantity.toFixed(2)) : 1,
+      ),
+    );
+    const boundedGrams = Math.max(
+      0.1,
+      Math.min(
+        100000,
+        Number.isFinite(gramWeight) ? Number(gramWeight.toFixed(1)) : 50,
+      ),
+    );
     ingredients.push({
       name: ingName.slice(0, 160),
-      normalizedName: normalized.slice(0, 160),
-      quantity: Number(quantity.toFixed(2)),
+      normalizedName: (
+        normalized.slice(0, 160) || ingName.slice(0, 160)
+      ).trim(),
+      quantity: boundedQty,
       unit,
       category,
-      gramWeight: Number(gramWeight.toFixed(1)),
+      gramWeight: boundedGrams,
       nutrients,
     });
   }
@@ -565,8 +583,8 @@ export function mapTheMealDbMealToRecipe(
     ? `Recette externe TheMealDB (EN · ${metaParts}, macros estimées) — ${ingredients.length} ingrédients.`
     : `Recette externe TheMealDB (EN, macros estimées) — ${ingredients.length} ingrédients.`;
 
-  const baseItem = recipeLibraryItemSchema.parse({
-    id: `themealdb:${idMeal}`,
+  const parsed = recipeLibraryItemSchema.safeParse({
+    id: `themealdb:${idMeal}`.slice(0, 120),
     title: title.slice(0, 200),
     titleFr: title.slice(0, 200),
     titleEn: title.slice(0, 200),
@@ -576,14 +594,16 @@ export function mapTheMealDbMealToRecipe(
     cookMinutes: 25,
     totalServings,
     budgetLevel: 'MEDIUM',
-    dietaryTags: [...dietaryTags],
-    allergens,
+    dietaryTags: [...dietaryTags].map((t) => t.slice(0, 60)).slice(0, 20),
+    allergens: allergens.map((a) => a.slice(0, 60)).slice(0, 20),
     mealSlots: inferMealSlots(category),
     ingredients,
     instructionsFr: instructions,
     instructionsEn: instructions,
     nutrientsPerServing,
   });
+  if (!parsed.success) return null;
+  const baseItem = parsed.data;
 
   return {
     ...baseItem,

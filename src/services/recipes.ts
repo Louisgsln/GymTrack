@@ -30,6 +30,7 @@ import {
   type ParsedIngredientProposal,
   type RecipeNutritionSummary,
 } from '../features/nutrition/recipes';
+import { invalidateDailyAggregateTx } from './dailyAggregates';
 import type { FoodCatalogService } from './foodCatalog';
 import { nutritionOpReceiptKey } from './nutritionDiary';
 
@@ -614,6 +615,7 @@ export async function logRecipeServing(
       );
     }
 
+    await invalidateDailyAggregateTx(tx, ownerId, input.diaryDate);
     return saved;
   });
 }

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Database } from '../../database/connection';
 import { localDay } from '../history/dates';
 import { selectedStepEntries } from '../health/activity';
+import { DEFAULT_WATER_PREFS } from '../health/water';
 import {
   aggregateEntryTotals,
   assertValidDiaryDate,
@@ -9,7 +10,16 @@ import {
 } from '../nutrition/diaryOperations';
 import { summarizeSets } from '../training/calculations';
 import { EntityRepository } from '../../repositories/entities';
-import type { DiaryEntry, Workout, WorkoutSet } from '../../types/entities';
+import {
+  schemas,
+  type ActivityEntry,
+  type DiaryEntry,
+  type Entities,
+  type WeightEntry,
+  type Workout,
+  type WorkoutExercise,
+  type WorkoutSet,
+} from '../../types/entities';
 import {
   waterPrefsSchema,
   type DailyCompletion,
@@ -17,19 +27,20 @@ import {
   type ProgressOverviewSummary,
   type StreakMetric,
   type StreakSummary,
+  type StepEntry,
   type WaterLog,
   type WeeklyDigestSummary,
 } from '../../types/healthProgress';
 import { DomainError } from '../../utils/errors';
 import {
   computeMeasurementDeltas,
-  computeWeightTrend,
   type MeasurementLatestDelta,
   type WeightTrendPeriod,
+  type WeightTrendPoint,
   type WeightTrendSummary,
 } from './body';
 
-export const DEFAULT_WATER_GOAL_ML = 2000;
+export const DEFAULT_WATER_GOAL_ML = DEFAULT_WATER_PREFS.dailyGoalMl;
 
 function assertOwner(repo: EntityRepository, ownerId: string): void {
   if (repo.ownerId !== ownerId) {
@@ -432,90 +443,6 @@ export function computeWeeklyTrainingStreak(
   };
 }
 
-function buildStreaksFromData(input: {
-  referenceDate: string;
-  diaryEntries: readonly DiaryEntry[];
-  workouts: readonly Workout[];
-  waterLogs: readonly WaterLog[];
-  completions: readonly DailyCompletion[];
-  effectiveWaterGoalMl: number;
-  weeklyTarget?: number;
-  freeze?: TrainingStreakFreezeConfig;
-}): UserStreakSummary {
-  const {
-    referenceDate,
-    diaryEntries,
-    workouts,
-    waterLogs,
-    completions,
-    effectiveWaterGoalMl,
-    weeklyTarget,
-    freeze,
-  } = input;
-
-  const loggingDates = [
-    ...new Set(
-      diaryEntries
-        .filter((entry) => !entry.deletedAt)
-        .map((entry) => entry.diaryDate),
-    ),
-  ].sort();
-
-  const trainingDates = [
-    ...new Set(
-      workouts
-        .filter((workout) => workout.status === 'FINISHED')
-        .map((workout) => localDay(workout.startedAt)),
-    ),
-  ].sort();
-
-  const waterByDate = new Map<string, number>();
-  for (const log of waterLogs) {
-    if (log.deletedAt) continue;
-    waterByDate.set(
-      log.diaryDate,
-      (waterByDate.get(log.diaryDate) ?? 0) + log.amountMl,
-    );
-  }
-  const waterGoalDates = [...waterByDate.entries()]
-    .filter(([, totalMl]) => totalMl >= effectiveWaterGoalMl)
-    .map(([date]) => date)
-    .sort();
-
-  const completionDates = [
-    ...new Set(
-      completions
-        .filter((row) => !row.deletedAt && row.status === 'COMPLETED')
-        .map((row) => row.diaryDate),
-    ),
-  ].sort();
-
-  const trainingWeekly = computeWeeklyTrainingStreak(
-    trainingDates,
-    referenceDate,
-    { weeklyTarget, freeze },
-  );
-
-  return {
-    asOfDate: referenceDate,
-    logging: toStreakMetric(
-      computeStreakFromDates(loggingDates, referenceDate),
-    ),
-    training: {
-      currentDays: trainingWeekly.currentTrainingDays,
-      longestDays: trainingWeekly.longestTrainingDays,
-      lastActiveDate: trainingWeekly.lastActiveDate,
-    },
-    trainingWeekly,
-    water: toStreakMetric(
-      computeStreakFromDates(waterGoalDates, referenceDate),
-    ),
-    completion: toStreakMetric(
-      computeStreakFromDates(completionDates, referenceDate),
-    ),
-  };
-}
-
 async function resolveWaterGoalMl(
   repo: EntityRepository,
   ownerId: string,
@@ -545,6 +472,310 @@ async function resolveWaterGoalMl(
   return DEFAULT_WATER_GOAL_ML;
 }
 
+const WEIGHT_PERIOD_SPAN_DAYS: Record<
+  Exclude<WeightTrendPeriod, 'ALL'>,
+  number
+> = {
+  '7D': 7,
+  '30D': 30,
+  '90D': 90,
+  '1Y': 365,
+};
+
+/**
+ * Compute full chronological weight series + 7-day rolling moving average ONCE in O(N)
+ * using a sliding 7-day window (at most 7 calendar buckets in `perDay`), then slice
+ * cheaply into any requested period.
+ */
+function buildWeightTrendSeries(
+  entries: readonly WeightEntry[],
+): WeightTrendPoint[] {
+  const active = entries
+    .filter((entry) => !entry.deletedAt)
+    .sort(
+      (a, b) =>
+        a.diaryDate.localeCompare(b.diaryDate) ||
+        a.loggedAt.localeCompare(b.loggedAt) ||
+        a.id.localeCompare(b.id),
+    );
+  if (active.length === 0) return [];
+
+  const allPoints: WeightTrendPoint[] = [];
+  const perDay = new Map<string, { sum: number; count: number }>();
+  let left = 0;
+
+  for (let i = 0; i < active.length; i += 1) {
+    const current = active[i]!;
+    const windowStart = shiftDiaryDate(current.diaryDate, -6);
+
+    const bucket = perDay.get(current.diaryDate);
+    if (bucket) {
+      bucket.sum += current.weightKg;
+      bucket.count += 1;
+    } else {
+      perDay.set(current.diaryDate, { sum: current.weightKg, count: 1 });
+    }
+
+    while (left <= i && active[left]!.diaryDate < windowStart) {
+      const evicted = active[left]!;
+      const old = perDay.get(evicted.diaryDate);
+      if (old) {
+        old.sum -= evicted.weightKg;
+        old.count -= 1;
+        if (old.count <= 0) perDay.delete(evicted.diaryDate);
+      }
+      left += 1;
+    }
+
+    let dayMeanSum = 0;
+    for (const dayBucket of perDay.values()) {
+      dayMeanSum += dayBucket.sum / dayBucket.count;
+    }
+    const movingAverage7dKg = round4(dayMeanSum / perDay.size);
+
+    allPoints.push({
+      entryId: current.id,
+      diaryDate: current.diaryDate,
+      loggedAt: current.loggedAt,
+      weightKg: current.weightKg,
+      ...(current.bodyFatPercent !== undefined
+        ? { bodyFatPercent: current.bodyFatPercent }
+        : {}),
+      movingAverage7dKg,
+    });
+  }
+
+  return allPoints;
+}
+
+function sliceWeightTrend(
+  allPoints: readonly WeightTrendPoint[],
+  period: WeightTrendPeriod,
+  referenceDate: string,
+): WeightTrendSummary {
+  if (allPoints.length === 0) {
+    return {
+      period,
+      referenceDate,
+      points: [],
+      latestKg: null,
+      minKg: null,
+      maxKg: null,
+      startKg: null,
+      deltaKg: null,
+      latestMovingAverage7dKg: null,
+    };
+  }
+
+  let points: WeightTrendPoint[];
+  if (period === 'ALL') {
+    points = allPoints.filter((point) => point.diaryDate <= referenceDate);
+  } else {
+    const startDate = shiftDiaryDate(
+      referenceDate,
+      -(WEIGHT_PERIOD_SPAN_DAYS[period] - 1),
+    );
+    points = allPoints.filter(
+      (point) =>
+        point.diaryDate >= startDate && point.diaryDate <= referenceDate,
+    );
+  }
+
+  if (points.length === 0) {
+    return {
+      period,
+      referenceDate,
+      points: [],
+      latestKg: null,
+      minKg: null,
+      maxKg: null,
+      startKg: null,
+      deltaKg: null,
+      latestMovingAverage7dKg: null,
+    };
+  }
+
+  let minKg = points[0]!.weightKg;
+  let maxKg = points[0]!.weightKg;
+  for (const point of points) {
+    if (point.weightKg < minKg) minKg = point.weightKg;
+    if (point.weightKg > maxKg) maxKg = point.weightKg;
+  }
+
+  const first = points[0]!;
+  const latest = points[points.length - 1]!;
+
+  return {
+    period,
+    referenceDate,
+    points,
+    latestKg: latest.weightKg,
+    minKg,
+    maxKg,
+    startKg: first.weightKg,
+    deltaKg: round4(latest.weightKg - first.weightKg),
+    latestMovingAverage7dKg: latest.movingAverage7dKg,
+  };
+}
+
+async function queryDatedTable<
+  K extends
+    | 'food_diary_entries'
+    | 'water_logs'
+    | 'step_entries'
+    | 'activity_entries'
+    | 'daily_completions'
+    | 'weight_entries',
+>(
+  repo: EntityRepository,
+  ownerId: string,
+  table: K,
+  startDate: string,
+  endDate: string,
+): Promise<Entities[K][]> {
+  const rows = await repo.db.all<{ payload: string }>(
+    `SELECT payload FROM ${table} WHERE owner_id = ? AND diary_date >= ? AND diary_date <= ? ORDER BY rowid`,
+    [ownerId, startDate, endDate],
+  );
+  return rows.map(
+    (row) => schemas[table].parse(JSON.parse(row.payload)) as Entities[K],
+  );
+}
+
+async function queryWorkoutsAndSetsForRange(
+  repo: EntityRepository,
+  ownerId: string,
+  startDate: string,
+  endDate: string,
+): Promise<{
+  workouts: Workout[];
+  workoutExercises: WorkoutExercise[];
+  workoutSets: WorkoutSet[];
+}> {
+  const minStart = `${shiftDiaryDate(startDate, -1)}T00:00:00`;
+  const maxStart = `${shiftDiaryDate(endDate, 1)}T23:59:59.999Z`;
+  const workoutRows = await repo.db.all<{ payload: string }>(
+    `SELECT payload FROM workouts WHERE owner_id = ? AND status = 'FINISHED' AND started_at >= ? AND started_at <= ? ORDER BY rowid`,
+    [ownerId, minStart, maxStart],
+  );
+  const workouts = workoutRows
+    .map((row) => schemas.workouts.parse(JSON.parse(row.payload)))
+    .filter((workout) => {
+      const day = localDay(workout.startedAt);
+      return day >= startDate && day <= endDate;
+    });
+
+  if (workouts.length === 0) {
+    return { workouts: [], workoutExercises: [], workoutSets: [] };
+  }
+
+  const workoutIds = workouts.map((w) => w.id);
+  const workoutExercises: WorkoutExercise[] = [];
+  for (let i = 0; i < workoutIds.length; i += 200) {
+    const chunk = workoutIds.slice(i, i + 200);
+    const placeholders = chunk.map(() => '?').join(',');
+    const rows = await repo.db.all<{ payload: string }>(
+      `SELECT payload FROM workout_exercises WHERE owner_id = ? AND workout_id IN (${placeholders}) ORDER BY rowid`,
+      [ownerId, ...chunk],
+    );
+    for (const row of rows) {
+      workoutExercises.push(
+        schemas.workout_exercises.parse(JSON.parse(row.payload)),
+      );
+    }
+  }
+
+  const weIds = workoutExercises.map((we) => we.id);
+  const workoutSets: WorkoutSet[] = [];
+  for (let i = 0; i < weIds.length; i += 200) {
+    const chunk = weIds.slice(i, i + 200);
+    const placeholders = chunk.map(() => '?').join(',');
+    const rows = await repo.db.all<{ payload: string }>(
+      `SELECT payload FROM workout_sets WHERE owner_id = ? AND workout_exercise_id IN (${placeholders}) ORDER BY rowid`,
+      [ownerId, ...chunk],
+    );
+    for (const row of rows) {
+      workoutSets.push(schemas.workout_sets.parse(JSON.parse(row.payload)));
+    }
+  }
+
+  return { workouts, workoutExercises, workoutSets };
+}
+
+async function queryStreaksLightweight(
+  repo: EntityRepository,
+  ownerId: string,
+  referenceDate: string,
+  effectiveWaterGoalMl: number,
+  weeklyTarget: number | undefined,
+  freeze: TrainingStreakFreezeConfig | undefined,
+): Promise<UserStreakSummary> {
+  const [diaryDateRows, workoutStartRows, waterDayRows, completionDateRows] =
+    await Promise.all([
+      repo.db.all<{ diary_date: string }>(
+        `SELECT DISTINCT diary_date FROM food_diary_entries
+         WHERE owner_id = ? AND json_extract(payload, '$.deletedAt') IS NULL`,
+        [ownerId],
+      ),
+      repo.db.all<{ started_at: string }>(
+        `SELECT started_at FROM workouts WHERE owner_id = ? AND status = 'FINISHED'`,
+        [ownerId],
+      ),
+      repo.db.all<{ diary_date: string; total_ml: number }>(
+        `SELECT diary_date, SUM(amount_ml) AS total_ml FROM water_logs
+         WHERE owner_id = ? AND deleted_at IS NULL
+         GROUP BY diary_date`,
+        [ownerId],
+      ),
+      repo.db.all<{ diary_date: string }>(
+        `SELECT DISTINCT diary_date FROM daily_completions
+         WHERE owner_id = ? AND deleted_at IS NULL AND status = 'COMPLETED'`,
+        [ownerId],
+      ),
+    ]);
+
+  const loggingDates = diaryDateRows
+    .map((r) => r.diary_date)
+    .filter(Boolean)
+    .sort();
+  const trainingDates = [
+    ...new Set(workoutStartRows.map((r) => localDay(r.started_at))),
+  ].sort();
+  const waterGoalDates = waterDayRows
+    .filter((r) => r.total_ml >= effectiveWaterGoalMl)
+    .map((r) => r.diary_date)
+    .sort();
+  const completionDates = completionDateRows
+    .map((r) => r.diary_date)
+    .filter(Boolean)
+    .sort();
+
+  const trainingWeekly = computeWeeklyTrainingStreak(
+    trainingDates,
+    referenceDate,
+    { weeklyTarget, freeze },
+  );
+
+  return {
+    asOfDate: referenceDate,
+    logging: toStreakMetric(
+      computeStreakFromDates(loggingDates, referenceDate),
+    ),
+    training: {
+      currentDays: trainingWeekly.currentTrainingDays,
+      longestDays: trainingWeekly.longestTrainingDays,
+      lastActiveDate: trainingWeekly.lastActiveDate,
+    },
+    trainingWeekly,
+    water: toStreakMetric(
+      computeStreakFromDates(waterGoalDates, referenceDate),
+    ),
+    completion: toStreakMetric(
+      computeStreakFromDates(completionDates, referenceDate),
+    ),
+  };
+}
+
 /**
  * Compute multi-dimension user consistency streaks across nutrition logging, training,
  * hydration goal adherence, and daily completion (§111).
@@ -559,19 +790,7 @@ export async function computeUserStreaks(
   assertOwner(repo, ownerId);
   assertValidDiaryDate(referenceDate);
 
-  const [
-    diaryEntries,
-    workouts,
-    waterLogs,
-    completions,
-    userProfiles,
-    effectiveWaterGoalMl,
-    freeze,
-  ] = await Promise.all([
-    repo.list('food_diary_entries'),
-    repo.list('workouts'),
-    repo.list('water_logs'),
-    repo.list('daily_completions'),
+  const [userProfiles, effectiveWaterGoalMl, freeze] = await Promise.all([
     repo.list('user_profiles'),
     resolveWaterGoalMl(repo, ownerId, waterGoalMl),
     getTrainingStreakFreeze(repo.db, ownerId),
@@ -581,16 +800,14 @@ export async function computeUserStreaks(
     .filter((p) => !p.deletedAt)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
 
-  return buildStreaksFromData({
+  return queryStreaksLightweight(
+    repo,
+    ownerId,
     referenceDate,
-    diaryEntries,
-    workouts,
-    waterLogs,
-    completions,
     effectiveWaterGoalMl,
-    weeklyTarget: activeProfile?.weeklySessions ?? undefined,
+    activeProfile?.weeklySessions ?? undefined,
     freeze,
-  });
+  );
 }
 
 function periodDaysToWeightPeriod(periodDays: number): WeightTrendPeriod {
@@ -673,11 +890,179 @@ export interface ProgressOverviewReport extends ProgressOverviewSummary {
   loggedNutritionDaysPeriod: number;
 }
 
+export interface ProgressOverviewBundle {
+  overview: ProgressOverviewReport;
+  weeklyDigest: WeeklyDigestReport;
+  foodGroupInsights: FoodGroupInsight[];
+  scopedDiaryEntries: DiaryEntry[];
+}
+
+function buildWeeklyDigestFromData(params: {
+  startDate: string;
+  endDate: string;
+  diaryEntries: readonly DiaryEntry[];
+  completions: readonly DailyCompletion[];
+  waterLogs: readonly WaterLog[];
+  stepEntries: readonly StepEntry[];
+  activityEntries: readonly ActivityEntry[];
+  workouts: readonly Workout[];
+  workoutExercises: readonly { id: string; workoutId: string }[];
+  workoutSets: readonly WorkoutSet[];
+  weights: readonly WeightEntry[];
+}): WeeklyDigestReport {
+  const {
+    startDate,
+    endDate,
+    diaryEntries,
+    completions,
+    waterLogs,
+    stepEntries,
+    activityEntries,
+    workouts,
+    workoutExercises,
+    workoutSets,
+    weights,
+  } = params;
+
+  const diaryByDate = groupDiaryByDate(diaryEntries, startDate, endDate);
+  const daysLogged = diaryByDate.size;
+
+  let calSum = 0;
+  let proSum = 0;
+  let carbSum = 0;
+  let fatSum = 0;
+  for (const entries of diaryByDate.values()) {
+    const totals = aggregateEntryTotals(entries);
+    calSum += totals.calories;
+    proSum += totals.protein;
+    carbSum += totals.carbs;
+    fatSum += totals.fat;
+  }
+
+  const daysCompleted = new Set(
+    completions
+      .filter(
+        (row) =>
+          !row.deletedAt &&
+          row.status === 'COMPLETED' &&
+          row.diaryDate >= startDate &&
+          row.diaryDate <= endDate,
+      )
+      .map((row) => row.diaryDate),
+  ).size;
+
+  const waterByDate = new Map<string, number>();
+  let totalWaterMl = 0;
+  for (const log of waterLogs) {
+    if (log.deletedAt) continue;
+    if (log.diaryDate < startDate || log.diaryDate > endDate) continue;
+    totalWaterMl += log.amountMl;
+    waterByDate.set(
+      log.diaryDate,
+      (waterByDate.get(log.diaryDate) ?? 0) + log.amountMl,
+    );
+  }
+  const averageWaterMl =
+    waterByDate.size > 0 ? round1(totalWaterMl / waterByDate.size) : undefined;
+
+  let totalSteps = 0;
+  for (const entry of selectedStepEntries(stepEntries)) {
+    if (entry.diaryDate < startDate || entry.diaryDate > endDate) continue;
+    totalSteps += entry.steps;
+  }
+
+  let totalActivityCalories = 0;
+  for (const entry of activityEntries) {
+    if (entry.deletedAt) continue;
+    if (entry.diaryDate < startDate || entry.diaryDate > endDate) continue;
+    totalActivityCalories += entry.caloriesEstimated;
+  }
+
+  const training = computeTrainingMetricsForRange(
+    workouts,
+    workoutExercises,
+    workoutSets,
+    startDate,
+    endDate,
+  );
+
+  const weekWeights = weights
+    .filter(
+      (entry) =>
+        !entry.deletedAt &&
+        entry.diaryDate >= startDate &&
+        entry.diaryDate <= endDate,
+    )
+    .sort(
+      (a, b) =>
+        a.diaryDate.localeCompare(b.diaryDate) ||
+        a.loggedAt.localeCompare(b.loggedAt) ||
+        a.id.localeCompare(b.id),
+    );
+
+  const weightStartKg =
+    weekWeights.length > 0 ? weekWeights[0]!.weightKg : undefined;
+  const weightEndKg =
+    weekWeights.length > 0
+      ? weekWeights[weekWeights.length - 1]!.weightKg
+      : undefined;
+  const weightChangeKg =
+    weightStartKg !== undefined && weightEndKg !== undefined
+      ? round4(weightEndKg - weightStartKg)
+      : undefined;
+
+  const highlights: WeeklyDigestHighlight[] = [];
+  if (training.workoutsCompleted > 0) {
+    highlights.push({
+      kind: 'WORKOUTS_COMPLETED',
+      value: training.workoutsCompleted,
+    });
+  }
+  if (daysLogged > 0) {
+    highlights.push({ kind: 'DAYS_LOGGED', value: daysLogged });
+  }
+  if (daysCompleted > 0) {
+    highlights.push({ kind: 'DAYS_COMPLETED', value: daysCompleted });
+  }
+  if (averageWaterMl !== undefined) {
+    highlights.push({ kind: 'HYDRATION_AVERAGE', value: averageWaterMl });
+  }
+  if (weightChangeKg !== undefined && weekWeights.length >= 2) {
+    highlights.push({ kind: 'WEIGHT_CHANGE', value: weightChangeKg });
+  }
+
+  return {
+    startDate,
+    endDate,
+    daysLogged,
+    daysCompleted,
+    ...(daysLogged > 0
+      ? {
+          averageCalories: round1(calSum / daysLogged),
+          averageProteinG: round1(proSum / daysLogged),
+          averageCarbsG: round1(carbSum / daysLogged),
+          averageFatG: round1(fatSum / daysLogged),
+        }
+      : {}),
+    totalWaterMl: round1(totalWaterMl),
+    ...(averageWaterMl !== undefined ? { averageWaterMl } : {}),
+    totalSteps,
+    totalActivityCalories: round1(totalActivityCalories),
+    workoutsCompleted: training.workoutsCompleted,
+    totalVolumeKg: training.totalVolumeKg,
+    ...(weightStartKg !== undefined ? { weightStartKg } : {}),
+    ...(weightEndKg !== undefined ? { weightEndKg } : {}),
+    ...(weightChangeKg !== undefined ? { weightChangeKg } : {}),
+    highlights,
+  };
+}
+
 /**
- * Build a unified progress overview across weight trend, body measurements, training volume,
- * nutrition averages & goal adherence, hydration, steps, completions, and streaks (§107).
+ * Single-pass loader for Progress Overview, Weekly Digest, and Food Group Insights.
+ * Reads each table at most once (date-bounded in SQL) and computes the rolling weight
+ * trend once in O(N) instead of scanning tables repeatedly across separate queries.
  */
-export async function buildProgressOverview(
+export async function buildProgressOverviewBundle(
   repo: EntityRepository,
   ownerId: string,
   options: {
@@ -685,7 +1070,7 @@ export async function buildProgressOverview(
     periodDays?: number;
     waterGoalMl?: number;
   },
-): Promise<ProgressOverviewReport> {
+): Promise<ProgressOverviewBundle> {
   assertOwner(repo, ownerId);
   assertValidDiaryDate(options.referenceDate);
 
@@ -698,17 +1083,20 @@ export async function buildProgressOverview(
   const start7d = shiftDiaryDate(refDate, -6);
   const start30d = shiftDiaryDate(refDate, -29);
   const periodStartDate = shiftDiaryDate(refDate, -(periodDays - 1));
+  const earliestDiaryWindow =
+    periodStartDate < start7d ? periodStartDate : start7d;
+  const earliestTrainingWindow =
+    periodStartDate < start30d ? periodStartDate : start30d;
 
   const [
     weights,
     measurementTypes,
     measurementEntries,
-    workouts,
-    workoutExercises,
-    workoutSets,
+    trainingRange,
     diaryEntries,
     waterLogs,
     stepEntries,
+    activityEntries,
     completions,
     nutritionGoals,
     userProfiles,
@@ -718,50 +1106,59 @@ export async function buildProgressOverview(
     repo.list('weight_entries'),
     repo.list('measurement_types'),
     repo.list('measurement_entries'),
-    repo.list('workouts'),
-    repo.list('workout_exercises'),
-    repo.list('workout_sets'),
-    repo.list('food_diary_entries'),
-    repo.list('water_logs'),
-    repo.list('step_entries'),
-    repo.list('daily_completions'),
+    queryWorkoutsAndSetsForRange(
+      repo,
+      ownerId,
+      earliestTrainingWindow,
+      refDate,
+    ),
+    queryDatedTable(
+      repo,
+      ownerId,
+      'food_diary_entries',
+      earliestDiaryWindow,
+      refDate,
+    ),
+    queryDatedTable(repo, ownerId, 'water_logs', earliestDiaryWindow, refDate),
+    queryDatedTable(
+      repo,
+      ownerId,
+      'step_entries',
+      earliestDiaryWindow,
+      refDate,
+    ),
+    queryDatedTable(repo, ownerId, 'activity_entries', start7d, refDate),
+    queryDatedTable(repo, ownerId, 'daily_completions', start7d, refDate),
     repo.list('nutrition_goals'),
     repo.list('user_profiles'),
     resolveWaterGoalMl(repo, ownerId, options.waterGoalMl),
     getTrainingStreakFreeze(repo.db, ownerId),
   ]);
 
+  const { workouts, workoutExercises, workoutSets } = trainingRange;
+
   const activeProfile = userProfiles
     .filter((p) => !p.deletedAt)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
 
-  const streaks = buildStreaksFromData({
-    referenceDate: refDate,
-    diaryEntries,
-    workouts,
-    waterLogs,
-    completions,
+  const streaks = await queryStreaksLightweight(
+    repo,
+    ownerId,
+    refDate,
     effectiveWaterGoalMl,
-    weeklyTarget: activeProfile?.weeklySessions ?? undefined,
+    activeProfile?.weeklySessions ?? undefined,
     freeze,
-  });
+  );
 
-  const weightTrendPeriod = computeWeightTrend(weights, {
-    period: periodDaysToWeightPeriod(periodDays),
-    referenceDate: refDate,
-  });
-  const weightTrendAll = computeWeightTrend(weights, {
-    period: 'ALL',
-    referenceDate: refDate,
-  });
-  const weightTrend7d = computeWeightTrend(weights, {
-    period: '7D',
-    referenceDate: refDate,
-  });
-  const weightTrend30d = computeWeightTrend(weights, {
-    period: '30D',
-    referenceDate: refDate,
-  });
+  const allWeightPoints = buildWeightTrendSeries(weights);
+  const weightTrendPeriod = sliceWeightTrend(
+    allWeightPoints,
+    periodDaysToWeightPeriod(periodDays),
+    refDate,
+  );
+  const weightTrendAll = sliceWeightTrend(allWeightPoints, 'ALL', refDate);
+  const weightTrend7d = sliceWeightTrend(allWeightPoints, '7D', refDate);
+  const weightTrend30d = sliceWeightTrend(allWeightPoints, '30D', refDate);
 
   const measurements = computeMeasurementDeltas(
     measurementTypes,
@@ -905,7 +1302,7 @@ export async function buildProgressOverview(
       .map((row) => row.diaryDate),
   ).size;
 
-  return {
+  const overview: ProgressOverviewReport = {
     asOfDate: refDate,
     ...(weightTrendAll.latestKg !== null
       ? { latestWeightKg: weightTrendAll.latestKg }
@@ -944,6 +1341,47 @@ export async function buildProgressOverview(
     waterGoalMl: effectiveWaterGoalMl,
     loggedNutritionDaysPeriod: diaryPeriod.size,
   };
+
+  const weeklyDigest = buildWeeklyDigestFromData({
+    startDate: start7d,
+    endDate: refDate,
+    diaryEntries,
+    completions,
+    waterLogs,
+    stepEntries,
+    activityEntries,
+    workouts,
+    workoutExercises,
+    workoutSets,
+    weights,
+  });
+
+  const scopedDiaryEntries = diaryEntries.filter(
+    (entry) =>
+      !entry.deletedAt &&
+      entry.diaryDate >= periodStartDate &&
+      entry.diaryDate <= refDate,
+  );
+  const foodGroupInsights = buildFoodGroupInsights(scopedDiaryEntries);
+
+  return { overview, weeklyDigest, foodGroupInsights, scopedDiaryEntries };
+}
+
+/**
+ * Build a unified progress overview across weight trend, body measurements, training volume,
+ * nutrition averages & goal adherence, hydration, steps, completions, and streaks (§107).
+ */
+export async function buildProgressOverview(
+  repo: EntityRepository,
+  ownerId: string,
+  options: {
+    referenceDate: string;
+    periodDays?: number;
+    waterGoalMl?: number;
+  },
+): Promise<ProgressOverviewReport> {
+  const bundle = await buildProgressOverviewBundle(repo, ownerId, options);
+  return bundle.overview;
 }
 
 export type WeeklyDigestHighlightKind =
@@ -985,153 +1423,31 @@ export async function buildWeeklyDigest(
     waterLogs,
     stepEntries,
     activityEntries,
-    workouts,
-    workoutExercises,
-    workoutSets,
+    trainingRange,
     weights,
   ] = await Promise.all([
-    repo.list('food_diary_entries'),
-    repo.list('daily_completions'),
-    repo.list('water_logs'),
-    repo.list('step_entries'),
-    repo.list('activity_entries'),
-    repo.list('workouts'),
-    repo.list('workout_exercises'),
-    repo.list('workout_sets'),
-    repo.list('weight_entries'),
+    queryDatedTable(repo, ownerId, 'food_diary_entries', startDate, endDate),
+    queryDatedTable(repo, ownerId, 'daily_completions', startDate, endDate),
+    queryDatedTable(repo, ownerId, 'water_logs', startDate, endDate),
+    queryDatedTable(repo, ownerId, 'step_entries', startDate, endDate),
+    queryDatedTable(repo, ownerId, 'activity_entries', startDate, endDate),
+    queryWorkoutsAndSetsForRange(repo, ownerId, startDate, endDate),
+    queryDatedTable(repo, ownerId, 'weight_entries', startDate, endDate),
   ]);
 
-  const diaryByDate = groupDiaryByDate(diaryEntries, startDate, endDate);
-  const daysLogged = diaryByDate.size;
-
-  let calSum = 0;
-  let proSum = 0;
-  let carbSum = 0;
-  let fatSum = 0;
-  for (const entries of diaryByDate.values()) {
-    const totals = aggregateEntryTotals(entries);
-    calSum += totals.calories;
-    proSum += totals.protein;
-    carbSum += totals.carbs;
-    fatSum += totals.fat;
-  }
-
-  const daysCompleted = new Set(
-    completions
-      .filter(
-        (row) =>
-          !row.deletedAt &&
-          row.status === 'COMPLETED' &&
-          row.diaryDate >= startDate &&
-          row.diaryDate <= endDate,
-      )
-      .map((row) => row.diaryDate),
-  ).size;
-
-  const waterByDate = new Map<string, number>();
-  let totalWaterMl = 0;
-  for (const log of waterLogs) {
-    if (log.deletedAt) continue;
-    if (log.diaryDate < startDate || log.diaryDate > endDate) continue;
-    totalWaterMl += log.amountMl;
-    waterByDate.set(
-      log.diaryDate,
-      (waterByDate.get(log.diaryDate) ?? 0) + log.amountMl,
-    );
-  }
-  const averageWaterMl =
-    waterByDate.size > 0 ? round1(totalWaterMl / waterByDate.size) : undefined;
-
-  let totalSteps = 0;
-  for (const entry of selectedStepEntries(stepEntries)) {
-    if (entry.diaryDate < startDate || entry.diaryDate > endDate) continue;
-    totalSteps += entry.steps;
-  }
-
-  let totalActivityCalories = 0;
-  for (const entry of activityEntries) {
-    if (entry.deletedAt) continue;
-    if (entry.diaryDate < startDate || entry.diaryDate > endDate) continue;
-    totalActivityCalories += entry.caloriesEstimated;
-  }
-
-  const training = computeTrainingMetricsForRange(
-    workouts,
-    workoutExercises,
-    workoutSets,
+  return buildWeeklyDigestFromData({
     startDate,
     endDate,
-  );
-
-  const weekWeights = weights
-    .filter(
-      (entry) =>
-        !entry.deletedAt &&
-        entry.diaryDate >= startDate &&
-        entry.diaryDate <= endDate,
-    )
-    .sort(
-      (a, b) =>
-        a.diaryDate.localeCompare(b.diaryDate) ||
-        a.loggedAt.localeCompare(b.loggedAt) ||
-        a.id.localeCompare(b.id),
-    );
-
-  const weightStartKg =
-    weekWeights.length > 0 ? weekWeights[0]!.weightKg : undefined;
-  const weightEndKg =
-    weekWeights.length > 0
-      ? weekWeights[weekWeights.length - 1]!.weightKg
-      : undefined;
-  const weightChangeKg =
-    weightStartKg !== undefined && weightEndKg !== undefined
-      ? round4(weightEndKg - weightStartKg)
-      : undefined;
-
-  const highlights: WeeklyDigestHighlight[] = [];
-  if (training.workoutsCompleted > 0) {
-    highlights.push({
-      kind: 'WORKOUTS_COMPLETED',
-      value: training.workoutsCompleted,
-    });
-  }
-  if (daysLogged > 0) {
-    highlights.push({ kind: 'DAYS_LOGGED', value: daysLogged });
-  }
-  if (daysCompleted > 0) {
-    highlights.push({ kind: 'DAYS_COMPLETED', value: daysCompleted });
-  }
-  if (averageWaterMl !== undefined) {
-    highlights.push({ kind: 'HYDRATION_AVERAGE', value: averageWaterMl });
-  }
-  if (weightChangeKg !== undefined && weekWeights.length >= 2) {
-    highlights.push({ kind: 'WEIGHT_CHANGE', value: weightChangeKg });
-  }
-
-  return {
-    startDate,
-    endDate,
-    daysLogged,
-    daysCompleted,
-    ...(daysLogged > 0
-      ? {
-          averageCalories: round1(calSum / daysLogged),
-          averageProteinG: round1(proSum / daysLogged),
-          averageCarbsG: round1(carbSum / daysLogged),
-          averageFatG: round1(fatSum / daysLogged),
-        }
-      : {}),
-    totalWaterMl: round1(totalWaterMl),
-    ...(averageWaterMl !== undefined ? { averageWaterMl } : {}),
-    totalSteps,
-    totalActivityCalories: round1(totalActivityCalories),
-    workoutsCompleted: training.workoutsCompleted,
-    totalVolumeKg: training.totalVolumeKg,
-    ...(weightStartKg !== undefined ? { weightStartKg } : {}),
-    ...(weightEndKg !== undefined ? { weightEndKg } : {}),
-    ...(weightChangeKg !== undefined ? { weightChangeKg } : {}),
-    highlights,
-  };
+    diaryEntries,
+    completions,
+    waterLogs,
+    stepEntries,
+    activityEntries,
+    workouts: trainingRange.workouts,
+    workoutExercises: trainingRange.workoutExercises,
+    workoutSets: trainingRange.workoutSets,
+    weights,
+  });
 }
 
 export const FOOD_GROUP_CATEGORIES = [

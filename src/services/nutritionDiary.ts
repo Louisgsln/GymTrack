@@ -33,6 +33,8 @@ import {
   type NutrientSummaryTotals,
   type ProjectedFoodHistoryItem,
 } from '../features/nutrition/diaryOperations';
+import { localDiaryDate } from '../features/nutrition/calculations';
+import { invalidateDailyAggregateTx } from './dailyAggregates';
 import { compareDiaryEntries, queryEntriesForDate } from './diaryEntries';
 import { listMealSlots, mealSlotsForDate } from './mealSlots';
 
@@ -439,12 +441,45 @@ export async function getFrequentFoods(
   const entries = await repo.list('food_diary_entries');
   const referenceDate =
     options.windowDays !== undefined
-      ? (options.referenceDate ?? repo.runtime.now().slice(0, 10))
+      ? (options.referenceDate ?? localDiaryDate(new Date(repo.runtime.now())))
       : options.referenceDate;
   return projectFrequentFoods(entries, {
     ...options,
     referenceDate,
   });
+}
+
+/**
+ * Single-pass projection of both recent and frequent foods from one scan of
+ * `food_diary_entries`, avoiding duplicate full-table reads.
+ */
+export async function getRecentAndFrequentFoods(
+  repo: EntityRepository,
+  ownerId: string,
+  options: {
+    recentLimit?: number;
+    frequentLimit?: number;
+    windowDays?: number;
+    referenceDate?: string;
+  } = {},
+): Promise<{
+  recents: ProjectedFoodHistoryItem[];
+  frequents: ProjectedFoodHistoryItem[];
+}> {
+  assertOwner(repo, ownerId);
+  const entries = await repo.list('food_diary_entries');
+  const referenceDate =
+    options.windowDays !== undefined
+      ? (options.referenceDate ?? localDiaryDate(new Date(repo.runtime.now())))
+      : options.referenceDate;
+  return {
+    recents: projectRecentFoods(entries, options.recentLimit ?? 20),
+    frequents: projectFrequentFoods(entries, {
+      limit: options.frequentLimit ?? 20,
+      windowDays: options.windowDays,
+      referenceDate,
+    }),
+  };
 }
 
 /** List persisted favorite foods from `local_settings` (`food-favorites:<ownerId>`), newest first (§54). */
@@ -609,6 +644,7 @@ export async function quickLogFood(
       );
     }
 
+    await invalidateDailyAggregateTx(tx, ownerId, input.diaryDate);
     return saved;
   });
 }
@@ -724,6 +760,7 @@ export async function quickAddNutrition(
       );
     }
 
+    await invalidateDailyAggregateTx(tx, ownerId, input.diaryDate);
     return saved;
   });
 }
@@ -854,7 +891,7 @@ export async function updateDiaryEntry(
           : noteContentSchema.parse(patch.note)
         : entry.note;
 
-    return repo.save(
+    const updated = await repo.save(
       'food_diary_entries',
       {
         ...entry,
@@ -874,6 +911,8 @@ export async function updateDiaryEntry(
       },
       tx,
     );
+    await invalidateDailyAggregateTx(tx, ownerId, entry.diaryDate);
+    return updated;
   });
 }
 
@@ -888,7 +927,7 @@ export async function deleteDiaryEntry(
   return repo.db.transaction(async (tx) => {
     const entry = await repo.get('food_diary_entries', entryId, tx);
     if (entry.deletedAt) return entry;
-    return repo.save(
+    const deleted = await repo.save(
       'food_diary_entries',
       {
         ...entry,
@@ -896,6 +935,8 @@ export async function deleteDiaryEntry(
       },
       tx,
     );
+    await invalidateDailyAggregateTx(tx, ownerId, entry.diaryDate);
+    return deleted;
   });
 }
 
@@ -1001,6 +1042,7 @@ export async function logFoodAcrossDates(
       );
     }
 
+    await invalidateDailyAggregateTx(tx, ownerId, input.dates);
     return created;
   });
 }
@@ -1089,6 +1131,7 @@ export async function copyMeal(
       );
     }
 
+    await invalidateDailyAggregateTx(tx, ownerId, input.targetDate);
     return created;
   });
 }
@@ -1226,6 +1269,7 @@ export async function copyPreviousMeal(
       );
     }
 
+    await invalidateDailyAggregateTx(tx, ownerId, input.targetDate);
     return { sourceDate, entries: created };
   });
 }
@@ -1267,7 +1311,7 @@ export async function moveDiaryEntry(
           ? targetSlot.label
           : entry.meal;
 
-    return repo.save(
+    const moved = await repo.save(
       'food_diary_entries',
       {
         ...entry,
@@ -1277,6 +1321,11 @@ export async function moveDiaryEntry(
       },
       tx,
     );
+    await invalidateDailyAggregateTx(tx, ownerId, [
+      entry.diaryDate,
+      input.targetDate,
+    ]);
+    return moved;
   });
 }
 
@@ -1327,6 +1376,11 @@ export async function bulkDeleteEntries(
       );
     }
 
+    await invalidateDailyAggregateTx(
+      tx,
+      ownerId,
+      targets.map((entry) => entry.diaryDate),
+    );
     return updated;
   });
 }
@@ -1412,6 +1466,10 @@ export async function bulkMoveEntries(
       );
     }
 
+    await invalidateDailyAggregateTx(tx, ownerId, [
+      ...targets.map((entry) => entry.diaryDate),
+      input.targetDate,
+    ]);
     return moved;
   });
 }
@@ -1490,6 +1548,7 @@ export async function bulkCopyEntries(
       );
     }
 
+    await invalidateDailyAggregateTx(tx, ownerId, input.targetDate);
     return copies;
   });
 }
@@ -1549,6 +1608,11 @@ export async function bulkDuplicateEntries(
       );
     }
 
+    await invalidateDailyAggregateTx(
+      tx,
+      ownerId,
+      sources.map((entry) => entry.diaryDate),
+    );
     return duplicates;
   });
 }

@@ -331,6 +331,19 @@ function extractServingUnits(
   return [...units];
 }
 
+let dlPrevPrev = new Int32Array(64);
+let dlPrev = new Int32Array(64);
+let dlCurr = new Int32Array(64);
+
+function ensureDlBuffers(size: number): void {
+  if (dlPrev.length >= size) return;
+  let nextSize = dlPrev.length;
+  while (nextSize < size) nextSize *= 2;
+  dlPrevPrev = new Int32Array(nextSize);
+  dlPrev = new Int32Array(nextSize);
+  dlCurr = new Int32Array(nextSize);
+}
+
 /**
  * Bounded Optimal String Alignment (Damerau-Levenshtein) distance with early abort.
  * Returns `maxDist + 1` as soon as the minimum possible distance exceeds `maxDist`.
@@ -347,10 +360,14 @@ export function boundedDamerauLevenshtein(
   if (la === 0) return lb <= maxDist ? lb : maxDist + 1;
   if (lb === 0) return la <= maxDist ? la : maxDist + 1;
 
-  let prevPrev = new Array<number>(lb + 1).fill(0);
-  let prev = new Array<number>(lb + 1);
-  let curr = new Array<number>(lb + 1);
-  for (let j = 0; j <= lb; j++) prev[j] = j;
+  ensureDlBuffers(lb + 1);
+  let prevPrev = dlPrevPrev;
+  let prev = dlPrev;
+  let curr = dlCurr;
+  for (let j = 0; j <= lb; j++) {
+    prevPrev[j] = 0;
+    prev[j] = j;
+  }
 
   for (let i = 1; i <= la; i++) {
     curr[0] = i;
@@ -452,6 +469,41 @@ export function indexFoodText(food: {
     secondaryWords: extractWords(secondary),
     servingUnits: extractServingUnits(food.servings),
   };
+}
+
+const FOOD_TEXT_INDEX_CACHE_MAX = 4096;
+const foodTextIndexCache = new Map<string, FoodTextIndex>();
+
+/**
+ * Memoized `FoodTextIndex` keyed by food ID & core text metadata so repeated
+ * searches and recipe ingredient matching do not re-normalize the same items.
+ */
+export function getCachedFoodTextIndex(food: {
+  id?: string;
+  updatedAt?: string;
+  name: string;
+  brand?: string | null;
+  barcode?: string | null;
+  aliases?: readonly string[];
+  category?: string | null;
+  servings?: readonly { unit: string; label?: string }[];
+}): FoodTextIndex {
+  const key = food.id
+    ? `${food.id}\0${food.updatedAt ?? ''}\0${food.name}\0${food.brand ?? ''}\0${food.barcode ?? ''}`
+    : null;
+  if (key) {
+    const cached = foodTextIndexCache.get(key);
+    if (cached) return cached;
+  }
+  const indexed = indexFoodText(food);
+  if (key) {
+    if (foodTextIndexCache.size >= FOOD_TEXT_INDEX_CACHE_MAX) {
+      const oldestKey = foodTextIndexCache.keys().next().value;
+      if (oldestKey !== undefined) foodTextIndexCache.delete(oldestKey);
+    }
+    foodTextIndexCache.set(key, indexed);
+  }
+  return indexed;
 }
 
 /** Zero means no local match. Word order and name/brand field order are immaterial. */

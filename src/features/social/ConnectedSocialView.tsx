@@ -30,9 +30,11 @@ import { useTheme } from '../../theme/useTheme';
 import {
   commentSchema,
   groupCommentSchema,
+  groupMemberSchema,
   type Comment,
   type CommentTargetType,
   type GroupComment,
+  type GroupMember,
   type LikeReaction,
   type LikeTargetType,
   type ReportTargetType,
@@ -725,26 +727,43 @@ export function BoundSocialView({
         }
       }
 
+      const membersByGroupId = new Map<string, GroupMember[]>();
+      if (needsGroups && groups.length > 0) {
+        const groupIdSet = new Set(groups.map((g) => g.id));
+        const memberRows = await social.db.all<{ payload: string }>(
+          'SELECT payload FROM group_members WHERE owner_id = ? ORDER BY rowid',
+          [social.ownerId],
+        );
+        for (const row of memberRows) {
+          const parsed = groupMemberSchema.safeParse(JSON.parse(row.payload));
+          if (!parsed.success || parsed.data.deletedAt) continue;
+          if (!groupIdSet.has(parsed.data.groupId)) continue;
+          const bucket = membersByGroupId.get(parsed.data.groupId);
+          if (bucket) {
+            bucket.push(parsed.data);
+          } else {
+            membersByGroupId.set(parsed.data.groupId, [parsed.data]);
+          }
+        }
+      }
+
       const groupSummaries: GroupSummaryItem[] = needsGroups
-        ? await Promise.all(
-            groups.map(async (group) => {
-              const members = await social.groups.listMembers(group.id);
-              const membership =
-                members.find((m) => m.userId === social.ownerId) ?? null;
-              return {
-                group,
-                membership,
-                memberCount: members.filter((m) => m.status === 'ACTIVE')
-                  .length,
-              };
-            }),
-          )
+        ? groups.map((group) => {
+            const members = membersByGroupId.get(group.id) ?? [];
+            const membership =
+              members.find((m) => m.userId === social.ownerId) ?? null;
+            return {
+              group,
+              membership,
+              memberCount: members.filter((m) => m.status === 'ACTIVE').length,
+            };
+          })
         : [];
 
       let activeGroupDetail: {
         group: (typeof groups)[number];
         membership: GroupSummaryItem['membership'];
-        members: Awaited<ReturnType<typeof social.groups.listMembers>>;
+        members: GroupMember[];
         approvedPosts: Awaited<ReturnType<typeof social.groups.listPosts>>;
         pendingPosts: Awaited<ReturnType<typeof social.groups.listPosts>>;
         commentsByPostId: Record<string, GroupComment[]>;
@@ -759,14 +778,12 @@ export function BoundSocialView({
             found.membership?.status === 'ACTIVE' &&
             (found.membership.role === 'OWNER' ||
               found.membership.role === 'MODERATOR');
-          const [members, allVisiblePosts] = await Promise.all([
-            social.groups.listMembers(selectedGroupId),
-            social.groups.listPosts({
-              groupId: selectedGroupId,
-              includePendingForModerator: isMod,
-              blockedIds,
-            }),
-          ]);
+          const members = membersByGroupId.get(selectedGroupId) ?? [];
+          const allVisiblePosts = await social.groups.listPosts({
+            groupId: selectedGroupId,
+            includePendingForModerator: isMod,
+            blockedIds,
+          });
           const approvedPosts = allVisiblePosts.filter(
             (p) => p.moderationStatus === 'APPROVED',
           );
@@ -1416,13 +1433,14 @@ export function BoundSocialView({
     async (mealGroup: SharedDiaryMealGroup) => {
       await social.diarySharing.copyFriendMeal({
         sharedEntries: mealGroup.entries,
-        targetDate: todayDate,
+        targetDate: shareLookupDate || todayDate,
         targetMealName: mealGroup.meal,
       });
       await queryClient.invalidateQueries({ queryKey: ['nutrition'] });
       await queryClient.invalidateQueries({ queryKey: ['today'] });
+      await queryClient.invalidateQueries({ queryKey: ['progress'] });
     },
-    [queryClient, social, todayDate],
+    [queryClient, shareLookupDate, social, todayDate],
   );
 
   const handleLookupSharedDiary = useCallback(async () => {

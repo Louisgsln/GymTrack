@@ -176,8 +176,18 @@ async function listActiveMembersForGroup(
   groupId: string,
   tx: SqlConnection,
 ): Promise<GroupMember[]> {
-  const all = await repo.list('group_members', tx);
-  return all.filter((m) => !m.deletedAt && m.groupId === groupId);
+  const rows = await tx.all<{ payload: string }>(
+    'SELECT payload FROM group_members WHERE owner_id = ? AND group_id = ? ORDER BY rowid',
+    [repo.ownerId, groupId],
+  );
+  const result: GroupMember[] = [];
+  for (const row of rows) {
+    const member = groupMemberSchema.parse(JSON.parse(row.payload));
+    if (!member.deletedAt) {
+      result.push(member);
+    }
+  }
+  return result;
 }
 
 function findMemberByUser(
