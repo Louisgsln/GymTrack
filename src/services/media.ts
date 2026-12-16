@@ -64,6 +64,52 @@ export class MediaService<S extends 'workout' | 'exercise'> {
       : this.repo.save('exercise_media', media, tx));
     return this.typed(saved);
   }
+  private get parentColumn() {
+    return this.scope === 'workout' ? 'workout_id' : 'exercise_id';
+  }
+  private async listLiveForParents(
+    parentIds: readonly string[],
+    tx: SqlConnection,
+  ): Promise<ScopedAttachment<S>[]> {
+    const unique = [...new Set(parentIds)];
+    if (!unique.length) return [];
+    const results: ScopedAttachment<S>[] = [];
+    for (let i = 0; i < unique.length; i += 200) {
+      const chunk = unique.slice(i, i + 200);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = await tx.all<{ payload: string }>(
+        `SELECT payload FROM ${this.table}
+         WHERE owner_id = ? AND ${this.parentColumn} IN (${placeholders}) AND deleted_at IS NULL
+         ORDER BY position, id`,
+        [this.repo.ownerId, ...chunk],
+      );
+      for (const row of rows) {
+        results.push(this.typed(JSON.parse(row.payload)));
+      }
+    }
+    return results;
+  }
+  private async listReadyFiles(
+    mediaIds: readonly string[],
+    tx: SqlConnection,
+  ): Promise<Map<string, LocalFile>> {
+    const map = new Map<string, LocalFile>();
+    const unique = [...new Set(mediaIds)];
+    if (!unique.length) return map;
+    for (let i = 0; i < unique.length; i += 200) {
+      const chunk = unique.slice(i, i + 200);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = await tx.all<LocalFile>(
+        `SELECT * FROM ${this.fileTable}
+         WHERE owner_id = ? AND state = ? AND media_id IN (${placeholders})`,
+        [this.repo.ownerId, 'READY', ...chunk],
+      );
+      for (const row of rows) {
+        map.set(row.media_id, row);
+      }
+    }
+    return map;
+  }
   private async available(id: string, tx: SqlConnection) {
     if (this.scope === 'exercise') return this.repo.get('exercises', id, tx);
     const workout = await this.repo.get('workouts', id, tx);
@@ -201,20 +247,27 @@ export class MediaService<S extends 'workout' | 'exercise'> {
       ),
     );
     try {
-      await this.files.copy(source.uri, this.repo.ownerId, base.id, extension);
+      const writtenSize = await this.files.copy(
+        source.uri,
+        this.repo.ownerId,
+        base.id,
+        extension,
+      );
       const copied = await this.files.inspect(
         this.files.uri(this.repo.ownerId, base.id, extension),
       );
+      const expectedSize =
+        typeof writtenSize === 'number' ? writtenSize : info.size;
       if (
-        copied.size !== info.size ||
+        copied.size !== expectedSize ||
+        copied.size <= 0 ||
+        copied.size > info.size ||
         detectMedia(copied.header, copied.size).mimeType !== detected.mimeType
       )
         throw new DomainError('MEDIA_MISSING');
       return await this.repo.db.transaction(async (tx) => {
         await this.available(parentId, tx);
-        const siblings = (await this.repo.list(this.table, tx)).filter(
-          (m) => this.parent(m) === parentId && !m.deletedAt,
-        );
+        const siblings = await this.listLiveForParents([parentId], tx);
         const media = await this.save(
           {
             ...base,
@@ -242,32 +295,73 @@ export class MediaService<S extends 'workout' | 'exercise'> {
       throw error;
     }
   }
-  list(parentId: string) {
-    return this.queue.run(async () => {
-      const cleanupPending = await this.cleanup();
-      const media = await this.repo.db.transaction(async (tx) => {
-        await this.available(parentId, tx);
-        return (await this.repo.list(this.table, tx))
-          .filter((m) => this.parent(m) === parentId && !m.deletedAt)
-          .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
-      });
-      const items = [];
-      for (const item of media) {
-        const file = await this.repo.db.first<LocalFile>(
-          `SELECT * FROM ${this.fileTable} WHERE media_id=? AND owner_id=? AND state=?`,
-          [item.id, this.repo.ownerId, 'READY'],
-        );
+  async list(parentId: string) {
+    await this.available(parentId, this.repo.db);
+    const [media, pendingRow] = await Promise.all([
+      this.listLiveForParents([parentId], this.repo.db),
+      this.repo.db.first<{ count: number }>(
+        `SELECT COUNT(*) AS count FROM ${this.fileTable} WHERE owner_id = ? AND state != ?`,
+        [this.repo.ownerId, 'READY'],
+      ),
+    ]);
+    const filesByMediaId = await this.listReadyFiles(
+      media.map((m) => m.id),
+      this.repo.db,
+    );
+    const items = await Promise.all(
+      media.map(async (item) => {
+        const file = filesByMediaId.get(item.id);
         const local =
           file && file.extension === extensions[item.mimeType]
             ? await this.files.get(this.repo.ownerId, item.id, file.extension)
             : null;
-        items.push({
-          media: this.typed(item),
+        return {
+          media: item,
           uri: local?.size === item.sizeBytes ? local.uri : null,
-        });
-      }
-      return { items, cleanupPending, recoveryFailed: this.recoveryFailed };
-    });
+        };
+      }),
+    );
+    return {
+      items,
+      cleanupPending: Number(pendingRow?.count ?? 0),
+      recoveryFailed: this.recoveryFailed,
+    };
+  }
+  async listFirstImagesByParent(
+    parentIds: readonly string[],
+  ): Promise<Record<string, string>> {
+    const unique = [...new Set(parentIds)];
+    if (!unique.length) return {};
+    const media = await this.listLiveForParents(unique, this.repo.db);
+    const firstByParent = new Map<string, ScopedAttachment<S>>();
+    for (const item of media) {
+      if (item.kind !== 'IMAGE') continue;
+      const pid = this.parent(item);
+      if (!firstByParent.has(pid)) firstByParent.set(pid, item);
+    }
+    if (!firstByParent.size) return {};
+    const selected = [...firstByParent.values()];
+    const filesByMediaId = await this.listReadyFiles(
+      selected.map((m) => m.id),
+      this.repo.db,
+    );
+    const entries = await Promise.all(
+      selected.map(async (item) => {
+        const file = filesByMediaId.get(item.id);
+        const local =
+          file && file.extension === extensions[item.mimeType]
+            ? await this.files.get(this.repo.ownerId, item.id, file.extension)
+            : null;
+        return local?.size === item.sizeBytes
+          ? ([this.parent(item), local.uri] as const)
+          : null;
+      }),
+    );
+    const out: Record<string, string> = {};
+    for (const entry of entries) {
+      if (entry) out[entry[0]] = entry[1];
+    }
+    return out;
   }
   caption(id: string, text: string) {
     z.string().max(2000).parse(text);

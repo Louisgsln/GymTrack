@@ -127,8 +127,10 @@ export function ExerciseDetails({
   const recentSessions = useMemo(() => {
     if (!trainingData) return [];
     const itemsByWorkout = new Map<string, WorkoutExercise[]>();
+    const relevantItemIds = new Set<string>();
     for (const we of trainingData.workoutExercises) {
       if (we.exerciseId !== exercise.id) continue;
+      relevantItemIds.add(we.id);
       const list = itemsByWorkout.get(we.workoutId) ?? [];
       list.push(we);
       itemsByWorkout.set(we.workoutId, list);
@@ -136,6 +138,7 @@ export function ExerciseDetails({
     const setsByItem = new Map<string, WorkoutSet[]>();
     for (const set of trainingData.sets) {
       if (set.deletedAt || !set.completedAt) continue;
+      if (!relevantItemIds.has(set.workoutExerciseId)) continue;
       const list = setsByItem.get(set.workoutExerciseId) ?? [];
       list.push(set);
       setsByItem.set(set.workoutExerciseId, list);

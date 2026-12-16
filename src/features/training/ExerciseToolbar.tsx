@@ -23,6 +23,7 @@ export function ExerciseToolbar({
   toggleFilters,
   multiple,
   toggleMultiple,
+  allowMultiple = true,
   count,
   disabled,
   unavailable,
@@ -34,6 +35,7 @@ export function ExerciseToolbar({
   toggleFilters: () => void;
   multiple: boolean;
   toggleMultiple: () => void;
+  allowMultiple?: boolean;
   count: number;
   disabled: boolean;
   unavailable: boolean;
@@ -237,19 +239,21 @@ export function ExerciseToolbar({
               ? 'exercise'
               : 'exercises'}
         </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('selectMultipleExercises')}
-          accessibilityState={{ selected: multiple }}
-          disabled={disabled}
-          onPress={toggleMultiple}
-          style={s.command}
-        >
-          <Icon name={multiple ? 'x' : 'layers'} color={c.accent} size={16} />
-          <Text style={[s.commandLabel, { color: c.accent }]}>
-            {multiple ? t('cancel') : fr ? 'Sélection' : 'Select'}
-          </Text>
-        </Pressable>
+        {allowMultiple && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('selectMultipleExercises')}
+            accessibilityState={{ selected: multiple }}
+            disabled={disabled}
+            onPress={toggleMultiple}
+            style={s.command}
+          >
+            <Icon name={multiple ? 'x' : 'layers'} color={c.accent} size={16} />
+            <Text style={[s.commandLabel, { color: c.accent }]}>
+              {multiple ? t('cancel') : fr ? 'Sélection' : 'Select'}
+            </Text>
+          </Pressable>
+        )}
         {onCreate && !multiple && (
           <Pressable
             accessibilityRole="button"

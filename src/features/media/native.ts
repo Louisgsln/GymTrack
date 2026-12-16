@@ -344,7 +344,7 @@ function createMediaFiles(
           IMAGE_MAX_BYTES,
         );
         await destination.write(sanitized);
-        return;
+        return sanitized.byteLength;
       }
       await new File(source).copy(destination);
     },

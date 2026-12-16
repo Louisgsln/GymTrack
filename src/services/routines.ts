@@ -23,7 +23,7 @@ export class RoutineService {
     return this.repository.list();
   }
   detail(id: string) {
-    return this.repo.db.transaction((tx) => this.repository.detail(id, tx));
+    return this.repository.detail(id, this.repo.db);
   }
   create(name: string, folderId: string | null = null) {
     return this.repo.db.transaction(async (tx) => {

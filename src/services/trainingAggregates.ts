@@ -15,6 +15,7 @@ import {
   type TrainingAggregatePayload,
 } from '../types/healthProgress';
 import { DomainError } from '../utils/errors';
+import { refreshDailyAggregateTx } from './dailyAggregates';
 import { listDomainEvents, markEventsProcessed } from './eventBus';
 
 export const USER_SUMMARY_SCOPE_KEY = 'USER_SUMMARY';
@@ -97,7 +98,9 @@ async function computeTrainingAggregatesTx(
 
   const finishedItems = allItems.filter(
     (item) =>
-      item.ownerId === ownerId && finishedWorkoutById.has(item.workoutId),
+      item.ownerId === ownerId &&
+      !item.deletedAt &&
+      finishedWorkoutById.has(item.workoutId),
   );
   const finishedItemById = new Map<string, WorkoutExercise>(
     finishedItems.map((item) => [item.id, item]),
@@ -275,6 +278,23 @@ export async function computeTrainingAggregatesFromSources(
 ): Promise<TrainingAggregatesSnapshot> {
   assertOwner(repo, ownerId);
   return computeTrainingAggregatesTx(tx, repo, ownerId);
+}
+
+/**
+ * Refresh `daily_aggregates` for affected diary dates and recompute
+ * `training_aggregates` inside an active write transaction.
+ */
+export async function refreshFinishedAggregatesTx(
+  tx: SqlConnection,
+  repo: EntityRepository,
+  diaryDates: Iterable<string>,
+  now: string,
+): Promise<void> {
+  for (const diaryDate of new Set(diaryDates)) {
+    await refreshDailyAggregateTx(tx, repo, diaryDate, now);
+  }
+  const snapshot = await computeTrainingAggregatesTx(tx, repo, repo.ownerId);
+  await persistTrainingAggregatesTx(tx, repo.ownerId, snapshot, now);
 }
 
 /**

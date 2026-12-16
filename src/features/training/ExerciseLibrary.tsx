@@ -1,7 +1,7 @@
 import { TaxonomyPicker } from './TaxonomyPicker';
 import { muscles, equipment, taxonomyLabel, taxonomyValue } from './taxonomy';
 import { usePreferences } from '../../store/preferences';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as RN from 'react-native';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Icon } from '../../components/Icon';
@@ -32,6 +32,8 @@ import {
   type WgerSearchStatus,
 } from './wgerProvider';
 
+import type { MachineModel } from '../../data/machineModels';
+
 export type ExerciseLibraryProps = {
   exercises: Exercise[];
   training: TrainingService;
@@ -40,12 +42,193 @@ export type ExerciseLibraryProps = {
   onAddedMultiple?(): void;
   onCreate?(): void;
   inModal?: boolean;
+  allowMultiple?: boolean;
   run(action: () => Promise<unknown>, key?: string): Promise<boolean>;
   pending: boolean;
   filters?: ExerciseFilters;
   onFiltersChange?(next: ExerciseFilters): void;
   availableEquipment?: readonly string[];
 };
+
+const exerciseKeyExtractor = (item: Exercise) => item.id;
+
+type ExerciseRowProps = {
+  exercise: Exercise;
+  index: number;
+  locale: 'fr' | 'en';
+  favorite: boolean;
+  isPicked: boolean;
+  wasLastAdded: boolean;
+  selectedPosition: number | undefined;
+  multiple: boolean;
+  actionDisabled: boolean;
+  favoriteDisabled: boolean;
+  uri: string | undefined;
+  imageFailed: boolean;
+  thumbnailError: boolean;
+  model: MachineModel | undefined;
+  machineBrandFilter: string | undefined;
+  onOpenDetails: (exercise: Exercise) => void;
+  onAction: (exercise: Exercise) => void;
+  onToggleFavorite: (exerciseId: string, nextFavorite: boolean) => void;
+  onThumbnailError: (exerciseId: string, uri: string) => void;
+  onRetryThumbnail: (exerciseId: string) => void;
+};
+
+const ExerciseRow = memo(function ExerciseRow({
+  exercise,
+  index,
+  locale,
+  favorite,
+  isPicked,
+  wasLastAdded,
+  selectedPosition,
+  multiple,
+  actionDisabled,
+  favoriteDisabled,
+  uri,
+  imageFailed,
+  thumbnailError,
+  model,
+  machineBrandFilter,
+  onOpenDetails,
+  onAction,
+  onToggleFavorite,
+  onThumbnailError,
+  onRetryThumbnail,
+}: ExerciseRowProps) {
+  const t = useTranslation();
+  const c = useTheme();
+  const name = exerciseDisplayName(exercise, locale);
+  const actionLabel =
+    t(multiple ? 'selectExercise' : 'addExercise') + ' · ' + name;
+  return (
+    <View>
+      <View style={[s.row, { borderColor: c.border }]}>
+        <Pressable
+          testID={'exercise-view-' + index}
+          accessibilityRole="button"
+          accessibilityLabel={
+            multiple ? name : t('exerciseDetails') + ' · ' + name
+          }
+          accessibilityHint={
+            model ? model.brand + ' · ' + model.model : undefined
+          }
+          accessibilityState={{
+            disabled: actionDisabled,
+            selected: multiple ? isPicked : undefined,
+          }}
+          disabled={actionDisabled}
+          onPress={() => {
+            if (multiple) return onAction(exercise);
+            if ('Keyboard' in RN) RN.Keyboard.dismiss();
+            onOpenDetails(exercise);
+          }}
+          style={({ pressed }) => [s.main, { opacity: pressed ? 0.7 : 1 }]}
+        >
+          <ExercisePhoto
+            exercise={exercise}
+            size={57}
+            label={t('exerciseThumbnail') + ' · ' + name}
+            uri={imageFailed ? undefined : uri}
+            onError={() => {
+              if (uri) onThumbnailError(exercise.id, uri);
+            }}
+          />
+          <View style={s.body}>
+            <AppText numberOfLines={3} style={[s.name, { color: c.text }]}>
+              {name}
+            </AppText>
+            {model && (
+              <AppText style={[s.meta, { fontWeight: '600', color: c.accent }]}>
+                {machineBrandFilter === model.brand
+                  ? model.model
+                  : model.brand + ' · ' + model.model}
+              </AppText>
+            )}
+            <AppText numberOfLines={2} style={[s.meta, { color: c.muted }]}>
+              {taxonomyLabel(muscles, exercise.primaryMuscle, locale)} ·{' '}
+              {taxonomyLabel(equipment, exercise.equipment, locale)}
+            </AppText>
+          </View>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            t(favorite ? 'removeExerciseFavorite' : 'addExerciseFavorite') +
+            ' · ' +
+            name
+          }
+          disabled={favoriteDisabled}
+          accessibilityState={{ selected: favorite }}
+          onPress={() => onToggleFavorite(exercise.id, !favorite)}
+          style={({ pressed }) => [s.favorite, { opacity: pressed ? 0.55 : 1 }]}
+        >
+          <Icon
+            name="star"
+            size={19}
+            color={favorite ? c.accent : c.muted}
+            filled={favorite}
+          />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={actionLabel}
+          accessibilityState={{
+            disabled: actionDisabled,
+            selected: multiple ? isPicked : undefined,
+          }}
+          disabled={actionDisabled}
+          onPress={() => onAction(exercise)}
+          style={({ pressed }) => [
+            s.add,
+            { opacity: actionDisabled ? 0.45 : pressed ? 0.6 : 1 },
+          ]}
+        >
+          <View
+            style={[
+              iconTile(c, 36),
+              isPicked && {
+                backgroundColor: c.primary,
+                borderColor: c.primary,
+              },
+            ]}
+          >
+            {isPicked && multiple && selectedPosition !== undefined ? (
+              <AppText style={[s.number, { color: c.onPrimary }]}>
+                {selectedPosition + 1}
+              </AppText>
+            ) : (
+              <Icon
+                name={isPicked ? 'check' : 'plus'}
+                size={20}
+                color={isPicked ? c.onPrimary : c.accent}
+              />
+            )}
+          </View>
+        </Pressable>
+      </View>
+      {wasLastAdded && (
+        <AppText
+          accessibilityLiveRegion="polite"
+          style={{ color: c.accent, fontSize: 13 }}
+        >
+          {locale === 'fr' ? 'Exercice ajouté' : 'Exercise added'}
+        </AppText>
+      )}
+      {exercise.source !== 'GYMTRACK' && (imageFailed || thumbnailError) && (
+        <>
+          <Label muted>{t('thumbnailUnavailable')}</Label>
+          <Button
+            title={`${t('retryThumbnail')} · ${exercise.name}`}
+            secondary
+            onPress={() => onRetryThumbnail(exercise.id)}
+          />
+        </>
+      )}
+    </View>
+  );
+});
 
 export function ExerciseLibrary({
   exercises,
@@ -56,6 +239,7 @@ export function ExerciseLibrary({
   run,
   pending,
   inModal = false,
+  allowMultiple = true,
   onCreate,
   filters: controlledFilters,
   onFiltersChange,
@@ -78,7 +262,8 @@ export function ExerciseLibrary({
   const [details, setDetails] = useState<Exercise | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [page, setPage] = useState(0);
-  const [multiple, setMultiple] = useState(false);
+  const [multipleState, setMultiple] = useState(false);
+  const multiple = allowMultiple && multipleState;
   const [selected, setSelected] = useState<string[]>([]);
   const [lastAdded, setLastAdded] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
@@ -166,6 +351,13 @@ export function ExerciseLibrary({
           )),
         );
       if (!idsWithImages.length) return {};
+      if (typeof exerciseMedia.listFirstImagesByParent === 'function') {
+        const batched =
+          await exerciseMedia.listFirstImagesByParent(idsWithImages);
+        return Object.fromEntries(
+          idsWithImages.map((id) => [id, batched[id] ?? null]),
+        );
+      }
       const entries = await Promise.all(
         idsWithImages.map(async (id) => {
           const listed = await exerciseMedia.list(id);
@@ -178,7 +370,30 @@ export function ExerciseLibrary({
       return Object.fromEntries(entries);
     },
   });
-  const thumbnails = thumbnailsQuery.data ?? {};
+  const thumbnails = useMemo(
+    () => thumbnailsQuery.data ?? {},
+    [thumbnailsQuery.data],
+  );
+  const favoriteSet = useMemo(
+    () => new Set(state.favorites),
+    [state.favorites],
+  );
+  const selectedIndexMap = useMemo(
+    () => new Map(selected.map((id, idx) => [id, idx])),
+    [selected],
+  );
+  const lastAddedSet = useMemo(() => new Set(lastAdded), [lastAdded]);
+  const exercisesById = useMemo(
+    () => new Map(exercises.map((e) => [e.id, e])),
+    [exercises],
+  );
+  const matchModelById = useMemo(() => {
+    const map = new Map<string, MachineModel>();
+    for (const match of matches) {
+      if (match.model) map.set(match.exercise.id, match.model);
+    }
+    return map;
+  }, [matches]);
   const localNormalizedNames = useMemo(
     () => new Set(exercises.map((e) => normalizeExerciseSearch(e.name))),
     [exercises],
@@ -223,7 +438,8 @@ export function ExerciseLibrary({
   const handleExerciseAction = useCallback(
     (exercise: Exercise) => {
       if (multiple) {
-        if (selected.length >= 100 && !selected.includes(exercise.id)) return;
+        if (selected.length >= 100 && !selectedIndexMap.has(exercise.id))
+          return;
         setSelected((ids) =>
           ids.includes(exercise.id)
             ? ids.filter((id) => id !== exercise.id)
@@ -234,7 +450,7 @@ export function ExerciseLibrary({
         submit([exercise.id], true);
       }
     },
-    [multiple, selected, submit],
+    [multiple, selected.length, selectedIndexMap, submit],
   );
   const runWgerSearch = async () => {
     const term = filters.search.trim();
@@ -289,167 +505,101 @@ export function ExerciseLibrary({
       disabled={locked}
     />
   );
-  if (detail && !inModal) return detail;
 
-  const renderExerciseRow = (exercise: Exercise, index: number) => {
-    const favorite = state.favorites.includes(exercise.id);
-    const isPicked = (multiple ? selected : lastAdded).includes(exercise.id);
-    const actionDisabled =
-      locked || (multiple && selected.length >= 100 && !isPicked);
-    const uri = thumbnails[exercise.id] ?? undefined;
-    const imageFailed = uri && failedThumbnails[exercise.id] === uri;
-    const name = exerciseDisplayName(exercise, locale);
-    const model = matches[index]?.model;
-    const actionLabel =
-      t(multiple ? 'selectExercise' : 'addExercise') + ' · ' + name;
-    return (
-      <View key={exercise.id}>
-        <View style={[s.row, { borderColor: c.border }]}>
-          <Pressable
-            testID={'exercise-view-' + index}
-            accessibilityRole="button"
-            accessibilityLabel={
-              multiple ? name : t('exerciseDetails') + ' · ' + name
-            }
-            accessibilityHint={
-              model ? model.brand + ' · ' + model.model : undefined
-            }
-            accessibilityState={{
-              disabled: actionDisabled,
-              selected: multiple ? isPicked : undefined,
-            }}
-            disabled={actionDisabled}
-            onPress={() => {
-              if (multiple) return handleExerciseAction(exercise);
-              if ('Keyboard' in RN) RN.Keyboard.dismiss();
-              setDetails(exercise);
-            }}
-            style={({ pressed }) => [s.main, { opacity: pressed ? 0.7 : 1 }]}
-          >
-            <ExercisePhoto
-              exercise={exercise}
-              size={57}
-              label={t('exerciseThumbnail') + ' · ' + name}
-              uri={imageFailed ? undefined : uri}
-              onError={() => {
-                if (uri)
-                  setFailedThumbnails((prev) => ({
-                    ...prev,
-                    [exercise.id]: uri,
-                  }));
-              }}
-            />
-            <View style={s.body}>
-              <AppText numberOfLines={3} style={[s.name, { color: c.text }]}>
-                {name}
-              </AppText>
-              {model && (
-                <AppText
-                  style={[s.meta, { fontWeight: '600', color: c.accent }]}
-                >
-                  {filters.machineBrand === model.brand
-                    ? model.model
-                    : model.brand + ' · ' + model.model}
-                </AppText>
-              )}
-              <AppText numberOfLines={2} style={[s.meta, { color: c.muted }]}>
-                {taxonomyLabel(muscles, exercise.primaryMuscle, locale)} ·{' '}
-                {taxonomyLabel(equipment, exercise.equipment, locale)}
-              </AppText>
-            </View>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              t(favorite ? 'removeExerciseFavorite' : 'addExerciseFavorite') +
-              ' · ' +
-              name
-            }
-            disabled={locked || !query.data || query.isError}
-            accessibilityState={{ selected: favorite }}
-            onPress={() =>
-              void run(() =>
-                training.library.setFavorite(exercise.id, !favorite),
-              )
-            }
-            style={({ pressed }) => [
-              s.favorite,
-              { opacity: pressed ? 0.55 : 1 },
-            ]}
-          >
-            <Icon
-              name="star"
-              size={19}
-              color={favorite ? c.accent : c.muted}
-              filled={favorite}
-            />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={actionLabel}
-            accessibilityState={{
-              disabled: actionDisabled,
-              selected: multiple ? isPicked : undefined,
-            }}
-            disabled={actionDisabled}
-            onPress={() => handleExerciseAction(exercise)}
-            style={({ pressed }) => [
-              s.add,
-              { opacity: actionDisabled ? 0.45 : pressed ? 0.6 : 1 },
-            ]}
-          >
-            <View
-              style={[
-                iconTile(c, 36),
-                isPicked && {
-                  backgroundColor: c.primary,
-                  borderColor: c.primary,
-                },
-              ]}
-            >
-              {isPicked && multiple ? (
-                <AppText style={[s.number, { color: c.onPrimary }]}>
-                  {selected.indexOf(exercise.id) + 1}
-                </AppText>
-              ) : (
-                <Icon
-                  name={isPicked ? 'check' : 'plus'}
-                  size={20}
-                  color={isPicked ? c.onPrimary : c.accent}
-                />
-              )}
-            </View>
-          </Pressable>
-        </View>
-        {lastAdded.includes(exercise.id) && (
-          <AppText
-            accessibilityLiveRegion="polite"
-            style={{ color: c.accent, fontSize: 13 }}
-          >
-            {locale === 'fr' ? 'Exercice ajouté' : 'Exercise added'}
-          </AppText>
-        )}
-        {exercise.source !== 'GYMTRACK' &&
-          (imageFailed || thumbnailsQuery.isError) && (
-            <>
-              <Label muted>{t('thumbnailUnavailable')}</Label>
-              <Button
-                title={`${t('retryThumbnail')} · ${exercise.name}`}
-                secondary
-                onPress={() => {
-                  setFailedThumbnails((prev) => {
-                    const next = { ...prev };
-                    delete next[exercise.id];
-                    return next;
-                  });
-                  void thumbnailsQuery.refetch();
-                }}
-              />
-            </>
-          )}
-      </View>
-    );
-  };
+  const handleOpenDetails = useCallback((exercise: Exercise) => {
+    setDetails(exercise);
+  }, []);
+  const handleToggleFavorite = useCallback(
+    (exerciseId: string, nextFavorite: boolean) => {
+      void run(() => training.library.setFavorite(exerciseId, nextFavorite));
+    },
+    [run, training],
+  );
+  const handleThumbnailError = useCallback(
+    (exerciseId: string, uri: string) => {
+      setFailedThumbnails((prev) =>
+        prev[exerciseId] === uri ? prev : { ...prev, [exerciseId]: uri },
+      );
+    },
+    [],
+  );
+  const refetchThumbnails = thumbnailsQuery.refetch;
+  const handleRetryThumbnail = useCallback(
+    (exerciseId: string) => {
+      setFailedThumbnails((prev) => {
+        const next = { ...prev };
+        delete next[exerciseId];
+        return next;
+      });
+      void refetchThumbnails();
+    },
+    [refetchThumbnails],
+  );
+  const favoriteDisabled = locked || !query.data || query.isError;
+  const atSelectionLimit = multiple && selected.length >= 100;
+  const renderExerciseRow = useCallback(
+    (exercise: Exercise, idx: number) => {
+      const favorite = favoriteSet.has(exercise.id);
+      const selectedPosition = selectedIndexMap.get(exercise.id);
+      const wasLastAdded = lastAddedSet.has(exercise.id);
+      const isPicked = multiple ? selectedPosition !== undefined : wasLastAdded;
+      const actionDisabled = locked || (atSelectionLimit && !isPicked);
+      const uri = thumbnails[exercise.id] ?? undefined;
+      const imageFailed = Boolean(uri && failedThumbnails[exercise.id] === uri);
+      const model = matchModelById.get(exercise.id);
+      return (
+        <ExerciseRow
+          key={exercise.id}
+          exercise={exercise}
+          index={idx}
+          locale={locale}
+          favorite={favorite}
+          isPicked={isPicked}
+          wasLastAdded={wasLastAdded}
+          selectedPosition={selectedPosition}
+          multiple={multiple}
+          actionDisabled={actionDisabled}
+          favoriteDisabled={favoriteDisabled}
+          uri={uri}
+          imageFailed={imageFailed}
+          thumbnailError={thumbnailsQuery.isError}
+          model={model}
+          machineBrandFilter={filters.machineBrand}
+          onOpenDetails={handleOpenDetails}
+          onAction={handleExerciseAction}
+          onToggleFavorite={handleToggleFavorite}
+          onThumbnailError={handleThumbnailError}
+          onRetryThumbnail={handleRetryThumbnail}
+        />
+      );
+    },
+    [
+      atSelectionLimit,
+      failedThumbnails,
+      favoriteDisabled,
+      favoriteSet,
+      filters.machineBrand,
+      handleExerciseAction,
+      handleOpenDetails,
+      handleRetryThumbnail,
+      handleThumbnailError,
+      handleToggleFavorite,
+      lastAddedSet,
+      locale,
+      locked,
+      matchModelById,
+      multiple,
+      selectedIndexMap,
+      thumbnails,
+      thumbnailsQuery.isError,
+    ],
+  );
+  const renderFlatListItem = useCallback(
+    ({ item, index: idx }: { item: Exercise; index: number }) =>
+      renderExerciseRow(item, idx),
+    [renderExerciseRow],
+  );
+  if (detail && !inModal) return detail;
   const onlineResults = filters.search.trim().length >= 2 && (
     <Card>
       <Label>{t('wgerResultsTitle')}</Label>
@@ -533,8 +683,10 @@ export function ExerciseLibrary({
         expanded={expanded}
         toggleFilters={() => setExpanded(!expanded)}
         multiple={multiple}
+        allowMultiple={allowMultiple}
         toggleMultiple={() => {
-          setMultiple(!multiple);
+          if (!allowMultiple) return;
+          setMultiple(!multipleState);
           setSelected([]);
           setFailedSubmit(false);
         }}
@@ -683,8 +835,8 @@ export function ExerciseLibrary({
         <FlatListComponent
           ref={listRef}
           data={visibleExercises}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item, index }) => renderExerciseRow(item, index)}
+          keyExtractor={exerciseKeyExtractor}
+          renderItem={renderFlatListItem}
           initialNumToRender={10}
           maxToRenderPerBatch={10}
           windowSize={5}
@@ -717,7 +869,7 @@ export function ExerciseLibrary({
                 <Label muted>{t('selectedExercises')} · 0/100</Label>
               )}
               {selected.map((id, index) => {
-                const ex = exercises.find((e) => e.id === id);
+                const ex = exercisesById.get(id);
                 const name = ex ? exerciseDisplayName(ex, locale) : id;
                 return (
                   <Pressable

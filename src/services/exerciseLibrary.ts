@@ -22,28 +22,30 @@ export class ExerciseLibraryService {
     );
     return row ? favoritesSchema.parse(JSON.parse(row.value)).ids : [];
   }
-  state() {
-    return this.repo.db.transaction(async (tx) => {
-      const favorites = await this.favorites(tx);
-      const workouts = new Map(
-        (await this.repo.list('workouts', tx))
-          .filter(
-            (w) =>
-              w.status !== 'DISCARDED' &&
-              w.startedAt <= this.repo.runtime.now(),
-          )
-          .map((w) => [w.id, w]),
-      );
-      const recent: Record<string, string> = {};
-      for (const item of await this.repo.list('workout_exercises', tx)) {
-        const workout = workouts.get(item.workoutId);
-        if (!workout) continue;
-        const date = workout.startedAt;
-        if (!recent[item.exerciseId] || recent[item.exerciseId]! < date)
-          recent[item.exerciseId] = date;
+  async state() {
+    const now = this.repo.runtime.now();
+    const [favorites, recentRows] = await Promise.all([
+      this.favorites(this.repo.db),
+      this.repo.db.all<{ exercise_id: string; last_started_at: string }>(
+        `SELECT we.exercise_id, MAX(w.started_at) AS last_started_at
+         FROM workout_exercises we
+         INNER JOIN workouts w
+           ON w.id = we.workout_id AND w.owner_id = we.owner_id
+         WHERE we.owner_id = ?
+           AND json_extract(we.payload, '$.deletedAt') IS NULL
+           AND w.status != 'DISCARDED'
+           AND w.started_at <= ?
+         GROUP BY we.exercise_id`,
+        [this.repo.ownerId, now],
+      ),
+    ]);
+    const recent: Record<string, string> = {};
+    for (const row of recentRows) {
+      if (row.last_started_at) {
+        recent[row.exercise_id] = row.last_started_at;
       }
-      return { favorites, recent };
-    });
+    }
+    return { favorites, recent };
   }
   setFavorite(id: string, enabled: boolean) {
     z.uuid().parse(id);
@@ -69,6 +71,8 @@ export async function addExerciseSelection(
   exerciseIds: string[],
   requestId: string,
   append: (id: string, tx: SqlConnection) => Promise<unknown>,
+  runTx: <T>(work: (tx: SqlConnection) => Promise<T>) => Promise<T> = (work) =>
+    repo.db.transaction(work),
 ): Promise<void> {
   const input = z
     .object({
@@ -82,7 +86,7 @@ export async function addExerciseSelection(
     })
     .parse({ parentId, exerciseIds, requestId });
   const key = `exercise-selection:${repo.ownerId}:${scope}:${input.requestId}`;
-  return repo.db.transaction(async (tx) => {
+  return runTx(async (tx) => {
     const stored = await tx.first<{ value: string }>(
       'SELECT value FROM local_settings WHERE key=?',
       [key],

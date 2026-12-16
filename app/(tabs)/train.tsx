@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { router } from 'expo-router';
 import { CircleAction, Heading } from '../../src/components/mobile';
 import { Page, Label, Button } from '../../src/components/ui';
@@ -15,13 +16,16 @@ export default function Train() {
   const interest = useTrainingInterest();
   const { data, training, isError, refetch } = useTraining(),
     { run, pending, error } = useAction();
+  const handleMinimize = useCallback(() => {
+    router.navigate('/');
+  }, []);
   if (data?.active)
     return (
       <ActiveWorkout
         key={data.active.id}
         workout={data.active}
         {...{ data, training }}
-        onMinimize={() => router.navigate('/')}
+        onMinimize={handleMinimize}
       />
     );
   if (interest === 'running') return <RunningScreen embedded />;

@@ -257,9 +257,21 @@ export function ActiveWorkout({
     const exercise = exercisesById.get(id);
     return exercise ? exerciseDisplayName(exercise, locale) : '';
   };
+  const items = useMemo(
+    () =>
+      data.workoutExercises
+        .filter((e) => e.workoutId === workout.id)
+        .sort((a, b) => a.position - b.position),
+    [data.workoutExercises, workout.id],
+  );
+  const activeItemIds = useMemo(
+    () => new Set(items.map((item) => item.id)),
+    [items],
+  );
   const setsByWeId = useMemo(() => {
     const map = new Map<string, WorkoutSet[]>();
     for (const set of data.sets) {
+      if (!activeItemIds.has(set.workoutExerciseId)) continue;
       const list = map.get(set.workoutExerciseId);
       if (list) list.push(set);
       else map.set(set.workoutExerciseId, [set]);
@@ -268,15 +280,7 @@ export function ActiveWorkout({
       list.sort((a, b) => a.position - b.position);
     }
     return map;
-  }, [data.sets]);
-
-  const items = useMemo(
-    () =>
-      data.workoutExercises
-        .filter((e) => e.workoutId === workout.id)
-        .sort((a, b) => a.position - b.position),
-    [data.workoutExercises, workout.id],
-  );
+  }, [activeItemIds, data.sets]);
   const labels = useMemo(() => groupLabels(items), [items]);
   const sessionSets = useMemo(() => {
     const result: WorkoutSet[] = [];
@@ -668,6 +672,7 @@ export function ActiveWorkout({
         {replacePickerItemId && (
           <ExercisePicker
             inModal
+            allowMultiple={false}
             exercises={data.exercises}
             onAddMany={async (ids) => {
               const target = ids[0];
@@ -676,6 +681,7 @@ export function ActiveWorkout({
               }
             }}
             onAddedSingle={closeModal}
+            onAddedMultiple={closeModal}
             training={training}
             run={pickerRun}
             pending={pending}

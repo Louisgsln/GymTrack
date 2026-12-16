@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
@@ -82,11 +82,43 @@ export function HistoryBrowser({
   const period = typeof filter === 'string' ? filter : 'CUSTOM';
   const range =
     typeof filter === 'string' ? periodRange(filter, anchor) : filter;
-  const searchIndex = useMemo(() => {
+  const { exercisesById, itemsByWorkoutId, setsByWorkoutId } = useMemo(() => {
     const exerciseMap = new Map(data.exercises.map((e) => [e.id, e]));
+    const itemsMap = new Map<string, HistoryData['workoutExercises']>();
+    const workoutIdByItemId = new Map<string, string>();
+    for (const item of data.workoutExercises) {
+      workoutIdByItemId.set(item.id, item.workoutId);
+      const bucket = itemsMap.get(item.workoutId);
+      if (bucket) bucket.push(item);
+      else itemsMap.set(item.workoutId, [item]);
+    }
+    for (const bucket of itemsMap.values()) {
+      bucket.sort(
+        (a, b) => a.position - b.position || a.id.localeCompare(b.id),
+      );
+    }
+    const setsMap = new Map<string, HistoryData['sets']>();
+    for (const set of data.sets) {
+      if (set.deletedAt) continue;
+      const workoutId = workoutIdByItemId.get(set.workoutExerciseId);
+      if (!workoutId) continue;
+      const bucket = setsMap.get(workoutId);
+      if (bucket) bucket.push(set);
+      else setsMap.set(workoutId, [set]);
+    }
+    return {
+      exercisesById: exerciseMap,
+      itemsByWorkoutId: itemsMap,
+      setsByWorkoutId: setsMap,
+    };
+  }, [data.exercises, data.workoutExercises, data.sets]);
+  const handleToggleWorkout = useCallback((workoutId: string) => {
+    setSelected((current) => (current === workoutId ? null : workoutId));
+  }, []);
+  const searchIndex = useMemo(() => {
     const byWorkout = new Map<string, string[]>();
     for (const item of data.workoutExercises) {
-      const exercise = exerciseMap.get(item.exerciseId);
+      const exercise = exercisesById.get(item.exerciseId);
       if (!exercise) continue;
       let bucket = byWorkout.get(item.workoutId);
       if (!bucket) {
@@ -106,7 +138,7 @@ export function HistoryBrowser({
       index.set(workout.id, normalizeExerciseSearch(parts.join(' ')));
     }
     return index;
-  }, [data.exercises, data.history, data.workoutExercises]);
+  }, [exercisesById, data.history, data.workoutExercises]);
   const normalizedQuery = normalizeExerciseSearch(searchQuery);
   const queryTokens = normalizedQuery ? normalizedQuery.split(' ') : [];
   const dateFiltered = filterHistory(data.history, range);
@@ -437,11 +469,12 @@ export function HistoryBrowser({
                 <HistoryWorkout
                   workout={workout}
                   data={data}
+                  pregroupedItems={itemsByWorkoutId.get(workout.id)}
+                  pregroupedSets={setsByWorkoutId.get(workout.id)}
+                  exercisesById={exercisesById}
                   isFocused={isFocused}
                   expanded={selected === workout.id}
-                  onToggle={() =>
-                    setSelected(selected === workout.id ? null : workout.id)
-                  }
+                  onToggle={handleToggleWorkout}
                 />
               </Fragment>
             );

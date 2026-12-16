@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon, IconButton } from '../../components/Icon';
@@ -20,7 +20,12 @@ import { useTheme } from '../../theme/useTheme';
 import { useServices } from '../../providers/AppProvider';
 import { useAction } from '../../hooks/useAction';
 import type { TrainingService } from '../../services/training';
-import type { Exercise, Workout, WorkoutSet } from '../../types/entities';
+import type {
+  Exercise,
+  Workout,
+  WorkoutExercise,
+  WorkoutSet,
+} from '../../types/entities';
 import { fromKg } from '../training/calculations';
 import { parseTargetInput, trackingFields } from '../training/setInput';
 import { groupLabels, orderedSets } from '../training/supersets';
@@ -147,9 +152,15 @@ function createNewDraftSet(
 }
 
 export type HistoryData = Awaited<ReturnType<TrainingService['state']>>;
-export function HistoryWorkout({
+const EMPTY_ITEMS: WorkoutExercise[] = [];
+const EMPTY_SETS: WorkoutSet[] = [];
+
+export const HistoryWorkout = memo(function HistoryWorkout({
   workout,
   data,
+  pregroupedItems,
+  pregroupedSets,
+  exercisesById: exercisesByIdProp,
   expanded,
   embedded = false,
   isFocused = true,
@@ -157,10 +168,13 @@ export function HistoryWorkout({
 }: {
   workout: Workout;
   data: HistoryData;
+  pregroupedItems?: WorkoutExercise[];
+  pregroupedSets?: WorkoutSet[];
+  exercisesById?: ReadonlyMap<string, Exercise>;
   expanded: boolean;
   embedded?: boolean;
   isFocused?: boolean;
-  onToggle(): void;
+  onToggle(workoutId: string): void;
 }) {
   const t = useTranslation();
   const c = useTheme();
@@ -175,8 +189,8 @@ export function HistoryWorkout({
   const [panel, setPanel] = useState<'share' | 'actions' | null>(null);
   const [editing, setEditing] = useState(false);
   useEffect(() => {
-    if (!isFocused && expanded && !editing && !panel) onToggle();
-  }, [isFocused, expanded, editing, panel, onToggle]);
+    if (!isFocused && expanded && !editing && !panel) onToggle(workout.id);
+  }, [isFocused, expanded, editing, panel, onToggle, workout.id]);
   const [titleDraft, setTitleDraft] = useState(workout.title);
   const [notesDraft, setNotesDraft] = useState(workout.notes);
   const [dateDraft, setDateDraft] = useState('');
@@ -197,19 +211,31 @@ export function HistoryWorkout({
   const locale = usePreferences((s) => s.locale);
   const number = (value: number) =>
     new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value);
-  const items = data.workoutExercises
-    .filter((e) => e.workoutId === workout.id)
-    .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
-  const ids = new Set(items.map((e) => e.id));
-  const sets = data.sets.filter(
-    (s) => ids.has(s.workoutExerciseId) && !s.deletedAt,
-  );
-  const summary = workoutSummary(
-    workout,
-    data.exercises,
-    items,
-    sets,
-    workout.finishedAt ?? workout.startedAt,
+  const items = useMemo(() => {
+    if (pregroupedItems !== undefined) return pregroupedItems;
+    if (exercisesByIdProp !== undefined) return EMPTY_ITEMS;
+    return data.workoutExercises
+      .filter((e) => e.workoutId === workout.id)
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+  }, [pregroupedItems, exercisesByIdProp, data.workoutExercises, workout.id]);
+  const sets = useMemo(() => {
+    if (pregroupedSets !== undefined) return pregroupedSets;
+    if (exercisesByIdProp !== undefined) return EMPTY_SETS;
+    const ids = new Set(items.map((e) => e.id));
+    return data.sets.filter(
+      (s) => ids.has(s.workoutExerciseId) && !s.deletedAt,
+    );
+  }, [pregroupedSets, exercisesByIdProp, data.sets, items]);
+  const summary = useMemo(
+    () =>
+      workoutSummary(
+        workout,
+        exercisesByIdProp ?? data.exercises,
+        items,
+        sets,
+        workout.finishedAt ?? workout.startedAt,
+      ),
+    [workout, exercisesByIdProp, data.exercises, items, sets],
   );
   const labels = groupLabels(items);
   const fr = locale === 'fr';
@@ -446,24 +472,41 @@ export function HistoryWorkout({
     const hasMetadataPatch = Object.keys(metadataPatch).length > 0;
     const deletesToRun = [...deletedSetIds];
 
+    const updateSets = plannedSetWrites
+      .filter(
+        (
+          write,
+        ): write is { kind: 'update'; setId: string; patch: SetPatchPayload } =>
+          write.kind === 'update',
+      )
+      .map(({ setId, patch }) => ({ setId, patch }));
+    const addSets = plannedSetWrites
+      .filter(
+        (
+          write,
+        ): write is {
+          kind: 'add';
+          workoutExerciseId: string;
+          patch: SetPatchPayload;
+        } => write.kind === 'add',
+      )
+      .map(({ workoutExerciseId, patch }) => ({ workoutExerciseId, patch }));
+
     setValidationError(null);
     void run(
       async () => {
-        if (hasMetadataPatch) {
-          await training.editFinishedWorkout(workout.id, metadataPatch);
-        }
-        for (const setId of deletesToRun) {
-          await training.deleteFinishedSet(setId);
-        }
-        for (const write of plannedSetWrites) {
-          if (write.kind === 'update') {
-            await training.updateFinishedSet(write.setId, write.patch);
-          } else {
-            await training.addSetToFinishedExercise(
-              write.workoutExerciseId,
-              write.patch,
-            );
-          }
+        if (
+          hasMetadataPatch ||
+          deletesToRun.length > 0 ||
+          updateSets.length > 0 ||
+          addSets.length > 0
+        ) {
+          await training.saveFinishedWorkoutEdits(workout.id, {
+            ...(hasMetadataPatch ? { metadata: metadataPatch } : {}),
+            ...(deletesToRun.length > 0 ? { deleteSetIds: deletesToRun } : {}),
+            ...(updateSets.length > 0 ? { updateSets } : {}),
+            ...(addSets.length > 0 ? { addSets } : {}),
+          });
         }
         setEditing(false);
       },
@@ -496,7 +539,7 @@ export function HistoryWorkout({
         disabled={false}
         onPress={() => {
           if (expanded && editing) cancelEditing();
-          onToggle();
+          onToggle(workout.id);
         }}
         style={({ pressed }) => [
           styles.preview,
@@ -952,7 +995,7 @@ export function HistoryWorkout({
   ) : (
     <Card>{content}</Card>
   );
-}
+});
 const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',

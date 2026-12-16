@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { EntityRepository } from '../repositories/entities';
 import type { SqlConnection } from '../database/connection';
-import type { SupersetGroup } from '../types/entities';
+import {
+  routineExerciseSchema,
+  workoutExerciseSchema,
+  type SupersetGroup,
+} from '../types/entities';
 import { exerciseBlocks } from '../features/training/supersets';
 import { assertPermutation } from '../features/routines/model';
 import { DomainError } from '../utils/errors';
@@ -15,19 +19,31 @@ export class SupersetService {
     if (parent.workoutId) {
       const workout = await this.repo.get('workouts', parent.workoutId, tx);
       if (workout.status !== 'ACTIVE') throw new DomainError('WORKOUT_CLOSED');
+      const rows = await tx.all<{ payload: string }>(
+        `SELECT payload FROM workout_exercises
+         WHERE owner_id = ? AND workout_id = ? AND json_extract(payload, '$.deletedAt') IS NULL
+         ORDER BY rowid`,
+        [this.repo.ownerId, parent.workoutId],
+      );
       return {
         kind: 'workout_exercises' as const,
-        items: (await this.repo.list('workout_exercises', tx)).filter(
-          (e) => e.workoutId === parent.workoutId,
+        items: rows.map((row) =>
+          workoutExerciseSchema.parse(JSON.parse(row.payload)),
         ),
       };
     }
     const routine = await this.repo.get('routines', parent.routineId!, tx);
     if (routine.deletedAt) throw new DomainError('NOT_FOUND');
+    const rows = await tx.all<{ payload: string }>(
+      `SELECT payload FROM routine_exercises
+       WHERE owner_id = ? AND routine_id = ? AND json_extract(payload, '$.deletedAt') IS NULL
+       ORDER BY rowid`,
+      [this.repo.ownerId, parent.routineId!],
+    );
     return {
       kind: 'routine_exercises' as const,
-      items: (await this.repo.list('routine_exercises', tx)).filter(
-        (e) => e.routineId === parent.routineId && !e.deletedAt,
+      items: rows.map((row) =>
+        routineExerciseSchema.parse(JSON.parse(row.payload)),
       ),
     };
   }

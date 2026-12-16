@@ -118,18 +118,65 @@ export class RoutineRepository {
   sets(id: string, tx: SqlConnection) {
     return this.children('routine_sets', 'routine_exercise_id', id, tx);
   }
-  async detail(id: string, tx: SqlConnection): Promise<RoutineDetail> {
+  async detail(
+    id: string,
+    tx: SqlConnection = this.entities.db,
+  ): Promise<RoutineDetail> {
     const routine = await this.live(id, tx);
-    const exercises: RoutineDetail['exercises'] = [];
-    for (const item of await this.exercises(id, tx)) {
-      exercises.push({
-        item,
-        exercise: await this.entities.get('exercises', item.exerciseId, tx),
-        sets: await this.sets(item.id, tx),
-      });
+    const items = await this.exercises(id, tx);
+    const exerciseMap = new Map<string, Entities['exercises']>();
+    const uniqueExerciseIds = [
+      ...new Set(items.map((item) => item.exerciseId)),
+    ];
+    for (let i = 0; i < uniqueExerciseIds.length; i += 200) {
+      const chunk = uniqueExerciseIds.slice(i, i + 200);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = await tx.all<{ payload: string }>(
+        `SELECT payload FROM exercises WHERE owner_id = ? AND id IN (${placeholders})`,
+        [this.entities.ownerId, ...chunk],
+      );
+      for (const row of rows) {
+        const exercise = schemas.exercises.parse(JSON.parse(row.payload));
+        exerciseMap.set(exercise.id, exercise);
+      }
     }
-    const groups = (await this.entities.list('superset_groups', tx)).filter(
-      (g) => g.routineId === id && !g.deletedAt,
+    const setsByItem = new Map<string, Entities['routine_sets'][]>();
+    const itemIds = items.map((item) => item.id);
+    for (let i = 0; i < itemIds.length; i += 200) {
+      const chunk = itemIds.slice(i, i + 200);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = await tx.all<{ payload: string }>(
+        `SELECT payload FROM routine_sets
+         WHERE owner_id = ?
+           AND routine_exercise_id IN (${placeholders})
+           AND json_extract(payload, '$.deletedAt') IS NULL
+         ORDER BY json_extract(payload, '$.position'), id`,
+        [this.entities.ownerId, ...chunk],
+      );
+      for (const row of rows) {
+        const set = schemas.routine_sets.parse(JSON.parse(row.payload));
+        const bucket = setsByItem.get(set.routineExerciseId);
+        if (bucket) bucket.push(set);
+        else setsByItem.set(set.routineExerciseId, [set]);
+      }
+    }
+    const exercises: RoutineDetail['exercises'] = items.map((item) => {
+      const exercise = exerciseMap.get(item.exerciseId);
+      if (!exercise) throw new DomainError('NOT_FOUND');
+      return {
+        item,
+        exercise,
+        sets: setsByItem.get(item.id) ?? [],
+      };
+    });
+    const groupRows = await tx.all<{ payload: string }>(
+      `SELECT payload FROM superset_groups
+       WHERE owner_id = ? AND routine_id = ? AND json_extract(payload, '$.deletedAt') IS NULL
+       ORDER BY rowid`,
+      [this.entities.ownerId, id],
+    );
+    const groups = groupRows.map((row) =>
+      schemas.superset_groups.parse(JSON.parse(row.payload)),
     );
     return { routine, exercises, groups };
   }

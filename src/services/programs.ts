@@ -485,11 +485,11 @@ export class ProgramService {
   remove(id: string) {
     return this.repo.db.transaction(async (tx) => {
       const program = await this.live(id, tx);
+      const activeId = await this.activeProgramId(tx);
       const deletedAt = this.repo.runtime.now();
       for (const item of await this.entries(id, tx))
         await this.repo.save('program_routines', { ...item, deletedAt }, tx);
       await this.repo.save('programs', { ...program, deletedAt }, tx);
-      const activeId = await this.activeProgramId(tx);
       if (activeId === id) {
         await tx.run('DELETE FROM local_settings WHERE key=?', [
           activeProgramSettingKey(this.repo.ownerId),

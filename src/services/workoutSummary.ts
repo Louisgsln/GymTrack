@@ -6,7 +6,9 @@ import { DomainError } from '../utils/errors';
 import { sha256Hex } from '../utils/sha256';
 import { workoutSummary } from '../features/training/summary';
 import { buildPerformance } from '../features/training/performance';
+import { localDay } from '../features/history/dates';
 import { estimateWorkoutCalories } from './workoutCalories';
+import { refreshFinishedAggregatesTx } from './trainingAggregates';
 
 export const summaryMetadataSchema = workoutSchema
   .pick({
@@ -44,13 +46,14 @@ export class WorkoutSummaryService {
     if (workout.status !== 'ACTIVE') throw new DomainError('WORKOUT_CLOSED');
     const workouts = await this.repo.list('workouts', tx);
     const exercises = await this.repo.list('exercises', tx);
-    const workoutExercises = await this.repo.list('workout_exercises', tx);
+    const allWorkoutExercises = await this.repo.list('workout_exercises', tx);
+    const workoutExercises = allWorkoutExercises.filter((e) => !e.deletedAt);
     const sets = await this.repo.list('workout_sets', tx);
     // Records depend on history too. Never silently save a review of older source data.
     // Keep the conflict token fixed-size, including for large training histories.
     const snapshot = sha256Hex(
       JSON.stringify(
-        [workouts, exercises, workoutExercises, sets].map((rows) =>
+        [workouts, exercises, allWorkoutExercises, sets].map((rows) =>
           rows.map((row) => [row.id, row.revision]),
         ),
       ),
@@ -136,6 +139,12 @@ export class WorkoutSummaryService {
         key,
         fingerprint,
       ]);
+      await refreshFinishedAggregatesTx(
+        tx,
+        this.repo,
+        [localDay(result.startedAt)],
+        this.repo.runtime.now(),
+      );
       return result;
     });
   }

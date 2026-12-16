@@ -28,7 +28,7 @@ export interface MediaFiles {
     owner: string,
     id: string,
     extension: MediaExtension,
-  ): Promise<void>;
+  ): Promise<number | void>;
   get(
     owner: string,
     id: string,

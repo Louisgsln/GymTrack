@@ -125,6 +125,7 @@ export const workoutExerciseSchema = z.object({
   notes: z.string().max(5000),
   supersetGroupId: z.uuid().nullable(),
   restSeconds: z.number().int().min(0).max(3600).nullable().default(null),
+  deletedAt: z.iso.datetime().nullable().optional(),
 });
 export const workoutSetSchema = z.object({
   ...base,

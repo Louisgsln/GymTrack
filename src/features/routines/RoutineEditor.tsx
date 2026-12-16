@@ -133,8 +133,13 @@ export function RoutineEditor({
     appended.current = true;
     closeDialog();
   };
-  const onValidity = (key: string, valid: boolean) =>
-    setInvalid((previous) => ({ ...previous, [key]: !valid }));
+  const onValidity = useCallback(
+    (key: string, valid: boolean) =>
+      setInvalid((previous) =>
+        previous[key] === !valid ? previous : { ...previous, [key]: !valid },
+      ),
+    [],
+  );
   const blocked = pending || error || Object.values(invalid).some(Boolean);
   if (!data)
     return (

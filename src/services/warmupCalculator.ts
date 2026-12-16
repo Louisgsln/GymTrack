@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { SqlConnection } from '../database/connection';
 import type { EntityRepository } from '../repositories/entities';
+import { workoutSetSchema } from '../types/entities';
 import { DomainError } from '../utils/errors';
 import {
   calculateWarmups,
@@ -31,18 +32,16 @@ export class WarmupCalculatorService {
   private settingsKey(unit: 'kg' | 'lb') {
     return `warmup-calculator:${this.repo.ownerId}:${unit}`;
   }
-  load(unit: 'kg' | 'lb') {
+  async load(unit: 'kg' | 'lb') {
     z.enum(['kg', 'lb']).parse(unit);
-    return this.repo.db.transaction(async (tx) => {
-      const row = await tx.first<{ value: string }>(
-        'SELECT value FROM local_settings WHERE key=?',
-        [this.settingsKey(unit)],
-      );
-      if (!row) return null;
-      const saved = storedSchema.parse(JSON.parse(row.value));
-      if (saved.configuration.unit !== unit) throw new DomainError('CONFLICT');
-      return saved.configuration;
-    });
+    const row = await this.repo.db.first<{ value: string }>(
+      'SELECT value FROM local_settings WHERE key=?',
+      [this.settingsKey(unit)],
+    );
+    if (!row) return null;
+    const saved = storedSchema.parse(JSON.parse(row.value));
+    if (saved.configuration.unit !== unit) throw new DomainError('CONFLICT');
+    return saved.configuration;
   }
   private async context(sourceId: string, tx: SqlConnection) {
     const source = await this.repo.get('workout_sets', sourceId, tx);
@@ -51,6 +50,7 @@ export class WarmupCalculatorService {
       source.workoutExerciseId,
       tx,
     );
+    if (item.deletedAt) throw new DomainError('NOT_FOUND');
     const workout = await this.repo.get('workouts', item.workoutId, tx);
     if (workout.status !== 'ACTIVE') throw new DomainError('WORKOUT_CLOSED');
     const exercise = await this.repo.get('exercises', item.exerciseId, tx);
@@ -63,8 +63,14 @@ export class WarmupCalculatorService {
       source.reps <= 0
     )
       throw new DomainError('INVALID_SET');
-    const sets = (await this.repo.list('workout_sets', tx))
-      .filter((s) => s.workoutExerciseId === item.id && !s.deletedAt)
+    const setRows = await tx.all<{ payload: string }>(
+      `SELECT payload FROM workout_sets
+       WHERE owner_id = ? AND workout_exercise_id = ? AND json_extract(payload, '$.deletedAt') IS NULL
+       ORDER BY json_extract(payload, '$.position'), id`,
+      [this.repo.ownerId, item.id],
+    );
+    const sets = setRows
+      .map((row) => workoutSetSchema.parse(JSON.parse(row.payload)))
       .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
     const snapshot = JSON.stringify({
       item: [item.id, item.revision],
@@ -73,23 +79,24 @@ export class WarmupCalculatorService {
     });
     return { source, item, sets, snapshot };
   }
-  preview(sourceId: string, input: unknown) {
+  async preview(sourceId: string, input: unknown) {
     const configuration = warmupConfigurationSchema.parse(input);
-    return this.repo.db.transaction(async (tx) => {
-      const { source, item, snapshot } = await this.context(sourceId, tx);
-      return {
-        request: requestSchema.parse({
-          id: this.repo.runtime.id(),
-          sourceId,
-          configuration,
-          snapshot,
-        }),
-        workingWeightKg: source.weightKg,
-        workingReps: source.reps,
-        grouped: item.supersetGroupId !== null,
-        steps: calculateWarmups(source.weightKg, configuration),
-      };
-    });
+    const { source, item, snapshot } = await this.context(
+      sourceId,
+      this.repo.db,
+    );
+    return {
+      request: requestSchema.parse({
+        id: this.repo.runtime.id(),
+        sourceId,
+        configuration,
+        snapshot,
+      }),
+      workingWeightKg: source.weightKg,
+      workingReps: source.reps,
+      grouped: item.supersetGroupId !== null,
+      steps: calculateWarmups(source.weightKg, configuration),
+    };
   }
   apply(input: WarmupRequest) {
     const request = requestSchema.parse(input);

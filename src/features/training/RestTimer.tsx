@@ -1,6 +1,13 @@
 import { AppState, View } from 'react-native';
 import { type RestClock, RestTimerBar } from './RestTimerControls';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  type MutableRefObject,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button, Label } from '../../components/ui';
 import { WorkoutPage } from './WorkoutPage';
@@ -16,28 +23,21 @@ import { triggerHaptic, triggerRestFinishedCue } from '../../utils/haptics';
 
 type TrainingState = Awaited<ReturnType<TrainingService['state']>>;
 
-export function RestTimer({
-  children,
-  toolbar,
-  onMinimize,
+function RestTimerFooter({
   workout,
-  lastCompletedAt = '',
-  now: nowProp,
-  pending,
+  lastCompletedAt,
+  nowProp,
+  locked,
+  onCommand,
+  onAdjustedRef,
 }: {
-  children?: ReactNode;
-  toolbar: ReactNode;
-  onMinimize(): void;
   workout: Workout;
-  lastCompletedAt?: string;
-  now?: string;
-  pending: boolean;
+  lastCompletedAt: string;
+  nowProp?: string;
+  locked: boolean;
+  onCommand(action: RestCommand['action']): void;
+  onAdjustedRef: MutableRefObject<((nextEndMs: number) => void) | null>;
 }) {
-  const t = useTranslation();
-  const queryClient = useQueryClient();
-  // Keep the timer's write lock local so the set grid stays interactive.
-  const { run, pending: timerPending, error, retry } = useAction(null);
-  const { restTimer, training } = useServices();
   const [internalNow, setInternalNow] = useState(() =>
     new Date().toISOString(),
   );
@@ -70,8 +70,6 @@ export function RestTimer({
     };
   }, [visible]);
 
-  const busy = useRef(false);
-  const locked = pending || timerPending;
   const runningDeadline = useRef<string | null>(null);
   useEffect(() => {
     if (deadline && remaining === 0 && runningDeadline.current === deadline) {
@@ -80,6 +78,7 @@ export function RestTimer({
     }
     runningDeadline.current = remaining > 0 ? deadline : null;
   }, [deadline, remaining, currentNow]);
+
   // A set edit updates the workout timestamp but must not reset the ring.
   const endMs = deadline ? Date.parse(deadline) : 0;
   const [interval, setRestInterval] = useState<
@@ -97,50 +96,21 @@ export function RestTimer({
           : Date.parse(startedAt),
     });
   }
-  const command = (action: RestCommand['action']) => {
-    if (busy.current || locked) return;
-    busy.current = true;
-    if (action.type === 'ADJUST') triggerHaptic('light');
-    const request = {
-      requestId: training.newExerciseId(),
-      workoutId: workout.id,
-      action,
+
+  useEffect(() => {
+    onAdjustedRef.current = (nextEndMs: number) => {
+      setRestInterval((current) => ({
+        ...current,
+        adjustedTo: nextEndMs,
+      }));
     };
-    void run(async () => {
-      const saved = await restTimer.command(request);
-      // An adjustment moves the deadline of this rest. Only a new rest starts a full ring.
-      // Under P1-23 sync_queue coalescence, an offline adjustment may preserve `revision`.
-      if (
-        action.type === 'ADJUST' &&
-        saved.restEndsAt &&
-        saved.restEndsAt !== workout.restEndsAt &&
-        (saved.revision === workout.revision ||
-          saved.revision === workout.revision + 1) &&
-        endMs > Date.parse(saved.updatedAt)
-      ) {
-        setRestInterval({
-          ...interval,
-          adjustedTo: Date.parse(saved.restEndsAt),
-        });
-      }
-      queryClient.setQueryData<TrainingState>(['training'], (current) => {
-        const active = current?.active;
-        if (
-          !active ||
-          active.id !== saved.id ||
-          active.ownerId !== saved.ownerId ||
-          saved.status !== 'ACTIVE' ||
-          saved.revision < active.revision ||
-          (saved.revision === active.revision &&
-            saved.updatedAt < active.updatedAt)
-        )
-          return current;
-        return { ...current, active: saved };
-      });
-    }, 'rest-timer').finally(() => {
-      busy.current = false;
-    });
-  };
+    return () => {
+      onAdjustedRef.current = null;
+    };
+  }, [onAdjustedRef]);
+
+  if (!visible) return null;
+
   const animateRing =
     remaining > 0 &&
     nowProp === undefined &&
@@ -151,15 +121,101 @@ export function RestTimer({
       ? interval
       : restFraction(interval, Date.parse(currentNow)),
     locked,
-    onAdjust: (delta) => command({ type: 'ADJUST', seconds: delta }),
-    onSkip: () => command({ type: 'SKIP' }),
+    onAdjust: (delta) => onCommand({ type: 'ADJUST', seconds: delta }),
+    onSkip: () => onCommand({ type: 'SKIP' }),
   };
+
+  return <RestTimerBar clock={clock} />;
+}
+
+export function RestTimer({
+  children,
+  toolbar,
+  onMinimize,
+  workout,
+  lastCompletedAt = '',
+  now: nowProp,
+  pending,
+}: {
+  children?: ReactNode;
+  toolbar: ReactNode;
+  onMinimize(): void;
+  workout: Workout;
+  lastCompletedAt?: string;
+  now?: string;
+  pending: boolean;
+}) {
+  const t = useTranslation();
+  const queryClient = useQueryClient();
+  // Keep the timer's write lock local so the set grid stays interactive.
+  const { run, pending: timerPending, error, retry } = useAction(null);
+  const { restTimer, training } = useServices();
+  const busy = useRef(false);
+  const onAdjustedRef = useRef<((nextEndMs: number) => void) | null>(null);
+  const locked = pending || timerPending;
+  const command = useCallback(
+    (action: RestCommand['action']) => {
+      if (busy.current || locked) return;
+      busy.current = true;
+      if (action.type === 'ADJUST') triggerHaptic('light');
+      const request = {
+        requestId: training.newExerciseId(),
+        workoutId: workout.id,
+        action,
+      };
+      const endMs =
+        workout.status === 'ACTIVE' && workout.restEndsAt
+          ? Date.parse(workout.restEndsAt)
+          : 0;
+      void run(async () => {
+        const saved = await restTimer.command(request);
+        // An adjustment moves the deadline of this rest. Only a new rest starts a full ring.
+        // Under P1-23 sync_queue coalescence, an offline adjustment may preserve `revision`.
+        if (
+          action.type === 'ADJUST' &&
+          saved.restEndsAt &&
+          saved.restEndsAt !== workout.restEndsAt &&
+          (saved.revision === workout.revision ||
+            saved.revision === workout.revision + 1) &&
+          endMs > Date.parse(saved.updatedAt)
+        ) {
+          onAdjustedRef.current?.(Date.parse(saved.restEndsAt));
+        }
+        queryClient.setQueryData<TrainingState>(['training'], (current) => {
+          const active = current?.active;
+          if (
+            !active ||
+            active.id !== saved.id ||
+            active.ownerId !== saved.ownerId ||
+            saved.status !== 'ACTIVE' ||
+            saved.revision < active.revision ||
+            (saved.revision === active.revision &&
+              saved.updatedAt < active.updatedAt)
+          )
+            return current;
+          return { ...current, active: saved };
+        });
+      }, 'rest-timer').finally(() => {
+        busy.current = false;
+      });
+    },
+    [locked, queryClient, restTimer, run, training, workout],
+  );
 
   return (
     <WorkoutPage
       toolbar={toolbar}
       onMinimize={onMinimize}
-      footer={visible ? <RestTimerBar clock={clock} /> : null}
+      footer={
+        <RestTimerFooter
+          workout={workout}
+          lastCompletedAt={lastCompletedAt}
+          nowProp={nowProp}
+          locked={locked}
+          onCommand={command}
+          onAdjustedRef={onAdjustedRef}
+        />
+      }
     >
       {children}
       {error && (

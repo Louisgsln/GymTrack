@@ -72,40 +72,77 @@ export function buildPerformance(
     type === 'WARMUP' ? 'WARMUP' : 'WORKING';
   const active = input.workouts.find((w) => w.status === 'ACTIVE');
   if (active) {
-    const occurrences = new Map<string, number>();
-    const earlier = [...finished]
-      .reverse()
-      .filter(
-        (workout) =>
-          (workout.finishedAt ?? workout.startedAt) <= active.startedAt,
-      );
-    for (const item of itemsByWorkout.get(active.id) ?? []) {
-      const occurrence = occurrences.get(item.exerciseId) ?? 0;
-      occurrences.set(item.exerciseId, occurrence + 1);
-      const ordinalByFamily = new Map<'WARMUP' | 'WORKING', number>();
-      for (const set of setsByItem.get(item.id) ?? []) {
-        const family = setFamily(set.type);
-        const ordinal = ordinalByFamily.get(family) ?? 0;
-        ordinalByFamily.set(family, ordinal + 1);
-        for (const workout of earlier) {
-          const priorItem = (itemsByWorkout.get(workout.id) ?? []).filter(
-            (e) => e.exerciseId === item.exerciseId,
-          )[occurrence];
-          if (!priorItem) continue;
-          const completedPriorSets = (
-            setsByItem.get(priorItem.id) ?? []
-          ).filter(
-            (s) => Boolean(s.completedAt) && setFamily(s.type) === family,
+    const activeItems = itemsByWorkout.get(active.id) ?? [];
+    if (activeItems.length > 0) {
+      const activeExerciseIds = new Set(activeItems.map((e) => e.exerciseId));
+      const latestPriorByKey = new Map<
+        string,
+        { workoutId: string; startedAt: string; sets: WorkoutSet[] }
+      >();
+      for (let i = finished.length - 1; i >= 0; i--) {
+        const workout = finished[i]!;
+        if ((workout.finishedAt ?? workout.startedAt) > active.startedAt) {
+          continue;
+        }
+        const occByExercise = new Map<string, number>();
+        for (const priorItem of itemsByWorkout.get(workout.id) ?? []) {
+          if (!activeExerciseIds.has(priorItem.exerciseId)) continue;
+          const occ = occByExercise.get(priorItem.exerciseId) ?? 0;
+          occByExercise.set(priorItem.exerciseId, occ + 1);
+          const priorSets = setsByItem.get(priorItem.id);
+          if (!priorSets?.length) continue;
+          let warmups: WorkoutSet[] | undefined;
+          let working: WorkoutSet[] | undefined;
+          for (const s of priorSets) {
+            if (!s.completedAt) continue;
+            if (setFamily(s.type) === 'WARMUP') {
+              (warmups ??= []).push(s);
+            } else {
+              (working ??= []).push(s);
+            }
+          }
+          if (warmups?.length) {
+            const key = `${priorItem.exerciseId}:${occ}:WARMUP`;
+            if (!latestPriorByKey.has(key)) {
+              latestPriorByKey.set(key, {
+                workoutId: workout.id,
+                startedAt: workout.startedAt,
+                sets: warmups,
+              });
+            }
+          }
+          if (working?.length) {
+            const key = `${priorItem.exerciseId}:${occ}:WORKING`;
+            if (!latestPriorByKey.has(key)) {
+              latestPriorByKey.set(key, {
+                workoutId: workout.id,
+                startedAt: workout.startedAt,
+                sets: working,
+              });
+            }
+          }
+        }
+      }
+      const occurrences = new Map<string, number>();
+      for (const item of activeItems) {
+        const occurrence = occurrences.get(item.exerciseId) ?? 0;
+        occurrences.set(item.exerciseId, occurrence + 1);
+        const ordinalByFamily = new Map<'WARMUP' | 'WORKING', number>();
+        for (const set of setsByItem.get(item.id) ?? []) {
+          const family = setFamily(set.type);
+          const ordinal = ordinalByFamily.get(family) ?? 0;
+          ordinalByFamily.set(family, ordinal + 1);
+          const prior = latestPriorByKey.get(
+            `${item.exerciseId}:${occurrence}:${family}`,
           );
-          if (completedPriorSets.length === 0) continue;
-          const previous = completedPriorSets[ordinal];
-          if (previous)
+          const previous = prior?.sets[ordinal];
+          if (prior && previous) {
             previousBySetId[set.id] = {
-              workoutId: workout.id,
-              startedAt: workout.startedAt,
+              workoutId: prior.workoutId,
+              startedAt: prior.startedAt,
               set: previous,
             };
-          break;
+          }
         }
       }
     }
@@ -165,9 +202,14 @@ export function buildPerformance(
     return result;
   }
   const best = new Map<string, number>();
-  function evaluate(workout: Workout, baseline: Map<string, number>) {
+  const activeBaseline = active ? new Map<string, number>() : null;
+  function evaluate(
+    workout: Workout,
+    baseline: Map<string, number>,
+    workoutCandidates: Map<string, PersonalRecord>,
+  ) {
     const records: PersonalRecord[] = [];
-    for (const [key, candidate] of candidates(workout)) {
+    for (const [key, candidate] of workoutCandidates) {
       const previous = baseline.get(key);
       if (previous === undefined || improves(candidate.value, previous)) {
         records.push({ ...candidate, previousValue: previous ?? null });
@@ -176,16 +218,24 @@ export function buildPerformance(
     }
     recordsByWorkoutId[workout.id] = records;
   }
-  for (const workout of finished) evaluate(workout, best);
-  if (active) {
-    const baseline = new Map<string, number>();
-    for (const workout of finished) {
-      if ((workout.finishedAt ?? workout.startedAt) > active.startedAt)
-        continue;
-      for (const [key, record] of candidates(workout))
-        baseline.set(key, Math.max(baseline.get(key) ?? 0, record.value));
+  for (const workout of finished) {
+    const workoutCandidates = candidates(workout);
+    evaluate(workout, best, workoutCandidates);
+    if (
+      active &&
+      activeBaseline &&
+      (workout.finishedAt ?? workout.startedAt) <= active.startedAt
+    ) {
+      for (const [key, record] of workoutCandidates) {
+        activeBaseline.set(
+          key,
+          Math.max(activeBaseline.get(key) ?? 0, record.value),
+        );
+      }
     }
-    evaluate(active, baseline);
+  }
+  if (active && activeBaseline) {
+    evaluate(active, activeBaseline, candidates(active));
   }
   return { previousBySetId, recordsByWorkoutId };
 }

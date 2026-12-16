@@ -14,9 +14,18 @@ type Screen =
   | { type: 'import' };
 export default function Plan() {
   const params = useLocalSearchParams<{ sport?: string }>();
-  const [sport, setSport] = useState<RoutineSport>(
-    params.sport === 'running' ? 'running' : 'strength',
+  const routeSport: RoutineSport | null =
+    params.sport === 'running' || params.sport === 'strength'
+      ? params.sport
+      : null;
+  const [sport, setSport] = useState<RoutineSport>(routeSport ?? 'strength');
+  const [syncedRouteSport, setSyncedRouteSport] = useState<RoutineSport | null>(
+    routeSport,
   );
+  if (routeSport !== syncedRouteSport) {
+    setSyncedRouteSport(routeSport);
+    if (routeSport !== null) setSport(routeSport);
+  }
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [screen, setScreen] = useState<Screen>({ type: 'library' });
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);

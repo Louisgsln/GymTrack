@@ -402,6 +402,7 @@ it('uses FlatList, omits Card wrapper in Sheet modal, and batches exercise thumb
   await services.exerciseMedia.add(withPhoto.id, photoSource);
 
   const listSpy = vi.spyOn(services.exerciseMedia, 'list');
+  const batchSpy = vi.spyOn(services.exerciseMedia, 'listFirstImagesByParent');
   await openForm();
 
   // Renders inside FlatList without outer Card wrapper in modal Sheet
@@ -411,9 +412,10 @@ it('uses FlatList, omits Card wrapper in Sheet modal, and batches exercise thumb
       (n) => n.props.testID === 'exercise-picker-modal-content',
     ),
   ).toHaveLength(1);
-  // Only the 1 exercise that actually has an image triggers exerciseMedia.list (not 10 N+1 calls)
-  expect(listSpy).toHaveBeenCalledTimes(1);
-  expect(listSpy).toHaveBeenCalledWith(withPhoto.id);
+  // Batches all exercises with images into a single reader query (no N+1 exerciseMedia.list calls)
+  expect(listSpy).not.toHaveBeenCalled();
+  expect(batchSpy).toHaveBeenCalledTimes(1);
+  expect(batchSpy).toHaveBeenCalledWith([withPhoto.id]);
   expect(nodes('Image')).toHaveLength(1);
 });
 

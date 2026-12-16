@@ -8,23 +8,31 @@ import { normalizeMuscle } from './muscles';
 
 export function workoutSummary(
   workout: Workout,
-  exercises: Exercise[],
+  exercises: Exercise[] | ReadonlyMap<string, Exercise>,
   items: WorkoutExercise[],
   sets: WorkoutSet[],
   end: string,
 ) {
-  const definitions = new Map(
-    exercises
-      .filter((e) => e.ownerId === workout.ownerId)
-      .map((e) => [e.id, e]),
-  );
+  const definitions: ReadonlyMap<string, Exercise> = Array.isArray(exercises)
+    ? new Map(
+        exercises
+          .filter((e) => e.ownerId === workout.ownerId)
+          .map((e) => [e.id, e]),
+      )
+    : exercises;
+  const getDefinition = (id: string) => {
+    const exercise = definitions.get(id);
+    return exercise && exercise.ownerId === workout.ownerId
+      ? exercise
+      : undefined;
+  };
   const members = new Map(
     items
       .filter(
         (e) =>
           e.ownerId === workout.ownerId &&
           e.workoutId === workout.id &&
-          definitions.has(e.exerciseId),
+          getDefinition(e.exerciseId) !== undefined,
       )
       .map((e) => [e.id, e]),
   );
@@ -38,12 +46,12 @@ export function workoutSummary(
   const working = completed.filter((s) => s.type !== 'WARMUP');
   const covered = working.filter(
     (s) =>
-      definitions.get(members.get(s.workoutExerciseId)!.exerciseId)!
+      getDefinition(members.get(s.workoutExerciseId)!.exerciseId)!
         .trackingType === 'WEIGHT_REPS',
   );
   const muscles = new Set<string>();
   for (const set of working) {
-    const exercise = definitions.get(
+    const exercise = getDefinition(
       members.get(set.workoutExerciseId)!.exerciseId,
     )!;
     for (const name of [exercise.primaryMuscle, ...exercise.secondaryMuscles]) {

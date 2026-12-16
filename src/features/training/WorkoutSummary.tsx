@@ -261,7 +261,11 @@ function Editor({
         setSubmission(request);
         await workoutSummary.finalize(request);
         if (updateRoutine && data.workout.routineId) {
-          await workoutTemplates.updateRoutineFromWorkout(data.workout.id);
+          try {
+            await workoutTemplates.updateRoutineFromWorkout(data.workout.id);
+          } catch (cause) {
+            reportError('workout-summary-update-routine', cause);
+          }
         }
         await client.invalidateQueries();
         onClose();

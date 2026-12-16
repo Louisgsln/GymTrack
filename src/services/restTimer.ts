@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { EntityRepository } from '../repositories/entities';
 import type { SqlConnection } from '../database/connection';
+import { workoutSchema } from '../types/entities';
 import { DomainError } from '../utils/errors';
 
 export const restPresets = [30, 45, 60, 90, 120, 150, 180, 300] as const;
@@ -67,12 +68,10 @@ export type RestCommand = z.infer<typeof commandSchema>;
 export class RestTimerService {
   constructor(private readonly repo: EntityRepository) {}
   settings() {
-    return this.repo.db.transaction((tx) => readRestSettings(this.repo, tx));
+    return readRestSettings(this.repo, this.repo.db);
   }
   exerciseDefault(): Promise<number | null> {
-    return this.repo.db.transaction((tx) =>
-      readExerciseRestDefault(this.repo, tx),
-    );
+    return readExerciseRestDefault(this.repo, this.repo.db);
   }
   notifications(enabled: boolean) {
     z.boolean().parse(enabled);
@@ -132,15 +131,35 @@ export class RestTimerService {
         );
         deadline = end > now ? new Date(end).toISOString() : null;
       }
-      const saved = await this.repo.save(
-        'workouts',
-        { ...workout, restEndsAt: deadline },
-        tx,
-      );
+      const saved = workoutSchema.parse({
+        ...workout,
+        restEndsAt: deadline,
+      });
+      if (workout.restEndsAt !== deadline) {
+        await tx.run(
+          'UPDATE workouts SET payload = ? WHERE id = ? AND owner_id = ?',
+          [JSON.stringify(saved), saved.id, this.repo.ownerId],
+        );
+      }
       await tx.run('INSERT INTO local_settings(key,value) VALUES (?,?)', [
         key,
         JSON.stringify(request),
       ]);
+      const prefix = `rest-command:${this.repo.ownerId}:%`;
+      await tx.run(
+        `DELETE FROM local_settings
+         WHERE key LIKE ?
+           AND (
+             json_extract(value, '$.workoutId') != ?
+             OR rowid NOT IN (
+               SELECT rowid FROM local_settings
+               WHERE key LIKE ?
+               ORDER BY rowid DESC
+               LIMIT 50
+             )
+           )`,
+        [prefix, request.workoutId, prefix],
+      );
       return saved;
     });
   }
