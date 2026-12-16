@@ -5,11 +5,14 @@ import { useTraining } from '../../src/hooks/useTraining';
 import { useAction } from '../../src/hooks/useAction';
 import { useTranslation } from '../../src/i18n/useTranslation';
 import { ActiveWorkout } from '../../src/features/training/ActiveWorkout';
+import { useTrainingInterest } from '../../src/store/preferences';
+import { RunningScreen } from '../../src/features/running/RunningScreen';
 import { TrainingHome } from '../../src/features/training/TrainingHome';
 import { DomainError } from '../../src/utils/errors';
 
 export default function Train() {
   const t = useTranslation();
+  const interest = useTrainingInterest();
   const { data, training, isError, refetch } = useTraining(),
     { run, pending, error } = useAction();
   if (data?.active)
@@ -21,6 +24,7 @@ export default function Train() {
         onMinimize={() => router.navigate('/')}
       />
     );
+  if (interest === 'running') return <RunningScreen embedded />;
   return (
     <Page>
       <Heading
@@ -37,7 +41,7 @@ export default function Train() {
       {data ? (
         <>
           <TrainingHome
-            history={data.history}
+            data={data}
             pending={pending}
             onStart={() =>
               void run(async () => {

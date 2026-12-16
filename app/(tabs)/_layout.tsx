@@ -14,7 +14,10 @@ import { useTraining } from '../../src/hooks/useTraining';
 import { tMineral } from '../../src/i18n/mineralCopy';
 import { useTranslation } from '../../src/i18n/useTranslation';
 import { useServices } from '../../src/providers/AppProvider';
-import { usePreferences } from '../../src/store/preferences';
+import {
+  usePreferences,
+  useTrainingInterest,
+} from '../../src/store/preferences';
 import { fontFace } from '../../src/theme/typography';
 import { useTheme } from '../../src/theme/useTheme';
 
@@ -188,6 +191,13 @@ export default function TabNavigation() {
   const c = useTheme();
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
+  const interest = useTrainingInterest();
+  const runningOnly = interest === 'running';
+  const trainTitle = runningOnly
+    ? locale === 'fr'
+      ? 'Course'
+      : 'Run'
+    : t('train');
   const { authSync } = useServices();
   const { data: trainingData } = useTraining();
   const pathname = usePathname();
@@ -233,10 +243,14 @@ export default function TabNavigation() {
             key={name}
             name={name}
             options={{
-              title: t(key),
+              title: name === 'train' ? trainTitle : t(key),
               tabBarLabel:
-                compact && name === 'index' ? t('homeShort') : t(key),
-              tabBarAccessibilityLabel: t(key),
+                compact && name === 'index'
+                  ? t('homeShort')
+                  : name === 'train'
+                    ? trainTitle
+                    : t(key),
+              tabBarAccessibilityLabel: name === 'train' ? trainTitle : t(key),
               tabBarButtonTestID: 'tab-' + name,
               tabBarIcon: ({ focused }) => (
                 <View
@@ -250,7 +264,15 @@ export default function TabNavigation() {
                   }}
                 >
                   <Icon
-                    name={icon}
+                    name={
+                      name === 'train'
+                        ? runningOnly
+                          ? 'runner'
+                          : interest === 'both'
+                            ? 'calendar-days'
+                            : icon
+                        : icon
+                    }
                     color={focused ? c.accent : c.muted}
                     size={22}
                   />

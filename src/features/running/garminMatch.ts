@@ -1,0 +1,80 @@
+import type { ActivityEntry } from '../../types/healthProgress';
+import {
+  linkedRuns,
+  plansForDates,
+  weeklyTemplate,
+  type RunPlan,
+  type RunSchedule,
+  type RunTemplate,
+} from './runPlan';
+import { garminWorkoutName } from './garminWorkout';
+import type { GarminRun } from './garminActivity';
+import type { GarminRunSummary } from '../../providers/garminPersonal';
+import { DomainError } from '../../utils/errors';
+
+// Never combine metrics or coordinates from an unrelated downloaded activity.
+export function withGarminSummary(
+  run: GarminRun,
+  summary: GarminRunSummary,
+): GarminRun {
+  if (
+    Math.floor(Date.parse(run.startedAt) / 1000) !==
+    Math.floor(Date.parse(summary.startedAt) / 1000)
+  )
+    throw new DomainError('INVALID_ACTIVITY');
+  const gain = run.gain ?? summary.gain;
+  return {
+    ...run,
+    date: summary.date,
+    avgHeartRate: run.avgHeartRate ?? summary.avgHeartRate,
+    maxHeartRate: run.maxHeartRate ?? summary.maxHeartRate,
+    avgCadence: run.avgCadence ?? summary.avgCadence,
+    calories: run.calories ?? summary.calories,
+    gain,
+    track: run.track && { ...run.track, gain: gain ?? null },
+    workoutName: run.workoutName ?? summary.title,
+  };
+}
+
+export function garminPlanChoices(
+  run: Pick<GarminRun, 'date' | 'workoutName'>,
+  schedule: RunSchedule,
+  entries: readonly ActivityEntry[],
+  item?: RunPlan | RunTemplate,
+) {
+  const explicit = item && 'date' in item ? item : undefined;
+  const done = linkedRuns(entries);
+  const plans = plansForDates(schedule, [run.date]).filter(
+    (plan) => !done.has(plan.id),
+  );
+  // An explicitly opened occurrence may be on a different civil day.
+  if (explicit && explicit.date !== run.date && !done.has(explicit.id))
+    plans.unshift(explicit);
+  const template = weeklyTemplate(schedule, run.date);
+  const tag = run.workoutName
+    ?.match(/^Orbit [A-Z0-9]{6}(?=\s|$)/i)?.[0]
+    .toLowerCase();
+  const matchesTag = (candidate: RunPlan | RunTemplate) =>
+    garminWorkoutName(candidate).slice(0, 12).toLowerCase() === tag;
+  const matches = tag
+    ? plans.filter(
+        (plan) =>
+          matchesTag(plan) ||
+          (plan.weeklyId &&
+            plan.date === run.date &&
+            template &&
+            matchesTag(template)),
+      )
+    : [];
+  // A date alone isn't evidence that the planned workout was performed.
+  const selected = tag
+    ? matches.length === 1
+      ? matches[0]
+      : undefined
+    : plans.find(
+        (plan) =>
+          plan.id === explicit?.id ||
+          (plan.weeklyId && template?.id === item?.id && !!item),
+      );
+  return { plans, selected };
+}

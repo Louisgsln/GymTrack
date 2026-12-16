@@ -34,13 +34,12 @@ export default function Onboarding() {
 
   async function savePreferences(patch: OnboardingProfilePatch) {
     const current = usePreferences.getState();
-    const next = {
-      ...current,
+    const changed = {
       locale: patch.locale ?? current.locale,
       weightUnit: patch.weightUnit ?? current.weightUnit,
     };
-    await settings.save(next);
-    usePreferences.setState(next);
+    await settings.save({ ...current, ...changed });
+    usePreferences.setState(changed);
   }
 
   // Resolve the account profile first, including on a second device. Never
@@ -191,7 +190,10 @@ export default function Onboarding() {
           onLocaleChange={(value) => usePreferences.setState({ locale: value })}
           onSaveStep={async (step, patch) => {
             if (step === 0) await savePreferences(patch);
-            await authSync.saveOnboardingStep({ step, patch });
+            const saved = await authSync.saveOnboardingStep({ step, patch });
+            usePreferences.setState({
+              trainingInterest: saved.trainingInterest ?? 'both',
+            });
           }}
           onComplete={async (draft, applyNutritionGoal) => {
             await applyOnboarding(services, draft, { applyNutritionGoal });

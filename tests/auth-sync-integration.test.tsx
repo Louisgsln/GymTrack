@@ -55,7 +55,11 @@ beforeEach(() => {
   (
     globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
   ).IS_REACT_ACT_ENVIRONMENT = true;
-  usePreferences.setState({ locale: 'en', weightUnit: 'kg' });
+  usePreferences.setState({
+    locale: 'en',
+    weightUnit: 'kg',
+    trainingInterest: 'both',
+  });
 });
 
 afterEach(async () => {
@@ -118,6 +122,39 @@ async function typeInto(label: string, value: string) {
 }
 
 describe('ConnectedAccountView offline SQLite v12 integration (§10, §11, §163–§165)', () => {
+  it('discards an unsaved sport and restores the default when skipping setup', async () => {
+    const s = await setup();
+    const client = createLocalQueryClient();
+    try {
+      usePreferences.setState({ trainingInterest: 'strength' });
+      await act(async () => {
+        root = create(
+          <QueryClientProvider client={client}>
+            <BoundAccountView
+              authSync={s.authSync}
+              initialSection="onboarding"
+              locale="en"
+              sectionOnly
+            />
+          </QueryClientProvider>,
+        );
+      });
+      await waitUntil(() => !!findButton('Running'));
+      await tap('Running');
+      await tap('Skip All');
+      expect(usePreferences.getState().trainingInterest).toBe('both');
+      expect(findButton('Both')?.props.accessibilityState.checked).toBe(true);
+      expect(
+        (await s.authSync.getUserProfile())?.trainingInterest,
+      ).toBeUndefined();
+    } finally {
+      await act(async () => root?.unmount());
+      root = undefined;
+      client.clear();
+      s.close();
+    }
+  });
+
   it('renders honest unconfigured auth, persists onboarding + conflict resolution on disk, and survives reopen', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gymtrack-auth-sync-ui-'));
     const dbPath = join(dir, 'account.db');
@@ -175,9 +212,16 @@ describe('ConnectedAccountView offline SQLite v12 integration (§10, §11, §163
       expect(allText()).toContain('Profile setup in progress');
       expect(allText()).toContain('1/6');
 
+      const runUnitKey = ['run-unit', ownerId];
+      qc1.setQueryData(runUnitKey, 'km');
+      await tap('Running');
+      await tap('mi');
       await typeInto('Display name', 'Camille Lift');
       await typeInto('Username', 'camille_lift');
+      expect(usePreferences.getState().trainingInterest).toBe('both');
       await tap('Next');
+      expect(usePreferences.getState().trainingInterest).toBe('running');
+      expect(qc1.getQueryState(runUnitKey)?.isInvalidated).toBe(true);
 
       // Step 2/6 Body Metrics -> skip optional step
       expect(allText()).toContain('2/6');
@@ -204,8 +248,12 @@ describe('ConnectedAccountView offline SQLite v12 integration (§10, §11, §163
       const savedProfile = await activeDb.authSync.getUserProfile();
       expect(savedProfile?.displayName).toBe('Camille Lift');
       expect(savedProfile?.username).toBe('camille_lift');
+      expect(savedProfile?.distanceUnit).toBe('mi');
+      expect(savedProfile?.trainingInterest).toBe('running');
       expect(savedProfile?.onboardingCompleted).toBe(true);
       expect(savedProfile?.onboardingStep).toBe(6);
+      await tap('Strength training');
+      expect(usePreferences.getState().trainingInterest).toBe('strength');
 
       // 3. Sync tab: displays real pending count & open conflict, and resolves conflict explicitly
       await tap('Sync');
@@ -253,6 +301,10 @@ describe('ConnectedAccountView offline SQLite v12 integration (§10, §11, §163
       const reopenedProfile = await activeDb.authSync.getUserProfile();
       expect(reopenedProfile?.displayName).toBe('Camille Lift');
       expect(reopenedProfile?.onboardingCompleted).toBe(true);
+      expect(reopenedProfile?.trainingInterest).toBe('strength');
+      expect(
+        findButton('Strength training')?.props.accessibilityState.checked,
+      ).toBe(true);
 
       await tap('Sync');
       expect(allText()).toContain('Conflicts: 0');

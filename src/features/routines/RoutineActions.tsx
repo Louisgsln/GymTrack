@@ -1,7 +1,9 @@
+import type { PropsWithChildren } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
+import { RunningArt } from '../running/RunningArt';
 import { tMineral } from '../../i18n/mineralCopy';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
@@ -79,7 +81,6 @@ export function RoutineActions({
   onCreate: () => void;
   onImport: () => void;
 }) {
-  const c = useTheme();
   const locale = usePreferences((s) => s.locale);
   const t = useTranslation();
   const actions = (
@@ -109,30 +110,54 @@ export function RoutineActions({
       />
     </View>
   );
-  if (!empty) return actions;
+  return empty ? (
+    <EmptyRoutineLibrary inFolder={inFolder}>{actions}</EmptyRoutineLibrary>
+  ) : (
+    actions
+  );
+}
+
+export function EmptyRoutineLibrary({
+  running = false,
+  inFolder = false,
+  children,
+}: PropsWithChildren<{ running?: boolean; inFolder?: boolean }>) {
+  const c = useTheme();
+  const locale = usePreferences((s) => s.locale);
+  const fr = locale === 'fr';
+  const title = running
+    ? fr
+      ? 'Votre première sortie'
+      : 'Your first run'
+    : tMineral(
+        locale,
+        inFolder ? 'mineral.train.emptyFolder' : 'mineral.train.emptyTitle',
+      );
+  const copy = running
+    ? fr
+      ? 'Choisissez une distance, une durée ou un fractionné, puis les jours de course.'
+      : 'Set a distance, duration or intervals, then choose your running days.'
+    : tMineral(
+        locale,
+        inFolder ? 'mineral.train.emptyFolderCopy' : 'mineral.train.emptyCopy',
+      );
   return (
     <View style={[s.empty, { backgroundColor: c.surface }]}>
       <View style={s.glow} pointerEvents="none">
         <SvgXml xml={glow} width="100%" height="100%" accessible={false} />
       </View>
-      <View style={s.intro}>
-        <PlannerArt size={164} />
-        <Text style={[s.heading, { color: c.text }]}>
-          {tMineral(
-            locale,
-            inFolder ? 'mineral.train.emptyFolder' : 'mineral.train.emptyTitle',
-          )}
-        </Text>
-        <Text style={[s.copy, { color: c.muted }]}>
-          {tMineral(
-            locale,
-            inFolder
-              ? 'mineral.train.emptyFolderCopy'
-              : 'mineral.train.emptyCopy',
-          )}
-        </Text>
+      <View style={[s.intro, !children && s.standalone]}>
+        {running ? (
+          <View style={s.art}>
+            <RunningArt />
+          </View>
+        ) : (
+          <PlannerArt size={children ? 164 : 128} />
+        )}
+        <Text style={[s.heading, { color: c.text }]}>{title}</Text>
+        <Text style={[s.copy, { color: c.muted }]}>{copy}</Text>
       </View>
-      {actions}
+      {children}
     </View>
   );
 }
@@ -173,5 +198,7 @@ const s = StyleSheet.create({
   },
   copy: { fontSize: 15, lineHeight: 21, textAlign: 'center', maxWidth: 290 },
   row: { flexDirection: 'row', gap: 10 },
+  standalone: { paddingBottom: 16 },
+  art: { width: 128, height: 128 },
   stack: { gap: 6 },
 });

@@ -78,7 +78,10 @@ export function AppProvider({
     initialize()
       .then((value) => {
         if (!mounted) return;
-        usePreferences.setState(value.preferences);
+        usePreferences.setState({
+          ...value.preferences,
+          trainingInterest: value.trainingInterest,
+        });
         setServices(value);
       })
       .catch((error: unknown) => {
@@ -108,9 +111,11 @@ export function AppProvider({
     const active = servicesRef.current;
     if (!active || active.entryStage !== 'onboarding')
       throw new Error('SERVICES_NOT_READY');
-    await finishAccountSetup(active.authSync, active.settings);
+    const profile = await finishAccountSetup(active.authSync, active.settings);
     if (active !== servicesRef.current || switching.current) return;
-    const next: Services = { ...active, entryStage: 'ready' };
+    const trainingInterest = profile.trainingInterest ?? 'both';
+    usePreferences.setState({ trainingInterest });
+    const next: Services = { ...active, entryStage: 'ready', trainingInterest };
     initialization = Promise.resolve(next);
     setServices(next);
   }, []);
@@ -129,7 +134,10 @@ export function AppProvider({
             void clearRegisteredCompanionSnapshot();
           }
           initialization = Promise.resolve(next);
-          usePreferences.setState(next.preferences);
+          usePreferences.setState({
+            ...next.preferences,
+            trainingInterest: next.trainingInterest,
+          });
           setQueryClient(createLocalQueryClient());
           setServices(next);
         } catch (error) {
@@ -175,13 +183,21 @@ export function AppProvider({
       if (!active || !isDeviceOnline() || !account.isCloudConfigured()) return;
       void account
         .syncNow()
-        .then((summary) => {
+        .then(async (summary) => {
           if (
             active &&
             summary &&
             (summary.pull.rowsApplied > 0 || summary.pull.conflictsDetected > 0)
           ) {
             void queryClientRef.current.invalidateQueries();
+            if (summary.pull.rowsApplied > 0) {
+              const profile = await account.getUserProfile();
+              if (active && account === servicesRef.current?.authSync) {
+                usePreferences.setState({
+                  trainingInterest: profile?.trainingInterest ?? 'both',
+                });
+              }
+            }
           }
         })
         .catch((error: unknown) => reportError('account.autosync', error));

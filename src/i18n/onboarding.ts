@@ -24,9 +24,10 @@ export const onboardingFr = {
   'onboarding.optionalHint': 'Tous les champs de cette étape sont facultatifs.',
 
   // Step titles & subtitles (0..5)
+  'onboarding.step.IDENTITY.setup': 'Votre profil',
   'onboarding.step.IDENTITY.title': 'Identité et unités',
   'onboarding.step.IDENTITY.subtitle':
-    'Choisissez votre nom et vos unités de mesure.',
+    'Vous pourrez changer de sport à tout moment dans votre profil.',
   'onboarding.step.BODY_METRICS.title': 'Vos mesures',
   'onboarding.step.BODY_METRICS.subtitle':
     'Ces informations permettent d’estimer vos besoins énergétiques à partir de 18 ans.',
@@ -35,7 +36,7 @@ export const onboardingFr = {
     'Quel est votre objectif en ce moment ?',
   'onboarding.step.TRAINING_PROFILE.title': 'Votre rythme',
   'onboarding.step.TRAINING_PROFILE.subtitle':
-    'Quel est votre niveau en musculation ?',
+    'Combien de séances prévoyez-vous par semaine ?',
   'onboarding.step.DIETARY_ALLERGENS.title': 'Alimentation',
   'onboarding.step.DIETARY_ALLERGENS.subtitle':
     'Plusieurs choix sont possibles.',
@@ -43,6 +44,10 @@ export const onboardingFr = {
   'onboarding.step.REVIEW.subtitle': 'Vérifiez vos réponses avant de terminer.',
 
   // Step 0 — Identity & Units
+  'onboarding.field.trainingInterest': 'Votre pratique',
+  'onboarding.interest.strength': 'Musculation',
+  'onboarding.interest.running': 'Course à pied',
+  'onboarding.interest.both': 'Les deux',
   'onboarding.field.displayName': 'Nom affiché',
   'onboarding.field.displayNamePlaceholder': 'Ex. Alex Martin',
   'onboarding.field.username': 'Nom d’utilisateur',
@@ -195,6 +200,7 @@ export const onboardingFr = {
     'Vérifiez les champs signalés avant de continuer.',
   'onboarding.error.birthDateLocal':
     'Saisissez une date valide au format JJ/MM/AAAA (âge entre 10 et 120 ans).',
+  'onboarding.error.INVALID_TRAINING_INTEREST': 'Choisissez une pratique.',
   'onboarding.error.INVALID_DISPLAY_NAME':
     'Le nom affiché doit contenir entre 1 et 80 caractères.',
   'onboarding.error.INVALID_USERNAME':
@@ -262,9 +268,10 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
   'onboarding.optionalHint': 'All fields on this step are optional.',
 
   // Step titles & subtitles (0..5)
+  'onboarding.step.IDENTITY.setup': 'Your profile',
   'onboarding.step.IDENTITY.title': 'Identity & Units',
   'onboarding.step.IDENTITY.subtitle':
-    'Choose your display name, language, and preferred measurement units.',
+    'You can change your sports anytime in your profile.',
   'onboarding.step.BODY_METRICS.title': 'Body Metrics',
   'onboarding.step.BODY_METRICS.subtitle':
     'Your birth date, height and weight help estimate your energy needs if you are 18 or older.',
@@ -273,7 +280,7 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
     'Select your main fitness goal and everyday activity level.',
   'onboarding.step.TRAINING_PROFILE.title': 'Training Profile',
   'onboarding.step.TRAINING_PROFILE.subtitle':
-    'Choose your experience level and how many sessions you plan to do each week.',
+    'How many sessions do you plan to do each week?',
   'onboarding.step.DIETARY_ALLERGENS.title': 'Dietary & Allergens',
   'onboarding.step.DIETARY_ALLERGENS.subtitle':
     'Select your eating preferences and any allergens you avoid. You can pick more than one.',
@@ -282,6 +289,10 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
     'Check your profile summary before getting started.',
 
   // Step 0 — Identity & Units
+  'onboarding.field.trainingInterest': 'Your sports',
+  'onboarding.interest.strength': 'Strength training',
+  'onboarding.interest.running': 'Running',
+  'onboarding.interest.both': 'Both',
   'onboarding.field.displayName': 'Display name',
   'onboarding.field.displayNamePlaceholder': 'e.g. Alex Runner',
   'onboarding.field.username': 'Username',
@@ -434,6 +445,7 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
     'Check the highlighted fields before continuing.',
   'onboarding.error.birthDateLocal':
     'Enter a valid date in MM/DD/YYYY format (age 10–120).',
+  'onboarding.error.INVALID_TRAINING_INTEREST': 'Choose your sports.',
   'onboarding.error.INVALID_DISPLAY_NAME':
     'Display name must be between 1 and 80 characters.',
   'onboarding.error.INVALID_USERNAME':

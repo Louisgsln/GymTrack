@@ -1,4 +1,5 @@
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
+import { router } from 'expo-router';
 import { BackHandler, type ScrollView, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { useTheme } from '../../theme/useTheme';
@@ -10,7 +11,10 @@ import {
   Sheet,
 } from '../../components/mobile';
 import type { IconName } from '../../theme/icons';
-import { usePreferences } from '../../store/preferences';
+import { usePreferences, useTrainingInterest } from '../../store/preferences';
+import { useServices } from '../../providers/AppProvider';
+import { useDiaryDates } from '../nutrition/useDiaryDates';
+import { RunProgressCard, useProgressRuns } from '../progress/RunProgress';
 import { tMineral } from '../../i18n/mineralCopy';
 import { Page, Label, Button } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -26,7 +30,7 @@ import {
 
 type HistoryView = 'HISTORY' | 'WORKOUT' | 'MUSCLE' | 'PROGRESS';
 export function HistoryScreen({
-  initialView,
+  initialView: requestedView,
   isFocused = true,
   onBack,
   progressTab,
@@ -42,9 +46,19 @@ export function HistoryScreen({
 }) {
   const t = useTranslation();
   const c = useTheme();
-  const [view, setView] = useState<HistoryView>(initialView);
+  const interest = useTrainingInterest();
+  const strength = interest !== 'running';
+  const running = interest !== 'strength';
+  const initialView =
+    !strength && (requestedView === 'MUSCLE' || requestedView === 'WORKOUT')
+      ? 'PROGRESS'
+      : requestedView;
+  const [selectedView, setView] = useState<HistoryView>(initialView);
+  const view =
+    !strength && (selectedView === 'MUSCLE' || selectedView === 'WORKOUT')
+      ? initialView
+      : selectedView;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const { data, isError, refetch } = useTraining();
   const locale = usePreferences((s) => s.locale),
     [options, setOptions] = useState(false),
     [tab, setTab] = useState<ProgressSubTab>(progressTab ?? 'OVERVIEW');
@@ -78,6 +92,10 @@ export function HistoryScreen({
     setTab(next);
     selectView('PROGRESS');
   }
+  function openRuns() {
+    setOptions(false);
+    router.push('/running?tab=history');
+  }
   const hasSubView =
     view !== initialView || (view === 'PROGRESS' && tab !== 'OVERVIEW');
   useEffect(() => {
@@ -110,8 +128,10 @@ export function HistoryScreen({
       : view === 'HISTORY'
         ? t('history')
         : t(view === 'WORKOUT' ? 'workoutStatistics' : 'muscleStatistics');
+  const bodyDetail = view === 'PROGRESS' && tab === 'BODY';
   const healthDetail =
-    view === 'PROGRESS' && (tab === 'WATER' || tab === 'ACTIVITY');
+    bodyDetail ||
+    (view === 'PROGRESS' && (tab === 'WATER' || tab === 'ACTIVITY'));
   const backAction = (hasSubView || onBack) && (
     <CircleAction
       icon="arrow-left"
@@ -142,10 +162,12 @@ export function HistoryScreen({
           <AppText
             testID="progress-screen"
             accessibilityRole="header"
+            numberOfLines={bodyDetail ? 1 : undefined}
+            adjustsFontSizeToFit={bodyDetail}
             style={{
               flex: 1,
               textAlign: view === 'HISTORY' ? 'left' : 'center',
-              fontSize: view === 'HISTORY' ? 28 : 24,
+              fontSize: bodyDetail ? 21 : view === 'HISTORY' ? 28 : 24,
               fontWeight: '800',
               letterSpacing: -0.8,
               color: c.text,
@@ -176,21 +198,44 @@ export function HistoryScreen({
             icon="activity"
             onPress={() => selectTab('OVERVIEW')}
           />
-          <MenuRow
-            label={t('history')}
-            icon="notebook"
-            onPress={() => selectView('HISTORY')}
-          />
-          <MenuRow
-            label={t('workoutStatistics')}
-            icon="chart-no-axes-column-increasing"
-            onPress={() => selectView('WORKOUT')}
-          />
-          <MenuRow
-            label={t('muscleStatistics')}
-            icon="dumbbell"
-            onPress={() => selectView('MUSCLE')}
-          />
+          {strength && (
+            <MenuRow
+              label={t('history')}
+              detail={
+                running
+                  ? locale === 'fr'
+                    ? 'Musculation'
+                    : 'Strength training'
+                  : undefined
+              }
+              icon="notebook"
+              onPress={() => selectView('HISTORY')}
+            />
+          )}
+          {running && (
+            <MenuRow
+              testID="progress-tools-running"
+              label={
+                locale === 'fr' ? 'Historique de course' : 'Running history'
+              }
+              icon="runner"
+              onPress={openRuns}
+            />
+          )}
+          {strength && (
+            <>
+              <MenuRow
+                label={t('workoutStatistics')}
+                icon="chart-no-axes-column-increasing"
+                onPress={() => selectView('WORKOUT')}
+              />
+              <MenuRow
+                label={t('muscleStatistics')}
+                icon="dumbbell"
+                onPress={() => selectView('MUSCLE')}
+              />
+            </>
+          )}
           {(Object.keys(sections) as ProgressSubTab[])
             .filter((key) => key !== 'OVERVIEW')
             .map((key) => (
@@ -203,58 +248,99 @@ export function HistoryScreen({
             ))}
         </Group>
       </Sheet>
-      {view === 'PROGRESS' ? (
+      {view === 'PROGRESS' && (
         <ConnectedProgressView
           initialTab={tab}
           onSelectTab={selectTab}
           onOpenWorkoutStats={() => selectView('WORKOUT')}
           onOpenMuscleStats={() => selectView('MUSCLE')}
+          onOpenRunHistory={openRuns}
           referenceDate={referenceDate}
           aiSmartHealth={aiSmartHealth}
         />
-      ) : (
-        <>
-          {isError && (
-            <>
-              <Label>
-                {t(view !== 'HISTORY' ? 'statsReadFailed' : 'error')}
-              </Label>
-              <Button
-                title={t('retry')}
-                onPress={() => {
-                  void refetch();
-                }}
-              />
-            </>
-          )}
-          {data ? (
-            view === 'MUSCLE' ? (
-              <MuscleStatistics
-                data={data}
-                refresh={() => {
-                  void refetch();
-                }}
-              />
-            ) : view === 'WORKOUT' ? (
-              <WorkoutStatistics
-                data={data}
-                refresh={() => {
-                  void refetch();
-                }}
-              />
-            ) : (
-              <HistoryBrowser
-                data={data}
-                onPageChange={() =>
-                  scroll.current?.scrollTo({ y: 0, animated: false })
-                }
-              />
-            )
-          ) : (
-            !isError && <Label>{t('loading')}</Label>
-          )}
-        </>
+      )}
+      {view === 'HISTORY' && running && (
+        <RunHistoryPreview onOpen={openRuns} compact={strength} />
+      )}
+      {strength && (view !== 'PROGRESS' || bodyDetail) && (
+        <StrengthContent
+          view={view}
+          onPageChange={() =>
+            scroll.current?.scrollTo({ y: 0, animated: false })
+          }
+        />
       )}
     </Page>
+  );
+}
+
+function RunHistoryPreview({
+  onOpen,
+  compact,
+}: {
+  onOpen(): void;
+  compact: boolean;
+}) {
+  const { healthProgress } = useServices();
+  const locale = usePreferences((s) => s.locale);
+  const { resolvedToday } = useDiaryDates();
+  const runs = useProgressRuns(healthProgress, true);
+  return (
+    <RunProgressCard
+      locale={locale}
+      runs={runs}
+      end={resolvedToday}
+      onOpen={onOpen}
+      compact={compact}
+    />
+  );
+}
+
+function StrengthContent({
+  view,
+  onPageChange,
+}: {
+  view: HistoryView;
+  onPageChange(): void;
+}) {
+  const t = useTranslation();
+  const { data, isError, refetch } = useTraining();
+  if (view === 'PROGRESS')
+    return data?.active ? <View style={{ height: 66 }} /> : null;
+  return (
+    <>
+      {isError && (
+        <>
+          <Label>{t(view !== 'HISTORY' ? 'statsReadFailed' : 'error')}</Label>
+          <Button
+            title={t('retry')}
+            onPress={() => {
+              void refetch();
+            }}
+          />
+        </>
+      )}
+      {data ? (
+        view === 'MUSCLE' ? (
+          <MuscleStatistics
+            data={data}
+            refresh={() => {
+              void refetch();
+            }}
+          />
+        ) : view === 'WORKOUT' ? (
+          <WorkoutStatistics
+            data={data}
+            refresh={() => {
+              void refetch();
+            }}
+          />
+        ) : (
+          <HistoryBrowser data={data} onPageChange={onPageChange} />
+        )
+      ) : (
+        !isError && <Label>{t('loading')}</Label>
+      )}
+    </>
   );
 }

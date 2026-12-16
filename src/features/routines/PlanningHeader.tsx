@@ -19,7 +19,7 @@ export function PlanningHeader({
   children,
 }: {
   title: string;
-  onBack: () => void;
+  onBack?: () => void;
   disabled?: boolean;
   children?: ReactNode;
 }) {
@@ -27,19 +27,21 @@ export function PlanningHeader({
   const locale = usePreferences((s) => s.locale);
   return (
     <View style={styles.header}>
-      <CircleAction
-        icon="arrow-left"
-        label={tMineral(locale, 'mineral.common.back')}
-        disabled={disabled}
-        onPress={onBack}
-      />
+      {onBack && (
+        <CircleAction
+          icon="arrow-left"
+          label={tMineral(locale, 'mineral.common.back')}
+          disabled={disabled}
+          onPress={onBack}
+        />
+      )}
       <AppText
         accessibilityRole="header"
         numberOfLines={1}
         adjustsFontSizeToFit
         style={[
           styles.title,
-          title.length > 12 && { fontSize: 21 },
+          !!onBack && title.length > 12 && { fontSize: 21 },
           { color: c.text },
         ]}
       >

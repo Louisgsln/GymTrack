@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Label } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
-import { usePreferences } from '../../store/preferences';
+import { usePreferences, useTrainingInterest } from '../../store/preferences';
 import type { EcosystemPlatformServices } from '../../services/ecosystemPlatform';
 import { computeDailyAggregateFromSources } from '../../services/dailyAggregates';
 import type { HealthProgressServices } from '../../services/healthProgress';
@@ -26,11 +26,9 @@ import type {
   StartFastInput,
 } from '../../services/fasting';
 import { CompleteDayModal } from '../progress/CompleteDayModal';
-import {
-  getTrainingStreakFreeze,
-  saveTrainingStreakFreeze,
-  type UserStreakSummary,
-  type WeeklyTrainingStreakResult,
+import type {
+  UserStreakSummary,
+  WeeklyTrainingStreakResult,
 } from '../progress/overview';
 import {
   buildTodayDashboardSummary,
@@ -38,9 +36,17 @@ import {
   type TodayQuickActionId,
 } from './model';
 import { TodayDashboard } from './TodayDashboard';
+import { readDayRun } from '../../services/running';
+import { planSummary } from '../running/runPlan';
+import { useRunUnit } from '../running/useRuns';
 
 export type ScheduledStart = { day: number; entryId: string };
 export interface BoundTodayViewProps {
+  onOpenRunning?: (planId?: string) => void;
+  onStartRun?: (planId?: string) => void;
+  onOpenRunLibrary?: () => void;
+  onOpenRunHistory?: () => void;
+  onPlanRun?: () => void;
   programs?: ProgramService;
   onOpenPrograms?: () => void;
   onOpenHistory?: () => void;
@@ -105,6 +111,11 @@ export function ConnectedTodayView({
 }
 
 export function BoundTodayView({
+  onOpenRunning,
+  onStartRun,
+  onOpenRunLibrary,
+  onOpenRunHistory,
+  onPlanRun,
   todayDate,
   programs,
   onOpenPrograms,
@@ -128,6 +139,7 @@ export function BoundTodayView({
   onQuickAddFood,
 }: BoundTodayViewProps) {
   const t = useTranslation();
+  const interest = useTrainingInterest();
   const locale = usePreferences((state) => state.locale);
   const weightUnit = usePreferences((state) => state.weightUnit);
   const queryClient = useQueryClient();
@@ -149,6 +161,14 @@ export function BoundTodayView({
       return buildWeightProgress(entries, diaryDate, profile);
     },
   });
+
+  const showRuns = interest !== 'strength' && !!onOpenRunning;
+  const dayRun = useQuery({
+    queryKey: ['today', healthProgress.ownerId, diaryDate, 'run'],
+    queryFn: () => readDayRun(healthProgress.repo, diaryDate),
+    enabled: showRuns,
+  });
+  const runUnit = useRunUnit(healthProgress, showRuns && !!dayRun.data);
 
   const todayQuery = useQuery({
     queryKey: ['today', healthProgress.ownerId, diaryDate],
@@ -251,6 +271,9 @@ export function BoundTodayView({
         completion,
         homePreferences,
         scheduledWorkout,
+        loggedRun: activitySummary.activities.find(
+          (a) => a.activityType === 'RUNNING',
+        ),
         trainingStreak,
       };
     },
@@ -258,7 +281,8 @@ export function BoundTodayView({
 
   // Share the live session with Train. Only title, counters and schedule
   // changes should update this card, not each rep or rest adjustment.
-  const planned = todayQuery.data?.scheduledWorkout;
+  const planned =
+    interest === 'running' ? undefined : todayQuery.data?.scheduledWorkout;
   const routineId = planned?.routineId;
   const trainingQuery = useQuery({
     queryKey: ['training'],
@@ -270,14 +294,19 @@ export function BoundTodayView({
         workoutExercises,
         sets,
       }: Awaited<ReturnType<TrainingService['state']>>) => {
-        const done =
-          !!routineId &&
-          history.some(
-            (w) =>
-              w.routineId === routineId &&
-              localDiaryDate(new Date(w.startedAt)) === diaryDate,
-          );
-        if (!active) return { done, activeWorkout: null };
+        const completed = history.find(
+          (w) =>
+            (!routineId || w.routineId === routineId) &&
+            localDiaryDate(new Date(w.startedAt)) === diaryDate,
+        );
+        const done = !!routineId && !!completed;
+        if (!active) {
+          return {
+            done,
+            activeWorkout: null,
+            completedTitle: completed?.title,
+          };
+        }
         const ids = new Set(
           workoutExercises
             .filter((item) => item.workoutId === active.id)
@@ -325,28 +354,6 @@ export function BoundTodayView({
     },
     [healthProgress, queryClient],
   );
-
-  const handleToggleStreakFreeze = useCallback(async () => {
-    const current = await getTrainingStreakFreeze(
-      healthProgress.repo.db,
-      healthProgress.ownerId,
-    );
-    const existingDates = new Set(current.frozenDates ?? []);
-    if (existingDates.has(diaryDate)) {
-      existingDates.delete(diaryDate);
-    } else {
-      existingDates.add(diaryDate);
-    }
-    await saveTrainingStreakFreeze(
-      healthProgress.repo.db,
-      healthProgress.ownerId,
-      {
-        ...current,
-        frozenDates: [...existingDates],
-      },
-    );
-    await invalidateAll();
-  }, [diaryDate, healthProgress, invalidateAll]);
 
   const handleQuickAddWater = useCallback(
     async (amountMl: number) => {
@@ -427,6 +434,9 @@ export function BoundTodayView({
         case 'RESUME_WORKOUT':
           onResumeWorkout?.();
           break;
+        case 'PLAN_RUN':
+          (onPlanRun ?? onOpenRunning)?.();
+          break;
         case 'START_WORKOUT':
           startToday();
           break;
@@ -453,6 +463,8 @@ export function BoundTodayView({
     },
     [
       handleQuickAddWater,
+      onOpenRunning,
+      onPlanRun,
       onLogFood,
       onOpenDiary,
       onQuickAddFood,
@@ -462,7 +474,11 @@ export function BoundTodayView({
     ],
   );
 
-  if (todayQuery.isPending || trainingQuery.isPending) {
+  if (
+    todayQuery.isPending ||
+    trainingQuery.isPending ||
+    (showRuns && dayRun.isPending)
+  ) {
     return <TodayDashboard loading locale={locale} />;
   }
 
@@ -470,6 +486,16 @@ export function BoundTodayView({
   if (!data || !trainingQuery.data) {
     return <Label>{t('error')}</Label>;
   }
+  const run = dayRun.data
+    ? {
+        id: dayRun.data.id,
+        title: dayRun.data.title,
+        done: dayRun.data.done,
+        detail: planSummary(dayRun.data, runUnit.data ?? 'km', locale),
+      }
+    : data.loggedRun
+      ? { title: data.loggedRun.label, done: true }
+      : undefined;
   const summary = buildTodayDashboardSummary({
     ...data.summaryInput,
     activeWorkout: trainingQuery.data.activeWorkout,
@@ -499,16 +525,20 @@ export function BoundTodayView({
         onScanBarcode={onScanBarcode}
         onResumeWorkout={onResumeWorkout}
         scheduledWorkout={planned ? { ...planned, done } : undefined}
-        trainingStreak={data.trainingStreak}
-        onToggleStreakFreeze={
-          data.trainingStreak &&
-          (data.trainingStreak.currentWeeks > 0 ||
-            data.trainingStreak.isFreezeActive)
-            ? () => {
-                void handleToggleStreakFreeze();
+        completedWorkoutTitle={trainingQuery.data.completedTitle}
+        interest={interest}
+        running={
+          showRuns && onOpenRunning
+            ? {
+                run,
+                onOpen: onOpenRunning,
+                onStart: onStartRun,
+                onLibrary: onOpenRunLibrary,
+                onHistory: onOpenRunHistory,
               }
             : undefined
         }
+        trainingStreak={data.trainingStreak}
         onOpenPrograms={onOpenPrograms}
         onOpenHistory={onOpenHistory}
         onStartWorkout={startToday}

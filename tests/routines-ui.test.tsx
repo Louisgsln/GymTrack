@@ -20,6 +20,7 @@ import { circuitSequence } from '../src/features/training/supersets';
 import { Card } from '../src/components/ui';
 import { RoutineEditor } from '../src/features/routines/RoutineEditor';
 import { ProgramEditor } from '../src/features/programs/ProgramEditor';
+import { readSchedule } from '../src/services/running';
 let services: Awaited<ReturnType<typeof setup>>;
 vi.mock('../src/features/media/MediaViewer', () => ({
   MediaViewer: () => null,
@@ -212,7 +213,7 @@ it('creates and renames a folder, retains it after routine editing, and requires
   await tap(fr.renameFolder);
   await tap(fr.close);
   await tap('Training');
-  await tap(fr.createRoutine);
+  await chooseCreationSport('strength');
   await type(fr.routineName, 'Push');
   await tap(tMineral('fr', 'mineral.train.create'));
   const routine = (await services.routines.list())[0]!;
@@ -566,7 +567,9 @@ const native = vi.hoisted(() => ({
 vi.mock('../src/providers/AppProvider', () => ({
   useServices: () => services,
 }));
+let params: { weekday?: string; sport?: string } = {};
 vi.mock('expo-router', () => ({
+  useLocalSearchParams: () => params,
   router: { navigate: native.navigate, canGoBack: () => false },
 }));
 // Only the OS host boundary is replaced. UI, hooks, services, repositories and SQLite are real.
@@ -577,6 +580,13 @@ vi.mock('react-native', () => ({
   Image: 'Image',
   View: 'View',
   ScrollView: 'ScrollView',
+  Animated: {
+    ScrollView: 'ScrollView',
+    View: 'View',
+    divide: (value: number, divisor: number) => value / divisor,
+    event: () => undefined,
+  },
+  useAnimatedValue: (value: number) => value,
   TextInput: 'TextInput',
   Modal: 'Modal',
   Platform: { OS: 'ios' },
@@ -596,13 +606,19 @@ beforeEach(async () => {
     globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
   ).IS_REACT_ACT_ENVIRONMENT = true;
   services = await setup();
-  usePreferences.setState({ locale: 'fr', weightUnit: 'kg', effort: 'RPE' });
+  usePreferences.setState({
+    locale: 'fr',
+    weightUnit: 'kg',
+    effort: 'RPE',
+    trainingInterest: 'both',
+  });
   client = createLocalQueryClient();
   native.share.mockReset();
   native.share.mockResolvedValue({ action: 'dismissedAction' });
   native.navigate.mockReset();
   native.alert.mockReset();
   native.bounds.clear();
+  params = {};
 });
 afterEach(async () => {
   if (root) await act(async () => root.unmount());
@@ -674,6 +690,25 @@ async function press(id: string) {
   });
   await settle();
 }
+async function chooseCreationSport(sport: 'strength' | 'running') {
+  await tap(fr.createRoutine);
+  expect(control('routine-create-strength').props.disabled).toBeFalsy();
+  expect(control('routine-create-running').props.disabled).toBeFalsy();
+  await press('routine-create-' + sport);
+  // iOS must finish dismissing the picker before presenting another sheet.
+  const closing = root.root.find(
+    (node) =>
+      String(node.type) === 'Modal' &&
+      node.props.visible === false &&
+      typeof node.props.onDismiss === 'function',
+  );
+  expect(
+    root.root.findAll(
+      (node) => String(node.type) === 'Modal' && node.props.visible,
+    ),
+  ).toHaveLength(0);
+  await act(async () => closing.props.onDismiss());
+}
 async function type(label: string, value: string, index = 0) {
   const field = root.root.findAll(
     (node) =>
@@ -689,7 +724,8 @@ async function type(label: string, value: string, index = 0) {
   });
   await settle();
 }
-it('keeps the empty library uncluttered and lets the user cancel creation without saving', async () => {
+it('opens strength creation directly in a strength-only library and lets the user cancel without saving', async () => {
+  usePreferences.setState({ trainingInterest: 'strength' });
   await mount();
   expect(button(fr.unfiledRoutines)).toBeUndefined();
   expect(button(fr.importRoutine)).toBeDefined();
@@ -701,6 +737,10 @@ it('keeps the empty library uncluttered and lets the user cancel creation withou
     );
   expect(inputs()).toHaveLength(0);
   await tap(fr.createRoutine);
+  expect(
+    root.root.findAllByProps({ testID: 'routine-create-running' }),
+  ).toHaveLength(0);
+  expect(inputs()).toHaveLength(1);
   await type(fr.routineName, '  ');
   expect(button(tMineral('fr', 'mineral.train.create')).props.disabled).toBe(
     true,
@@ -715,6 +755,211 @@ it('keeps the empty library uncluttered and lets the user cancel creation withou
   await tap(tMineral('fr', 'mineral.common.back'));
   expect(native.navigate).toHaveBeenCalledWith('/train');
 });
+function expectLibrarySport(active: 'strength' | 'running') {
+  for (const sport of ['strength', 'running']) {
+    expect(
+      control('routine-tab-' + sport).props.accessibilityState.selected,
+    ).toBe(sport === active);
+    expect(
+      control('routine-page-' + sport).props.accessibilityElementsHidden,
+    ).toBe(sport !== active);
+  }
+  expect(button(fr.createRoutine).props.testID).toBe('routine-create-open');
+  expect(button(fr.createRoutine, 1)).toBeUndefined();
+  expect(button('Créer une séance de course')).toBeUndefined();
+}
+
+it('opens on Running from the home shortcut and keeps the selected strength folder across sports', async () => {
+  params = { sport: 'running' };
+  await services.routineFolders.create('Force');
+  await mount();
+  expectLibrarySport('running');
+  await press('routine-tab-strength');
+  await tap('Force');
+  await press('routine-tab-running');
+  await chooseCreationSport('running');
+  expect(control('run-editor-save')).toBeDefined();
+  await press('sheet-close');
+  await press('routine-tab-strength');
+  expect(button('Force').props.accessibilityState.selected).toBe(true);
+});
+
+it('leaves the selected sport untouched when the creation sheet is closed without a choice', async () => {
+  await mount();
+  for (const sport of ['strength', 'running'] as const) {
+    await press('routine-tab-' + sport);
+    await tap(fr.createRoutine);
+    expect(control('routine-create-strength')).toBeDefined();
+    expect(control('routine-create-running')).toBeDefined();
+    await press('sheet-close');
+    expect(root.root.findAllByProps({ testID: 'sheet-surface' })).toHaveLength(
+      0,
+    );
+    expectLibrarySport(sport);
+  }
+});
+
+it('swipes both ways and keeps the original tab when cancelling the other sport’s editor', async () => {
+  await mount();
+  const pager = () => control('routine-sports-pager');
+  const swipeTo = async (x: number) => {
+    await act(async () => {
+      pager().props.onMomentumScrollEnd({
+        nativeEvent: {
+          contentOffset: { x },
+          layoutMeasurement: { width: 320 },
+        },
+      });
+    });
+  };
+  expect(pager().props).toMatchObject({
+    horizontal: true,
+    pagingEnabled: true,
+  });
+  expectLibrarySport('strength');
+  await swipeTo(320);
+  expectLibrarySport('running');
+  expect(button(fr.importRoutine)).toBeUndefined();
+  expect(button(fr.organizeFolders)).toBeUndefined();
+  await chooseCreationSport('strength');
+  expect(root.root.findAllByProps({ testID: 'run-editor-save' })).toHaveLength(
+    0,
+  );
+  await type(fr.routineName, 'Squat');
+  expect(button(tMineral('fr', 'mineral.train.create')).props.disabled).toBe(
+    false,
+  );
+  await tap(fr.close);
+  expect(await services.routines.list()).toHaveLength(0);
+  expectLibrarySport('running');
+  await swipeTo(0);
+  expectLibrarySport('strength');
+  expect(button(fr.importRoutine)).toBeDefined();
+  expect(button(fr.organizeFolders)).toBeDefined();
+  await chooseCreationSport('running');
+  expect(renderedText(control('run-editor-save'))).toContain('Enregistrer');
+  expect(root.root.findAllByProps({ testID: 'run-pick-date' })).toHaveLength(0);
+  expect(root.root.findAllByProps({ testID: 'run-repeat' })).toHaveLength(0);
+  await type('Nom de la séance', 'Brouillon');
+  await press('sheet-close');
+  expect(root.root.findAllByProps({ testID: 'sheet-surface' })).toHaveLength(0);
+  expect((await readSchedule(services.repo)).templates).toHaveLength(0);
+  expectLibrarySport('strength');
+  const releaseAt = async (x: number) => {
+    await act(async () => {
+      pager().props.onScrollEndDrag({
+        nativeEvent: {
+          contentOffset: { x },
+          layoutMeasurement: { width: 320 },
+        },
+      });
+    });
+  };
+  await releaseAt(80);
+  expectLibrarySport('strength');
+  await releaseAt(320);
+  expectLibrarySport('running');
+  await releaseAt(0);
+  expectLibrarySport('strength');
+  expect(native.navigate).not.toHaveBeenCalled();
+});
+
+it('creates a run from Strength, switches to Running on save and schedules and edits the run offline', async () => {
+  const strength = await services.routines.create('Dos et bras');
+  const program = await services.programs.create('Force');
+  const entry = await services.programs.addRoutine(program.id, strength.id);
+  await services.programs.assignDay(1, entry.id);
+  onlineManager.setOnline(false);
+  await mount();
+  const planned = () => control('routine-week').props.accessibilityValue.text;
+  expect(planned()).toBe('Lun');
+  expectLibrarySport('strength');
+  await chooseCreationSport('running');
+  await type('Nom de la séance', 'Les quais');
+  await press('run-mode-distance');
+  await type('Distance (km)', '6,5');
+  expectLibrarySport('strength');
+  await press('run-editor-save');
+  expectLibrarySport('running');
+  const created = await readSchedule(services.repo);
+  expect(created.plans).toHaveLength(0);
+  expect(created.templates).toMatchObject([
+    { title: 'Les quais', target: { meters: 6500 } },
+  ]);
+  const id = created.templates[0]!.id;
+  const card = () =>
+    renderedText(
+      control('routine-page-running').findByProps({
+        testID: 'routine-run-' + id,
+      }),
+    );
+  expect(renderedText(control('run-week-day-1'))).toContain('Dos et bras');
+  await press('run-week-day-1');
+  await press('run-week-day-3');
+  expect(control('run-week-day-1').props.accessibilityState.checked).toBe(true);
+  expect(renderedText(control('run-week-day-1'))).toContain('Dos et bras');
+  await press('run-week-done');
+  expectLibrarySport('running');
+  expect(card()).toContain('Les quais');
+  expect(card()).toMatch(/Lun.*Mer/);
+  expect(planned()).toBe('Lun, Mer');
+  expect(renderedText(control('routine-page-running'))).not.toContain(
+    'Dos et bras',
+  );
+  await press('routine-tab-strength');
+  expectLibrarySport('strength');
+  const strengthPage = control('routine-page-strength');
+  expect(renderedText(strengthPage)).not.toContain('Les quais');
+  expect(
+    renderedText(
+      strengthPage.findByProps({ testID: 'routine-card-' + strength.id }),
+    ),
+  ).toContain('Lun');
+
+  await press('routine-tab-running');
+  await press('routine-run-' + id);
+  await type('Nom de la séance', 'Les quais du matin');
+  await press('run-editor-save');
+  expect(card()).toContain('Les quais du matin');
+  expect(card()).toMatch(/Lun.*Mer/);
+  await press('routine-run-week-' + id);
+  expect(control('run-week-day-3').props.accessibilityState.checked).toBe(true);
+  await press('run-week-day-1');
+  await press('run-week-done');
+  expect(card()).toContain('Mer');
+  expect(card()).not.toContain('Lun');
+  expect(planned()).toBe('Lun, Mer');
+  const edited = await readSchedule(services.repo);
+  expect(edited.templates).toMatchObject([
+    { id, title: 'Les quais du matin', target: { meters: 6500 } },
+  ]);
+  expect(edited.weekly).toMatchObject([{ templateId: id, weekday: 3 }]);
+  expect((await services.programs.week())[0]?.weekdays).toEqual([1]);
+
+  await press('routine-run-options-' + id);
+  expect(renderedText(control('run-detail-edit'))).toBe('Modifier');
+  expect(renderedText(control('run-detail-copy'))).toBe('Planifier');
+  expect(renderedText(control('run-detail-remove'))).toBe('Supprimer');
+  await press('sheet-close');
+  expect(native.navigate).not.toHaveBeenCalled();
+
+  await act(async () => {
+    usePreferences.setState({ trainingInterest: 'strength' });
+  });
+  expect(button(fr.createRoutine).props.testID).toBe('routine-create-open');
+  expect(
+    root.root.findAllByProps({ testID: 'routine-sports-pager' }),
+  ).toHaveLength(0);
+  expect(
+    root.root.findAllByProps({ testID: 'routine-tab-running' }),
+  ).toHaveLength(0);
+  expect(
+    root.root.findAllByProps({ testID: 'routine-run-' + id }),
+  ).toHaveLength(0);
+  expect(planned()).toBe('Lun');
+  expect(await readSchedule(services.repo)).toEqual(edited);
+});
+
 it('shows scheduled days and live exercise and set counts on the correct library card offline', async () => {
   const empty = await services.routines.create('Legs');
   const push = await services.routines.create('Push');
@@ -787,11 +1032,13 @@ it('resumes the active workout from the library without starting a second one', 
   expect((await services.training.state()).active?.id).toBe(current.id);
 });
 
-it('creates and edits a routine through the UI, then starts its real durable workout', async () => {
+it('creates a strength routine from Running, returns to Strength and starts the saved workout', async () => {
   await services.training.createExercise(exerciseInput);
   await mount();
-  await tap(fr.createRoutine);
+  await press('routine-tab-running');
+  await chooseCreationSport('strength');
   await type(fr.routineName, 'UI push');
+  expectLibrarySport('running');
   await tap(tMineral('fr', 'mineral.train.create'));
   expect(button(fr.organizeExercises)).toBeUndefined();
   expect(root.root.findAllByProps({ testID: 'sheet-surface' })).toHaveLength(0);
@@ -825,6 +1072,7 @@ it('creates and edits a routine through the UI, then starts its real durable wor
     (await services.routines.detail(id)).exercises[0]!.item.restSeconds,
   ).toBe(120);
   await tap(tMineral('fr', 'mineral.common.back'));
+  expectLibrarySport('strength');
   await tap(fr.startRoutine);
   const state = await services.training.state();
   expect(state.active?.title).toBe('UI push');
@@ -1058,6 +1306,15 @@ it('points to My workouts when the schedule has no saved workout yet', async () 
   await tap(fr.routines);
   expect(native.navigate).toHaveBeenLastCalledWith('/plan');
   expect(await services.programs.list()).toHaveLength(0);
+});
+
+it('opens the weekly strength picker on the weekday chosen in the mixed calendar', async () => {
+  params = { weekday: '4' };
+  await services.routines.create('Dos');
+  await mount(<ProgramsPage />);
+  expect(renderedText(root.root)).toContain('chaque semaine');
+  await tap('Dos');
+  expect((await services.programs.week())[0]?.weekdays).toEqual([4]);
 });
 
 it('schedules saved workouts directly offline and shows assigned weekdays on their cards', async () => {

@@ -22,20 +22,63 @@ import { useTheme } from '../../theme/useTheme';
 import { useScheduleOverview } from '../../hooks/usePrograms';
 import { ElapsedClock } from '../training/ElapsedClock';
 import { tMineral } from '../../i18n/mineralCopy';
-import { usePreferences } from '../../store/preferences';
+import { usePreferences, useTrainingInterest } from '../../store/preferences';
+import { useDiaryDates } from '../nutrition/useDiaryDates';
+import { useRunSessions, useRunUnit } from '../running/useRuns';
+import { RunRoutineCard } from './RunRoutineCard';
+import { RunRoutineSheet, type RunRoutinePanel } from './RunRoutineSheet';
 import { PlanningHeader, backFromPlan } from './PlanningHeader';
 import { PlanningLink } from './PlanningLink';
-import { RoutineActions } from './RoutineActions';
+import {
+  RoutineAction,
+  RoutineActions,
+  EmptyRoutineLibrary,
+} from './RoutineActions';
+import { RoutineSportsPager, type RoutineSport } from './RoutineSportsPager';
+import { RoutineSportPicker } from './RoutineSportPicker';
 import { RoutineCard } from './RoutineCard';
 import { RoutineWeek } from './RoutineWeek';
 import { FolderOrganizer } from './FolderOrganizer';
+
+function useSessionPage<T>(items: readonly T[] | undefined) {
+  const t = useTranslation();
+  const [page, setPage] = useState(0);
+  const size = 20;
+  const count = Math.ceil((items?.length ?? 0) / size);
+  const current = Math.max(0, Math.min(page, count - 1));
+  return {
+    visible: items?.slice(current * size, (current + 1) * size) ?? [],
+    reset: () => setPage(0),
+    controls: count > 1 && (
+      <Row>
+        <Button
+          title={t('previous')}
+          secondary
+          disabled={current === 0}
+          onPress={() => setPage(current - 1)}
+        />
+        <Button
+          title={t('next')}
+          secondary
+          disabled={current === count - 1}
+          onPress={() => setPage(current + 1)}
+        />
+      </Row>
+    ),
+  };
+}
+
 export function RoutineLibrary({
+  sport,
+  onSportChange,
   onEdit,
   onImport,
   onShare,
   selectedFolder,
   onSelectFolder,
 }: {
+  sport: RoutineSport;
+  onSportChange(sport: RoutineSport): void;
   onEdit(id: string): void;
   onImport(): void;
   onShare(id: string): void;
@@ -60,20 +103,29 @@ export function RoutineLibrary({
   const folderId = folder?.id ?? null;
   const data = allRoutines?.filter((r) => r.folderId === folderId);
   const { data: training } = useTraining();
-  const { workoutTemplates } = useServices();
+  const { workoutTemplates, healthProgress } = useServices();
+  const mixed = useTrainingInterest() === 'both';
+  const { resolvedToday: today } = useDiaryDates();
+  const planning = useRunSessions(healthProgress, today, mixed);
+  const runUnit = useRunUnit(healthProgress, mixed);
+  const [runPanel, setRunPanel] = useState<RunRoutinePanel | null>(null);
+  const showRun = mixed && sport === 'running';
+  const runs = useSessionPage(planning.schedule.data?.templates);
+  const weekOverview = mixed
+    ? week.map((day, i) => ({
+        ...day,
+        planned: day.planned || !!planning.days[i]?.selected,
+      }))
+    : week;
+  const routinesPage = useSessionPage(data);
   const { run, retry, pending, error, clearError } = useAction();
-  const [dialog, setDialog] = useState<'create' | 'folders' | null>(null);
-  const [name, setName] = useState('');
-  const [page, setPage] = useState(0);
-  const [menuRoutineId, setMenuRoutineId] = useState<string | null>(null);
-  const pageSize = 20;
-  const currentPage = Math.min(
-    page,
-    Math.max(0, Math.ceil((data?.length ?? 0) / pageSize) - 1),
+  const [dialog, setDialog] = useState<'sport' | 'create' | 'folders' | null>(
+    null,
   );
+  const [name, setName] = useState('');
+  const [menuRoutineId, setMenuRoutineId] = useState<string | null>(null);
   const menuRoutine = data?.find((r) => r.id === menuRoutineId) ?? null;
-  const visible =
-    data?.slice(currentPage * pageSize, (currentPage + 1) * pageSize) ?? [];
+  const { visible } = routinesPage;
   const { data: summaries } = useRoutineSummaries(visible.map((r) => r.id));
   const exercises = useMemo(
     () =>
@@ -101,26 +153,12 @@ export function RoutineLibrary({
       const created = await routines.create(name.trim(), folderId);
       setName('');
       setDialog(null);
+      if (mixed) onSportChange('strength');
       onEdit(created.id);
     }, 'create-routine');
   }
-  return (
+  const strength = (
     <>
-      <PlanningHeader
-        title={t('routines')}
-        onBack={backFromPlan}
-        disabled={pending}
-      >
-        <CircleAction
-          icon="folder"
-          label={t('organizeFolders')}
-          disabled={pending || !folders || !allRoutines}
-          onPress={() => setDialog('folders')}
-        />
-      </PlanningHeader>
-      {!!allRoutines?.length && (
-        <RoutineWeek week={week} onPress={openPlanning} />
-      )}
       {folders && folders.length > 0 && (
         <ScrollView
           horizontal
@@ -139,7 +177,7 @@ export function RoutineLibrary({
                 disabled={pending}
                 onPress={() => {
                   onSelectFolder(folder?.id ?? null);
-                  setPage(0);
+                  routinesPage.reset();
                 }}
                 style={({ pressed }) => [
                   styles.pill,
@@ -202,7 +240,7 @@ export function RoutineLibrary({
           </View>
         </Pressable>
       )}
-      {data && (
+      {data && !mixed && (
         <RoutineActions
           empty={!data.length}
           compact={compact}
@@ -211,6 +249,9 @@ export function RoutineLibrary({
           onCreate={() => setDialog('create')}
           onImport={onImport}
         />
+      )}
+      {mixed && data && !data.length && (
+        <EmptyRoutineLibrary inFolder={!!folder || !!allRoutines?.length} />
       )}
       {error && !dialog && (
         <>
@@ -267,24 +308,135 @@ export function RoutineLibrary({
           </View>
         )
       )}
-      {data && data.length > pageSize && (
-        <Row>
-          <Button
-            title={t('previous')}
-            secondary
-            disabled={currentPage === 0}
-            onPress={() => setPage(currentPage - 1)}
-          />
-          <Button
-            title={t('next')}
-            secondary
-            disabled={(currentPage + 1) * pageSize >= data.length}
-            onPress={() => setPage(currentPage + 1)}
-          />
-        </Row>
-      )}
-      {allRoutines?.length === 0 && (
+      {routinesPage.controls}
+      {!mixed && allRoutines && !allRoutines.length && (
         <PlanningLink program onPress={openPlanning} />
+      )}
+    </>
+  );
+  const running = mixed && (
+    <>
+      {planning.schedule.isError ? (
+        <MenuRow
+          icon="refresh-cw"
+          label={t('retry')}
+          detail={
+            locale === 'fr'
+              ? 'Impossible de charger les séances de course.'
+              : 'Could not load running sessions.'
+          }
+          onPress={() => void planning.schedule.refetch()}
+        />
+      ) : !planning.schedule.data ? (
+        <Label>{t('loading')}</Label>
+      ) : !runs.visible.length ? (
+        <EmptyRoutineLibrary running />
+      ) : (
+        <View style={styles.list}>
+          {runs.visible.map((template) => {
+            const labels = week.filter(
+              (_, index) => planning.days[index]?.selected?.id === template.id,
+            );
+            return (
+              <RunRoutineCard
+                key={template.id}
+                template={template}
+                unit={runUnit.data ?? 'km'}
+                days={labels.map((day) => day.name).join(' · ')}
+                compact={compact}
+                pending={pending || !runUnit.isFetched}
+                onEdit={() => setRunPanel({ kind: 'edit', template })}
+                onOptions={() => setRunPanel({ kind: 'options', template })}
+                onPlan={() => setRunPanel({ kind: 'week', template })}
+              />
+            );
+          })}
+        </View>
+      )}
+      {runs.controls}
+    </>
+  );
+  return (
+    <>
+      <PlanningHeader
+        title={t('routines')}
+        onBack={backFromPlan}
+        disabled={pending}
+      >
+        {showRun ? (
+          <View style={styles.reservedTools} />
+        ) : (
+          <View style={styles.tools}>
+            {mixed && (
+              <CircleAction
+                label={t('importRoutine')}
+                icon="download"
+                disabled={pending}
+                onPress={onImport}
+              />
+            )}
+            <CircleAction
+              icon="folder"
+              label={t('organizeFolders')}
+              disabled={pending || !folders || !allRoutines}
+              onPress={() => setDialog('folders')}
+            />
+          </View>
+        )}
+      </PlanningHeader>
+      {(mixed || !!allRoutines?.length) && (
+        <RoutineWeek week={weekOverview} onPress={openPlanning} />
+      )}
+      {mixed ? (
+        <>
+          <RoutineAction
+            stacked
+            testID="routine-create-open"
+            label={t('createRoutine')}
+            icon="plus"
+            disabled={pending}
+            onPress={() => setDialog('sport')}
+          />
+          <RoutineSportsPager
+            sport={sport}
+            onChange={onSportChange}
+            strength={strength}
+            running={running}
+          />
+        </>
+      ) : (
+        strength
+      )}
+      {mixed && dialog === 'sport' && (
+        <RoutineSportPicker
+          canCreateStrength={!!data}
+          canCreateRun={!!planning.schedule.data && runUnit.isFetched}
+          onClose={() => setDialog(null)}
+          onChoose={(choice) => {
+            if (choice === 'strength') setDialog('create');
+            else {
+              setDialog(null);
+              setRunPanel({ kind: 'edit' });
+            }
+          }}
+        />
+      )}
+      {mixed && runPanel && (
+        <RunRoutineSheet
+          panel={runPanel}
+          planning={planning}
+          today={today}
+          locale={locale}
+          unit={runUnit.data ?? 'km'}
+          onChange={(next) =>
+            setRunPanel((current) => (current === runPanel ? next : current))
+          }
+          onCreated={(template) => {
+            runs.reset();
+            onSportChange('running');
+            setRunPanel({ kind: 'week', template });
+          }}
+        />
       )}
       <Sheet
         keyboardAware
@@ -444,6 +596,8 @@ const styles = StyleSheet.create({
   },
   resumeText: { flexShrink: 1, fontSize: 14, fontWeight: '700' },
   list: { gap: 12 },
+  tools: { flexDirection: 'row', gap: 6 },
+  reservedTools: { width: 44 * 2 + 6 },
   folders: { gap: 8 },
   pill: {
     maxWidth: 240,

@@ -4,6 +4,8 @@ import { localDiaryDate } from '../features/nutrition/calculations';
 import { shiftDiaryDate } from '../features/nutrition/diaryOperations';
 import {
   fetchGarminPersonalSteps,
+  fetchGarminRunList,
+  fetchGarminRunFile,
   GarminPersonalError,
 } from '../providers/garminPersonal';
 import type { SecureSessionStore } from '../providers/supabaseAuth';
@@ -120,6 +122,44 @@ export class GarminSync {
   }
   sync(automatic = false) {
     return this.run(automatic);
+  }
+
+  // Runs are read only on explicit request. Never pass the key to the UI
+  // or allow a result to outlive a disconnected or switched account.
+  private async withRunAccess<T>(read: (key: string) => Promise<T>) {
+    const generation = this.generation;
+    const check = () => {
+      if (
+        this.disposed ||
+        !this.isCurrent() ||
+        !this.snapshot.connected ||
+        generation !== this.generation
+      )
+        throw new GarminPersonalError('AUTH');
+    };
+    check();
+    let key: string;
+    try {
+      const encoded = await this.store.getItem(this.storageKey);
+      key = linkSchema.parse(JSON.parse(encoded ?? 'null')).key;
+    } catch {
+      throw new GarminPersonalError('AUTH');
+    }
+    check();
+    const result = await read(key);
+    check();
+    return result;
+  }
+
+  listRuns() {
+    const end = localDiaryDate(this.now());
+    return this.withRunAccess((key) =>
+      fetchGarminRunList(key, shiftDiaryDate(end, -6), end),
+    );
+  }
+
+  downloadRun(id: string) {
+    return this.withRunAccess((key) => fetchGarminRunFile(key, id));
   }
 
   restoreToday(date: string) {

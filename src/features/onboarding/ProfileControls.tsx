@@ -15,6 +15,7 @@ import { tOnboarding } from '../../i18n/onboarding';
 import type { IconName } from '../../theme/icons';
 import { useTheme } from '../../theme/useTheme';
 import type { FitnessGoal, UserProfile } from '../../types/authSync';
+import { RunningArt } from '../running/RunningArt';
 import {
   ONBOARDING_STEPS,
   ONBOARDING_STEP_COUNT,
@@ -35,7 +36,7 @@ const symbols = [
   'circle-user-round',
   'scale',
   'target',
-  'dumbbell',
+  'calendar-days',
   'apple',
   'check',
 ] as const;
@@ -50,6 +51,7 @@ export const goalSymbols: Record<FitnessGoal, IconName> = {
 
 export function ProfileHeading({
   step,
+  running,
   title,
   subtitle,
   locale,
@@ -57,6 +59,7 @@ export function ProfileHeading({
   optional,
 }: {
   step: OnboardingStepIndex;
+  running: boolean;
   title: string;
   subtitle: string;
   locale: Locale;
@@ -114,13 +117,24 @@ export function ProfileHeading({
             {title}
           </Text>
         </View>
-        {fontScale <= 1.15 && (
-          <PlateStack
-            pose={stepArtwork[step]}
-            width={compact ? '32%' : '39%'}
-            maxWidth={158}
-          />
-        )}
+        {fontScale <= 1.15 &&
+          (running ? (
+            <View
+              style={{
+                width: compact ? '32%' : '39%',
+                maxWidth: 158,
+                aspectRatio: 1.25,
+              }}
+            >
+              <RunningArt />
+            </View>
+          ) : (
+            <PlateStack
+              pose={stepArtwork[step]}
+              width={compact ? '32%' : '39%'}
+              maxWidth={158}
+            />
+          ))}
       </View>
       <Text style={[s.subtitle, { color: c.muted }]}>{subtitle}</Text>
     </View>

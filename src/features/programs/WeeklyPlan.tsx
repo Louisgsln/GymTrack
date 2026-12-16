@@ -81,10 +81,12 @@ function PlanChoice({
 }
 
 export function WeeklyPlan({
+  initialDay,
   programId,
   library,
   disabled = false,
 }: {
+  initialDay?: number;
   programId?: string;
   library?: { programs: Program[]; routines: Routine[] };
   disabled?: boolean;
@@ -95,7 +97,7 @@ export function WeeklyPlan({
   const { resolvedToday } = useDiaryDates();
   const { data, programs, isError, refetch } = useProgramWeek();
   const [open, setOpen] = useState(!programId);
-  const [day, setDay] = useState<number | null>(null);
+  const [day, setDay] = useState<number | null>(initialDay ?? null);
   const [unlinked, setUnlinked] = useState<Routine | null>(null);
   const client = useQueryClient();
   const { run, pending, error, clearError } = useAction([
@@ -316,6 +318,13 @@ export function WeeklyPlan({
         </>
       )}
       <Sheet visible={!!selected} title={selected?.label ?? ''} onClose={close}>
+        {initialDay && (
+          <Label muted>
+            {locale === 'fr'
+              ? 'Ce choix s’applique chaque semaine à la musculation.'
+              : 'This strength schedule repeats every week.'}
+          </Label>
+        )}
         {error && <Label>{tMineral(locale, 'mineral.week.retry')}</Label>}
         {unlinked ? (
           <>

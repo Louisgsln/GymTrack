@@ -1785,7 +1785,11 @@ it('runs 2-device bidirectional sync via PGlite RPCs (user_profiles, pull_owner_
     // Device A creates onboarding profile + workout + set offline
     await deviceA.authSync.saveOnboardingStep({
       step: 0,
-      patch: { displayName: 'Jordan Sync', username: 'jordan_sync' },
+      patch: {
+        displayName: 'Jordan Sync',
+        username: 'jordan_sync',
+        trainingInterest: 'running',
+      },
     });
     await deviceA.authSync.completeOnboarding({
       heightCm: 178,
@@ -1812,9 +1816,10 @@ it('runs 2-device bidirectional sync via PGlite RPCs (user_profiles, pull_owner_
       now: () => deviceB.clock.value,
     });
     expect(pullB.pull.rowsApplied).toBeGreaterThanOrEqual(4);
-    expect((await deviceB.authSync.getUserProfile())?.displayName).toBe(
-      'Jordan Sync',
-    );
+    expect(await deviceB.authSync.getUserProfile()).toMatchObject({
+      displayName: 'Jordan Sync',
+      trainingInterest: 'running',
+    });
     expect((await deviceB.repo.get('workouts', workout.id)).title).toBe(
       'Test workout',
     );

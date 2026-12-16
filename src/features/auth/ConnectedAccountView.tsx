@@ -366,6 +366,13 @@ export function BoundAccountView({
       const updates = [queryClient.invalidateQueries({ queryKey })];
       // These tabs can still be mounted below the profile editor. A cleared
       // value also matters, so check the keys, not the values.
+      if (patch && 'distanceUnit' in patch) {
+        updates.push(
+          queryClient.invalidateQueries({
+            queryKey: ['run-unit', authSync.ownerId],
+          }),
+        );
+      }
       if (patch && 'allergens' in patch) {
         updates.push(
           queryClient.invalidateQueries({
@@ -378,6 +385,13 @@ export function BoundAccountView({
           queryClient.invalidateQueries({
             queryKey: ['today', authSync.ownerId],
             predicate: (query) => query.queryKey[3] === 'weight',
+          }),
+        );
+      }
+      if (patch && 'targetWeightKg' in patch) {
+        updates.push(
+          queryClient.invalidateQueries({
+            queryKey: ['progress', authSync.ownerId, 'body'],
           }),
         );
       }
@@ -670,7 +684,10 @@ export function BoundAccountView({
 
   const handleSaveStep = useCallback(
     async (step: OnboardingStepIndex, patch: OnboardingProfilePatch) => {
-      await authSync.saveOnboardingStep({ step, patch });
+      const profile = await authSync.saveOnboardingStep({ step, patch });
+      usePreferences.setState({
+        trainingInterest: profile.trainingInterest ?? 'both',
+      });
       await refresh(patch);
     },
     [authSync, refresh],
@@ -678,7 +695,10 @@ export function BoundAccountView({
 
   const handleCompleteOnboarding = useCallback(
     async (draft: OnboardingProfilePatch) => {
-      await authSync.completeOnboarding(draft);
+      const profile = await authSync.completeOnboarding(draft);
+      usePreferences.setState({
+        trainingInterest: profile.trainingInterest ?? 'both',
+      });
       await refresh(draft);
       onOnboardingFinished?.();
     },
@@ -686,7 +706,10 @@ export function BoundAccountView({
   );
 
   const handleSkipOnboarding = useCallback(async () => {
-    await authSync.skipOnboarding();
+    const profile = await authSync.skipOnboarding();
+    usePreferences.setState({
+      trainingInterest: profile.trainingInterest ?? 'both',
+    });
     await refresh();
     onOnboardingFinished?.();
   }, [authSync, onOnboardingFinished, refresh]);
@@ -992,6 +1015,7 @@ export function BoundAccountView({
             </Card>
           )}
           <OnboardingFlow
+            key={data.profile?.onboardingCompleted ? 'completed' : 'draft'}
             initialProfile={data.profile}
             onStepChange={onStepChange}
             locale={locale}

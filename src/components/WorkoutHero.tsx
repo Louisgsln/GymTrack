@@ -1,6 +1,7 @@
-import type { PropsWithChildren } from 'react';
+import type { PropsWithChildren, ReactNode } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
-import { SvgXml } from 'react-native-svg';
+import { DayArtwork } from './DayArtwork';
+import type { IconName } from '../theme/icons';
 import discs from '../../assets/images/orbite.jpg';
 import accord from '../../assets/images/orbit-accord.png';
 import { APP_NAME } from '../constants/brand';
@@ -45,75 +46,63 @@ export function WorkoutHero({
   title,
   children,
   compact = false,
+  icon = 'dumbbell',
+  accessory,
+  overlay,
 }: {
   eyebrow?: string;
   title: string;
   compact?: boolean;
+  icon?: IconName;
+  accessory?: ReactNode;
+  overlay?: ReactNode;
 } & PropsWithChildren) {
   const c = useTheme();
   const tint = c === palettes.dark ? '#142C60' : '#DCE7FF';
+  const singleWord = !/\s/.test(title.trim()) && title.length <= 13;
   return (
     <View
       style={[styles.card, { backgroundColor: compact ? tint : c.surface }]}
     >
-      {compact ? (
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Image
-            source={discs}
-            accessible={false}
-            resizeMode="cover"
-            style={styles.discs}
-          />
-          <SvgXml
-            style={StyleSheet.absoluteFill}
-            width="100%"
-            height="100%"
-            accessible={false}
-            xml={`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
-            <defs><linearGradient id="tint" x2="100%" y2="0%">
-              <stop offset="0.4" stop-color="${tint}"/>
-              <stop offset="0.51" stop-color="${tint}" stop-opacity="0.85"/>
-              <stop offset="0.68" stop-color="${tint}" stop-opacity="0"/>
-            </linearGradient></defs>
-            <rect width="100%" height="100%" fill="url(#tint)"/>
-          </svg>`}
-          />
-        </View>
-      ) : (
-        <TrainingPhoto height={170} />
-      )}
+      {compact ? <DayArtwork tint={tint} /> : <TrainingPhoto height={170} />}
       <View style={[styles.copy, compact && styles.compact]}>
-        {eyebrow && (
-          <View style={styles.eyebrow}>
-            <Icon name="dumbbell" size={16} color={c.accent} />
-            <AppText
-              style={{
-                flexShrink: 1,
-                color: c.accent,
-                fontSize: 12,
-                fontWeight: '700',
-              }}
-            >
-              {eyebrow}
-            </AppText>
+        {(eyebrow || accessory) && (
+          <View style={styles.heading}>
+            {eyebrow && (
+              <View style={styles.eyebrow}>
+                <Icon name={icon} size={16} color={c.accent} />
+                <AppText
+                  numberOfLines={2}
+                  style={[styles.caption, { color: c.accent }]}
+                >
+                  {eyebrow}
+                </AppText>
+              </View>
+            )}
+            {accessory}
           </View>
         )}
-        <AppText
-          accessibilityRole="header"
-          numberOfLines={compact ? 3 : undefined}
-          adjustsFontSizeToFit={compact}
-          minimumFontScale={0.72}
-          style={[
-            styles.title,
-            compact && styles.heroTitle,
-            compact && title.length > 12 && styles.routineTitle,
-            { color: c.text },
-          ]}
-        >
-          {title}
-        </AppText>
-        {children}
+        <View style={compact ? styles.body : undefined}>
+          <AppText
+            accessibilityRole="header"
+            numberOfLines={compact ? (singleWord ? 1 : 3) : undefined}
+            adjustsFontSizeToFit={compact}
+            minimumFontScale={singleWord ? 0.62 : 0.72}
+            style={[
+              styles.title,
+              compact && styles.heroTitle,
+              compact &&
+                (title.length > 12 || (singleWord && title.length >= 10)) &&
+                styles.routineTitle,
+              { color: c.text },
+            ]}
+          >
+            {title}
+          </AppText>
+          {children}
+        </View>
       </View>
+      {overlay}
     </View>
   );
 }
@@ -124,16 +113,30 @@ const styles = StyleSheet.create({
   name: { fontWeight: '800', fontSize: 28, letterSpacing: -1.5, flexShrink: 1 },
   fullImage: { width: '100%', aspectRatio: 1.5 },
   card: { borderRadius: radius.lg, overflow: 'hidden' },
-  discs: { width: '100%', height: '100%', position: 'absolute', left: '20%' },
+  heading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    minHeight: 44,
+    marginVertical: -5,
+  },
+  body: { width: '58%', gap: 7 },
+  caption: { flexShrink: 1, fontSize: 12, fontWeight: '700' },
   copy: { padding: 18, gap: 12 },
   compact: {
     minHeight: 232,
-    width: '56%',
-    paddingRight: 0,
+    paddingTop: 16,
+    paddingBottom: 18,
     gap: 7,
     justifyContent: 'center',
   },
-  eyebrow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  eyebrow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexShrink: 1,
+  },
   title: {
     fontWeight: '800',
     fontSize: 25,

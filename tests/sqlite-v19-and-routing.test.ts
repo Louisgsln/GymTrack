@@ -28,7 +28,7 @@ import { setup } from './helpers/database';
 
 describe('SQLite v19 & v20 performance indexes migrations', () => {
   it('registers versions 19 and 20, eliminates full table SCAN on every owner_id table + sync_queue composite lookup and ORDER BY created_at temp B-tree', () => {
-    expect(migrations[migrations.length - 1]?.version).toBe(20);
+    expect(migrations[migrations.length - 1]?.version).toBe(21);
     expect(performanceIndexesMigration.version).toBe(19);
     expect(v20SyncPerfMigration.version).toBe(20);
 

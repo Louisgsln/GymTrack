@@ -38,6 +38,9 @@ export const fitnessGoalValues = [
 export const fitnessGoalSchema = z.enum(fitnessGoalValues);
 export type FitnessGoal = (typeof fitnessGoalValues)[number];
 
+export const trainingInterestSchema = z.enum(['strength', 'running', 'both']);
+export type TrainingInterest = z.infer<typeof trainingInterestSchema>;
+
 export const liftingExperienceValues = [
   'BEGINNER',
   'INTERMEDIATE',
@@ -66,6 +69,7 @@ export const userProfileSchema = z.object({
   targetWeightKg: z.number().finite().min(10).max(500).optional(),
   activityLevel: activityLevelSchema.optional(),
   fitnessGoal: fitnessGoalSchema.optional(),
+  trainingInterest: trainingInterestSchema.optional(),
   liftingExperience: liftingExperienceSchema.optional(),
   weeklySessions: z.number().int().min(0).max(14).optional(),
   availableEquipment: z

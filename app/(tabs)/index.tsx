@@ -9,7 +9,10 @@ import { tMineral } from '../../src/i18n/mineralCopy';
 import { localDiaryDate } from '../../src/features/nutrition/calculations';
 import { shareCardFile } from '../../src/features/platform/shareCardFile';
 import { useServices } from '../../src/providers/AppProvider';
-import { usePreferences } from '../../src/store/preferences';
+import {
+  usePreferences,
+  useTrainingInterest,
+} from '../../src/store/preferences';
 import { APP_NAME } from '../../src/constants/brand';
 import {
   CircleAction,
@@ -133,6 +136,7 @@ export function resolveGlobalSearchNavigation(
 export default function Today() {
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
+  const interest = useTrainingInterest();
   const queryClient = useQueryClient();
   const { social, ecosystemPlatform, healthProgress, training, programs } =
     useServices();
@@ -345,6 +349,16 @@ export default function Today() {
               setSearchOpen(true);
             }}
           />
+          {interest !== 'strength' && (
+            <MenuRow
+              label={locale === 'fr' ? 'Course à pied' : 'Running'}
+              icon="runner"
+              onPress={() => {
+                setToolsOpen(false);
+                router.navigate('/running');
+              }}
+            />
+          )}
           <MenuRow
             label={t('todayNotificationsBadge')}
             trailing={unreadCount ? String(unreadCount) : undefined}
@@ -362,14 +376,16 @@ export default function Today() {
               setCustomizeOpen(true);
             }}
           />
-          <MenuRow
-            label={t('todayShareCardAction')}
-            icon="share-2"
-            onPress={() => {
-              setToolsOpen(false);
-              setShareCardOpen(true);
-            }}
-          />
+          {interest !== 'running' && (
+            <MenuRow
+              label={t('todayShareCardAction')}
+              icon="share-2"
+              onPress={() => {
+                setToolsOpen(false);
+                setShareCardOpen(true);
+              }}
+            />
+          )}
         </Group>
       </Sheet>
       {workoutError && (
@@ -384,6 +400,36 @@ export default function Today() {
         </View>
       )}
       <ConnectedTodayView
+        onStartRun={(planId) =>
+          router.push({
+            pathname: '/running',
+            params: {
+              action: 'start',
+              date: localDiaryDate(new Date()),
+              ...(planId && { planId }),
+            },
+          })
+        }
+        onOpenRunLibrary={() =>
+          router.navigate(
+            interest === 'both'
+              ? { pathname: '/plan', params: { sport: 'running' } }
+              : { pathname: '/running', params: { tab: 'library' } },
+          )
+        }
+        onOpenRunHistory={() =>
+          router.navigate({ pathname: '/running', params: { tab: 'history' } })
+        }
+        onOpenRunning={(planId) =>
+          router.navigate(
+            planId
+              ? { pathname: '/running', params: { planId, date } }
+              : '/running',
+          )
+        }
+        onPlanRun={() =>
+          router.navigate({ pathname: '/running', params: { action: 'add' } })
+        }
         startingWorkout={starting}
         ecosystemPlatform={ecosystemPlatform}
         unreadCount={unreadCount}

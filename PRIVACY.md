@@ -12,6 +12,20 @@ Orbit enforces privacy-by-default across local SQLite, optional Supabase synchro
 | Optional Medication & Side Effects (`optional_*_logs`) | Locked `PRIVATE`   | `visibility: 'PRIVATE'` literal enforced in Zod, SQLite, & PG; excluded from social, AI, and default exports  |
 | Health Integrations (`health_connections`)             | Private            | `shareNutritionDefault` locked `false`; zero OAuth tokens stored in syncable entity payloads                  |
 
+### GPS runs
+
+Starting a run requests foreground location access. A timer and manual distance entry remain available without permission. A separate opt-in in a native build enables tracking during a run with the screen locked. Pausing, discarding or finishing stops location updates. Force-closing the app can interrupt an unsaved run.
+
+The review screen lets the runner save just the activity totals or keep the GPS track on this device. The track and its planned workout are stored under the local account and activity ID in SQLite. They never enter the activity sync payload. Deleting the run locally or through sync, replacing its measurements, or clearing the account removes the local track. The default preview is drawn on the device. Opening the optional street map loads the displayed area through Apple Maps or Google Maps.
+
+### Garmin running workouts
+
+Workout export is initiated by the runner. The FIT file includes the workout name, a short matching code derived from the session or template ID, the individual steps and their targets. The share sheet stages it in the app cache. Older staged files are removed on the next export after 24 hours. Externally saved copies are managed by the recipient.
+
+The runner can choose an original FIT or ZIP file. In development and Expo Go, a linked personal Garmin account also supports on-demand retrieval of the last seven days of runs and download of the chosen activity. The existing per-account key remains in secure storage. Automatic step updates do not fetch running activities.
+
+Confirmation saves an activity summary to the account, including date, times, distance, label, energy if available, source and the event identifier. The original file is not sent to Orbit’s server. Heart rate, cadence, elevation and the optional GPS track are stored with the local run record and follow its deletion rules. GPS storage is off by default for each import.
+
 ### Phone step imports
 
 Orbit asks for read access to step counts only when the user chooses the import in Profile. Apple Health (HealthKit) and Android 14+ Health Connect provide daily totals which may already include multiple devices. The app reads the last seven local calendar days. It stores the date, step count, source and normal record identifiers in `step_entries`. These records use the same account synchronization as manual step entries. Orbit does not write to either health service.

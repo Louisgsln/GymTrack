@@ -1,16 +1,16 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { SvgXml } from 'react-native-svg';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { PlateStack } from '../../components/PlateArt';
-import { Group, MenuRow, SectionTitle } from '../../components/mobile';
+import { SectionTitle } from '../../components/mobile';
 import { tMineral } from '../../i18n/mineralCopy';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
-import { usePreferences } from '../../store/preferences';
+import { usePreferences, useTrainingInterest } from '../../store/preferences';
 import { useTheme } from '../../theme/useTheme';
 import type { Workout } from '../../types/entities';
 import { localDiaryDate } from '../nutrition/calculations';
@@ -18,6 +18,11 @@ import { getWeekDates } from '../nutrition/diaryOperations';
 import { useDiaryDates } from '../nutrition/useDiaryDates';
 import { weekdayForDate } from '../programs/week';
 import { PlanningLink } from '../routines/PlanningLink';
+import { useProgramWeek } from '../../hooks/usePrograms';
+import { SportShortcuts } from './SportShortcuts';
+import { MixedWeek } from './MixedWeek';
+import type { HistoryData } from '../history/HistoryWorkout';
+import { TrainingHistory } from './TrainingHistory';
 import { DomainError, reportError } from '../../utils/errors';
 
 const studio = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 202" preserveAspectRatio="none">
@@ -132,11 +137,11 @@ function TrainingWeek({ history }: { history: readonly Workout[] }) {
 }
 
 export function TrainingHome({
-  history,
+  data,
   pending,
   onStart,
 }: {
-  history: readonly Workout[];
+  data: HistoryData;
   pending: boolean;
   onStart: () => void;
 }) {
@@ -144,26 +149,15 @@ export function TrainingHome({
   const locale = usePreferences((s) => s.locale);
   const t = useTranslation();
   const queryClient = useQueryClient();
-  const { programs, routines, workoutTemplates } = useServices();
+  const { programs } = useServices();
+  const { history } = data;
   const { resolvedToday } = useDiaryDates();
   const todayWeekday = weekdayForDate(resolvedToday);
-  const [startingId, setStartingId] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
 
-  const scheduleQuery = useQuery({
-    queryKey: ['trainingHomePlan', resolvedToday],
-    queryFn: async () => {
-      const [week, routineList] = await Promise.all([
-        programs.week(),
-        routines.list(),
-      ]);
-      const scheduled =
-        week.find((entry) => entry.weekdays.includes(todayWeekday)) ?? null;
-      return { scheduled, routines: routineList.slice(0, 4) };
-    },
-  });
-
-  const scheduled = scheduleQuery.data?.scheduled ?? null;
-  const quickRoutines = scheduleQuery.data?.routines ?? [];
+  const mixed = useTrainingInterest() === 'both';
+  const { data: week = [] } = useProgramWeek();
+  const scheduled = week.find((entry) => entry.weekdays.includes(todayWeekday));
   const scheduledDoneToday = Boolean(
     scheduled &&
     history.some(
@@ -172,11 +166,11 @@ export function TrainingHome({
         localDiaryDate(new Date(workout.startedAt)) === resolvedToday,
     ),
   );
-  const busy = pending || startingId !== null;
+  const busy = pending || starting;
 
   const startScheduledToday = async () => {
     if (!scheduled || busy) return;
-    setStartingId(scheduled.item.id);
+    setStarting(true);
     try {
       await programs.startScheduled(todayWeekday, scheduled.item.id);
       await queryClient.invalidateQueries({ queryKey: ['training'] });
@@ -194,139 +188,126 @@ export function TrainingHome({
       reportError('training-home-start-scheduled', cause);
       Alert?.alert?.(t('error'));
     } finally {
-      setStartingId(null);
+      setStarting(false);
     }
   };
 
-  const startQuickRoutine = async (routineId: string) => {
-    if (busy) return;
-    setStartingId(routineId);
-    try {
-      await workoutTemplates.startRoutine(routineId);
-      await queryClient.invalidateQueries({ queryKey: ['training'] });
-      await queryClient.invalidateQueries({ queryKey: ['today'] });
-    } catch (cause) {
-      if (cause instanceof DomainError && cause.code === 'WORKOUT_ACTIVE') {
-        await queryClient.invalidateQueries({ queryKey: ['training'] });
-        await queryClient.invalidateQueries({ queryKey: ['today'] });
-        return;
-      }
-      if (cause instanceof DomainError && cause.code === 'EMPTY_ROUTINE') {
-        Alert?.alert?.(t('routineEmpty'));
-        return;
-      }
-      reportError('training-home-start-routine', cause);
-      Alert?.alert?.(t('error'));
-    } finally {
-      setStartingId(null);
-    }
-  };
-
-  const latest = history[0];
   return (
     <>
-      <View style={s.hero}>
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <SvgXml xml={studio} width="100%" height="100%" accessible={false} />
-        </View>
-        <View style={s.copy}>
-          <Text
-            accessibilityRole="header"
-            style={s.title}
-            adjustsFontSizeToFit
-            numberOfLines={2}
-          >
-            {tMineral(locale, 'mineral.train.openWorkout').replace(' ', '\n')}
-          </Text>
-          <Pressable
-            testID="workout-start"
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel={t('start')}
-            accessibilityState={{ busy, disabled: busy }}
-            onPress={onStart}
-            style={({ pressed }) => [
-              s.play,
-              { opacity: busy ? 0.62 : pressed ? 0.82 : 1 },
-            ]}
-          >
-            <Icon name="play" color="#133296" size={18} />
-            <Text adjustsFontSizeToFit numberOfLines={1} style={s.playText}>
-              {tMineral(locale, 'mineral.train.start')}
-            </Text>
-          </Pressable>
-        </View>
-        <PlateStack pose="plates" width="51%" maxWidth={204} />
-      </View>
-      {scheduled && (
-        <View
-          testID="training-today-scheduled"
-          style={[s.scheduledCard, { backgroundColor: c.surface }]}
-        >
-          <View style={s.scheduledTop}>
-            <View style={s.scheduledInfo}>
-              <Text style={[s.scheduledKicker, { color: c.accent }]}>
-                {t('scheduledTodayTitle')} · {scheduled.program.name}
-              </Text>
-              <Text style={[s.scheduledName, { color: c.text }]}>
-                {scheduled.routine.name}
-              </Text>
+      {mixed ? (
+        <>
+          <MixedWeek
+            today={resolvedToday}
+            history={history}
+            week={week}
+            busy={busy}
+            onStartScheduled={startScheduledToday}
+          />
+          <SportShortcuts
+            locale={locale}
+            busy={busy}
+            onStart={onStart}
+            onRunning={() => router.navigate('/running')}
+          />
+        </>
+      ) : (
+        <>
+          <View style={s.hero}>
+            <View style={StyleSheet.absoluteFill} pointerEvents="none">
+              <SvgXml
+                xml={studio}
+                width="100%"
+                height="100%"
+                accessible={false}
+              />
             </View>
-            {scheduledDoneToday ? (
-              <View
-                testID="training-scheduled-done-badge"
-                style={[s.doneBadge, { backgroundColor: c.soft }]}
+            <View style={s.copy}>
+              <Text
+                accessibilityRole="header"
+                style={s.title}
+                adjustsFontSizeToFit
+                numberOfLines={2}
               >
-                <Icon name="check" color={c.accent} size={15} />
-                <Text style={[s.doneBadgeText, { color: c.accent }]}>
-                  {t('scheduledDoneBadge')}
-                </Text>
-              </View>
-            ) : (
+                {tMineral(locale, 'mineral.train.openWorkout').replace(
+                  ' ',
+                  '\n',
+                )}
+              </Text>
               <Pressable
-                testID="training-start-scheduled"
-                accessibilityRole="button"
-                accessibilityLabel={`${t('startScheduledWorkout')} · ${scheduled.routine.name}`}
-                accessibilityState={{ disabled: busy }}
+                testID="workout-start"
                 disabled={busy}
-                onPress={() => void startScheduledToday()}
+                accessibilityRole="button"
+                accessibilityLabel={t('start')}
+                accessibilityState={{ busy, disabled: busy }}
+                onPress={onStart}
                 style={({ pressed }) => [
-                  s.scheduledStartBtn,
-                  {
-                    backgroundColor: c.primary,
-                    opacity: busy ? 0.55 : pressed ? 0.78 : 1,
-                  },
+                  s.play,
+                  { opacity: busy ? 0.62 : pressed ? 0.82 : 1 },
                 ]}
               >
-                <Icon name="play" color={c.onPrimary} size={15} filled />
-                <Text style={[s.scheduledStartText, { color: c.onPrimary }]}>
+                <Icon name="play" color="#133296" size={18} />
+                <Text adjustsFontSizeToFit numberOfLines={1} style={s.playText}>
                   {tMineral(locale, 'mineral.train.start')}
                 </Text>
               </Pressable>
-            )}
+            </View>
+            <PlateStack pose="plates" width="51%" maxWidth={204} />
           </View>
-        </View>
+          {scheduled && (
+            <View
+              testID="training-today-scheduled"
+              style={[s.scheduledCard, { backgroundColor: c.surface }]}
+            >
+              <View style={s.scheduledTop}>
+                <View style={s.scheduledInfo}>
+                  <Text style={[s.scheduledKicker, { color: c.accent }]}>
+                    {t('scheduledTodayTitle')} · {scheduled.program.name}
+                  </Text>
+                  <Text style={[s.scheduledName, { color: c.text }]}>
+                    {scheduled.routine.name}
+                  </Text>
+                </View>
+                {scheduledDoneToday ? (
+                  <View
+                    testID="training-scheduled-done-badge"
+                    style={[s.doneBadge, { backgroundColor: c.soft }]}
+                  >
+                    <Icon name="check" color={c.accent} size={15} />
+                    <Text style={[s.doneBadgeText, { color: c.accent }]}>
+                      {t('scheduledDoneBadge')}
+                    </Text>
+                  </View>
+                ) : (
+                  <Pressable
+                    testID="training-start-scheduled"
+                    accessibilityRole="button"
+                    accessibilityLabel={`${t('startScheduledWorkout')} · ${scheduled.routine.name}`}
+                    accessibilityState={{ disabled: busy }}
+                    disabled={busy}
+                    onPress={() => void startScheduledToday()}
+                    style={({ pressed }) => [
+                      s.scheduledStartBtn,
+                      {
+                        backgroundColor: c.primary,
+                        opacity: busy ? 0.55 : pressed ? 0.78 : 1,
+                      },
+                    ]}
+                  >
+                    <Icon name="play" color={c.onPrimary} size={15} filled />
+                    <Text
+                      style={[s.scheduledStartText, { color: c.onPrimary }]}
+                    >
+                      {tMineral(locale, 'mineral.train.start')}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            </View>
+          )}
+          <TrainingWeek history={history} />
+        </>
       )}
-      <TrainingWeek history={history} />
-      {quickRoutines.length > 0 && (
-        <View testID="training-quick-routines" style={s.links}>
-          <SectionTitle>{t('quickRoutinesTitle')}</SectionTitle>
-          <Group>
-            {quickRoutines.map((routine) => (
-              <MenuRow
-                key={routine.id}
-                testID={`training-quick-routine-${routine.id}`}
-                label={routine.name}
-                detail={t('startRoutineQuick')}
-                icon="play"
-                disabled={busy}
-                onPress={() => void startQuickRoutine(routine.id)}
-              />
-            ))}
-          </Group>
-        </View>
-      )}
-      <View style={s.links}>
+      <View testID="training-organization" style={s.links}>
         <SectionTitle>
           {tMineral(locale, 'mineral.train.sectionPreparation')}
         </SectionTitle>
@@ -336,24 +317,7 @@ export function TrainingHome({
           onPress={() => router.navigate('/plan/programs')}
         />
       </View>
-      {latest && (
-        <View style={s.links}>
-          <SectionTitle>
-            {tMineral(locale, 'mineral.train.sectionLastWorkout')}
-          </SectionTitle>
-          <Group>
-            <MenuRow
-              label={latest.title}
-              icon="dumbbell"
-              detail={new Date(latest.startedAt).toLocaleDateString(locale, {
-                day: 'numeric',
-                month: 'long',
-              })}
-              onPress={() => router.navigate('/history')}
-            />
-          </Group>
-        </View>
-      )}
+      <TrainingHistory data={data} mixed={mixed} today={resolvedToday} />
     </>
   );
 }

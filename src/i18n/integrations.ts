@@ -43,7 +43,7 @@ export const integrationsFr = {
   'integrations.garmin.connected': 'Pas Garmin',
   'integrations.garmin.title': 'Garmin Connect',
   'integrations.garmin.intro':
-    'Importe tes pas des 7 derniers jours dans ton compte Orbit. Ta clé personnelle est enregistrée dans le stockage sécurisé de ce téléphone.',
+    'Orbit importe tes pas des 7 derniers jours. Dans Course à pied, tu peux aussi récupérer tes sorties à la demande. Ta clé personnelle est enregistrée dans le stockage sécurisé de ce téléphone.',
   'integrations.garmin.priority':
     'Les pas de Garmin remplacent les saisies manuelles dans le total. Si tu connectes aussi l’app santé du téléphone, son relevé est prioritaire.',
   'integrations.garmin.create': 'Créer ma clé sur Garmin Connect',
@@ -63,7 +63,7 @@ export const integrationsFr = {
   'integrations.garmin.sync': 'Synchroniser maintenant',
   'integrations.garmin.disconnect': 'Déconnecter Garmin',
   'integrations.garmin.keep':
-    'La déconnexion efface la clé de ce téléphone et conserve les pas déjà importés.',
+    'La déconnexion efface la clé de ce téléphone et conserve les pas et les sorties déjà importés.',
   'integrations.garmin.error.AUTH':
     'Clé refusée ou expirée. Crée une nouvelle clé sur Garmin Connect.',
   'integrations.garmin.error.LIMIT':
@@ -238,7 +238,7 @@ export const integrationsEn: Record<IntegrationsMessageKey, string> = {
   'integrations.garmin.connected': 'Garmin steps',
   'integrations.garmin.title': 'Garmin Connect',
   'integrations.garmin.intro':
-    'Import your last 7 days of steps into your Orbit account. Your personal key is saved in secure storage on this phone.',
+    'Orbit imports your last 7 days of steps. You can also retrieve your runs on demand from Running. Your personal key is saved in secure storage on this phone.',
   'integrations.garmin.priority':
     'Garmin steps replace manual steps in your total. Your phone’s health app takes priority if connected and providing data.',
   'integrations.garmin.create': 'Create my key on Garmin Connect',
@@ -257,7 +257,7 @@ export const integrationsEn: Record<IntegrationsMessageKey, string> = {
   'integrations.garmin.sync': 'Sync now',
   'integrations.garmin.disconnect': 'Disconnect Garmin',
   'integrations.garmin.keep':
-    'Disconnecting removes the key from this phone and keeps previously imported steps.',
+    'Disconnecting removes the key from this phone and keeps previously imported steps and runs.',
   'integrations.garmin.error.AUTH':
     'Key rejected or expired. Create a new personal key in Garmin Connect.',
   'integrations.garmin.error.LIMIT':

@@ -6,7 +6,8 @@ import { Button, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { reportError } from '../../utils/errors';
 import { useServices } from '../../providers/AppProvider';
-import { usePreferences } from '../../store/preferences';
+import { getUserProfile } from '../../services/onboarding';
+import { usePreferences, useTrainingInterest } from '../../store/preferences';
 import type { ProgressPhotoSource } from '../../services/progressPhotos';
 import type { HealthProgressServices } from '../../services/healthProgress';
 import type { PlanningPhotosServices } from '../../services/planningPhotos';
@@ -36,6 +37,7 @@ import {
 } from '../health/SideEffectView';
 import { WaterCard } from '../health/WaterCard';
 import { BodyMetricsView } from './BodyMetricsView';
+import { useProgressRuns } from './RunProgress';
 import {
   ProgressPhotosView,
   type AddProgressPhotoFormPayload,
@@ -58,6 +60,7 @@ export interface BoundProgressViewProps {
   onSelectTab?: (tab: ProgressSubTab) => void;
   onOpenWorkoutStats?: () => void;
   onOpenMuscleStats?: () => void;
+  onOpenRunHistory?: () => void;
   referenceDate?: string;
   initialTab?: ProgressSubTab;
   healthProgress: HealthProgressServices;
@@ -118,6 +121,7 @@ export function BoundProgressView({
   onSelectTab,
   onOpenWorkoutStats,
   onOpenMuscleStats,
+  onOpenRunHistory,
   healthProgress,
   planningPhotos,
   aiSmartHealth,
@@ -135,6 +139,11 @@ export function BoundProgressView({
   } = useDiaryDates(undefined, referenceDate);
   const [localTab, setSubTab] = useState(initialTab);
   const subTab = onSelectTab ? initialTab : localTab;
+  const interest = useTrainingInterest();
+  const running = useProgressRuns(
+    healthProgress,
+    interest !== 'strength' && subTab === 'OVERVIEW',
+  );
   const [medicationSubView, setMedicationSubView] = useState<
     'DOSES' | 'SIDE_EFFECTS'
   >('DOSES');
@@ -209,13 +218,24 @@ export function BoundProgressView({
     queryKey: ['progress', healthProgress.ownerId, 'body'],
     enabled: subTab === 'BODY',
     queryFn: async () => {
-      const [weightEntries, measurementTypes, measurementEntries] =
+      const [weightEntries, measurementTypes, measurementEntries, profile] =
         await Promise.all([
           healthProgress.listWeightHistory(),
           healthProgress.listMeasurementTypes({ includeArchived: false }),
           healthProgress.listMeasurementHistory({ limit: 500 }),
+          getUserProfile(healthProgress.repo, healthProgress.ownerId).catch(
+            (error) => {
+              reportError('progress.weightProfile', error);
+              return null;
+            },
+          ),
         ]);
-      return { weightEntries, measurementTypes, measurementEntries };
+      return {
+        weightEntries,
+        measurementTypes,
+        measurementEntries,
+        targetWeightKg: profile?.targetWeightKg,
+      };
     },
   });
 
@@ -462,6 +482,7 @@ export function BoundProgressView({
       await healthProgress.deleteActivity(activityId);
       await healthProgress.recomputeDailyAggregate(selectedDate);
       await invalidateScope([
+        ['run-schedule', healthProgress.ownerId],
         ['progress', healthProgress.ownerId, 'activity'],
         ['progress', healthProgress.ownerId, 'overview'],
         ['today'],
@@ -700,6 +721,8 @@ export function BoundProgressView({
             }
             onOpenWorkoutStats={onOpenWorkoutStats}
             onOpenMuscleStats={onOpenMuscleStats}
+            onOpenRunHistory={onOpenRunHistory}
+            running={running}
             locale={locale}
             weightUnit={weightUnit}
             period={period}
@@ -726,6 +749,7 @@ export function BoundProgressView({
             weightUnit={weightUnit}
             referenceDate={todayDate}
             weightEntries={bodyQuery.data.weightEntries}
+            targetWeightKg={bodyQuery.data.targetWeightKg}
             measurementTypes={bodyQuery.data.measurementTypes.map((type) => ({
               ...type,
               label: measurementLabel(type, locale),

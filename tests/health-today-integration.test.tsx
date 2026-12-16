@@ -738,7 +738,7 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
     }
   });
 
-  it('P1-14 & P3-12: exposes weekly training streak on BoundTodayView across rest days and toggles freeze persistently', async () => {
+  it('P1-14 & P3-12: keeps the weekly score on rest days without streak details or freeze controls', async () => {
     const s = await setup();
     const client = createLocalQueryClient();
     try {
@@ -763,6 +763,14 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
       }
 
       const restSunday = '2026-09-06';
+      const { trainingWeekly } =
+        await s.healthProgress.computeUserStreaks(restSunday);
+      expect(trainingWeekly).toMatchObject({
+        currentWeeks: 2,
+        workoutsThisWeek: 2,
+        weeklyTarget: 4,
+        isRestOrFrozenDay: true,
+      });
       await act(async () => {
         root = create(
           <QueryClientProvider client={client}>
@@ -786,16 +794,20 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
       const streakNode = root!.root.findByProps({
         testID: 'today-training-streak',
       });
-      expect(renderedText(streakNode)).toContain('2 semaines de régularité');
-      expect(renderedText(streakNode)).toContain('2/4 cette sem.');
-      expect(renderedText(streakNode)).toContain('Repos protégé');
-
-      // Toggle streak freeze on Today -> persists freeze and shows active label
-      await tap(todayFr['today.streak.freezeToggleOn']);
-      await waitFor(
-        () => allText().includes(todayFr['today.streak.freezeActive']),
-        'Streak freeze activated from Today',
+      expect(renderedText(streakNode)).toBe('2');
+      expect(streakNode.props.accessibilityLabel).toBe(
+        '2 semaines de régularité',
       );
+      const card = root!.root.findByProps({ testID: 'today-card-TRAINING' });
+      expect(renderedText(card)).toContain('Repos');
+      expect(renderedText(card)).not.toMatch(
+        /régularité|2\/4|Repos protégé|Gel actif/i,
+      );
+      expect(
+        root!.root.findAllByProps({ testID: 'today-streak-freeze-toggle' }),
+      ).toHaveLength(0);
+      expect(findButton('Geler la série')).toBeUndefined();
+      expect(findButton('Reprendre la série')).toBeUndefined();
     } finally {
       await act(async () => {
         root?.unmount();

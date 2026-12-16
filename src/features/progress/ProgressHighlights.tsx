@@ -10,6 +10,7 @@ interface Props {
   overview: ProgressOverviewReport;
   locale: 'fr' | 'en';
   unit: 'kg' | 'lb';
+  showStrength?: boolean;
 }
 
 const streaks = [
@@ -19,7 +20,12 @@ const streaks = [
   { key: 'completion', icon: 'calendar-days' },
 ] as const;
 
-export function ProgressHighlights({ overview: o, locale, unit }: Props) {
+export function ProgressHighlights({
+  overview: o,
+  locale,
+  unit,
+  showStrength = true,
+}: Props) {
   const c = useTheme();
   const fr = locale === 'fr';
   const date = (day: string) =>
@@ -30,7 +36,7 @@ export function ProgressHighlights({ overview: o, locale, unit }: Props) {
   const number = (value: number, decimals = 0) =>
     value.toLocaleString(locale, { maximumFractionDigits: decimals });
   const daily = fr ? '/j' : '/day';
-  const workouts = o.periodWorkoutsCompleted;
+  const workouts = showStrength ? o.periodWorkoutsCompleted : 0;
   const steps = o.averageStepsPeriod;
   const metrics = [
     {
@@ -63,7 +69,8 @@ export function ProgressHighlights({ overview: o, locale, unit }: Props) {
   ] as const;
   const visibleStreaks = streaks.filter(
     ({ key }) =>
-      o.streaks[key].longestDays > 0 || o.streaks[key].currentDays > 0,
+      (key !== 'training' || showStrength) &&
+      (o.streaks[key].longestDays > 0 || o.streaks[key].currentDays > 0),
   );
   const hasSummary =
     steps !== undefined ||

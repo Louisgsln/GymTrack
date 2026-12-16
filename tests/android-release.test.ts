@@ -27,6 +27,14 @@ it('shrinks Android resources and preserves the barcode scanner without micropho
     .filter(({ $ }) => $['tools:node'] !== 'remove')
     .map(({ $ }) => $['android:name']);
   expect(enabled).toContain('android.permission.CAMERA');
+  expect(enabled).toContain('android.permission.ACCESS_FINE_LOCATION');
+  expect(enabled).toContain('android.permission.ACCESS_BACKGROUND_LOCATION');
+  expect(enabled).toContain('android.permission.FOREGROUND_SERVICE_LOCATION');
+  expect(ios.infoPlist.UIBackgroundModes).toContain('location');
+  expect(ios.infoPlist.NSLocationWhenInUseUsageDescription).toContain('allure');
+  expect(ios.infoPlist.NSLocationAlwaysAndWhenInUseUsageDescription).toContain(
+    'verrouillé',
+  );
   expect(enabled).not.toContain('android.permission.RECORD_AUDIO');
   expect(enabled).not.toContain('android.permission.SYSTEM_ALERT_WINDOW');
   expect(ios.infoPlist.NSCameraUsageDescription).toBeTruthy();

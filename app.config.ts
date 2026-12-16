@@ -1,6 +1,14 @@
 import type { ExpoConfig } from 'expo/config';
 import BRAND_CONFIG from './brand.json';
 
+const gpsEn = 'Measure distance, pace and route during a run you start.';
+const gpsFr =
+  'Mesurer la distance, l’allure et le parcours pendant une sortie que vous démarrez.';
+const lockedEn =
+  'Continue measuring your run with the screen locked, until you pause or finish.';
+const lockedFr =
+  'Continuer à mesurer votre course écran verrouillé, jusqu’à la pause ou la fin de la sortie.';
+
 const cameraEn =
   'Scan food barcodes or take photos of your meals and fitness progress.';
 const cameraFr =
@@ -33,9 +41,12 @@ export function createAppConfig(
     orientation: 'portrait',
     userInterfaceStyle: 'automatic',
     platforms: ['ios', 'android'],
+    extra: { androidRunMap: !!env.GOOGLE_MAPS_ANDROID_KEY?.trim() },
     locales: {
       en: {
         ios: {
+          NSLocationWhenInUseUsageDescription: gpsEn,
+          NSLocationAlwaysAndWhenInUseUsageDescription: lockedEn,
           NSHealthShareUsageDescription:
             'Allow Orbit to read your daily steps for your activity log, including steps shared by Garmin Connect.',
           NSPhotoLibraryUsageDescription:
@@ -46,6 +57,8 @@ export function createAppConfig(
       },
       fr: {
         ios: {
+          NSLocationWhenInUseUsageDescription: gpsFr,
+          NSLocationAlwaysAndWhenInUseUsageDescription: lockedFr,
           NSHealthShareUsageDescription:
             'Autorise Orbit à lire tes pas quotidiens pour ton suivi d’activité, y compris les pas partagés par Garmin Connect.',
           NSPhotoLibraryUsageDescription:
@@ -75,6 +88,23 @@ export function createAppConfig(
       'expo-sqlite',
       'expo-secure-store',
       'expo-localization',
+      [
+        'expo-location',
+        {
+          locationWhenInUsePermission: gpsEn + ' / ' + gpsFr,
+          locationAlwaysAndWhenInUsePermission: lockedEn + ' / ' + lockedFr,
+          locationAlwaysPermission: false,
+          motionUsagePermission: false,
+          isIosBackgroundLocationEnabled: true,
+          isAndroidBackgroundLocationEnabled: true,
+          isAndroidForegroundServiceEnabled: true,
+        },
+      ],
+      [
+        'react-native-maps',
+        { androidGoogleMapsApiKey: env.GOOGLE_MAPS_ANDROID_KEY },
+      ],
+
       'expo-status-bar',
       'expo-notifications',
       [

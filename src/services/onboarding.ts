@@ -31,6 +31,7 @@ const PATCHABLE_FIELDS: readonly OnboardingProfileField[] = [
   'weightKg',
   'targetWeightKg',
   'fitnessGoal',
+  'trainingInterest',
   'activityLevel',
   'liftingExperience',
   'weeklySessions',

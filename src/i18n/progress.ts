@@ -19,6 +19,19 @@ export const progressFr = {
 
   // Body Metrics (§103–§104)
   'progress.body.title': 'Poids & mensurations',
+  'progress.body.weightTab': 'Poids',
+  'progress.body.measurementsTab': 'Mensurations',
+  'progress.body.weightAdd': 'Ajouter une pesée',
+  'progress.body.weightNeedTwo':
+    'Deux pesées à des dates différentes suffisent pour afficher la courbe.',
+  'progress.body.firstWeight': 'Première pesée',
+  'progress.body.lastReading': 'Dernière pesée',
+  'progress.body.target': 'Objectif',
+  'progress.body.targetGap': '{difference} d’écart',
+  'progress.body.targetMet': 'Objectif atteint',
+  'progress.body.newMeasurement': 'Créer une mesure',
+  'progress.body.addToType': 'Ajouter une mesure · {label}',
+  'progress.body.myMeasurements': 'Mes mesures',
   'progress.body.weightSection': 'Suivi du poids',
   'progress.body.weightInput': 'Poids ({unit})',
   'progress.body.weightDate': 'Date de la pesée (AAAA-MM-JJ)',
@@ -35,15 +48,16 @@ export const progressFr = {
   'progress.body.weightEmpty': 'Aucune pesée enregistrée sur cette période.',
   'progress.body.weightHistory': 'Historique du poids',
   'progress.body.olderWeights': 'Afficher les pesées précédentes',
+  'progress.body.olderMeasurements': 'Afficher les mesures précédentes',
   'progress.body.deleteWeightLabel': 'Supprimer la pesée du {date}',
   'progress.body.deleteWeightConfirmPrompt':
     'Confirmer la suppression de la pesée du {date} ?',
   'progress.body.measurementsSection': 'Mensurations',
   'progress.body.selectType': 'Type de mesure',
-  'progress.body.customTypeTitle': 'Ajouter une mesure personnalisée',
+  'progress.body.customTypeTitle': 'Nouvelle mesure',
   'progress.body.customTypeName': 'Nom de la mesure',
   'progress.body.customTypeUnit': 'Unité',
-  'progress.body.createType': 'Créer le type',
+  'progress.body.createType': 'Créer la mesure',
   'progress.body.measurementValue': 'Valeur ({unit})',
   'progress.body.measurementDate': 'Date de la mesure (AAAA-MM-JJ)',
   'progress.body.logMeasurement': 'Enregistrer la mesure',
@@ -63,7 +77,7 @@ export const progressFr = {
   'progress.body.chart.deltaWindow': '{delta} sur {days} j',
   'progress.body.chart.deltaSinceStart': '{delta} depuis le début',
   'progress.body.chart.needTwo':
-    'Ajoutez au moins 2 mesures sur la période pour afficher la courbe.',
+    'Ajoutez une mesure à une autre date pour voir la courbe.',
   'progress.body.chart.periodEmpty': 'Aucune mesure sur cette période.',
   'progress.body.chart.periodLabel': 'Période mensurations {period}',
 
@@ -206,6 +220,19 @@ export const progressEn: Record<ProgressKey, string> = {
 
   // Body Metrics (§103–§104)
   'progress.body.title': 'Weight & measurements',
+  'progress.body.weightTab': 'Weight',
+  'progress.body.measurementsTab': 'Measurements',
+  'progress.body.weightAdd': 'Add a weigh-in',
+  'progress.body.weightNeedTwo':
+    'Log weight on two days in this period to see the trend.',
+  'progress.body.firstWeight': 'First weigh-in',
+  'progress.body.lastReading': 'Last weigh-in',
+  'progress.body.target': 'Goal',
+  'progress.body.targetGap': '{difference} from goal',
+  'progress.body.targetMet': 'Goal reached',
+  'progress.body.newMeasurement': 'Create a measurement',
+  'progress.body.addToType': 'Log a measurement · {label}',
+  'progress.body.myMeasurements': 'My measurements',
   'progress.body.weightSection': 'Weight tracking',
   'progress.body.weightInput': 'Weight ({unit})',
   'progress.body.weightDate': 'Weigh-in date (YYYY-MM-DD)',
@@ -222,6 +249,7 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.body.weightEmpty': 'No weigh-ins logged in this period.',
   'progress.body.weightHistory': 'Weight history',
   'progress.body.olderWeights': 'Show older weigh-ins',
+  'progress.body.olderMeasurements': 'Show older measurements',
   'progress.body.deleteWeightLabel': 'Delete weight entry from {date}',
   'progress.body.deleteWeightConfirmPrompt':
     'Confirm deleting weight entry from {date}?',
@@ -230,7 +258,7 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.body.customTypeTitle': 'Create custom measurement',
   'progress.body.customTypeName': 'Measurement name',
   'progress.body.customTypeUnit': 'Unit',
-  'progress.body.createType': 'Create type',
+  'progress.body.createType': 'Create measurement',
   'progress.body.measurementValue': 'Value ({unit})',
   'progress.body.measurementDate': 'Measurement date (YYYY-MM-DD)',
   'progress.body.logMeasurement': 'Log measurement',
@@ -251,7 +279,7 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.body.chart.deltaWindow': '{delta} over {days}d',
   'progress.body.chart.deltaSinceStart': '{delta} since start',
   'progress.body.chart.needTwo':
-    'Log at least 2 entries in this period to display the trend chart.',
+    'Log measurements on two days in this period to see the trend.',
   'progress.body.chart.periodEmpty': 'No entries in this period.',
   'progress.body.chart.periodLabel': 'Measurement period {period}',
 

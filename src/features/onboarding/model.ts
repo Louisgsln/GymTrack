@@ -6,12 +6,14 @@ import {
   liftingExperienceValues,
   profileBiologicalSexValues,
   profileLocaleValues,
+  trainingInterestSchema,
   usernameSchema,
   weightUnitValues,
   type ActivityLevel,
   type FitnessGoal,
   type LiftingExperience,
   type ProfileBiologicalSex,
+  type TrainingInterest,
   type UserProfile,
 } from '../../types/authSync';
 import type { EnergyGoalType } from '../../types/nutritionAdvanced';
@@ -32,6 +34,7 @@ export type OnboardingStepId =
   | 'REVIEW';
 
 export interface WizardDraftState {
+  trainingInterest: TrainingInterest;
   displayName: string;
   username: string;
   locale: 'fr' | 'en';
@@ -61,6 +64,7 @@ export function localizedMeasurement(
 }
 
 export interface OnboardingProfilePatch {
+  trainingInterest?: TrainingInterest | null;
   displayName?: string | null;
   username?: string | null;
   avatarUrl?: string | null;
@@ -95,6 +99,7 @@ export const ONBOARDING_STEPS: readonly OnboardingStepDefinition[] = [
     index: 0,
     id: 'IDENTITY',
     fields: [
+      'trainingInterest',
       'displayName',
       'username',
       'avatarUrl',
@@ -189,6 +194,7 @@ export const FITNESS_GOAL_TO_ENERGY_GOAL: Readonly<
 };
 
 export type OnboardingFieldErrorCode =
+  | 'INVALID_TRAINING_INTEREST'
   | 'INVALID_DISPLAY_NAME'
   | 'INVALID_USERNAME'
   | 'INVALID_AVATAR_URL'
@@ -374,6 +380,8 @@ function validateField(
 ): void {
   const value = draft[field];
   if (value === undefined || value === null) {
+    if (field === 'liftingExperience' && draft.trainingInterest === 'running')
+      return;
     if (options?.firstRun) {
       const error = REQUIRED_ON_FIRST_RUN[field];
       if (error) errors[field] = error;
@@ -382,6 +390,11 @@ function validateField(
   }
 
   switch (field) {
+    case 'trainingInterest':
+      if (!trainingInterestSchema.safeParse(value).success) {
+        errors.trainingInterest = 'INVALID_TRAINING_INTEREST';
+      }
+      break;
     case 'displayName':
       if (
         typeof value !== 'string' ||

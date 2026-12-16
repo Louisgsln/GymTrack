@@ -1,8 +1,9 @@
-import { WorkoutHero } from '../../components/WorkoutHero';
+import { TodayWorkoutHero, type TodayRunning } from './TodayWorkoutHero';
 import { NutritionSummary } from '../../components/NutritionSummary';
 import { Icon } from '../../components/Icon';
-import { SkeletonDashboard, SkeletonLine } from '../../components/Skeleton';
+import { SkeletonDashboard } from '../../components/Skeleton';
 import { CircleAction, Group, MenuRow, Sheet } from '../../components/mobile';
+import type { TrainingInterest } from '../../types/authSync';
 import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -55,13 +56,15 @@ export interface TodayDashboardProps {
   onOpenNotifications?: () => void;
   startingWorkout?: boolean;
   onStartWorkout?: () => void;
+  completedWorkoutTitle?: string;
   scheduledWorkout?: {
     programName: string;
     routineName: string;
     done: boolean;
   };
+  running?: TodayRunning;
+  interest?: TrainingInterest;
   trainingStreak?: WeeklyTrainingStreakResult;
-  onToggleStreakFreeze?: () => void;
   onOpenPrograms?: () => void;
   onOpenHistory?: () => void;
   onOpenRoutines?: () => void;
@@ -117,9 +120,11 @@ export function TodayDashboard({
   onOpenNotifications,
   startingWorkout,
   onStartWorkout,
+  completedWorkoutTitle,
   scheduledWorkout,
+  running,
+  interest = 'strength',
   trainingStreak,
-  onToggleStreakFreeze,
   onOpenPrograms,
   onOpenHistory,
   onOpenRoutines,
@@ -143,8 +148,8 @@ export function TodayDashboard({
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const quickActions = useMemo(
-    () => (summary ? buildContextualQuickActions(summary) : []),
-    [summary],
+    () => (summary ? buildContextualQuickActions(summary, interest) : []),
+    [summary, interest],
   );
 
   const formattedDate = useMemo(
@@ -215,119 +220,120 @@ export function TodayDashboard({
     water.percent !== undefined ? clampPercent(water.percent) : undefined;
 
   const planned = summary.activeWorkout ? undefined : scheduledWorkout;
-  const showHistory = !!planned?.done;
+  const showHistory =
+    !!planned?.done ||
+    (!summary.activeWorkout && !planned && !!completedWorkoutTitle);
   const trainingLink = planned ? onOpenPrograms : onOpenRoutines;
   const trainingLinkLabel =
     planned?.programName ?? tToday(locale, 'today.training.routinesCta');
+  const runToday = interest !== 'strength' && running?.run;
+  const restDay =
+    !runToday &&
+    (interest === 'running' ||
+      (!planned &&
+        !summary.activeWorkout &&
+        !showHistory &&
+        !summary.workoutsCompletedToday));
   const effectiveDayType: TodayDayType =
-    nutrition.caloriesGoal !== undefined
-      ? nutrition.dayType
-      : scheduledWorkout
+    interest === 'running' && !runToday && nutrition.dayType === 'TRAINING'
+      ? 'REST'
+      : runToday && nutrition.dayType === 'REST'
         ? 'TRAINING'
-        : nutrition.dayType;
-  const showTrainingStreak =
-    (trainingStreak &&
-      (trainingStreak.currentWeeks > 0 || trainingStreak.isFreezeActive)) ||
-    summary.streaks.trainingCurrent > 0;
+        : nutrition.caloriesGoal !== undefined
+          ? nutrition.dayType
+          : scheduledWorkout
+            ? 'TRAINING'
+            : nutrition.dayType;
+  const streakCount =
+    trainingStreak?.currentWeeks ?? summary.streaks.trainingCurrent;
+  // Re-evaluate the default when the day, sports or sessions change.
+  const runFirst =
+    !!runToday &&
+    !summary.activeWorkout &&
+    (!planned || (planned.done && !runToday.done));
+  const strengthAction = tToday(
+    locale,
+    summary.activeWorkout
+      ? 'today.training.resumeShort'
+      : showHistory
+        ? 'today.training.history'
+        : 'today.training.startShort',
+  );
   const trainingCard = (
-    <WorkoutHero
-      compact
-      eyebrow={tToday(
-        locale,
-        summary.activeWorkout
-          ? 'today.training.activeBadge'
-          : showHistory
-            ? 'today.training.done'
-            : planned
-              ? 'today.training.scheduled'
-              : 'today.training.title',
-      )}
-      title={
-        summary.activeWorkout?.title ??
-        planned?.routineName ??
-        tMineral(locale, 'mineral.today.defaultWorkoutTitle')
-      }
-    >
-      {showTrainingStreak ? (
-        <View testID="today-training-streak" style={styles.streakRow}>
-          <View
-            style={[
-              styles.streakBadge,
-              { backgroundColor: c.soft, borderColor: c.border },
-            ]}
-          >
-            <Icon name="flame" color={c.accent} size={14} />
-            <Text style={[styles.streakText, { color: c.accent }]}>
-              {trainingStreak && trainingStreak.currentWeeks > 0
-                ? tToday(locale, 'today.streak.weeks', {
-                    count: trainingStreak.currentWeeks,
-                  })
-                : `${summary.streaks.trainingCurrent} ${locale === 'fr' ? 'j' : 'd'}`}
-            </Text>
-            {trainingStreak && trainingStreak.weeklyTarget > 1 ? (
-              <Text style={[styles.streakMeta, { color: c.muted }]}>
-                ·{' '}
-                {tToday(locale, 'today.streak.weekProgress', {
-                  done: trainingStreak.workoutsThisWeek,
-                  target: trainingStreak.weeklyTarget,
-                })}
-              </Text>
-            ) : null}
-            {trainingStreak?.isFreezeActive ? (
-              <Text style={[styles.streakMeta, { color: c.accent }]}>
-                · {tToday(locale, 'today.streak.freezeActive')}
-              </Text>
-            ) : trainingStreak?.isRestOrFrozenDay ? (
-              <Text style={[styles.streakMeta, { color: c.muted }]}>
-                · {tToday(locale, 'today.streak.restProtected')}
-              </Text>
-            ) : null}
-          </View>
-          {onToggleStreakFreeze && trainingStreak ? (
-            <Pressable
-              testID="today-streak-freeze-toggle"
-              accessibilityRole="button"
-              accessibilityLabel={tToday(
-                locale,
-                trainingStreak.isFreezeActive
-                  ? 'today.streak.freezeToggleOff'
-                  : 'today.streak.freezeToggleOn',
-              )}
-              onPress={onToggleStreakFreeze}
-              style={({ pressed }) => [
-                styles.streakFreezeBtn,
-                {
-                  backgroundColor: trainingStreak.isFreezeActive
-                    ? c.accent
-                    : c.raised,
-                  borderColor: c.border,
-                  opacity: pressed ? 0.72 : 1,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.streakMeta,
-                  {
-                    color: trainingStreak.isFreezeActive
-                      ? c.accentText
-                      : c.text,
-                  },
-                ]}
-              >
-                {tToday(
+    <TodayWorkoutHero
+      key={JSON.stringify([
+        summary.diaryDate,
+        interest,
+        summary.activeWorkout?.id,
+        planned?.routineName,
+        planned?.done,
+        completedWorkoutTitle,
+        running?.run?.id,
+        running?.run?.done,
+      ])}
+      locale={locale}
+      interest={interest}
+      restDay={restDay}
+      running={running}
+      runFirst={runFirst}
+      strength={{
+        streak:
+          streakCount > 0
+            ? {
+                count: streakCount,
+                label: tToday(
                   locale,
-                  trainingStreak.isFreezeActive
-                    ? 'today.streak.freezeToggleOff'
-                    : 'today.streak.freezeToggleOn',
-                )}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
+                  trainingStreak ? 'today.streak.weeks' : 'today.streak.days',
+                  { count: streakCount },
+                ),
+              }
+            : undefined,
+        eyebrow: tToday(
+          locale,
+          summary.activeWorkout
+            ? 'today.training.activeBadge'
+            : showHistory
+              ? 'today.training.done'
+              : planned
+                ? 'today.training.scheduled'
+                : 'today.training.title',
+        ),
+        title:
+          summary.activeWorkout?.title ??
+          planned?.routineName ??
+          completedWorkoutTitle ??
+          tToday(locale, 'today.training.free'),
+        link: trainingLink || planned ? trainingLinkLabel : '',
+        linkLabel: planned
+          ? [tToday(locale, 'today.training.plan'), trainingLinkLabel].join(
+              ' · ',
+            )
+          : trainingLinkLabel,
+        linkId: planned ? 'today-training-program' : 'today-training-routines',
+        onLink: trainingLink,
+        busy: startingWorkout,
+        done: showHistory,
+        action: strengthAction,
+        actionLabel: tToday(
+          locale,
+          summary.activeWorkout
+            ? 'today.training.resumeCta'
+            : showHistory
+              ? 'today.training.history'
+              : 'today.training.startCta',
+        ),
+        onAction: () =>
+          summary.activeWorkout
+            ? onResumeWorkout?.()
+            : showHistory
+              ? onOpenHistory?.()
+              : onStartWorkout?.(),
+      }}
+    >
       {!planned &&
-        (summary.activeWorkout || summary.workoutsCompletedToday > 0) && (
+        (summary.activeWorkout ||
+          summary.workoutsCompletedToday > 1 ||
+          (!showHistory && summary.workoutsCompletedToday === 1)) && (
           <Text
             style={[styles.captionText, { color: c.text, fontWeight: '600' }]}
           >
@@ -341,91 +347,7 @@ export function TodayDashboard({
                 })}
           </Text>
         )}
-      {trainingLink ? (
-        <Pressable
-          testID={
-            planned ? 'today-training-program' : 'today-training-routines'
-          }
-          accessibilityRole="button"
-          accessibilityLabel={
-            planned
-              ? [tToday(locale, 'today.training.plan'), trainingLinkLabel].join(
-                  ' · ',
-                )
-              : trainingLinkLabel
-          }
-          onPress={trainingLink}
-          style={({ pressed }) => [
-            styles.routines,
-            { opacity: pressed ? 0.65 : 1 },
-          ]}
-        >
-          <Text numberOfLines={2} style={[styles.link, { color: c.text }]}>
-            {trainingLinkLabel}
-          </Text>
-          <Icon name="chevron-right" color={c.text} size={16} />
-        </Pressable>
-      ) : planned ? (
-        <Text style={[styles.link, { color: c.text }]} numberOfLines={2}>
-          {trainingLinkLabel}
-        </Text>
-      ) : null}
-      {startingWorkout ? (
-        <SkeletonLine
-          width="60%"
-          height={12}
-          tone="soft"
-          testID="today-workout-starting-skeleton"
-        />
-      ) : null}
-      <Pressable
-        testID="today-training-action"
-        accessibilityRole="button"
-        accessibilityLabel={tToday(
-          locale,
-          summary.activeWorkout
-            ? 'today.training.resumeCta'
-            : showHistory
-              ? 'today.training.history'
-              : 'today.training.startCta',
-        )}
-        disabled={startingWorkout}
-        accessibilityState={{
-          disabled: startingWorkout,
-          busy: startingWorkout,
-        }}
-        onPress={() =>
-          summary.activeWorkout
-            ? onResumeWorkout?.()
-            : showHistory
-              ? onOpenHistory?.()
-              : onStartWorkout?.()
-        }
-        style={({ pressed }) => [
-          styles.startButton,
-          {
-            backgroundColor: c.primary,
-            opacity: startingWorkout ? 0.5 : pressed ? 0.8 : 1,
-          },
-        ]}
-      >
-        <Icon
-          name={showHistory ? 'history' : 'play'}
-          color={c.onPrimary}
-          size={16}
-        />
-        <Text style={[styles.startLabel, { color: c.onPrimary }]}>
-          {tToday(
-            locale,
-            summary.activeWorkout
-              ? 'today.training.resumeShort'
-              : showHistory
-                ? 'today.training.history'
-                : 'today.training.startShort',
-          )}
-        </Text>
-      </Pressable>
-    </WorkoutHero>
+    </TodayWorkoutHero>
   );
 
   const nutritionCard =
@@ -835,7 +757,9 @@ export function TodayDashboard({
           </View>
           <Text style={[styles.date, { color: c.muted }]}>
             {formattedDate}
-            {(scheduledWorkout || nutrition.caloriesGoal !== undefined) && (
+            {(scheduledWorkout ||
+              runToday ||
+              nutrition.caloriesGoal !== undefined) && (
               <>
                 {'  ·  '}
                 <Text testID="today-day-type" style={styles.dayType}>
@@ -965,70 +889,6 @@ const styles = StyleSheet.create({
   },
   dayType: {
     fontWeight: '500',
-  },
-  routines: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 44,
-    marginVertical: -6,
-    gap: 4,
-  },
-  streakRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  streakBadge: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-  },
-  streakText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  streakMeta: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  streakFreezeBtn: {
-    minHeight: 32,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    justifyContent: 'center',
-  },
-  link: {
-    fontSize: 14,
-    fontWeight: '600',
-    flexShrink: 1,
-  },
-  startButton: {
-    flexDirection: 'row',
-    alignSelf: 'flex-start',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    minHeight: 48,
-    minWidth: 136,
-    maxWidth: '100%',
-    borderRadius: radius.pill,
-    gap: 8,
-  },
-  startLabel: {
-    flexShrink: 1,
-    textAlign: 'center',
-    fontSize: 15,
-    fontWeight: '700',
   },
   nutritionHeading: {
     flexDirection: 'row',

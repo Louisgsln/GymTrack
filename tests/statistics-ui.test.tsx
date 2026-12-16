@@ -412,9 +412,10 @@ it('offers retry on SQLite errors, refreshes corrected data and recomputes the s
   expect(text()).toContain(fr.statsNoExercises);
   expect(text()).toContain(`${fr.statsCurrentStreak}\u202f: 1`);
   vi.setSystemTime(new Date(2026, 8, 14, 18));
-  await act(async () => native.subscribe.mock.calls[0]![1]('active'));
+  await act(async () => native.subscribe.mock.calls.at(-1)![1]('active'));
   expect(text()).toContain(`${fr.statsCurrentStreak}\u202f: 0`);
   expect(state).toHaveBeenCalled();
+  native.remove.mockClear();
   await tap('Explorer les progrès');
   await tap(fr.history);
   expect(native.remove).toHaveBeenCalled();

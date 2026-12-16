@@ -1,3 +1,4 @@
+import type { TrainingInterest } from '../../types/authSync';
 import type { TodayMessageKey } from '../../i18n/today';
 import type {
   DailyAggregatePayload,
@@ -80,6 +81,7 @@ export interface TodayDashboardSummary {
 export type TodayQuickActionId =
   | 'RESUME_WORKOUT'
   | 'START_WORKOUT'
+  | 'PLAN_RUN'
   | 'LOG_FOOD'
   | 'QUICK_ADD'
   | 'LOG_WATER'
@@ -516,6 +518,7 @@ export function fromHealthTodaySummary(
  */
 export function buildContextualQuickActions(
   summary: TodayDashboardSummary,
+  interest: TrainingInterest = 'strength',
 ): TodayQuickAction[] {
   const workoutAction: TodayQuickAction = summary.activeWorkout
     ? {
@@ -551,8 +554,20 @@ export function buildContextualQuickActions(
         priority: 7,
       };
 
+  const sports: TodayQuickAction[] = [];
+  if (summary.activeWorkout || interest !== 'running')
+    sports.push(workoutAction);
+  if (interest !== 'strength')
+    sports.push({
+      id: 'PLAN_RUN',
+      labelKey: 'today.quickAction.PLAN_RUN.label',
+      subtitleKey: 'today.quickAction.PLAN_RUN.subtitle',
+      priority: 1,
+      emphasized: !sports.length,
+    });
+
   return [
-    workoutAction,
+    ...sports,
     {
       id: 'LOG_FOOD',
       labelKey: 'today.quickAction.LOG_FOOD.label',

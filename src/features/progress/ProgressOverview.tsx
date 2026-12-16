@@ -1,5 +1,6 @@
 import { ProgressHighlights } from './ProgressHighlights';
 import { ProgressWeightCard } from './ProgressWeightCard';
+import { RunProgressCard, weeklyRuns, type ProgressRuns } from './RunProgress';
 import React, { useState } from 'react';
 import { CircleAction, Sheet } from '../../components/mobile';
 import { TrackingShortcuts, TrackingOptions } from './ProgressTracking';
@@ -9,6 +10,7 @@ import { Icon } from '../../components/Icon';
 import { Button, Card, Field, Label, Page, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useTraining } from '../../hooks/useTraining';
+import { useTrainingInterest } from '../../store/preferences';
 import { WorkoutStatistics } from '../statistics/WorkoutStatistics';
 import { MuscleStatistics } from '../statistics/MuscleStatistics';
 import { tProgress, type ProgressKey } from '../../i18n/progress';
@@ -39,6 +41,8 @@ export interface ProgressOverviewProps {
   onOpenPhotos?: () => void;
   onOpenWorkoutStats?: () => void;
   onOpenMuscleStats?: () => void;
+  onOpenRunHistory?: () => void;
+  running?: ProgressRuns;
   locale: 'fr' | 'en';
   weightUnit?: 'kg' | 'lb';
   period?: OverviewPeriodOption;
@@ -118,6 +122,8 @@ export function ProgressOverview({
   onOpenPhotos,
   onOpenWorkoutStats,
   onOpenMuscleStats,
+  onOpenRunHistory,
+  running,
   weightUnit = 'kg',
   period: controlledPeriod,
   onPeriodChange,
@@ -130,6 +136,9 @@ export function ProgressOverview({
 }: ProgressOverviewProps) {
   const theme = useTheme(),
     fr = locale === 'fr';
+  const interest = useTrainingInterest();
+  const showStrength = interest !== 'running';
+  const showRunning = interest !== 'strength' && !!running;
   const [detail, setDetail] = useState<'more' | 'week' | 'reminders' | null>(
     null,
   );
@@ -137,6 +146,15 @@ export function ProgressOverview({
     null,
   );
   const closeDetail = () => setDetail(null);
+  const runDigest =
+    showRunning && detail === 'week'
+      ? weeklyRuns(
+          running,
+          locale,
+          weeklyDigest.startDate,
+          weeklyDigest.endDate,
+        )
+      : null;
   const sheetTitle =
     detail === 'week'
       ? tProgress(locale, 'progress.digest.title')
@@ -292,7 +310,17 @@ export function ProgressOverview({
         overview={overview}
         locale={locale}
         unit={weightUnit}
+        showStrength={showStrength}
       />
+      {showRunning && (
+        <RunProgressCard
+          locale={locale}
+          runs={running}
+          start={overview.periodStartDate}
+          end={overview.asOfDate}
+          onOpen={onOpenRunHistory}
+        />
+      )}
       <TrackingShortcuts
         locale={locale}
         onOpenBody={onOpenBody}
@@ -300,66 +328,68 @@ export function ProgressOverview({
         onOpenWater={onOpenWater}
         onMore={() => setDetail('more')}
       />
-      <View
-        testID="progress-training-shortcuts"
-        style={[styles.trainingCard, { backgroundColor: theme.surface }]}
-      >
-        <Text
-          accessibilityRole="header"
-          style={[styles.trainingCardTitle, { color: theme.text }]}
+      {showStrength && (
+        <View
+          testID="progress-training-shortcuts"
+          style={[styles.trainingCard, { backgroundColor: theme.surface }]}
         >
-          {fr ? 'Entraînement & Force' : 'Training & Strength'}
-        </Text>
-        <View style={styles.trainingTiles}>
-          <Pressable
-            testID="progress-shortcut-workout-stats"
-            accessibilityRole="button"
-            accessibilityLabel={fr ? 'Force & Volume' : 'Strength & Volume'}
-            onPress={() => {
-              if (onOpenWorkoutStats) onOpenWorkoutStats();
-              else setStatsModal('WORKOUT');
-            }}
-            style={({ pressed }) => [
-              styles.trainingTile,
-              {
-                backgroundColor: theme.soft,
-                opacity: pressed ? 0.72 : 1,
-              },
-            ]}
+          <Text
+            accessibilityRole="header"
+            style={[styles.trainingCardTitle, { color: theme.text }]}
           >
-            <Icon
-              name="chart-no-axes-column-increasing"
-              color={theme.accent}
-              size={24}
-            />
-            <Text style={[styles.trainingTileText, { color: theme.text }]}>
-              {fr ? 'Force & Volume' : 'Strength & Volume'}
-            </Text>
-          </Pressable>
-          <Pressable
-            testID="progress-shortcut-muscle-stats"
-            accessibilityRole="button"
-            accessibilityLabel={fr ? 'Carte musculaire' : 'Muscle map'}
-            onPress={() => {
-              if (onOpenMuscleStats) onOpenMuscleStats();
-              else setStatsModal('MUSCLE');
-            }}
-            style={({ pressed }) => [
-              styles.trainingTile,
-              {
-                backgroundColor: theme.soft,
-                opacity: pressed ? 0.72 : 1,
-              },
-            ]}
-          >
-            <Icon name="dumbbell" color={theme.accent} size={24} />
-            <Text style={[styles.trainingTileText, { color: theme.text }]}>
-              {fr ? 'Carte musculaire' : 'Muscle map'}
-            </Text>
-          </Pressable>
+            {fr ? 'Entraînement & Force' : 'Training & Strength'}
+          </Text>
+          <View style={styles.trainingTiles}>
+            <Pressable
+              testID="progress-shortcut-workout-stats"
+              accessibilityRole="button"
+              accessibilityLabel={fr ? 'Force & Volume' : 'Strength & Volume'}
+              onPress={() => {
+                if (onOpenWorkoutStats) onOpenWorkoutStats();
+                else setStatsModal('WORKOUT');
+              }}
+              style={({ pressed }) => [
+                styles.trainingTile,
+                {
+                  backgroundColor: theme.soft,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Icon
+                name="chart-no-axes-column-increasing"
+                color={theme.accent}
+                size={24}
+              />
+              <Text style={[styles.trainingTileText, { color: theme.text }]}>
+                {fr ? 'Force & Volume' : 'Strength & Volume'}
+              </Text>
+            </Pressable>
+            <Pressable
+              testID="progress-shortcut-muscle-stats"
+              accessibilityRole="button"
+              accessibilityLabel={fr ? 'Carte musculaire' : 'Muscle map'}
+              onPress={() => {
+                if (onOpenMuscleStats) onOpenMuscleStats();
+                else setStatsModal('MUSCLE');
+              }}
+              style={({ pressed }) => [
+                styles.trainingTile,
+                {
+                  backgroundColor: theme.soft,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Icon name="dumbbell" color={theme.accent} size={24} />
+              <Text style={[styles.trainingTileText, { color: theme.text }]}>
+                {fr ? 'Carte musculaire' : 'Muscle map'}
+              </Text>
+            </Pressable>
+          </View>
         </View>
-      </View>
-      {statsModal && (
+      )}
+      {showStrength && statsModal && (
         <TrainingStatsModal
           mode={statsModal}
           onClose={() => setStatsModal(null)}
@@ -425,12 +455,19 @@ export function ProgressOverview({
                   )
                 </Text>
               ) : null}
-              <Text style={[styles.valueLine, { color: theme.text }]}>
-                {tProgress(locale, 'progress.digest.workouts', {
-                  count: weeklyDigest.workoutsCompleted,
-                  volume: formatNum(weeklyDigest.totalVolumeKg, 0),
-                })}
-              </Text>
+              {showStrength && (
+                <Text style={[styles.valueLine, { color: theme.text }]}>
+                  {tProgress(locale, 'progress.digest.workouts', {
+                    count: weeklyDigest.workoutsCompleted,
+                    volume: formatNum(weeklyDigest.totalVolumeKg, 0),
+                  })}
+                </Text>
+              )}
+              {runDigest && (
+                <Text style={[styles.valueLine, { color: theme.text }]}>
+                  {fr ? 'Course à pied' : 'Running'} · {runDigest}
+                </Text>
+              )}
               <Text style={[styles.subLine, { color: theme.muted }]}>
                 {tProgress(locale, 'progress.digest.waterTotal', {
                   ml: formatNum(weeklyDigest.totalWaterMl, 0),
@@ -455,19 +492,23 @@ export function ProgressOverview({
                   })}
                 </Text>
               ) : null}
-              {weeklyDigest.highlights.map((highlight) => (
-                <Text
-                  key={highlight.kind}
-                  style={[styles.subLine, { color: theme.text }]}
-                >
-                  •{' '}
-                  {tProgress(
-                    locale,
-                    `progress.digest.highlight.${highlight.kind}` as ProgressKey,
-                    { value: formatNum(highlight.value, 1) },
-                  )}
-                </Text>
-              ))}
+              {weeklyDigest.highlights
+                .filter(
+                  ({ kind }) => showStrength || kind !== 'WORKOUTS_COMPLETED',
+                )
+                .map((highlight) => (
+                  <Text
+                    key={highlight.kind}
+                    style={[styles.subLine, { color: theme.text }]}
+                  >
+                    •{' '}
+                    {tProgress(
+                      locale,
+                      `progress.digest.highlight.${highlight.kind}` as ProgressKey,
+                      { value: formatNum(highlight.value, 1) },
+                    )}
+                  </Text>
+                ))}
             </Card>
 
             {/* Neutral Food Group Insights (§109) */}

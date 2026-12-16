@@ -1,3 +1,4 @@
+import '../src/features/running/runLocation';
 import { useCallback, useEffect, useState } from 'react';
 import { Appearance, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
@@ -72,6 +73,10 @@ function Navigation() {
           <Stack.Screen name="preferences" options={{ headerShown: false }} />
           <Stack.Screen name="plan" options={{ headerShown: false }} />
           <Stack.Screen name="plan/programs" options={{ headerShown: false }} />
+          <Stack.Screen
+            name="running"
+            options={{ headerShown: false, gestureEnabled: false }}
+          />
           <Stack.Screen
             name="meal-plan"
             options={{ title: t('planTabMealPlan') }}

@@ -14,6 +14,7 @@ import {
 } from '../src/features/today/model';
 import { QuickActionSheet } from '../src/features/today/QuickActionSheet';
 import { TodayDashboard } from '../src/features/today/TodayDashboard';
+import { Icon } from '../src/components/Icon';
 import { Page, PageInsetProvider } from '../src/components/ui';
 import type {
   DailyAggregatePayload,
@@ -416,6 +417,9 @@ describe('TodayDashboard UI (§12)', () => {
     expect(text).not.toContain('In progress');
     expect(text).toContain(todayEn['today.offlineBanner']);
     expect(text).toContain('Upper Body A');
+    const streak = root!.root.findByProps({ testID: 'today-training-streak' });
+    expect(renderedText(streak)).toBe('3');
+    expect(streak.props.accessibilityLabel).toBe('3-day streak');
     expect(renderedText(findButton(todayEn['today.training.resumeCta'])!)).toBe(
       todayEn['today.training.resumeShort'],
     );
@@ -507,7 +511,7 @@ describe('TodayDashboard UI (§12)', () => {
     expect(text).not.toContain(todayEn['today.fasting.title']);
     expect(text).not.toContain(todayEn['today.offlineBanner']);
     expect(renderedText(findButton(todayEn['today.training.startCta'])!)).toBe(
-      todayEn['today.training.startShort'],
+      todayEn['today.training.free'],
     );
     expect(findButton(todayEn['today.nutrition.title'])).toBeDefined();
 
@@ -905,41 +909,78 @@ describe('QuickActionSheet UI (§9)', () => {
 });
 
 describe('TodayDashboard weekly training streak & dayType harmonization (P1-14, P2-16, P3-12)', () => {
-  it('displays the weekly training streak with rest-day protection and triggers streak freeze toggle', async () => {
-    const summary = buildTodayDashboardSummary({
-      diaryDate: '2026-09-16',
-      streaks: SAMPLE_STREAKS,
-    });
-    const onToggleFreeze = vi.fn();
+  const summary = buildTodayDashboardSummary({
+    diaryDate: '2026-09-16',
+    streaks: SAMPLE_STREAKS,
+  });
+  const weekly = {
+    currentWeeks: 13,
+    longestWeeks: 13,
+    currentTrainingDays: 50,
+    longestTrainingDays: 50,
+    workoutsThisWeek: 4,
+    weeklyTarget: 4,
+    isRestOrFrozenDay: true,
+    isFreezeActive: false,
+    lastActiveDate: '2026-09-15',
+  };
 
+  it.each([
+    {
+      currentWeeks: 13,
+      isFreezeActive: false,
+      label: '13 semaines de régularité',
+    },
+    { currentWeeks: 1, isFreezeActive: true, label: '1 semaine de régularité' },
+  ])(
+    'shows only a flame and a score for $label',
+    async ({ currentWeeks, isFreezeActive, label }) => {
+      await mount(
+        <TodayDashboard
+          summary={summary}
+          locale="fr"
+          trainingStreak={{ ...weekly, currentWeeks, isFreezeActive }}
+        />,
+      );
+
+      const streakBadge = root!.root.findByProps({
+        testID: 'today-training-streak',
+      });
+      expect(streakBadge.props.accessible).toBe(true);
+      expect(streakBadge.props.accessibilityLabel).toBe(label);
+      expect(streakBadge.props.accessibilityRole).toBe('text');
+      expect(streakBadge.findByType(Icon).props.name).toBe('flame');
+      expect(renderedText(streakBadge)).toBe(String(currentWeeks));
+      expect(allText()).not.toMatch(
+        /régularité|cette sem\.|Repos protégé|Gel actif|Geler la série|Reprendre la série/i,
+      );
+      expect(
+        root!.root.findAllByProps({ testID: 'today-streak-freeze-toggle' }),
+      ).toHaveLength(0);
+    },
+  );
+
+  it('hides a zero weekly score even with a saved freeze and a nonzero daily fallback', async () => {
     await mount(
       <TodayDashboard
         summary={summary}
         locale="fr"
         trainingStreak={{
-          currentWeeks: 13,
-          longestWeeks: 13,
-          currentTrainingDays: 50,
-          longestTrainingDays: 50,
-          workoutsThisWeek: 4,
-          weeklyTarget: 4,
-          isRestOrFrozenDay: true,
-          isFreezeActive: false,
-          lastActiveDate: '2026-09-15',
+          ...weekly,
+          currentWeeks: 0,
+          currentTrainingDays: 0,
+          workoutsThisWeek: 0,
+          isFreezeActive: true,
         }}
-        onToggleStreakFreeze={onToggleFreeze}
       />,
     );
 
-    const streakBadge = root!.root.findByProps({
-      testID: 'today-training-streak',
-    });
-    expect(renderedText(streakBadge)).toContain('13 semaines de régularité');
-    expect(renderedText(streakBadge)).toContain('4/4 cette sem.');
-    expect(renderedText(streakBadge)).toContain('Repos protégé');
-
-    await tap(todayFr['today.streak.freezeToggleOn']);
-    expect(onToggleFreeze).toHaveBeenCalledTimes(1);
+    expect(
+      root!.root.findAllByProps({ testID: 'today-training-streak' }),
+    ).toHaveLength(0);
+    expect(
+      root!.root.findAllByProps({ testID: 'today-streak-freeze-toggle' }),
+    ).toHaveLength(0);
   });
 
   it('harmonizes header dayType with the calculated calorie budget even when a scheduled workout exists (P2-16)', async () => {

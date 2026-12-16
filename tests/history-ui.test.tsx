@@ -47,6 +47,7 @@ vi.mock('../src/providers/AppProvider', () => ({
 vi.mock('expo-router', () => ({
   router: {
     navigate: vi.fn(),
+    push: vi.fn(),
     canGoBack: vi.fn(() => true),
     back: vi.fn(),
     replace: vi.fn(),
@@ -82,7 +83,12 @@ beforeEach(async () => {
   nativeShare.mockReset();
   exportStory.mockReset();
   client = createLocalQueryClient();
-  usePreferences.setState({ locale: 'fr', weightUnit: 'kg', effort: 'RPE' });
+  usePreferences.setState({
+    locale: 'fr',
+    weightUnit: 'kg',
+    effort: 'RPE',
+    trainingInterest: 'both',
+  });
   onlineManager.setOnline(false);
 });
 afterEach(async () => {
@@ -164,6 +170,98 @@ async function shareFixture(seconds = 0) {
   await services.training.finish(workout.id);
   return { workout, item, set };
 }
+it('scopes running totals to the selected progress period and hides strength-only data', async () => {
+  await shareFixture();
+  usePreferences.setState({ trainingInterest: 'running' });
+  for (const [diaryDate, durationMinutes, distanceMeters] of [
+    ['2026-09-08', 25, 5000],
+    ['2026-09-02', 10, undefined],
+    ['2026-08-31', 14, 2500],
+    ['2026-09-09', 60, 12000],
+  ] as const) {
+    await services.healthProgress.logActivity({
+      activityType: 'RUNNING',
+      label: 'Footing',
+      diaryDate,
+      durationMinutes,
+      distanceMeters,
+    });
+  }
+  await act(async () => {
+    root = create(
+      <QueryClientProvider client={client}>
+        <HistoryScreen initialView="PROGRESS" referenceDate="2026-09-08" />
+      </QueryClientProvider>,
+    );
+  });
+  await settle();
+  await settle();
+  const card = () => renderedText(button('Historique de course'));
+  expect(card()).toContain('3 sorties');
+  expect(card()).toContain('7,50 km');
+  await tap('7J');
+  expect(card()).toContain('2 sorties');
+  expect(card()).toContain('5,00 km');
+  expect(card()).toContain('35:00');
+  expect(card()).toContain('5:00 /km');
+  expect(button('Force & Volume')).toBeUndefined();
+  expect(button('Carte musculaire')).toBeUndefined();
+  expect(text()).not.toContain('400 kg');
+  expect(text()).not.toContain('Entraînement');
+  await tap('Historique de course');
+  expect(router.push).toHaveBeenCalledWith('/running?tab=history');
+  await tap('Plus de suivis');
+  await tap('Bilan hebdomadaire');
+  expect(text()).toContain('Course à pied · 2 sorties · 5,00 km · 35:00');
+  expect(text()).not.toContain('Séances :');
+  await act(async () =>
+    root!.root.findByProps({ testID: 'sheet-close' }).props.onPress(),
+  );
+  await act(async () => usePreferences.setState({ trainingInterest: 'both' }));
+  expect(card()).toContain('2 sorties');
+  expect(button('Force & Volume')).toBeDefined();
+  expect(text()).toContain('400 kg');
+  await act(async () =>
+    usePreferences.setState({ trainingInterest: 'strength' }),
+  );
+  expect(button('Historique de course')).toBeUndefined();
+  expect(button('Carte musculaire')).toBeDefined();
+});
+
+it('offers running history without lifting tools while retaining the other progress sections', async () => {
+  usePreferences.setState({ trainingInterest: 'running', locale: 'en' });
+  await services.authSync.completeOnboarding({ distanceUnit: 'mi' });
+  const strength = vi.spyOn(services.training, 'state');
+  await services.healthProgress.logActivity({
+    activityType: 'RUNNING',
+    label: 'Sunday run',
+    diaryDate: '2026-09-06',
+    durationMinutes: 45,
+    distanceMeters: 8046.72,
+  });
+  await mount();
+  await settle();
+  expect(text()).toContain('Sunday run');
+  expect(text()).toContain('1 run');
+  expect(text()).toContain('5.00 mi');
+  expect(text()).toContain('9:00 /mi');
+  expect(strength).not.toHaveBeenCalled();
+  await tap(tMineral('en', 'mineral.history.exploreProgress'));
+  expect(button(en.muscleStatistics)).toBeUndefined();
+  expect(button(en.workoutStatistics)).toBeUndefined();
+  for (const label of [
+    en.progressSubWater,
+    en.progressSubBody,
+    en.progressSubActivity,
+  ])
+    expect(button(label)).toBeDefined();
+  await act(async () =>
+    root!.root
+      .findByProps({ testID: 'progress-tools-running' })
+      .props.onPress(),
+  );
+  expect(router.push).toHaveBeenCalledWith('/running?tab=history');
+});
 it('keeps elapsed time, completed sets and volume consistent across card expansion', async () => {
   await shareFixture(3723);
   await mount();

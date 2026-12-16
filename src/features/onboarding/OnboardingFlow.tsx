@@ -13,6 +13,7 @@ import { ProfileActivity, ProfileGoals } from './ProfileGoals';
 import { ProfileIdentity } from './ProfileIdentity';
 import { ProfileMeasurements } from './ProfileMeasurements';
 import { ProfileExperience } from './ProfileTraining';
+import { TrainingInterestPicker } from './TrainingInterestPicker';
 import { Button, Label, Row } from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { EntryInput, EntryButton } from '../../components/EntryDesign';
@@ -45,6 +46,7 @@ import {
   type FitnessGoal,
   type LiftingExperience,
   type ProfileBiologicalSex,
+  type TrainingInterest,
   type UserProfile,
 } from '../../types/authSync';
 import { equipment, taxonomyLabel } from '../training/taxonomy';
@@ -163,6 +165,7 @@ const ERROR_MESSAGE_KEYS: Record<
   OnboardingFieldErrorCode,
   OnboardingMessageKey
 > = {
+  INVALID_TRAINING_INTEREST: 'onboarding.error.INVALID_TRAINING_INTEREST',
   INVALID_DISPLAY_NAME: 'onboarding.error.INVALID_DISPLAY_NAME',
   INVALID_USERNAME: 'onboarding.error.INVALID_USERNAME',
   INVALID_AVATAR_URL: 'onboarding.error.INVALID_AVATAR_URL',
@@ -273,6 +276,7 @@ function buildStepPatch(
   switch (step) {
     case 0: {
       const patch: OnboardingProfilePatch = {
+        trainingInterest: state.trainingInterest,
         locale: state.locale,
         weightUnit: state.weightUnit,
         distanceUnit: state.distanceUnit,
@@ -320,11 +324,12 @@ function buildStepPatch(
     }
     case 3: {
       const patch: OnboardingProfilePatch = {};
+      const weeklySessions = parseOptionalNumber(state.weeklySessionsText);
+      if (weeklySessions !== undefined) patch.weeklySessions = weeklySessions;
+      if (state.trainingInterest === 'running') return patch;
       if (state.liftingExperience) {
         patch.liftingExperience = state.liftingExperience;
       }
-      const weeklySessions = parseOptionalNumber(state.weeklySessionsText);
-      if (weeklySessions !== undefined) patch.weeklySessions = weeklySessions;
       if (state.availableEquipment.length > 0) {
         patch.availableEquipment = [...state.availableEquipment];
       }
@@ -458,6 +463,7 @@ export function OnboardingFlow({
       initialProfile?.weightUnit ?? usePreferences.getState().weightUnit;
     const initialMeasurementUnit = initialProfile?.measurementUnit ?? 'cm';
     return {
+      trainingInterest: initialProfile?.trainingInterest ?? 'both',
       displayName: initialProfile?.displayName ?? '',
       username: initialProfile?.username ?? '',
       locale: profileMode ? locale : (initialProfile?.locale ?? locale),
@@ -509,6 +515,7 @@ export function OnboardingFlow({
   const busyRef = useRef(false);
 
   const activeLocale = draft.locale;
+  const runningOnly = draft.trainingInterest === 'running';
   const localBirthDate = firstRun || profileMode;
   const stepDef = ONBOARDING_STEPS[step]!;
 
@@ -582,6 +589,20 @@ export function OnboardingFlow({
     setFieldErrors({});
     setStep(index);
   };
+
+  const selectInterest = (trainingInterest: TrainingInterest) => {
+    if (busyRef.current || trainingInterest === draft.trainingInterest) return;
+    if (!profileMode) {
+      setDraft((prev) => ({ ...prev, trainingInterest }));
+      return;
+    }
+    void runGuarded(async () => {
+      await onSaveStep?.(0, { trainingInterest });
+      setDraft((prev) => ({ ...prev, trainingInterest }));
+      setSavedAnswers((prev) => ({ ...prev, trainingInterest }));
+    });
+  };
+
   const handleBack = useCallback(() => {
     if (busyRef.current) return;
     setFieldErrors({});
@@ -629,14 +650,20 @@ export function OnboardingFlow({
       firstRun || reviewSnapshot
         ? includeRemovedAnswers(step, answers, savedAnswers)
         : answers;
-    // Omit read-only profile data, including any nulls inferred for removed answers.
-    if (profileMode && step === 0 && savedAnswers.username)
-      delete patch.username;
-    if (profileMode && step === 3) delete patch.availableEquipment;
-    const validation = validateOnboardingStep(step, patch, {
-      nowDate,
-      firstRun,
-    });
+    // Hidden fields aren't cleared when a different sport is selected.
+    if (profileMode && step === 0) {
+      delete patch.trainingInterest;
+      if (savedAnswers.username) delete patch.username;
+    }
+    if (step === 3) {
+      if (profileMode || runningOnly) delete patch.availableEquipment;
+      if (runningOnly) delete patch.liftingExperience;
+    }
+    const validation = validateOnboardingStep(
+      step,
+      { ...patch, trainingInterest: draft.trainingInterest },
+      { nowDate, firstRun },
+    );
     if (!validation.valid) {
       setFieldErrors(validation.errors);
       return;
@@ -800,18 +827,23 @@ export function OnboardingFlow({
     if (profileMode && step === 3) {
       return (
         <View style={styles.profileFields}>
-          <View style={styles.group}>
-            <Text style={[styles.groupTitle, { color: c.text }]}>
-              {tOnboarding(activeLocale, 'onboarding.field.liftingExperience')}
-            </Text>
-            <ProfileExperience
-              locale={activeLocale}
-              value={draft.liftingExperience}
-              disabled={busy}
-              onSelect={selectExperience}
-            />
-            <InlineError message={errorText('liftingExperience')} />
-          </View>
+          {!runningOnly && (
+            <View style={styles.group}>
+              <Text style={[styles.groupTitle, { color: c.text }]}>
+                {tOnboarding(
+                  activeLocale,
+                  'onboarding.field.liftingExperience',
+                )}
+              </Text>
+              <ProfileExperience
+                locale={activeLocale}
+                value={draft.liftingExperience}
+                disabled={busy}
+                onSelect={selectExperience}
+              />
+              <InlineError message={errorText('liftingExperience')} />
+            </View>
+          )}
           <View style={styles.group}>
             <Text style={[styles.groupTitle, { color: c.text }]}>
               {tOnboarding(activeLocale, 'onboarding.sport.weeklySessions')}
@@ -843,6 +875,13 @@ export function OnboardingFlow({
         {/* Step 0: IDENTITY & UNITS */}
         {step === 0 && (
           <>
+            <TrainingInterestPicker
+              locale={activeLocale}
+              value={draft.trainingInterest}
+              disabled={busy}
+              onSelect={selectInterest}
+            />
+            <InlineError message={errorText('trainingInterest')} />
             <View style={styles.section}>
               <EntryInput
                 inputID="onboarding-display-name"
@@ -1251,30 +1290,32 @@ export function OnboardingFlow({
         {/* Step 3: TRAINING PROFILE */}
         {step === 3 && (
           <View style={styles.section}>
-            <View style={styles.group}>
-              <Text style={[styles.groupTitle, { color: c.text }]}>
-                {tOnboarding(
-                  activeLocale,
-                  'onboarding.field.liftingExperience',
-                )}
-              </Text>
-              <Row>
-                {liftingExperienceValues.map((exp) => (
-                  <Choice
-                    key={exp}
-                    testID={`onboarding-experience-${exp}`}
-                    label={tOnboarding(
-                      activeLocale,
-                      EXPERIENCE_LABEL_KEYS[exp],
-                    )}
-                    selected={draft.liftingExperience === exp}
-                    disabled={busy}
-                    onPress={() => selectExperience(exp)}
-                  />
-                ))}
-              </Row>
-              <InlineError message={errorText('liftingExperience')} />
-            </View>
+            {!runningOnly && (
+              <View style={styles.group}>
+                <Text style={[styles.groupTitle, { color: c.text }]}>
+                  {tOnboarding(
+                    activeLocale,
+                    'onboarding.field.liftingExperience',
+                  )}
+                </Text>
+                <Row>
+                  {liftingExperienceValues.map((exp) => (
+                    <Choice
+                      key={exp}
+                      testID={`onboarding-experience-${exp}`}
+                      label={tOnboarding(
+                        activeLocale,
+                        EXPERIENCE_LABEL_KEYS[exp],
+                      )}
+                      selected={draft.liftingExperience === exp}
+                      disabled={busy}
+                      onPress={() => selectExperience(exp)}
+                    />
+                  ))}
+                </Row>
+                <InlineError message={errorText('liftingExperience')} />
+              </View>
+            )}
 
             <EntryInput
               label={tOnboarding(
@@ -1298,37 +1339,39 @@ export function OnboardingFlow({
             />
             <InlineError message={errorText('weeklySessions')} />
 
-            <View style={styles.group}>
-              <Text style={[styles.groupTitle, { color: c.text }]}>
-                {tOnboarding(
-                  activeLocale,
-                  firstRun
-                    ? 'onboarding.field.optionalEquipment'
-                    : 'onboarding.field.availableEquipment',
-                )}
-              </Text>
-              <Row>
-                {equipment.map((entry) => (
-                  <Choice
-                    multiple
-                    key={entry.id}
-                    label={taxonomyLabel(equipment, entry.id, activeLocale)}
-                    selected={draft.availableEquipment.includes(entry.id)}
-                    disabled={busy}
-                    onPress={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        availableEquipment: toggleListValue(
-                          prev.availableEquipment,
-                          entry.id,
-                        ),
-                      }))
-                    }
-                  />
-                ))}
-              </Row>
-              <InlineError message={errorText('availableEquipment')} />
-            </View>
+            {!runningOnly && (
+              <View style={styles.group}>
+                <Text style={[styles.groupTitle, { color: c.text }]}>
+                  {tOnboarding(
+                    activeLocale,
+                    firstRun
+                      ? 'onboarding.field.optionalEquipment'
+                      : 'onboarding.field.availableEquipment',
+                  )}
+                </Text>
+                <Row>
+                  {equipment.map((entry) => (
+                    <Choice
+                      multiple
+                      key={entry.id}
+                      label={taxonomyLabel(equipment, entry.id, activeLocale)}
+                      selected={draft.availableEquipment.includes(entry.id)}
+                      disabled={busy}
+                      onPress={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          availableEquipment: toggleListValue(
+                            prev.availableEquipment,
+                            entry.id,
+                          ),
+                        }))
+                      }
+                    />
+                  ))}
+                </Row>
+                <InlineError message={errorText('availableEquipment')} />
+              </View>
+            )}
           </View>
         )}
 
@@ -1400,6 +1443,17 @@ export function OnboardingFlow({
   if (profileMode) {
     return (
       <>
+        <View style={[styles.interests, { backgroundColor: c.surface }]}>
+          <TrainingInterestPicker
+            locale={(reviewSnapshot ?? draft).locale}
+            value={draft.trainingInterest}
+            disabled={busy || !!reviewSnapshot}
+            onSelect={selectInterest}
+          />
+          {!reviewSnapshot && (
+            <InlineError message={submitError ?? undefined} />
+          )}
+        </View>
         <SportsProfile
           draft={reviewSnapshot ?? draft}
           energy={energyPreview}
@@ -1448,10 +1502,16 @@ export function OnboardingFlow({
     <View style={styles.container} testID={`onboarding-step-${step + 1}`}>
       <ProfileHeading
         step={step}
+        running={runningOnly}
         firstRun={firstRun}
         optional={optionalStep}
         locale={activeLocale}
-        title={tOnboarding(activeLocale, STEP_TITLE_KEYS[stepDef.id])}
+        title={tOnboarding(
+          activeLocale,
+          firstRun && step === 0
+            ? 'onboarding.step.IDENTITY.setup'
+            : STEP_TITLE_KEYS[stepDef.id],
+        )}
         subtitle={tOnboarding(activeLocale, STEP_SUBTITLE_KEYS[stepDef.id])}
       />
       <View
@@ -1469,11 +1529,23 @@ export function OnboardingFlow({
               locale={activeLocale}
               title={tOnboarding(
                 activeLocale,
-                STEP_TITLE_KEYS[ONBOARDING_STEPS[0]!.id],
+                firstRun
+                  ? 'onboarding.step.IDENTITY.setup'
+                  : STEP_TITLE_KEYS[ONBOARDING_STEPS[0]!.id],
               )}
               disabled={busy}
               onEdit={() => editStep(0)}
             >
+              <SummaryRow
+                label={tOnboarding(
+                  activeLocale,
+                  'onboarding.field.trainingInterest',
+                )}
+                value={tOnboarding(
+                  activeLocale,
+                  `onboarding.interest.${draft.trainingInterest}`,
+                )}
+              />
               <SummaryRow
                 label={tOnboarding(
                   activeLocale,
@@ -1612,20 +1684,22 @@ export function OnboardingFlow({
               disabled={busy}
               onEdit={() => editStep(3)}
             >
-              <SummaryRow
-                label={tOnboarding(
-                  activeLocale,
-                  'onboarding.field.liftingExperience',
-                )}
-                value={
-                  draft.liftingExperience
-                    ? tOnboarding(
-                        activeLocale,
-                        EXPERIENCE_LABEL_KEYS[draft.liftingExperience],
-                      )
-                    : notProvided
-                }
-              />
+              {!runningOnly && (
+                <SummaryRow
+                  label={tOnboarding(
+                    activeLocale,
+                    'onboarding.field.liftingExperience',
+                  )}
+                  value={
+                    draft.liftingExperience
+                      ? tOnboarding(
+                          activeLocale,
+                          EXPERIENCE_LABEL_KEYS[draft.liftingExperience],
+                        )
+                      : notProvided
+                  }
+                />
+              )}
               <SummaryRow
                 label={tOnboarding(activeLocale, 'onboarding.review.frequency')}
                 value={
@@ -1642,19 +1716,23 @@ export function OnboardingFlow({
                     : notProvided
                 }
               />
-              <SummaryRow
-                label={tOnboarding(
-                  activeLocale,
-                  'onboarding.field.availableEquipment',
-                )}
-                value={
-                  draft.availableEquipment.length > 0
-                    ? draft.availableEquipment
-                        .map((id) => taxonomyLabel(equipment, id, activeLocale))
-                        .join(', ')
-                    : notProvided
-                }
-              />
+              {!runningOnly && (
+                <SummaryRow
+                  label={tOnboarding(
+                    activeLocale,
+                    'onboarding.field.availableEquipment',
+                  )}
+                  value={
+                    draft.availableEquipment.length > 0
+                      ? draft.availableEquipment
+                          .map((id) =>
+                            taxonomyLabel(equipment, id, activeLocale),
+                          )
+                          .join(', ')
+                      : notProvided
+                  }
+                />
+              )}
             </ReviewGroup>
             <ReviewGroup
               index={4}
@@ -1907,6 +1985,7 @@ export function OnboardingFlow({
 }
 
 const styles = StyleSheet.create({
+  interests: { gap: 8, padding: 16, borderRadius: radius.lg },
   form: {
     gap: 12,
     paddingHorizontal: 13,

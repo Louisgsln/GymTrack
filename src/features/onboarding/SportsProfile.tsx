@@ -47,6 +47,7 @@ export function SportsProfile({ draft, energy, onEdit }: Props) {
     ? t(`onboarding.activity.${activityLevel}`)
     : t('onboarding.sport.activity');
   const sessions = draft.weeklySessionsText.trim();
+  const runningOnly = draft.trainingInterest === 'running';
   const training = [
     sessions &&
       t(
@@ -55,7 +56,9 @@ export function SportsProfile({ draft, energy, onEdit }: Props) {
           : 'onboarding.sport.weekly',
         Number(sessions),
       ),
-    liftingExperience && t(`onboarding.experience.${liftingExperience}`),
+    !runningOnly &&
+      liftingExperience &&
+      t(`onboarding.experience.${liftingExperience}`),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -185,7 +188,7 @@ export function SportsProfile({ draft, energy, onEdit }: Props) {
       <Group>
         <MenuRow
           {...edit(3, t('onboarding.sport.training'), training)}
-          icon="dumbbell"
+          icon={runningOnly ? 'runner' : 'dumbbell'}
           label={t('onboarding.sport.training')}
           detail={training || t('onboarding.sport.configure')}
         />

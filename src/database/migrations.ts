@@ -18,6 +18,7 @@ import { adminAuditMigration } from './adminAuditMigration';
 import { removeAiCoachMigration } from './removeAiCoachMigration';
 import { performanceIndexesMigration } from './performanceIndexesMigration';
 import { v20SyncPerfMigration } from './v20SyncPerfMigration';
+import { runRecordMigration } from './runRecordMigration';
 
 export const migrations = [
   {
@@ -91,6 +92,7 @@ export const migrations = [
   removeAiCoachMigration,
   performanceIndexesMigration,
   v20SyncPerfMigration,
+  runRecordMigration,
 ] as const;
 
 export async function migrate(

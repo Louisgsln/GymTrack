@@ -20,12 +20,13 @@ export function useProgram(id: string) {
     }),
   };
 }
-export function useProgramWeek() {
+export function useProgramWeek(enabled = true) {
   const { programs } = useServices();
   return {
     programs,
     ...useQuery({
       queryKey: ['programs', 'week'],
+      enabled,
       queryFn: () => programs.week(),
     }),
   };

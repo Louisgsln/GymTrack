@@ -34,6 +34,7 @@ export default function PreferencesScreen() {
   const locale = usePreferences((s) => s.locale);
   const weightUnit = usePreferences((s) => s.weightUnit);
   const effort = usePreferences((s) => s.effort);
+  const showStrength = usePreferences((s) => s.trainingInterest !== 'running');
   const hapticsEnabled = usePreferences((s) => s.hapticsEnabled);
   const setHapticsEnabled = usePreferences((s) => s.setHapticsEnabled);
   const t = useTranslation(),
@@ -234,15 +235,17 @@ export default function PreferencesScreen() {
           </SectionTitle>
           <Group>
             {prefRow('weightUnit')}
-            {prefRow('effort')}
-            <MenuRow
-              label={t('defaultRestDuration')}
-              trailing={restTime(defaultRestSeconds)}
-              disabled={pending}
-              onPress={() => setRestSheetOpen(true)}
-              testID="preference-default-rest"
-            />
-            <RestNotificationPreference />
+            {showStrength && prefRow('effort')}
+            {showStrength && (
+              <MenuRow
+                label={t('defaultRestDuration')}
+                trailing={restTime(defaultRestSeconds)}
+                disabled={pending}
+                onPress={() => setRestSheetOpen(true)}
+                testID="preference-default-rest"
+              />
+            )}
+            {showStrength && <RestNotificationPreference />}
           </Group>
         </>
       )}

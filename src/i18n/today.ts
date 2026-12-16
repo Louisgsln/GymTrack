@@ -18,6 +18,20 @@ export const todayFr = {
 
   // Training card (§12)
   'today.training.title': 'Entraînement',
+  'today.run.sport': 'Course à pied',
+  'today.rest.title': 'Repos',
+  'today.rest.eyebrow': 'Récupération',
+  'today.training.free': 'Séance libre',
+  'today.run.default': 'Sortie libre',
+  'today.run.scheduled': 'Sortie du jour',
+  'today.run.done': 'Sortie terminée',
+  'today.run.doneShort': 'Terminée',
+  'today.run.start': 'Démarrer la sortie',
+  'today.run.results': 'Voir le bilan',
+  'today.switch.running': 'Running',
+  'today.switch.strength': 'Muscu',
+  'today.switch.showRun': 'Afficher la course à pied',
+  'today.switch.showStrength': 'Afficher la musculation',
   'today.training.scheduled': 'Séance du jour',
   'today.training.done': 'Séance terminée',
   'today.training.history': 'Historique',
@@ -39,11 +53,8 @@ export const todayFr = {
   'today.training.emptyState': 'Aucune séance enregistrée aujourd’hui.',
   'today.streak.weeks': '{count} semaines de régularité',
   'today.streak.weeks.one': '{count} semaine de régularité',
-  'today.streak.weekProgress': '{done}/{target} cette sem.',
-  'today.streak.restProtected': 'Repos protégé',
-  'today.streak.freezeActive': 'Gel actif',
-  'today.streak.freezeToggleOn': 'Geler la série',
-  'today.streak.freezeToggleOff': 'Reprendre la série',
+  'today.streak.days': '{count} jours de régularité',
+  'today.streak.days.one': '{count} jour de régularité',
 
   // Nutrition card (§12)
   'today.nutrition.title': 'Nutrition',
@@ -111,6 +122,9 @@ export const todayFr = {
   'today.quickAction.RESUME_WORKOUT.label': 'Reprendre la séance',
   'today.quickAction.RESUME_WORKOUT.subtitle':
     'Continuer « {title} » ({sets} série(s))',
+  'today.quickAction.PLAN_RUN.label': 'Planifier une sortie',
+  'today.quickAction.PLAN_RUN.subtitle':
+    'Choisir la date, la distance ou la durée',
   'today.quickAction.START_WORKOUT.label': 'Démarrer une séance',
   'today.quickAction.START_WORKOUT.subtitle':
     'Lancer une séance libre ou enregistrée',
@@ -156,6 +170,20 @@ export const todayEn: Record<TodayMessageKey, string> = {
 
   // Training card (§12)
   'today.training.title': 'Training',
+  'today.run.sport': 'Running',
+  'today.rest.title': 'Rest',
+  'today.rest.eyebrow': 'Recovery',
+  'today.training.free': 'Free workout',
+  'today.run.default': 'Free run',
+  'today.run.scheduled': 'Today’s run',
+  'today.run.done': 'Run completed',
+  'today.run.doneShort': 'Done',
+  'today.run.start': 'Start run',
+  'today.run.results': 'View results',
+  'today.switch.running': 'Running',
+  'today.switch.strength': 'Strength',
+  'today.switch.showRun': 'Show running',
+  'today.switch.showStrength': 'Show strength training',
   'today.training.scheduled': 'Today’s workout',
   'today.training.done': 'Workout completed',
   'today.training.history': 'History',
@@ -175,13 +203,10 @@ export const todayEn: Record<TodayMessageKey, string> = {
   'today.training.completedCount': '{count} workouts completed today',
   'today.training.completedCount.one': '{count} workout completed today',
   'today.training.emptyState': 'No workouts logged today.',
-  'today.streak.weeks': '{count} weeks streak',
-  'today.streak.weeks.one': '{count} week streak',
-  'today.streak.weekProgress': '{done}/{target} this wk',
-  'today.streak.restProtected': 'Rest protected',
-  'today.streak.freezeActive': 'Freeze active',
-  'today.streak.freezeToggleOn': 'Freeze streak',
-  'today.streak.freezeToggleOff': 'End freeze',
+  'today.streak.weeks': '{count}-week streak',
+  'today.streak.weeks.one': '{count}-week streak',
+  'today.streak.days': '{count}-day streak',
+  'today.streak.days.one': '{count}-day streak',
 
   // Nutrition card (§12)
   'today.nutrition.title': 'Nutrition',
@@ -249,6 +274,8 @@ export const todayEn: Record<TodayMessageKey, string> = {
   'today.quickAction.RESUME_WORKOUT.label': 'Resume workout',
   'today.quickAction.RESUME_WORKOUT.subtitle':
     'Continue "{title}" ({sets} set(s))',
+  'today.quickAction.PLAN_RUN.label': 'Schedule a run',
+  'today.quickAction.PLAN_RUN.subtitle': 'Choose a date, distance or duration',
   'today.quickAction.START_WORKOUT.label': 'Start workout',
   'today.quickAction.START_WORKOUT.subtitle': 'Start an open or saved workout',
   'today.quickAction.LOG_FOOD.label': 'Log food',

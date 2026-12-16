@@ -33,6 +33,7 @@ export default function Profile() {
   const t = useTranslation(),
     locale = usePreferences((s) => s.locale),
     c = useTheme();
+  const interest = usePreferences((s) => s.trainingInterest);
   const session = authSync.auth.getState().session;
   const { data: profile } = useQuery({
     queryKey: ['authSync', authSync.ownerId, 'training-profile'],
@@ -124,7 +125,24 @@ export default function Profile() {
   const detail = session
     ? session.email || tAuth(locale, 'auth.status.AUTHENTICATED')
     : tMineral(locale, 'mineral.profile.guestHint');
-  const summary = [goal, frequency].filter(Boolean).join(' · ');
+  const sports =
+    locale === 'fr'
+      ? {
+          strength: 'Musculation',
+          running: 'Course à pied',
+          both: 'Musculation et course',
+        }
+      : {
+          strength: 'Strength',
+          running: 'Running',
+          both: 'Strength and running',
+        };
+  const summary = [
+    sports[interest],
+    frequency || (interest !== 'running' && goal),
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const name = profile?.displayName?.trim();
   const preferencesLabel = tMineral(locale, 'mineral.profile.preferences');
   return (
@@ -201,7 +219,17 @@ export default function Profile() {
           />
         </View>
         <View style={styles.trophy}>
-          <Icon name="trophy" size={23} color={c.onPrimary} />
+          <Icon
+            name={
+              interest === 'running'
+                ? 'runner'
+                : interest === 'strength'
+                  ? 'dumbbell'
+                  : 'calendar-days'
+            }
+            size={23}
+            color={c.onPrimary}
+          />
         </View>
         <View style={styles.sportText}>
           <AppText style={[styles.trainingTitle, { color: c.onPrimary }]}>

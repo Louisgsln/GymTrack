@@ -9,6 +9,8 @@ export const iconPaths = {
   'grip-lines': '<path d="M4 7h16M4 12h16M4 17h16"/>',
   folder:
     '<path d="M3 8V5a1 1 0 0 1 1-1h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a1 1 0 0 1 1-1h7"/>',
+  watch:
+    '<rect x="5" y="5" width="14" height="14" rx="5"/><path d="M8 5l1-3h6l1 3M8 19l1 3h6l1-3M12 9v3l2 1"/>',
   download:
     '<path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   zap: '<path d="M13.5 2 4 14h7l-.5 8L20 10h-7l.5-8Z"/>',

@@ -10,6 +10,7 @@ import {
   computeAgeYears,
   DIETARY_PREFERENCE_PRESETS,
   ONBOARDING_STEPS,
+  resumeFirstRunStep,
   validateOnboardingStep,
 } from '../src/features/onboarding/model';
 import { equipment } from '../src/features/training/taxonomy';
@@ -140,6 +141,26 @@ describe('Onboarding model & Mifflin-St Jeor energy preview (§11)', () => {
     ).toThrow(DomainError);
 
     expect(() => validateOnboardingStep(99, {})).toThrow(DomainError);
+  });
+
+  it('resumes runners after their saved frequency and still requires lifting experience for other sports', () => {
+    const answers = {
+      displayName: 'Max',
+      onboardingStep: 3,
+      fitnessGoal: 'ENDURANCE',
+      activityLevel: 'MODERATE',
+      weeklySessions: 2,
+    } as const;
+    expect(
+      resumeFirstRunStep({ ...answers, trainingInterest: 'running' }),
+    ).toBe(4);
+    expect(
+      resumeFirstRunStep({ ...answers, trainingInterest: 'strength' }),
+    ).toBe(3);
+    expect(resumeFirstRunStep({ ...answers, trainingInterest: 'both' })).toBe(
+      3,
+    );
+    expect(resumeFirstRunStep(answers)).toBe(3);
   });
 });
 
@@ -352,6 +373,7 @@ describe('Onboarding SQLite v12 service (§11)', () => {
         { step: 0, patch: { username: 'AB' } }, // too short + uppercase
         { step: 0, patch: { username: 'bad user' } }, // space
         { step: 0, patch: { displayName: '   ' } },
+        { step: 0, patch: { trainingInterest: 'swimming' } },
         { step: 1, patch: { heightCm: 49 } },
         { step: 1, patch: { heightCm: 281 } },
         { step: 1, patch: { weightKg: 9 } },

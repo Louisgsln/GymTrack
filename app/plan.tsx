@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { BackHandler, type ScrollView } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+import type { RoutineSport } from '../src/features/routines/RoutineSportsPager';
 import { Page } from '../src/components/ui';
 import { RoutineLibrary } from '../src/features/routines/RoutineLibrary';
 import { RoutineEditor } from '../src/features/routines/RoutineEditor';
@@ -11,6 +13,10 @@ type Screen =
   | { type: 'share'; id: string }
   | { type: 'import' };
 export default function Plan() {
+  const params = useLocalSearchParams<{ sport?: string }>();
+  const [sport, setSport] = useState<RoutineSport>(
+    params.sport === 'running' ? 'running' : 'strength',
+  );
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [screen, setScreen] = useState<Screen>({ type: 'library' });
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
@@ -50,6 +56,8 @@ export default function Plan() {
         />
       ) : (
         <RoutineLibrary
+          sport={sport}
+          onSportChange={setSport}
           selectedFolder={selectedFolder}
           onSelectFolder={setSelectedFolder}
           onEdit={edit}

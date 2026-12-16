@@ -5,7 +5,7 @@ import { Alert, StyleSheet, View, Pressable } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { useTheme } from '../../theme/useTheme';
-import { usePreferences } from '../../store/preferences';
+import { usePreferences, useTrainingInterest } from '../../store/preferences';
 import { tMineral } from '../../i18n/mineralCopy';
 import { PlannerArt } from '../routines/PlannerArt';
 import { PlanningHeader } from '../routines/PlanningHeader';
@@ -22,23 +22,41 @@ import {
   SectionTitle,
 } from '../../components/mobile';
 import { WeeklyPlan } from './WeeklyPlan';
+import { RunningLink } from '../running/RunningLink';
 import { ProgramEditor } from './ProgramEditor';
-export function Programs({ onClose }: { onClose(): void }) {
+export function Programs({
+  onClose,
+  initialDay,
+}: {
+  onClose(): void;
+  initialDay?: number;
+}) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [day, setDay] = useState(initialDay);
   return selected ? (
     <ProgramEditor id={selected} onClose={() => setSelected(null)} />
   ) : (
-    <ProgramLibrary onEdit={setSelected} onClose={onClose} />
+    <ProgramLibrary
+      initialDay={day}
+      onEdit={(id) => {
+        setDay(undefined);
+        setSelected(id);
+      }}
+      onClose={onClose}
+    />
   );
 }
 function ProgramLibrary({
+  initialDay,
   onEdit,
   onClose,
 }: {
+  initialDay?: number;
   onEdit(id: string): void;
   onClose(): void;
 }) {
   const t = useTranslation();
+  const mixed = useTrainingInterest() === 'both';
   const c = useTheme();
   const locale = usePreferences((s) => s.locale);
   const { data: week } = useProgramWeek();
@@ -66,6 +84,7 @@ function ProgramLibrary({
         (library.data ? (
           library.data.length ? (
             <WeeklyPlan
+              initialDay={initialDay}
               disabled={pending}
               library={{ routines: library.data, programs: data }}
             />
@@ -95,6 +114,12 @@ function ProgramLibrary({
         ) : (
           <Label muted>{t('loading')}</Label>
         ))}
+      {mixed && (
+        <RunningLink
+          locale={locale}
+          onPress={() => router.navigate('/running')}
+        />
+      )}
       {!!data?.length && (
         <View style={styles.section}>
           <View style={styles.copy}>

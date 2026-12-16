@@ -33,6 +33,8 @@ import type {
 } from '../src/types/healthProgress';
 
 vi.mock('react-native', () => ({
+  Platform: { OS: 'android' },
+  Keyboard: { dismiss: vi.fn() },
   Modal: 'Modal',
   PanResponder: {
     create: (handlers: Record<string, unknown>) => ({ panHandlers: handlers }),
@@ -100,6 +102,12 @@ async function tap(label: string) {
   expect(btn, `Missing button "${label}"`).toBeDefined();
   await act(async () => {
     await btn!.props.onPress();
+  });
+}
+
+async function pressId(testID: string) {
+  await act(async () => {
+    await root!.root.findByProps({ testID }).props.onPress();
   });
 }
 
@@ -218,6 +226,117 @@ describe('progress i18n parity & collision safety', () => {
 });
 
 describe('BodyMetricsView UI (§103–§104)', () => {
+  const props = {
+    locale: 'fr',
+    weightUnit: 'kg',
+    referenceDate: '2026-09-05',
+    weightEntries: SAMPLE_WEIGHTS,
+    measurementTypes: SAMPLE_TYPES,
+    measurementEntries: SAMPLE_MEASUREMENTS,
+    onLogWeight: vi.fn(),
+    onDeleteWeight: vi.fn(),
+    onCreateMeasurementType: vi.fn(),
+    onLogMeasurement: vi.fn(),
+  } as const;
+  const byId = (testID: string) => root!.root.findByProps({ testID });
+
+  it('shows the latest value and goal without a chart or form for one day of readings', async () => {
+    const reading = { ...SAMPLE_WEIGHTS[1]!, weightKg: 65 };
+    await mount(
+      <BodyMetricsView
+        {...props}
+        targetWeightKg={67}
+        weightEntries={[
+          { ...SAMPLE_WEIGHTS[0]!, deletedAt: NOW },
+          {
+            ...reading,
+            id: 'earlier',
+            weightKg: 63,
+            loggedAt: '2026-09-05T05:30:00.000Z',
+          },
+          reading,
+        ]}
+      />,
+    );
+    expect(renderedText(byId('body-weight-latest'))).toBe('65 kg');
+    expect(renderedText(byId('body-target'))).toContain('Objectif 67 kg');
+    expect(renderedText(byId('body-target'))).toContain('2 kg d’écart');
+    expect(
+      root!.root.findAllByProps({ testID: 'body-weight-trend' }),
+    ).toHaveLength(0);
+    expect(allText()).toContain(progressFr['progress.body.weightNeedTwo']);
+    expect(allText()).not.toContain('2026-09-05');
+    expect(nodes('TextInput')).toHaveLength(0);
+  });
+
+  it('resets the inspected reading when changing periods and handles sparse weeks', async () => {
+    await mount(
+      <BodyMetricsView
+        {...props}
+        weightEntries={[
+          { ...SAMPLE_WEIGHTS[0]!, diaryDate: '2026-08-20' },
+          SAMPLE_WEIGHTS[1]!,
+        ]}
+      />,
+    );
+    const chart = () => byId('progress-weight-chart');
+    await act(async () =>
+      chart().props.onPress({ nativeEvent: { locationX: 0 } }),
+    );
+    expect(chart().props.accessibilityValue.text).toContain('80,5 kg');
+    await pressId('weight-period-7D');
+    expect(allText()).toContain(progressFr['progress.body.weightNeedTwo']);
+    expect(
+      root!.root.findAllByProps({ testID: 'progress-weight-chart' }),
+    ).toHaveLength(0);
+    await pressId('weight-period-ALL');
+    expect(chart().props.accessibilityValue.text).toContain('79,5 kg');
+  });
+
+  it('keeps entered inches across calendar selection, saves once in cm and confirms deletion', async () => {
+    const onLogMeasurement = vi.fn();
+    const onDeleteMeasurement = vi.fn();
+    await mount(
+      <BodyMetricsView
+        {...props}
+        locale="en"
+        weightEntries={[]}
+        measurementSystem="imperial"
+        onDeleteMeasurement={onDeleteMeasurement}
+        onLogMeasurement={onLogMeasurement}
+      />,
+    );
+    expect(allText()).toContain(progressEn['progress.body.firstWeight']);
+    await pressId('body-tab-measurements');
+    expect(allText()).toContain('32.3 in');
+    await pressId('body-add-' + SAMPLE_TYPES[0]!.id);
+    const save = () => findButton(progressEn['progress.body.logMeasurement'])!;
+    await typeInto('Value (in)', '-1');
+    expect(save().props.disabled).toBe(true);
+    await typeInto('Value (in)', '32,5');
+    await pressId('measurement-date-calendar');
+    expect(byId('calendar-day-2026-09-06').props.disabled).toBe(true);
+    expect(byId('calendar-day-2026-09-01').parent!.children).toHaveLength(7);
+    await pressId('calendar-day-2026-09-02');
+    expect(findInput('Value (in)')!.props.value).toBe('32,5');
+    await act(async () => {
+      await Promise.all([save().props.onPress(), save().props.onPress()]);
+    });
+    expect(onLogMeasurement).toHaveBeenCalledOnce();
+    expect(onLogMeasurement).toHaveBeenCalledWith({
+      measurementTypeId: SAMPLE_TYPES[0]!.id,
+      diaryDate: '2026-09-02',
+      valueCanonical: 32.5 * 2.54,
+    });
+    await tap('Waist');
+    await tap('Delete measurement entry from 2026-09-05');
+    expect(onDeleteMeasurement).not.toHaveBeenCalled();
+    await tap(progressEn['progress.common.confirm']);
+    expect(onDeleteMeasurement).toHaveBeenCalledWith(
+      SAMPLE_MEASUREMENTS[0]!.id,
+    );
+  });
+
   it('lets older backdated entries be reached in chronological batches', async () => {
     const entries = Array.from({ length: 31 }, (_, index) => {
       const diaryDate = '2026-08-' + String(index + 1).padStart(2, '0');
@@ -268,12 +387,21 @@ describe('BodyMetricsView UI (§103–§104)', () => {
     );
 
     const text = allText();
-    expect(text).toContain('7-day moving average');
+    expect(
+      nodes('Text').some(
+        (n) =>
+          n.props.accessibilityLabel ===
+          progressEn['progress.body.movingAvg7d'],
+      ),
+    ).toBe(true);
     expect(text).toContain(`${Math.round(kgToLb(79.5) * 10) / 10} lb`);
-    expect(text).toContain('82 cm');
+    expect(text).not.toContain('82 cm');
+    expect(findInput('Weight (lb)')).toBeUndefined();
 
     // Log weight in lb -> callback receives canonical kg
+    await pressId('body-add-weight');
     await typeInto('Weight (lb)', '176.37');
+    await pressId('body-entry-details');
     await typeInto('Body fat % (optional)', '14.8');
     await tap(progressEn['progress.body.logWeight']);
     expect(onLogWeight).toHaveBeenCalledTimes(1);
@@ -283,6 +411,8 @@ describe('BodyMetricsView UI (§103–§104)', () => {
     expect(loggedArg.bodyFatPercent).toBe(14.8);
 
     // Date shortcut "Yesterday" logs weight for 2026-09-04
+    expect(findInput('Weight (lb)')).toBeUndefined();
+    await pressId('body-add-weight');
     const yesterdayBtn = nodes('Pressable').find(
       (n) => n.props.testID === 'weight-date-yesterday',
     );
@@ -300,7 +430,7 @@ describe('BodyMetricsView UI (§103–§104)', () => {
     expect(onDeleteWeight).not.toHaveBeenCalled();
     expect(allText()).toContain(
       tProgress('en', 'progress.body.deleteWeightConfirmPrompt', {
-        date: '2026-09-05',
+        date: 'Sep 5, 2026',
       }),
     );
     await tap(progressEn['progress.common.cancel']);
@@ -311,6 +441,9 @@ describe('BodyMetricsView UI (§103–§104)', () => {
     expect(onDeleteWeight).toHaveBeenCalledWith(SAMPLE_WEIGHTS[1]!.id);
 
     // Log measurement on selected Waist type
+    await pressId('body-tab-measurements');
+    expect(allText()).toContain('82 cm');
+    await pressId('body-add-' + SAMPLE_TYPES[0]!.id);
     await typeInto('Value (cm)', '81.5');
     await tap(progressEn['progress.body.logMeasurement']);
     expect(onLogMeasurement).toHaveBeenCalledWith({
@@ -320,6 +453,7 @@ describe('BodyMetricsView UI (§103–§104)', () => {
     });
 
     // Create custom measurement type
+    await pressId('body-create-type');
     await typeInto(progressEn['progress.body.customTypeName'], 'Forearm');
     await tap(progressEn['progress.body.unit.mm']);
     await tap(progressEn['progress.body.createType']);
@@ -330,6 +464,8 @@ describe('BodyMetricsView UI (§103–§104)', () => {
 
     // Async weight save rejection shows visible alert without unhandled rejection
     onLogWeight.mockRejectedValueOnce(new Error('WEIGHT_SAVE_FAILED'));
+    await pressId('body-tab-weight');
+    await pressId('body-add-weight');
     await typeInto('Weight (lb)', '174.0');
     await tap(progressEn['progress.body.logWeight']);
     expect(allText()).toContain(progressEn['progress.body.saveError']);
@@ -1120,6 +1256,8 @@ describe('Measurement SVG evolution chart (P3-08)', () => {
     );
 
     // Default 90D period shows Month 1 -> Month 3 delta: 86.0 -> 82.5 = −3,5 cm sur 90 j
+    await pressId('body-tab-measurements');
+    await tap(types[0]!.label);
     expect(
       root!.root.findByProps({ testID: 'measurement-chart-svg' }),
     ).toBeDefined();

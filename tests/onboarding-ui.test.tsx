@@ -140,6 +140,55 @@ describe('OnboardingFlow UI (§11)', () => {
     expect(allText()).toContain(onboardingFr['onboarding.cloudProfile']);
   });
 
+  it('lets a runner complete setup without answering lifting questions', async () => {
+    const onComplete = vi.fn();
+    const onSaveStep = vi.fn();
+    await mount(
+      <OnboardingFlow
+        firstRun
+        locale="fr"
+        onSaveStep={onSaveStep}
+        onComplete={onComplete}
+      />,
+    );
+    expect(findButton('Les deux')?.props.accessibilityState.checked).toBe(true);
+    await tap('Course à pied');
+    expect(findButton('Course à pied')?.props.accessibilityState.checked).toBe(
+      true,
+    );
+    await typeInto('Nom affiché', 'Camille');
+    await tap('Suivant');
+    expect(onSaveStep).toHaveBeenLastCalledWith(
+      0,
+      expect.objectContaining({ trainingInterest: 'running' }),
+    );
+    await tap('Passer cette étape');
+    await tap('Endurance');
+    await tap('Actif');
+    await tap('Suivant');
+    expect(allText()).not.toMatch(/musculation|matériel/i);
+    expect(findButton('Débutant')).toBeUndefined();
+    await tap('Suivant');
+    expect(allText()).toContain('Ce champ est obligatoire.');
+    await typeInto('Séances par semaine (0–14)', '3');
+    await tap('Suivant');
+    expect(onSaveStep).toHaveBeenLastCalledWith(3, { weeklySessions: 3 });
+    await tap('Passer cette étape');
+    expect(allText()).toContain('Course à pied');
+    expect(allText()).not.toMatch(/musculation|matériel/i);
+    await tap('Accéder à Orbit');
+    expect(onComplete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        trainingInterest: 'running',
+        weeklySessions: 3,
+      }),
+      false,
+    );
+    expect(onComplete.mock.calls[0]![0]).not.toHaveProperty(
+      'liftingExperience',
+    );
+  });
+
   it('requires the first-run basics, allows optional steps to be skipped and leaves no stale unsaved answers', async () => {
     const onComplete = vi.fn();
     const onSaveStep = vi.fn();
@@ -202,6 +251,7 @@ describe('OnboardingFlow UI (§11)', () => {
     expect(onComplete).toHaveBeenCalledWith(
       {
         displayName: 'Camille',
+        trainingInterest: 'both',
         weightUnit: 'kg',
         distanceUnit: 'km',
         measurementUnit: 'cm',
@@ -297,6 +347,44 @@ describe('OnboardingFlow UI (§11)', () => {
       expect(button, `Missing control "${id}"`).toBeDefined();
       await act(async () => button!.props.onPress());
     }
+
+    it('saves sport changes independently, retaining hidden lifting answers and handling failed writes', async () => {
+      const onSaveStep = vi.fn().mockRejectedValueOnce(new Error('DISK_FULL'));
+      await mount(
+        <OnboardingFlow
+          locale="fr"
+          initialProfile={{ ...profile, availableEquipment: ['barbell'] }}
+          onSaveStep={onSaveStep}
+        />,
+      );
+      await tap('Les deux');
+      expect(onSaveStep).not.toHaveBeenCalled();
+      await tap('Course à pied');
+      expect(allText()).toContain(onboardingFr['onboarding.error.saveFailed']);
+      expect(findButton('Les deux')?.props.accessibilityState.checked).toBe(
+        true,
+      );
+      await tap('Course à pied');
+      expect(onSaveStep).toHaveBeenLastCalledWith(0, {
+        trainingInterest: 'running',
+      });
+      expect(allText()).not.toContain(
+        onboardingFr['onboarding.error.saveFailed'],
+      );
+      expect(allText()).not.toContain('Avancé');
+      await press('onboarding-edit-3');
+      expect(buttonById('onboarding-experience-ADVANCED')).toBeUndefined();
+      await tap('Ajouter une séance par semaine');
+      await press('onboarding-next');
+      expect(onSaveStep).toHaveBeenLastCalledWith(3, { weeklySessions: 5 });
+      await tap('Musculation');
+      expect(onSaveStep).toHaveBeenLastCalledWith(0, {
+        trainingInterest: 'strength',
+      });
+      await press('onboarding-edit-3');
+      expect(selected('onboarding-experience-ADVANCED')).toBe(true);
+      expect(findInput('Séances par semaine (0–14)')?.props.value).toBe('5');
+    });
 
     it('opens the profile even after early completion', async () => {
       await mount(
@@ -712,7 +800,7 @@ describe('OnboardingFlow UI (§11)', () => {
       expect.objectContaining({ weeklySessions: 5 }),
     );
     expect(allText()).toContain('Step 6 of 6');
-    await tap('Edit Identity & Units');
+    await tap('Edit Your profile');
     await typeInto('Display name', '');
     await tap('Save changes');
     expect(allText()).toContain('Step 1 of 6');

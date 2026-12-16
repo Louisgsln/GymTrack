@@ -1,480 +1,36 @@
-import { WeightChart } from './WeightChart';
-import React, { useId, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Svg, {
-  Circle,
-  Defs,
-  LinearGradient,
-  Path,
-  Stop,
-} from 'react-native-svg';
+import { SvgXml } from 'react-native-svg';
 import { AppText as Text } from '../../components/AppText';
-import { Button, Card, Field, Label, Row } from '../../components/ui';
-import { tProgress, type ProgressKey } from '../../i18n/progress';
-import { radius } from '../../theme/radius';
-import { spacing } from '../../theme/spacing';
-import { typography } from '../../theme/typography';
+import { Icon, IconButton } from '../../components/Icon';
+import { tProgress } from '../../i18n/progress';
 import { useTheme } from '../../theme/useTheme';
-import {
-  measurementUnits,
-  type MeasurementEntry,
-  type MeasurementType,
-  type MeasurementUnit,
-  type WeightEntry,
+import type {
+  MeasurementEntry,
+  MeasurementType,
+  MeasurementUnit,
+  WeightEntry,
 } from '../../types/healthProgress';
-import { shiftDiaryDate } from '../nutrition/diaryOperations';
-import {
-  computeWeightTrend,
-  inchesToCm,
-  lbToKg,
-  measurementForDisplay,
-  WEIGHT_TREND_PERIODS,
-  weightForDisplay,
-  type WeightTrendPeriod,
-} from './body';
-
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const WEIGHT_HISTORY_PAGE_SIZE = 30;
-export const MEASUREMENT_CHART_PERIODS = ['30D', '90D', 'ALL'] as const;
-export type MeasurementChartPeriod = (typeof MEASUREMENT_CHART_PERIODS)[number];
-
-const MEASUREMENT_PERIOD_DAYS: Record<
-  Exclude<MeasurementChartPeriod, 'ALL'>,
-  number
-> = {
-  '30D': 30,
-  '90D': 90,
-};
-
-export interface MeasurementSeriesPoint {
-  diaryDate: string;
-  dateMs: number;
-  value: number;
-  unitLabel: string;
-}
-
-export interface MeasurementSeriesSummary {
-  period: MeasurementChartPeriod;
-  points: MeasurementSeriesPoint[];
-  latest: MeasurementSeriesPoint | null;
-  first: MeasurementSeriesPoint | null;
-  delta: number | null;
-  spanDays: number;
-  min: number | null;
-  max: number | null;
-  unitLabel: string;
-}
-
-export function computeMeasurementSeries(
-  entries: readonly MeasurementEntry[],
-  options: {
-    measurementTypeId: string;
-    unit: MeasurementUnit;
-    period: MeasurementChartPeriod;
-    referenceDate: string;
-    measurementSystem?: 'metric' | 'imperial';
-  },
-): MeasurementSeriesSummary {
-  const {
-    measurementTypeId,
-    unit,
-    period,
-    referenceDate,
-    measurementSystem = 'metric',
-  } = options;
-
-  const startDate =
-    period === 'ALL'
-      ? null
-      : shiftDiaryDate(referenceDate, -(MEASUREMENT_PERIOD_DAYS[period] - 1));
-
-  const perDay = new Map<string, MeasurementEntry>();
-  for (const entry of entries) {
-    if (entry.deletedAt || entry.measurementTypeId !== measurementTypeId) {
-      continue;
-    }
-    if (entry.diaryDate > referenceDate) continue;
-    if (startDate !== null && entry.diaryDate < startDate) continue;
-
-    const existing = perDay.get(entry.diaryDate);
-    if (
-      !existing ||
-      entry.loggedAt > existing.loggedAt ||
-      (entry.loggedAt === existing.loggedAt && entry.id > existing.id)
-    ) {
-      perDay.set(entry.diaryDate, entry);
-    }
-  }
-
-  const defaultUnitLabel = measurementForDisplay(
-    1,
-    unit,
-    measurementSystem,
-  ).unitLabel;
-
-  const points: MeasurementSeriesPoint[] = [...perDay.values()]
-    .sort((a, b) => a.diaryDate.localeCompare(b.diaryDate))
-    .map((entry) => {
-      const display = measurementForDisplay(
-        entry.valueCanonical,
-        entry.unit,
-        measurementSystem,
-      );
-      return {
-        diaryDate: entry.diaryDate,
-        dateMs: Date.parse(entry.diaryDate + 'T00:00:00Z'),
-        value: display.value,
-        unitLabel: display.unitLabel,
-      };
-    });
-
-  if (points.length === 0) {
-    return {
-      period,
-      points: [],
-      latest: null,
-      first: null,
-      delta: null,
-      spanDays: 0,
-      min: null,
-      max: null,
-      unitLabel: defaultUnitLabel,
-    };
-  }
-
-  const first = points[0]!;
-  const latest = points[points.length - 1]!;
-  const values = points.map((p) => p.value);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const spanDays = Math.max(
-    0,
-    Math.round((latest.dateMs - first.dateMs) / 86_400_000),
-  );
-  const delta =
-    points.length >= 2
-      ? Math.round((latest.value - first.value) * 100) / 100
-      : null;
-
-  return {
-    period,
-    points,
-    latest,
-    first,
-    delta,
-    spanDays,
-    min,
-    max,
-    unitLabel: latest.unitLabel,
-  };
-}
-
-function formatLocaleSigned(
-  value: number,
-  unitLabel: string,
-  locale: 'fr' | 'en',
-): string {
-  const formatter = new Intl.NumberFormat(locale, {
-    maximumFractionDigits: 1,
-  });
-  if (Math.abs(value) < 0.05) {
-    return `0 ${unitLabel}`;
-  }
-  const sign = value > 0 ? '+' : '−';
-  return `${sign}${formatter.format(Math.abs(value))} ${unitLabel}`;
-}
-
-function MeasurementTrendCard({
-  label,
-  locale,
-  period,
-  onPeriodChange,
-  series,
-}: {
-  label: string;
-  locale: 'fr' | 'en';
-  period: MeasurementChartPeriod;
-  onPeriodChange: (next: MeasurementChartPeriod) => void;
-  series: MeasurementSeriesSummary;
-}) {
-  const theme = useTheme();
-  const gradientId = 'measFill' + useId().replace(/[^a-zA-Z0-9]/g, '');
-
-  const numFormat = new Intl.NumberFormat(locale, {
-    maximumFractionDigits: 1,
-  }).format;
-  const dateFormat = new Intl.DateTimeFormat(locale, {
-    day: 'numeric',
-    month: 'short',
-    timeZone: 'UTC',
-  }).format;
-
-  const deltaLabel = useMemo(() => {
-    if (series.delta === null) return null;
-    const formattedDelta = formatLocaleSigned(
-      series.delta,
-      series.unitLabel,
-      locale,
-    );
-    if (period === '30D' || period === '90D') {
-      return tProgress(locale, 'progress.body.chart.deltaWindow', {
-        delta: formattedDelta,
-        days: MEASUREMENT_PERIOD_DAYS[period],
-      });
-    }
-    if (series.spanDays > 0) {
-      return tProgress(locale, 'progress.body.chart.deltaWindow', {
-        delta: formattedDelta,
-        days: series.spanDays,
-      });
-    }
-    return tProgress(locale, 'progress.body.chart.deltaSinceStart', {
-      delta: formattedDelta,
-    });
-  }, [locale, period, series.delta, series.spanDays, series.unitLabel]);
-
-  const width = 320;
-  const height = 96;
-  const inset = 10;
-  const hasLine = series.points.length >= 2;
-  const first = series.first;
-  const latest = series.latest;
-
-  let linePath = '';
-  let areaPath = '';
-  const coords: { diaryDate: string; cx: number; cy: number }[] = [];
-
-  if (hasLine && first && latest) {
-    const low = series.min ?? latest.value;
-    const high = series.max ?? latest.value;
-    const mid = (low + high) / 2;
-    const dateSpan = Math.max(1, latest.dateMs - first.dateMs);
-    const valueSpan = Math.max(1, high - low);
-
-    const xOf = (p: MeasurementSeriesPoint) =>
-      inset + ((width - 2 * inset) * (p.dateMs - first.dateMs)) / dateSpan;
-    const yOf = (val: number) => 48 - ((val - mid) * 66) / valueSpan;
-
-    for (let i = 0; i < series.points.length; i += 1) {
-      const pt = series.points[i]!;
-      const cx = xOf(pt);
-      const cy = yOf(pt.value);
-      coords.push({ diaryDate: pt.diaryDate, cx, cy });
-      linePath += `${i === 0 ? 'M' : ' L'}${cx.toFixed(2)} ${cy.toFixed(2)}`;
-    }
-    areaPath = `${linePath} L${width - inset} ${height - 2} H${inset} Z`;
-  }
-
-  const lastCoord = coords[coords.length - 1];
-
-  return (
-    <View
-      testID="measurement-chart-card"
-      style={[
-        styles.measurementChartCard,
-        { backgroundColor: theme.raised, borderColor: theme.border },
-      ]}
-    >
-      <View style={styles.measurementChartHeader}>
-        <Text
-          style={[styles.measurementChartTitle, { color: theme.text }]}
-          numberOfLines={1}
-        >
-          {tProgress(locale, 'progress.body.chart.title', { label })}
-        </Text>
-        <View style={styles.measurementPeriods}>
-          {MEASUREMENT_CHART_PERIODS.map((option) => {
-            const selected = option === period;
-            const periodText = tProgress(
-              locale,
-              `progress.common.period.${option}` as ProgressKey,
-            );
-            return (
-              <Pressable
-                key={option}
-                testID={`measurement-period-${option}`}
-                accessibilityRole="button"
-                accessibilityLabel={tProgress(
-                  locale,
-                  'progress.body.chart.periodLabel',
-                  { period: periodText },
-                )}
-                accessibilityState={{ selected }}
-                onPress={() => onPeriodChange(option)}
-                style={[
-                  styles.measurementPeriodChip,
-                  {
-                    backgroundColor: selected ? theme.primary : theme.surface,
-                    borderColor: selected ? theme.primary : theme.border,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.measurementPeriodText,
-                    { color: selected ? theme.onPrimary : theme.muted },
-                  ]}
-                >
-                  {periodText}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-
-      {latest ? (
-        <View style={styles.measurementHeadlineRow}>
-          <View style={styles.measurementLatestBlock}>
-            <Text style={[styles.measurementCaption, { color: theme.muted }]}>
-              {tProgress(locale, 'progress.body.chart.latest')}
-            </Text>
-            <Text
-              testID="measurement-chart-latest"
-              style={[styles.measurementLatestValue, { color: theme.text }]}
-            >
-              {numFormat(latest.value)} {latest.unitLabel}
-            </Text>
-          </View>
-          {deltaLabel ? (
-            <View
-              testID="measurement-chart-delta"
-              style={[
-                styles.measurementDeltaBadge,
-                { backgroundColor: theme.soft },
-              ]}
-            >
-              <Text
-                style={[styles.measurementDeltaText, { color: theme.accent }]}
-              >
-                {deltaLabel}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      ) : (
-        <Text style={[styles.measurementCaption, { color: theme.muted }]}>
-          {tProgress(locale, 'progress.body.chart.periodEmpty')}
-        </Text>
-      )}
-
-      {hasLine && first && latest && lastCoord ? (
-        <View style={styles.measurementPlotWrap}>
-          <View style={styles.measurementPlotBox}>
-            <Svg
-              testID="measurement-chart-svg"
-              viewBox={`0 0 ${width} ${height}`}
-              width="100%"
-              height="100%"
-              accessible={false}
-            >
-              <Defs>
-                <LinearGradient
-                  id={gradientId}
-                  x1="0%"
-                  y1="0%"
-                  x2="0%"
-                  y2="100%"
-                >
-                  <Stop
-                    offset="0%"
-                    stopColor={theme.accent}
-                    stopOpacity={0.32}
-                  />
-                  <Stop
-                    offset="100%"
-                    stopColor={theme.primary}
-                    stopOpacity={0.02}
-                  />
-                </LinearGradient>
-              </Defs>
-              <Path
-                d="M10 15H310 M10 48H310 M10 81H310"
-                stroke={theme.border}
-                strokeWidth={0.85}
-                strokeDasharray="3 5"
-              />
-              <Path d={areaPath} fill={`url(#${gradientId})`} />
-              <Path
-                testID="measurement-chart-line"
-                d={linePath}
-                fill="none"
-                stroke={theme.accent}
-                strokeWidth={2.6}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-              />
-              {coords.length <= 16 &&
-                coords.map((pt) => (
-                  <Circle
-                    key={pt.diaryDate}
-                    cx={pt.cx}
-                    cy={pt.cy}
-                    r={2.8}
-                    fill={theme.accent}
-                  />
-                ))}
-              <Circle
-                cx={lastCoord.cx}
-                cy={lastCoord.cy}
-                r={8.5}
-                fill={theme.accent}
-                fillOpacity={0.22}
-              />
-              <Circle
-                cx={lastCoord.cx}
-                cy={lastCoord.cy}
-                r={4.2}
-                fill={theme.accent}
-                stroke={theme.surface}
-                strokeWidth={1.6}
-              />
-            </Svg>
-          </View>
-          <View style={styles.measurementAxisRow}>
-            <Text style={[styles.measurementAxisText, { color: theme.muted }]}>
-              {dateFormat(first.dateMs)}
-            </Text>
-            {series.points.length >= 5 ? (
-              <Text
-                style={[styles.measurementAxisText, { color: theme.muted }]}
-              >
-                {dateFormat((first.dateMs + latest.dateMs) / 2)}
-              </Text>
-            ) : null}
-            <Text style={[styles.measurementAxisText, { color: theme.muted }]}>
-              {dateFormat(latest.dateMs)}
-            </Text>
-          </View>
-          {series.min !== null && series.max !== null ? (
-            <View style={styles.measurementAxisRow}>
-              <Text
-                style={[styles.measurementAxisText, { color: theme.muted }]}
-              >
-                Min. {numFormat(series.min)} {series.unitLabel}
-              </Text>
-              <Text
-                style={[styles.measurementAxisText, { color: theme.muted }]}
-              >
-                Max. {numFormat(series.max)} {series.unitLabel}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      ) : latest ? (
-        <Text style={[styles.measurementCaption, { color: theme.muted }]}>
-          {tProgress(locale, 'progress.body.chart.needTwo')}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
+import { displayDay } from '../history/dates';
+import { measurementForDisplay, weightForDisplay } from './body';
+import { BodyEntryHistory } from './BodyEntryHistory';
+import { BodyEntrySheet } from './BodyEntrySheets';
+import { MeasurementTrend, WeightTrend } from './BodyTrends';
+import { ScaleArt } from './ScaleArt';
+export {
+  computeMeasurementSeries,
+  MEASUREMENT_CHART_PERIODS,
+  type MeasurementChartPeriod,
+  type MeasurementSeriesPoint,
+  type MeasurementSeriesSummary,
+} from './measurementSeries';
 
 export interface BodyMetricsViewProps {
   locale: 'fr' | 'en';
   weightUnit: 'kg' | 'lb';
   measurementSystem?: 'metric' | 'imperial';
   referenceDate: string;
+  targetWeightKg?: number;
   weightEntries: readonly WeightEntry[];
   measurementTypes: readonly MeasurementType[];
   measurementEntries: readonly MeasurementEntry[];
@@ -498,868 +54,570 @@ export interface BodyMetricsViewProps {
   onDeleteMeasurement?(id: string): Promise<void> | void;
 }
 
-function formatNumber(value: number, decimals = 1): string {
-  const factor = 10 ** decimals;
-  const rounded = Math.round(value * factor) / factor;
-  return String(rounded);
-}
-
-function formatSignedDelta(value: number, unit: string): string {
-  const formatted = formatNumber(value, 1);
-  if (value > 0) return `+${formatted} ${unit}`;
-  return `${formatted} ${unit}`;
-}
-
-function parseLocaleDecimal(raw: string): number {
-  return Number(raw.trim().replace(',', '.'));
-}
-
-export function BodyMetricsView({
-  locale,
-  weightUnit,
-  measurementSystem = 'metric',
-  referenceDate,
-  weightEntries,
-  measurementTypes,
-  measurementEntries,
-  onLogWeight,
-  onDeleteWeight,
-  onCreateMeasurementType,
-  onLogMeasurement,
-  onDeleteMeasurement,
-}: BodyMetricsViewProps) {
-  const theme = useTheme();
-  const yesterdayDate = useMemo(
-    () => shiftDiaryDate(referenceDate, -1),
-    [referenceDate],
-  );
-  const [period, setPeriod] = useState<WeightTrendPeriod>('30D');
-  const [visibleWeights, setVisibleWeights] = useState(
-    WEIGHT_HISTORY_PAGE_SIZE,
-  );
-  const [weightDate, setWeightDate] = useState(referenceDate);
-  const [weightInput, setWeightInput] = useState('');
-  const [bodyFatInput, setBodyFatInput] = useState('');
-  const [weightNote, setWeightNote] = useState('');
-  const [weightError, setWeightError] = useState<string | null>(null);
-  const [pendingDeleteWeightId, setPendingDeleteWeightId] = useState<
-    string | null
-  >(null);
-
-  const activeTypes = useMemo(
-    () =>
-      [...measurementTypes]
-        .filter((type) => !type.deletedAt && !type.archived)
-        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id)),
-    [measurementTypes],
-  );
-
-  const [selectedTypeId, setSelectedTypeId] = useState<string | null>(
-    activeTypes[0]?.id ?? null,
-  );
-  const resolvedSelectedType =
-    activeTypes.find((type) => type.id === selectedTypeId) ??
-    activeTypes[0] ??
-    null;
-
-  const [customTypeLabel, setCustomTypeLabel] = useState('');
-  const [customTypeUnit, setCustomTypeUnit] = useState<MeasurementUnit>('cm');
-  const [measurementDate, setMeasurementDate] = useState(referenceDate);
-  const [measurementPeriod, setMeasurementPeriod] =
-    useState<MeasurementChartPeriod>('90D');
-  const [measurementValueInput, setMeasurementValueInput] = useState('');
-  const [measurementError, setMeasurementError] = useState<string | null>(null);
-  const [pendingDeleteMeasurementId, setPendingDeleteMeasurementId] = useState<
-    string | null
-  >(null);
-  const [busy, setBusy] = useState(false);
-
-  const trend = useMemo(
-    () => computeWeightTrend(weightEntries, { period, referenceDate }),
-    [weightEntries, period, referenceDate],
-  );
-
-  const sortedWeights = useMemo(
-    () =>
-      [...weightEntries]
-        .filter((entry) => !entry.deletedAt)
-        .sort(
-          (a, b) =>
-            b.diaryDate.localeCompare(a.diaryDate) ||
-            b.loggedAt.localeCompare(a.loggedAt) ||
-            b.id.localeCompare(a.id),
-        ),
-    [weightEntries],
-  );
-
-  const selectedMeasurementEntries = useMemo(() => {
-    if (!resolvedSelectedType) return [];
-    return [...measurementEntries]
-      .filter(
-        (entry) =>
-          !entry.deletedAt &&
-          entry.measurementTypeId === resolvedSelectedType.id,
-      )
-      .sort(
-        (a, b) =>
-          b.diaryDate.localeCompare(a.diaryDate) ||
-          b.loggedAt.localeCompare(a.loggedAt) ||
-          b.id.localeCompare(a.id),
-      );
-  }, [measurementEntries, resolvedSelectedType]);
-
-  const measurementSeries = useMemo(() => {
-    if (!resolvedSelectedType) return null;
-    return computeMeasurementSeries(measurementEntries, {
-      measurementTypeId: resolvedSelectedType.id,
-      unit: resolvedSelectedType.unit,
-      period: measurementPeriod,
-      referenceDate,
-      measurementSystem,
-    });
-  }, [
-    measurementEntries,
-    resolvedSelectedType,
-    measurementPeriod,
-    referenceDate,
-    measurementSystem,
-  ]);
-
-  const handleSaveWeight = async () => {
-    if (busy) return;
-    const trimmedDate = weightDate.trim();
-    if (!ISO_DATE_PATTERN.test(trimmedDate)) {
-      setWeightError(tProgress(locale, 'progress.body.invalidDate'));
-      return;
-    }
-
-    const parsedDisplay = parseLocaleDecimal(weightInput);
-    if (!Number.isFinite(parsedDisplay) || parsedDisplay <= 0) {
-      setWeightError(tProgress(locale, 'progress.body.invalidWeight'));
-      return;
-    }
-    const weightKg =
-      weightUnit === 'lb' ? lbToKg(parsedDisplay) : parsedDisplay;
-    if (weightKg < 10 || weightKg > 500) {
-      setWeightError(tProgress(locale, 'progress.body.invalidWeight'));
-      return;
-    }
-
-    let bodyFatPercent: number | undefined;
-    if (bodyFatInput.trim().length > 0) {
-      const parsedFat = parseLocaleDecimal(bodyFatInput);
-      if (!Number.isFinite(parsedFat) || parsedFat < 1 || parsedFat > 75) {
-        setWeightError(tProgress(locale, 'progress.body.invalidWeight'));
-        return;
-      }
-      bodyFatPercent = parsedFat;
-    }
-
-    setWeightError(null);
-    const trimmedNote = weightNote.trim();
-    setBusy(true);
-    try {
-      await onLogWeight({
-        diaryDate: trimmedDate,
-        weightKg,
-        ...(bodyFatPercent !== undefined ? { bodyFatPercent } : {}),
-        ...(trimmedNote.length > 0 ? { note: trimmedNote } : {}),
-      });
-      setWeightInput('');
-      setBodyFatInput('');
-      setWeightNote('');
-    } catch {
-      setWeightError(tProgress(locale, 'progress.body.saveError'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleConfirmDeleteWeight = async (id: string) => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await onDeleteWeight(id);
-      setPendingDeleteWeightId(null);
-    } catch {
-      setWeightError(tProgress(locale, 'progress.body.saveError'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleCreateCustomType = async () => {
-    if (busy) return;
-    const label = customTypeLabel.trim();
-    if (label.length === 0) {
-      setMeasurementError(
-        tProgress(locale, 'progress.body.invalidMeasurement'),
-      );
-      return;
-    }
-    setMeasurementError(null);
-    setBusy(true);
-    try {
-      await onCreateMeasurementType({ label, unit: customTypeUnit });
-      setCustomTypeLabel('');
-    } catch {
-      setMeasurementError(tProgress(locale, 'progress.body.saveError'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleLogMeasurement = async () => {
-    if (busy || !resolvedSelectedType) return;
-    const trimmedDate = measurementDate.trim();
-    if (!ISO_DATE_PATTERN.test(trimmedDate)) {
-      setMeasurementError(tProgress(locale, 'progress.body.invalidDate'));
-      return;
-    }
-
-    const rawValue = parseLocaleDecimal(measurementValueInput);
-    if (!Number.isFinite(rawValue) || rawValue <= 0) {
-      setMeasurementError(
-        tProgress(locale, 'progress.body.invalidMeasurement'),
-      );
-      return;
-    }
-    const valueCanonical =
-      resolvedSelectedType.unit === 'cm' && measurementSystem === 'imperial'
-        ? inchesToCm(rawValue)
-        : rawValue;
-
-    if (
-      valueCanonical <= 0 ||
-      valueCanonical > 10_000 ||
-      (resolvedSelectedType.unit === 'percent' && valueCanonical > 100)
-    ) {
-      setMeasurementError(
-        tProgress(locale, 'progress.body.invalidMeasurement'),
-      );
-      return;
-    }
-
-    setMeasurementError(null);
-    setBusy(true);
-    try {
-      await onLogMeasurement({
-        measurementTypeId: resolvedSelectedType.id,
-        diaryDate: trimmedDate,
-        valueCanonical,
-      });
-      setMeasurementValueInput('');
-    } catch {
-      setMeasurementError(tProgress(locale, 'progress.body.saveError'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleConfirmDeleteMeasurement = async (id: string) => {
-    if (busy || !onDeleteMeasurement) return;
-    setBusy(true);
-    try {
-      await onDeleteMeasurement(id);
-      setPendingDeleteMeasurementId(null);
-    } catch {
-      setMeasurementError(tProgress(locale, 'progress.body.saveError'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const selectedUnitLabel = resolvedSelectedType
-    ? resolvedSelectedType.unit === 'cm' && measurementSystem === 'imperial'
-      ? tProgress(locale, 'progress.body.unit.in')
-      : tProgress(
-          locale,
-          `progress.body.unit.${resolvedSelectedType.unit}` as ProgressKey,
-        )
-    : 'cm';
-
+type Tab = 'weight' | 'measurements';
+type Editor =
+  | { mode: 'weight' | 'custom'; type?: never }
+  | { mode: 'measurement'; type: MeasurementType };
+type Reading = WeightEntry | MeasurementEntry;
+function newestFirst(a: Reading, b: Reading) {
   return (
-    <View style={styles.container}>
-      {/* Weight Tracking (§103) */}
-      <Card>
-        <Label large>{tProgress(locale, 'progress.body.weightSection')}</Label>
+    b.diaryDate.localeCompare(a.diaryDate) ||
+    b.loggedAt.localeCompare(a.loggedAt) ||
+    b.id.localeCompare(a.id)
+  );
+}
+const light = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" preserveAspectRatio="none">
+<defs><radialGradient id="wash"><stop stop-color="#3066ff" stop-opacity=".24"/><stop offset="1" stop-color="#254cff" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="273" cy="48" rx="178" ry="127" fill="url(#wash)"/></svg>`;
 
-        {sortedWeights.length > 0 && (
-          <>
-            <Row>
-              {WEIGHT_TREND_PERIODS.map((p) => (
-                <Button
-                  key={p}
-                  title={tProgress(
-                    locale,
-                    `progress.common.period.${p}` as ProgressKey,
-                  )}
-                  onPress={() => setPeriod(p)}
-                  secondary={period !== p}
-                  selected={period === p}
-                />
-              ))}
-            </Row>
-
-            <WeightChart
-              points={trend.points}
-              unit={weightUnit}
-              locale={locale}
-            />
-            {trend.latestKg !== null ? (
-              <View style={styles.metricsGrid}>
-                <Text style={[styles.metricLine, { color: theme.text }]}>
-                  {tProgress(locale, 'progress.body.latestWeight')}:{' '}
-                  {formatNumber(weightForDisplay(trend.latestKg, weightUnit))}{' '}
-                  {weightUnit}
-                </Text>
-                {trend.latestMovingAverage7dKg !== null ? (
-                  <Text style={[styles.metricLine, { color: theme.text }]}>
-                    {tProgress(locale, 'progress.body.movingAvg7d')}:{' '}
-                    {formatNumber(
-                      weightForDisplay(
-                        trend.latestMovingAverage7dKg,
-                        weightUnit,
-                      ),
-                    )}{' '}
-                    {weightUnit}
-                  </Text>
-                ) : null}
-                {trend.deltaKg !== null ? (
-                  <Text style={[styles.metricLine, { color: theme.muted }]}>
-                    {tProgress(locale, 'progress.body.periodDelta')}:{' '}
-                    {formatSignedDelta(
-                      weightForDisplay(trend.deltaKg, weightUnit),
-                      weightUnit,
-                    )}
-                  </Text>
-                ) : null}
-                {trend.minKg !== null && trend.maxKg !== null ? (
-                  <Text style={[styles.metricLine, { color: theme.muted }]}>
-                    {tProgress(locale, 'progress.body.minMax')}:{' '}
-                    {formatNumber(weightForDisplay(trend.minKg, weightUnit))} /{' '}
-                    {formatNumber(weightForDisplay(trend.maxKg, weightUnit))}{' '}
-                    {weightUnit}
-                  </Text>
-                ) : null}
-              </View>
-            ) : (
-              <Label muted>
-                {tProgress(locale, 'progress.body.weightEmpty')}
-              </Label>
-            )}
-          </>
-        )}
-
-        <Row>
-          <Button
-            testID="weight-date-today"
-            title={tProgress(locale, 'progress.common.today')}
-            secondary={weightDate !== referenceDate}
-            selected={weightDate === referenceDate}
-            onPress={() => {
-              setWeightDate(referenceDate);
-              setWeightError(null);
-            }}
-          />
-          <Button
-            testID="weight-date-yesterday"
-            title={tProgress(locale, 'progress.common.yesterday')}
-            secondary={weightDate !== yesterdayDate}
-            selected={weightDate === yesterdayDate}
-            onPress={() => {
-              setWeightDate(yesterdayDate);
-              setWeightError(null);
-            }}
-          />
-        </Row>
-        <Field
-          label={tProgress(locale, 'progress.body.weightDate')}
-          value={weightDate}
-          onChangeText={(value) => {
-            setWeightDate(value);
-            if (weightError) setWeightError(null);
-          }}
-        />
-        <Field
-          label={tProgress(locale, 'progress.body.weightInput', {
-            unit: weightUnit,
-          })}
-          value={weightInput}
-          onChangeText={setWeightInput}
-          keyboardType="decimal-pad"
-        />
-        <Field
-          label={tProgress(locale, 'progress.body.bodyFatInput')}
-          value={bodyFatInput}
-          onChangeText={setBodyFatInput}
-          keyboardType="decimal-pad"
-        />
-        <Field
-          label={tProgress(locale, 'progress.common.noteOptional')}
-          value={weightNote}
-          onChangeText={setWeightNote}
-        />
-
-        {weightError ? (
-          <Text
-            accessibilityRole="alert"
-            style={[styles.errorText, { color: theme.danger }]}
-          >
-            {weightError}
-          </Text>
-        ) : null}
-
-        <Button
-          title={tProgress(locale, 'progress.body.logWeight')}
-          onPress={handleSaveWeight}
-        />
-
-        <Label>{tProgress(locale, 'progress.body.weightHistory')}</Label>
-        {sortedWeights.length === 0 ? (
-          <Label muted>{tProgress(locale, 'progress.body.weightEmpty')}</Label>
-        ) : (
-          sortedWeights.slice(0, visibleWeights).map((entry) => {
-            const isConfirming = pendingDeleteWeightId === entry.id;
-            return (
-              <View
-                key={entry.id}
-                style={[styles.historyItemWrap, { borderColor: theme.border }]}
+function WeightHero({
+  latest,
+  unit,
+  locale,
+  targetWeightKg,
+  onAdd,
+}: {
+  latest?: WeightEntry;
+  unit: 'kg' | 'lb';
+  locale: 'fr' | 'en';
+  targetWeightKg?: number;
+  onAdd: () => void;
+}) {
+  const c = useTheme();
+  const weight = (kg: number) =>
+    weightForDisplay(kg, unit).toLocaleString(locale, {
+      maximumFractionDigits: 1,
+    });
+  const difference =
+    latest && targetWeightKg != null
+      ? Math.abs(latest.weightKg - targetWeightKg)
+      : undefined;
+  const add = tProgress(locale, 'progress.body.weightAdd');
+  return (
+    <View style={[s.hero, { backgroundColor: c.surface }]}>
+      <View pointerEvents="none" style={s.glow}>
+        <SvgXml xml={light} accessible={false} width="100%" height="100%" />
+      </View>
+      <View style={s.summary}>
+        <View style={s.intro}>
+          {latest ? (
+            <>
+              <Text style={[s.label, { color: c.muted }]}>
+                {tProgress(locale, 'progress.body.lastReading')}
+              </Text>
+              <Text
+                testID="body-weight-latest"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={[s.big, { color: c.text }]}
               >
-                <View style={styles.historyRowInner}>
-                  <View style={styles.historyInfo}>
-                    <Text
-                      style={[styles.historyPrimary, { color: theme.text }]}
-                    >
-                      {entry.diaryDate} ·{' '}
-                      {formatNumber(
-                        weightForDisplay(entry.weightKg, weightUnit),
-                      )}{' '}
-                      {weightUnit}
-                    </Text>
-                    {entry.bodyFatPercent !== undefined ? (
-                      <Text style={[styles.historySub, { color: theme.muted }]}>
-                        {formatNumber(entry.bodyFatPercent)}%
-                      </Text>
-                    ) : null}
-                  </View>
-                  {!isConfirming ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={tProgress(
-                        locale,
-                        'progress.body.deleteWeightLabel',
-                        { date: entry.diaryDate },
-                      )}
-                      disabled={busy}
-                      onPress={() => setPendingDeleteWeightId(entry.id)}
-                      style={[
-                        styles.deleteBtn,
-                        { backgroundColor: theme.raised },
-                      ]}
-                    >
-                      <Text style={{ color: theme.danger, fontWeight: '600' }}>
-                        {tProgress(locale, 'progress.common.delete')}
-                      </Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-                {isConfirming ? (
-                  <View
-                    style={[
-                      styles.confirmBox,
-                      {
-                        backgroundColor: theme.raised,
-                        borderColor: theme.danger,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.errorText, { color: theme.danger }]}>
-                      {tProgress(
-                        locale,
-                        'progress.body.deleteWeightConfirmPrompt',
-                        { date: entry.diaryDate },
-                      )}
-                    </Text>
-                    <Row>
-                      <Button
-                        testID={`confirm-delete-weight-${entry.id}`}
-                        title={tProgress(locale, 'progress.common.confirm')}
-                        disabled={busy}
-                        onPress={() => {
-                          void handleConfirmDeleteWeight(entry.id);
-                        }}
-                      />
-                      <Button
-                        testID={`cancel-delete-weight-${entry.id}`}
-                        title={tProgress(locale, 'progress.common.cancel')}
-                        secondary
-                        disabled={busy}
-                        onPress={() => setPendingDeleteWeightId(null)}
-                      />
-                    </Row>
-                  </View>
-                ) : null}
-              </View>
-            );
-          })
-        )}
-        {sortedWeights.length > visibleWeights && (
-          <Button
-            secondary
-            title={tProgress(locale, 'progress.body.olderWeights')}
-            onPress={() =>
-              setVisibleWeights((count) => count + WEIGHT_HISTORY_PAGE_SIZE)
-            }
-          />
-        )}
-      </Card>
-
-      {/* Body Measurements (§104) */}
-      <Card>
-        <Label large>
-          {tProgress(locale, 'progress.body.measurementsSection')}
-        </Label>
-
-        <Label muted>{tProgress(locale, 'progress.body.selectType')}</Label>
-        <Row>
-          {activeTypes.map((type) => (
-            <Button
-              key={type.id}
-              title={type.label}
-              onPress={() => setSelectedTypeId(type.id)}
-              secondary={resolvedSelectedType?.id !== type.id}
-              selected={resolvedSelectedType?.id === type.id}
-            />
-          ))}
-        </Row>
-
-        {resolvedSelectedType ? (
-          <View style={styles.sectionBlock}>
-            <Row>
-              <Button
-                testID="measurement-date-today"
-                title={tProgress(locale, 'progress.common.today')}
-                secondary={measurementDate !== referenceDate}
-                selected={measurementDate === referenceDate}
-                onPress={() => {
-                  setMeasurementDate(referenceDate);
-                  setMeasurementError(null);
-                }}
-              />
-              <Button
-                testID="measurement-date-yesterday"
-                title={tProgress(locale, 'progress.common.yesterday')}
-                secondary={measurementDate !== yesterdayDate}
-                selected={measurementDate === yesterdayDate}
-                onPress={() => {
-                  setMeasurementDate(yesterdayDate);
-                  setMeasurementError(null);
-                }}
-              />
-            </Row>
-            <Field
-              label={tProgress(locale, 'progress.body.measurementDate')}
-              value={measurementDate}
-              onChangeText={(value) => {
-                setMeasurementDate(value);
-                if (measurementError) setMeasurementError(null);
-              }}
-            />
-            <Field
-              label={tProgress(locale, 'progress.body.measurementValue', {
-                unit: selectedUnitLabel,
-              })}
-              value={measurementValueInput}
-              onChangeText={setMeasurementValueInput}
-              keyboardType="decimal-pad"
-            />
-            <Button
-              title={tProgress(locale, 'progress.body.logMeasurement')}
-              onPress={handleLogMeasurement}
-            />
-
-            {selectedMeasurementEntries.length > 0 && measurementSeries ? (
-              <MeasurementTrendCard
-                label={resolvedSelectedType.label}
-                locale={locale}
-                period={measurementPeriod}
-                onPeriodChange={setMeasurementPeriod}
-                series={measurementSeries}
-              />
-            ) : null}
-
-            <Label>
-              {tProgress(locale, 'progress.body.measurementHistory')}
-            </Label>
-            {selectedMeasurementEntries.length === 0 ? (
-              <Label muted>
-                {tProgress(locale, 'progress.body.measurementEmpty')}
-              </Label>
-            ) : (
-              selectedMeasurementEntries.map((entry) => {
-                const display = measurementForDisplay(
-                  entry.valueCanonical,
-                  entry.unit,
-                  measurementSystem,
-                );
-                const isConfirming = pendingDeleteMeasurementId === entry.id;
-                return (
-                  <View
-                    key={entry.id}
-                    style={[
-                      styles.historyItemWrap,
-                      { borderColor: theme.border },
-                    ]}
-                  >
-                    <View style={styles.historyRowInner}>
-                      <Text
-                        style={[styles.historyPrimary, { color: theme.text }]}
-                      >
-                        {entry.diaryDate} · {formatNumber(display.value)}{' '}
-                        {display.unitLabel}
-                      </Text>
-                      {onDeleteMeasurement && !isConfirming ? (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={tProgress(
-                            locale,
-                            'progress.body.deleteMeasurementLabel',
-                            { date: entry.diaryDate },
-                          )}
-                          disabled={busy}
-                          onPress={() =>
-                            setPendingDeleteMeasurementId(entry.id)
-                          }
-                          style={[
-                            styles.deleteBtn,
-                            { backgroundColor: theme.raised },
-                          ]}
-                        >
-                          <Text
-                            style={{ color: theme.danger, fontWeight: '600' }}
-                          >
-                            {tProgress(locale, 'progress.common.delete')}
-                          </Text>
-                        </Pressable>
-                      ) : null}
-                    </View>
-                    {onDeleteMeasurement && isConfirming ? (
-                      <View
-                        style={[
-                          styles.confirmBox,
-                          {
-                            backgroundColor: theme.raised,
-                            borderColor: theme.danger,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[styles.errorText, { color: theme.danger }]}
-                        >
-                          {tProgress(
-                            locale,
-                            'progress.body.deleteMeasurementConfirmPrompt',
-                            { date: entry.diaryDate },
-                          )}
-                        </Text>
-                        <Row>
-                          <Button
-                            testID={`confirm-delete-measurement-${entry.id}`}
-                            title={tProgress(locale, 'progress.common.confirm')}
-                            disabled={busy}
-                            onPress={() => {
-                              void handleConfirmDeleteMeasurement(entry.id);
-                            }}
-                          />
-                          <Button
-                            testID={`cancel-delete-measurement-${entry.id}`}
-                            title={tProgress(locale, 'progress.common.cancel')}
-                            secondary
-                            disabled={busy}
-                            onPress={() => setPendingDeleteMeasurementId(null)}
-                          />
-                        </Row>
-                      </View>
-                    ) : null}
-                  </View>
-                );
-              })
-            )}
+                {weight(latest.weightKg)}
+                <Text style={[s.unit, { color: c.muted }]}> {unit}</Text>
+              </Text>
+              <Text style={[s.date, { color: c.muted }]}>
+                {displayDay(latest.diaryDate, locale, {
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
+                })}
+              </Text>
+            </>
+          ) : (
+            <Text style={[s.first, { color: c.text }]}>
+              {tProgress(locale, 'progress.body.firstWeight')}
+            </Text>
+          )}
+        </View>
+        <View style={s.art} pointerEvents="none">
+          <ScaleArt />
+        </View>
+      </View>
+      {targetWeightKg != null && (
+        <View
+          style={[s.goal, { borderTopColor: c.border }]}
+          testID="body-target"
+        >
+          <View style={s.inline}>
+            <Icon name="target" size={18} color={c.accent} />
+            <Text style={[s.label, { color: c.text }]}>
+              {tProgress(locale, 'progress.body.target')}{' '}
+              {weight(targetWeightKg)} {unit}
+            </Text>
           </View>
-        ) : null}
-
-        <View style={[styles.divider, { borderColor: theme.border }]} />
-        <Label>{tProgress(locale, 'progress.body.customTypeTitle')}</Label>
-        <Field
-          label={tProgress(locale, 'progress.body.customTypeName')}
-          value={customTypeLabel}
-          onChangeText={setCustomTypeLabel}
-        />
-        <Row>
-          {measurementUnits.map((unit) => (
-            <Button
-              key={unit}
-              title={tProgress(
-                locale,
-                `progress.body.unit.${unit}` as ProgressKey,
-              )}
-              onPress={() => setCustomTypeUnit(unit)}
-              secondary={customTypeUnit !== unit}
-              selected={customTypeUnit === unit}
-            />
-          ))}
-        </Row>
-        {measurementError ? (
-          <Text
-            accessibilityRole="alert"
-            style={[styles.errorText, { color: theme.danger }]}
-          >
-            {measurementError}
-          </Text>
-        ) : null}
-        <Button
-          title={tProgress(locale, 'progress.body.createType')}
-          onPress={handleCreateCustomType}
-          secondary
-        />
-      </Card>
+          {difference !== undefined && (
+            <Text style={[s.date, { color: c.muted }]}>
+              {weightForDisplay(difference, unit) < 0.05
+                ? tProgress(locale, 'progress.body.targetMet')
+                : tProgress(locale, 'progress.body.targetGap', {
+                    difference: weight(difference) + ' ' + unit,
+                  })}
+            </Text>
+          )}
+        </View>
+      )}
+      <Pressable
+        testID="body-add-weight"
+        accessibilityRole="button"
+        accessibilityLabel={add}
+        onPress={onAdd}
+        style={({ pressed }) => [
+          s.add,
+          { backgroundColor: c.primary, opacity: pressed ? 0.75 : 1 },
+        ]}
+      >
+        <Icon name="plus" color={c.onPrimary} size={20} />
+        <Text style={[s.action, { color: c.onPrimary }]}>{add}</Text>
+      </Pressable>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    width: '100%',
-    gap: spacing.lg,
-  },
-  metricsGrid: {
-    gap: spacing.xs,
-  },
-  metricLine: {
-    fontSize: typography.body,
-  },
-  errorText: {
-    fontSize: typography.caption,
-    fontWeight: '600',
-  },
-  historyItemWrap: {
-    borderTopWidth: 1,
-    paddingTop: spacing.sm,
-    gap: spacing.sm,
-  },
-  historyRowInner: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  confirmBox: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    padding: spacing.sm,
-    gap: spacing.sm,
-  },
-  historyInfo: {
+const region: Record<string, string> = {
+  neck: 'M16 11H24',
+  chest: 'M12 19H28',
+  waist: 'M14 26H26',
+  hips: 'M12 32H28',
+  left_arm: 'M30 18L32 24',
+  right_arm: 'M10 18L8 24',
+  left_thigh: 'M22 37L28 36',
+  right_thigh: 'M12 36L18 37',
+};
+
+function MeasurementIcon({ type }: { type: MeasurementType }) {
+  const c = useTheme();
+  const highlight = type.isDefault ? region[type.key] : undefined;
+  return (
+    <View style={[s.region, { backgroundColor: c.soft }]}>
+      {highlight ? (
+        <SvgXml
+          width={32}
+          height={38}
+          accessible={false}
+          xml={`<svg viewBox="0 0 40 48" xmlns="http://www.w3.org/2000/svg">
+  <g stroke="${c.muted}" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" fill="none">
+   <circle cx="20" cy="6" r="4.3"/>
+   <path d="M17 10v2l-5 2q-2 .7-2.5 3.2L6 32q0 2 2.7 1L13 20l1.5 6L12 33l2 12h4.5L20 34l1.5 11H26l2-12-2.5-7 1.5-6 4.3 13Q34 34 34 32l-3.5-14.8Q30 14.7 28 14l-5-2v-2"/>
+   <path d="${highlight}" stroke="${c.accent}" stroke-width="4.4"/>
+  </g></svg>`}
+        />
+      ) : (
+        <Icon
+          name={type.unit === 'percent' ? 'droplets' : 'ruler'}
+          size={21}
+          color={c.accent}
+        />
+      )}
+    </View>
+  );
+}
+
+function Measurements({
+  locale,
+  measurementTypes,
+  measurementEntries,
+  referenceDate,
+  measurementSystem = 'metric',
+  weightUnit,
+  onDeleteMeasurement,
+  open,
+}: Pick<
+  BodyMetricsViewProps,
+  | 'locale'
+  | 'measurementTypes'
+  | 'measurementEntries'
+  | 'referenceDate'
+  | 'measurementSystem'
+  | 'weightUnit'
+  | 'onDeleteMeasurement'
+> & { open: (editor: Editor) => void }) {
+  const c = useTheme();
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const active = useMemo(
+    () =>
+      measurementTypes
+        .filter((t) => !t.deletedAt && !t.archived)
+        .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id)),
+    [measurementTypes],
+  );
+  const history = useMemo(() => {
+    const grouped = new Map<string, MeasurementEntry[]>();
+    for (const entry of measurementEntries
+      .filter((e) => !e.deletedAt)
+      .sort(newestFirst)) {
+      const group = grouped.get(entry.measurementTypeId);
+      if (group) group.push(entry);
+      else grouped.set(entry.measurementTypeId, [entry]);
+    }
+    return grouped;
+  }, [measurementEntries]);
+  const create = tProgress(locale, 'progress.body.newMeasurement');
+  return (
+    <View style={[s.list, { backgroundColor: c.surface }]}>
+      <View style={s.listTitle}>
+        <Text accessibilityRole="header" style={[s.heading, { color: c.text }]}>
+          {tProgress(locale, 'progress.body.myMeasurements')}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          testID="body-create-type"
+          accessibilityLabel={create}
+          onPress={() => open({ mode: 'custom' })}
+          style={({ pressed }) => [s.create, { opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Icon name="plus" size={17} color={c.accent} />
+          <Text style={[s.label, { color: c.accent }]}>
+            {locale === 'fr' ? 'Créer' : 'Create'}
+          </Text>
+        </Pressable>
+      </View>
+      {active.map((type) => {
+        const entries = history.get(type.id) ?? [];
+        const latest = entries.find((e) => e.diaryDate <= referenceDate);
+        const display =
+          latest &&
+          measurementForDisplay(
+            latest.valueCanonical,
+            latest.unit,
+            measurementSystem,
+          );
+        const show = expanded === type.id && entries.length > 0;
+        const add = () => open({ mode: 'measurement', type });
+        const value = display
+          ? display.value.toLocaleString(locale, { maximumFractionDigits: 1 }) +
+            ' ' +
+            display.unitLabel
+          : undefined;
+        return (
+          <View key={type.id} style={[s.item, { borderTopColor: c.border }]}>
+            <View style={s.itemRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={type.label}
+                accessibilityState={
+                  entries.length ? { expanded: show } : undefined
+                }
+                accessibilityValue={value ? { text: value } : undefined}
+                onPress={() =>
+                  entries.length ? setExpanded(show ? null : type.id) : add()
+                }
+                style={({ pressed }) => [
+                  s.description,
+                  { opacity: pressed ? 0.6 : 1 },
+                ]}
+              >
+                <MeasurementIcon type={type} />
+                <View style={s.grow}>
+                  <Text style={[s.itemLabel, { color: c.text }]}>
+                    {type.label}
+                  </Text>
+                  {latest && (
+                    <Text style={[s.date, { color: c.muted }]}>
+                      {displayDay(latest.diaryDate, locale, {
+                        day: 'numeric',
+                        month: 'short',
+                        year:
+                          latest.diaryDate.slice(0, 4) !==
+                          referenceDate.slice(0, 4)
+                            ? 'numeric'
+                            : undefined,
+                      })}
+                    </Text>
+                  )}
+                </View>
+                {entries.length > 0 && (
+                  <View style={s.value}>
+                    <Text
+                      testID={show ? 'measurement-chart-latest' : undefined}
+                      style={[s.label, { color: c.text }]}
+                    >
+                      {value ?? '—'}
+                    </Text>
+                    <View
+                      style={{
+                        transform: [{ rotate: show ? '180deg' : '0deg' }],
+                      }}
+                    >
+                      <Icon name="chevron-down" size={14} color={c.muted} />
+                    </View>
+                  </View>
+                )}
+              </Pressable>
+              <IconButton
+                name="plus"
+                color={c.accent}
+                testID={'body-add-' + type.id}
+                label={tProgress(locale, 'progress.body.addToType', {
+                  label: type.label,
+                })}
+                onPress={add}
+              />
+            </View>
+            {show && (
+              <View style={s.detail}>
+                <MeasurementTrend
+                  type={type}
+                  entries={entries}
+                  referenceDate={referenceDate}
+                  measurementSystem={measurementSystem}
+                  locale={locale}
+                />
+                <BodyEntryHistory
+                  kind="measurement"
+                  locale={locale}
+                  referenceDate={referenceDate}
+                  weightUnit={weightUnit}
+                  measurementSystem={measurementSystem}
+                  entries={entries}
+                  onDelete={onDeleteMeasurement}
+                />
+              </View>
+            )}
+          </View>
+        );
+      })}
+      {!active.length && (
+        <Text style={[s.date, { color: c.muted }]}>
+          {tProgress(locale, 'progress.body.customTypeTitle')}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+export function BodyMetricsView(props: BodyMetricsViewProps) {
+  const {
+    locale,
+    referenceDate,
+    weightEntries,
+    weightUnit,
+    onDeleteWeight,
+    targetWeightKg,
+  } = props;
+  const c = useTheme();
+  const [tab, setTab] = useState<Tab>('weight');
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const weights = useMemo(
+    () => weightEntries.filter((entry) => !entry.deletedAt).sort(newestFirst),
+    [weightEntries],
+  );
+  const latest = weights.find((entry) => entry.diaryDate <= referenceDate);
+  const hasTrend =
+    latest && weights.some((entry) => entry.diaryDate < latest.diaryDate);
+  const lastValue =
+    editor?.mode === 'weight' && latest
+      ? weightForDisplay(latest.weightKg, weightUnit).toLocaleString(locale, {
+          maximumFractionDigits: 1,
+          useGrouping: false,
+        })
+      : undefined;
+  return (
+    <View style={s.stack}>
+      <View
+        style={[s.tabs, { backgroundColor: c.soft }]}
+        accessibilityRole="tablist"
+      >
+        {(['weight', 'measurements'] as const).map((key) => {
+          const title = tProgress(
+            locale,
+            key === 'weight'
+              ? 'progress.body.weightTab'
+              : 'progress.body.measurementsTab',
+          );
+          const selected = key === tab;
+          const color = selected ? c.accent : c.muted;
+          return (
+            <Pressable
+              key={key}
+              testID={'body-tab-' + key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              accessibilityLabel={title}
+              onPress={() => setTab(key)}
+              style={({ pressed }) => [
+                s.tab,
+                selected && [s.chosen, { backgroundColor: c.surface }],
+                { opacity: pressed ? 0.6 : 1 },
+              ]}
+            >
+              <Icon
+                name={key === 'weight' ? 'scale' : 'ruler'}
+                color={color}
+                size={17}
+              />
+              <Text
+                adjustsFontSizeToFit
+                numberOfLines={1}
+                style={[s.tabLabel, { color }]}
+              >
+                {title}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {tab === 'weight' ? (
+        <>
+          <WeightHero
+            latest={latest}
+            targetWeightKg={targetWeightKg}
+            unit={weightUnit}
+            locale={locale}
+            onAdd={() => setEditor({ mode: 'weight' })}
+          />
+          {hasTrend && (
+            <WeightTrend
+              entries={weights}
+              locale={locale}
+              referenceDate={referenceDate}
+              unit={weightUnit}
+            />
+          )}
+          <BodyEntryHistory
+            kind="weight"
+            entries={weights}
+            locale={locale}
+            referenceDate={referenceDate}
+            weightUnit={weightUnit}
+            onDelete={onDeleteWeight}
+          />
+          {!hasTrend && (
+            <View style={s.tip}>
+              <Icon name="activity" size={18} color={c.muted} />
+              <Text style={[s.tipText, { color: c.muted }]}>
+                {tProgress(locale, 'progress.body.weightNeedTwo')}
+              </Text>
+            </View>
+          )}
+        </>
+      ) : (
+        <Measurements {...props} open={setEditor} />
+      )}
+      {editor && (
+        <BodyEntrySheet
+          {...props}
+          {...editor}
+          lastValue={lastValue}
+          onClose={() => setEditor(null)}
+        />
+      )}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  stack: { gap: 14 },
+  tabs: { flexDirection: 'row', borderRadius: 18, padding: 4 },
+  tab: {
     flex: 1,
-    gap: spacing.xs,
-  },
-  historyPrimary: {
-    fontSize: typography.body,
-    fontWeight: '600',
-  },
-  historySub: {
-    fontSize: typography.caption,
-  },
-  deleteBtn: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.sm,
-  },
-  sectionBlock: {
-    gap: spacing.md,
-  },
-  divider: {
-    borderTopWidth: 1,
-    marginVertical: spacing.xs,
-  },
-  measurementChartCard: {
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  measurementChartHeader: {
+    minHeight: 44,
+    borderRadius: 15,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+    gap: 6,
   },
-  measurementChartTitle: {
-    fontSize: typography.body,
+  chosen: { boxShadow: '0px 2px 6px rgba(10,32,89,0.08)' },
+  tabLabel: {
+    fontSize: 14,
     fontWeight: '700',
+    letterSpacing: -0.35,
     flexShrink: 1,
   },
-  measurementPeriods: {
+  hero: { borderRadius: 24, overflow: 'hidden', padding: 18, gap: 14 },
+  glow: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 },
+  summary: {
     flexDirection: 'row',
-    gap: spacing.xs,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 108,
   },
-  measurementPeriodChip: {
-    minHeight: 34,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    borderWidth: 1,
+  intro: { flex: 1, minWidth: 0, gap: 2 },
+  art: { width: '46%', maxWidth: 158, aspectRatio: 8 / 7 },
+  label: { fontSize: 14, fontWeight: '700', letterSpacing: -0.25 },
+  big: {
+    fontSize: 45,
+    fontWeight: '800',
+    letterSpacing: -1.9,
+    includeFontPadding: false,
+  },
+  unit: { fontSize: 20, fontWeight: '600', letterSpacing: -0.5 },
+  date: { fontSize: 13, lineHeight: 19, fontWeight: '500' },
+  first: {
+    fontSize: 24,
+    lineHeight: 29,
+    fontWeight: '800',
+    letterSpacing: -0.85,
+  },
+  goal: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    paddingTop: 12,
+  },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  add: {
+    borderRadius: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 50,
+    gap: 7,
+    paddingHorizontal: 9,
+  },
+  action: {
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: -0.35,
+    flexShrink: 1,
+  },
+  tip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    gap: 10,
+  },
+  tipText: { flex: 1, fontSize: 13, lineHeight: 19, fontWeight: '500' },
+  list: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 6,
+    borderRadius: 24,
+  },
+  heading: { flex: 1, fontSize: 18, fontWeight: '800', letterSpacing: -0.55 },
+  listTitle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingBottom: 5,
+    gap: 8,
+  },
+  create: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
+  item: { borderTopWidth: 1 },
+  itemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 68,
+    marginRight: -9,
+  },
+  description: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingVertical: 10,
+  },
+  region: {
+    borderRadius: 14,
+    width: 40,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  measurementPeriodText: {
-    fontSize: typography.caption,
-    fontWeight: '700',
-  },
-  measurementHeadlineRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  measurementLatestBlock: {
-    gap: 2,
-  },
-  measurementLatestValue: {
-    fontSize: 24,
-    fontWeight: '800',
-    letterSpacing: -0.6,
-  },
-  measurementDeltaBadge: {
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-  },
-  measurementDeltaText: {
-    fontSize: typography.caption,
-    fontWeight: '700',
-  },
-  measurementCaption: {
-    fontSize: typography.caption,
-    fontWeight: '500',
-  },
-  measurementPlotWrap: {
-    gap: 4,
-  },
-  measurementPlotBox: {
-    width: '100%',
-    aspectRatio: 320 / 96,
-  },
-  measurementAxisRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  measurementAxisText: {
-    fontSize: 12,
-    fontWeight: '500',
-  },
+  grow: { flex: 1, minWidth: 0 },
+  itemLabel: { fontSize: 15, fontWeight: '700', letterSpacing: -0.4 },
+  value: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  detail: { gap: 4, paddingBottom: 4 },
 });

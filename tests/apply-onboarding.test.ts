@@ -25,6 +25,43 @@ const draft = {
 const optIn = { applyNutritionGoal: true };
 
 describe('First profile completion', () => {
+  it('completes a running profile without lifting experience and keeps its sport across changes', async ({
+    onTestFinished,
+  }) => {
+    const s = await setup();
+    onTestFinished(s.close);
+    const answers = {
+      displayName: 'Camille',
+      activityLevel: 'ACTIVE',
+      fitnessGoal: 'ENDURANCE',
+      trainingInterest: 'running',
+      weeklySessions: 3,
+    } as const;
+    const completed = await applyOnboarding(s, answers);
+    expect(completed).toMatchObject({ ...answers, onboardingCompleted: true });
+    expect(completed.liftingExperience).toBeUndefined();
+    await s.authSync.saveOnboardingStep({
+      step: 0,
+      patch: { trainingInterest: 'both' },
+    });
+    await s.authSync.saveOnboardingStep({
+      step: 3,
+      patch: {
+        liftingExperience: 'INTERMEDIATE',
+        availableEquipment: ['barbell'],
+      },
+    });
+    await s.authSync.saveOnboardingStep({
+      step: 0,
+      patch: { trainingInterest: 'running' },
+    });
+    expect(await s.authSync.getUserProfile()).toMatchObject({
+      ...answers,
+      liftingExperience: 'INTERMEDIATE',
+      availableEquipment: ['barbell'],
+    });
+  });
+
   it('requires the core profile before committing initial measurements', async ({
     onTestFinished,
   }) => {

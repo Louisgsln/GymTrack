@@ -577,6 +577,9 @@ export async function bootstrap(options?: BootstrapOptions) {
       workoutTemplates: new WorkoutTemplateService(repo),
       settings,
       preferences,
+      trainingInterest: identity.session
+        ? ((await authSync.getUserProfile())?.trainingInterest ?? 'both')
+        : ('both' as const),
     };
   } catch (error) {
     deferred?.cancel();

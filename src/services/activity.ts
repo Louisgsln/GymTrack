@@ -28,6 +28,7 @@ import {
 } from '../types/nutritionAdvanced';
 import { DomainError } from '../utils/errors';
 import { refreshDailyAggregateTx } from './dailyAggregates';
+import { saveRunRecord, type RunRecord } from './runRecord';
 
 const requestIdSchema = z.string().trim().min(1).max(160);
 const externalEventIdSchema = z.string().trim().min(1).max(160);
@@ -52,6 +53,8 @@ export interface LogActivityInput {
   endedAt?: string;
   note?: string;
   requestId?: string;
+  /** Opt-in, local-only GPS data. Never copy into the activity payload. */
+  localRun?: RunRecord;
 }
 
 export interface UpdateActivityPatch {
@@ -200,6 +203,16 @@ export async function logActivity(
   input: LogActivityInput,
 ): Promise<ActivityEntry> {
   assertOwner(repo, ownerId);
+  return db.transaction((tx) => logActivityTx(tx, repo, input));
+}
+
+/** For imports that check the schedule and existing activities in the same transaction. */
+export async function logActivityTx(
+  tx: SqlConnection,
+  repo: EntityRepository,
+  input: LogActivityInput,
+): Promise<ActivityEntry> {
+  const ownerId = repo.ownerId;
   assertValidDiaryDate(input.diaryDate);
 
   const sourceResult = activitySourceSchema.safeParse(
@@ -230,53 +243,52 @@ export async function logActivity(
       ? activityOpReceiptKey(ownerId, input.requestId)
       : null;
 
-  return db.transaction(async (tx) => {
-    if (receiptKey) {
-      const existing = await readSetting(tx, receiptKey);
-      if (existing) {
-        const parsedReceipt = activityReceiptSchema.parse(JSON.parse(existing));
-        return repo.get('activity_entries', parsedReceipt.entryId, tx);
-      }
+  if (receiptKey) {
+    const existing = await readSetting(tx, receiptKey);
+    if (existing) {
+      const parsedReceipt = activityReceiptSchema.parse(JSON.parse(existing));
+      return repo.get('activity_entries', parsedReceipt.entryId, tx);
     }
+  }
 
-    const base = repo.base();
-    const candidate: ActivityEntry = {
-      ...base,
-      diaryDate: input.diaryDate,
-      activityType: input.activityType,
-      label: input.label,
-      durationMinutes: input.durationMinutes,
-      ...(input.distanceMeters !== undefined
-        ? { distanceMeters: input.distanceMeters }
-        : {}),
-      caloriesEstimated,
-      source,
-      ...(input.externalEventId !== undefined
-        ? { externalEventId: input.externalEventId }
-        : {}),
-      ...(input.startedAt !== undefined ? { startedAt: input.startedAt } : {}),
-      ...(input.endedAt !== undefined ? { endedAt: input.endedAt } : {}),
-      ...(input.note !== undefined ? { note: input.note } : {}),
-      deletedAt: null,
-    };
+  const base = repo.base();
+  const candidate: ActivityEntry = {
+    ...base,
+    diaryDate: input.diaryDate,
+    activityType: input.activityType,
+    label: input.label,
+    durationMinutes: input.durationMinutes,
+    ...(input.distanceMeters !== undefined
+      ? { distanceMeters: input.distanceMeters }
+      : {}),
+    caloriesEstimated,
+    source,
+    ...(input.externalEventId !== undefined
+      ? { externalEventId: input.externalEventId }
+      : {}),
+    ...(input.startedAt !== undefined ? { startedAt: input.startedAt } : {}),
+    ...(input.endedAt !== undefined ? { endedAt: input.endedAt } : {}),
+    ...(input.note !== undefined ? { note: input.note } : {}),
+    deletedAt: null,
+  };
 
-    const parsed = activityEntrySchema.safeParse(candidate);
-    if (!parsed.success) {
-      throw new DomainError('INVALID_ACTIVITY');
-    }
+  const parsed = activityEntrySchema.safeParse(candidate);
+  if (!parsed.success) {
+    throw new DomainError('INVALID_ACTIVITY');
+  }
 
-    const saved = await repo.save('activity_entries', parsed.data, tx);
+  const saved = await repo.save('activity_entries', parsed.data, tx);
+  if (input.localRun) await saveRunRecord(tx, saved, input.localRun);
 
-    if (receiptKey) {
-      await upsertSetting(
-        tx,
-        receiptKey,
-        JSON.stringify({ kind: 'activity_entry', entryId: saved.id }),
-      );
-    }
+  if (receiptKey) {
+    await upsertSetting(
+      tx,
+      receiptKey,
+      JSON.stringify({ kind: 'activity_entry', entryId: saved.id }),
+    );
+  }
 
-    return saved;
-  });
+  return saved;
 }
 
 /** Update an existing live activity entry (§98–§99). */
