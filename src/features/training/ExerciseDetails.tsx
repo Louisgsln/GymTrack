@@ -104,6 +104,10 @@ export function ExerciseDetails({
   const [tab, setTab] = useState<'info' | 'history'>('info');
   const name = exerciseDisplayName(exercise, locale);
   const clip = exerciseDemo(exercise);
+  const caption =
+    taxonomyLabel(muscles, exercise.primaryMuscle, locale) +
+    ' · ' +
+    taxonomyLabel(equipment, exercise.equipment, locale);
   const modelLabel = machine
     ? machine.brand + ' · ' + machine.model
     : [...new Set(modelsFor(exercise).map((m) => m.brand))].join(' · ');
@@ -255,10 +259,11 @@ export function ExerciseDetails({
               {modelLabel}
             </AppText>
           )}
-          <AppText style={[styles.info, { color: c.muted }]}>
-            {taxonomyLabel(muscles, exercise.primaryMuscle, locale)} ·{' '}
-            {taxonomyLabel(equipment, exercise.equipment, locale)}
-          </AppText>
+          {(!clip || tab === 'history') && (
+            <AppText style={[styles.info, { color: c.muted }]}>
+              {caption}
+            </AppText>
+          )}
         </View>
         {!inline && closeAction}
       </View>
@@ -303,7 +308,14 @@ export function ExerciseDetails({
       )}
       {tab === 'info' ? (
         <>
-          {clip && <ExerciseDemo key={exercise.id} clip={clip} name={name} />}
+          {clip && (
+            <ExerciseDemo
+              key={exercise.id}
+              clip={clip}
+              name={name}
+              caption={caption}
+            />
+          )}
           {onAdd && (
             <Button
               title={t('addExercise')}

@@ -10,12 +10,11 @@ import { AppText as Text } from '../../components/AppText';
 import { Label } from '../../components/ui';
 import { fontFace, typography } from '../../theme/typography';
 import { Icon } from '../../components/Icon';
-import { PlateStack } from '../../components/PlateArt';
+import { BrandPhoto } from '../../components/BrandArt';
 import { tOnboarding } from '../../i18n/onboarding';
 import type { IconName } from '../../theme/icons';
 import { useTheme } from '../../theme/useTheme';
 import type { FitnessGoal, UserProfile } from '../../types/authSync';
-import { RunningArt } from '../running/RunningArt';
 import {
   ONBOARDING_STEPS,
   ONBOARDING_STEP_COUNT,
@@ -25,12 +24,12 @@ import {
 
 type Locale = NonNullable<UserProfile['locale']>;
 const stepArtwork = [
-  'plates',
-  'stack',
-  'progress',
-  'side',
-  'stack',
-  'plates',
+  'run',
+  'strength',
+  'lake',
+  'strength',
+  'nutrition',
+  'lake',
 ] as const;
 const symbols = [
   'circle-user-round',
@@ -117,24 +116,17 @@ export function ProfileHeading({
             {title}
           </Text>
         </View>
-        {fontScale <= 1.15 &&
-          (running ? (
-            <View
-              style={{
-                width: compact ? '32%' : '39%',
-                maxWidth: 158,
-                aspectRatio: 1.25,
-              }}
-            >
-              <RunningArt />
-            </View>
-          ) : (
-            <PlateStack
-              pose={stepArtwork[step]}
-              width={compact ? '32%' : '39%'}
-              maxWidth={158}
-            />
-          ))}
+        {fontScale <= 1.15 && (
+          <BrandPhoto
+            scene={
+              running && stepArtwork[step] === 'strength'
+                ? 'run'
+                : stepArtwork[step]
+            }
+            width={compact ? '32%' : '39%'}
+            maxWidth={158}
+          />
+        )}
       </View>
       <Text style={[s.subtitle, { color: c.muted }]}>{subtitle}</Text>
     </View>
@@ -484,7 +476,7 @@ const s = StyleSheet.create({
     borderColor: 'transparent',
   },
   switchActive: {
-    boxShadow: '0 2px 6px rgba(13, 57, 141, 0.12)',
+    boxShadow: '0 2px 6px rgba(6, 26, 42, 0.12)',
   },
   setting: {
     flexDirection: 'row',

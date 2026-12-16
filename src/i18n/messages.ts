@@ -212,7 +212,7 @@ export const fr = {
   summaryProfileWeight: 'Poids du profil',
   summaryDefaultWeight: 'Poids par défaut',
   summaryCaloriesHelp:
-    'Après une série validée, Orbit estime les kcal avec la durée totale, le poids et une intensité de musculation de 3,5 MET. Seules les valeurs saisies à la main peuvent modifier votre budget alimentaire selon vos réglages.',
+    'Après une série validée, Cime estime les kcal avec la durée totale, le poids et une intensité de musculation de 3,5 MET. Seules les valeurs saisies à la main peuvent modifier votre budget alimentaire selon vos réglages.',
   summaryCaloriesError:
     'Saisissez entre 0 et 100 000 kcal, avec trois décimales au maximum.',
   summaryMedia: 'Photos et vidéos',
@@ -344,7 +344,7 @@ export const fr = {
   retryMediaRead: 'Actualiser les médias',
   shareWorkout: 'Partager la séance',
   stickerEssential: 'Essentiel',
-  stickerSatellite: 'Satellite',
+  stickerSatellite: 'Crête',
   stickerVolume: 'Volume',
   stickerJournal: 'Journal',
   stickerSeal: 'Sceau',
@@ -356,7 +356,7 @@ export const fr = {
   stickerDone: 'Validé',
   stickerSummary: 'Bilan',
   stickerSprint: 'Sprint',
-  stickerPlates: 'Disques',
+  stickerPlates: 'Sommet',
   stickerSignature: 'Signature',
   stickerSnow: 'Neige',
   stickerInk: 'Encre',
@@ -950,7 +950,7 @@ export const en: Record<MessageKey, string> = {
   summaryProfileWeight: 'Profile weight',
   summaryDefaultWeight: 'Default weight',
   summaryCaloriesHelp:
-    'After one completed set, Orbit estimates calories using total time, weight and a strength training intensity of 3.5 METs. Only manual entries can affect your food budget, depending on your settings.',
+    'After one completed set, Cime estimates calories using total time, weight and a strength training intensity of 3.5 METs. Only manual entries can affect your food budget, depending on your settings.',
   summaryCaloriesError:
     'Enter 0 to 100,000 kcal with up to three decimal places.',
   summaryMedia: 'Photos and videos',
@@ -1082,7 +1082,7 @@ export const en: Record<MessageKey, string> = {
   retryMediaRead: 'Refresh media',
   shareWorkout: 'Share workout',
   stickerEssential: 'Essential',
-  stickerSatellite: 'Satellite',
+  stickerSatellite: 'Ridgeline',
   stickerVolume: 'Volume',
   stickerJournal: 'Journal',
   stickerSeal: 'Seal',
@@ -1094,7 +1094,7 @@ export const en: Record<MessageKey, string> = {
   stickerDone: 'Done',
   stickerSummary: 'Summary',
   stickerSprint: 'Sprint',
-  stickerPlates: 'Plates',
+  stickerPlates: 'Summit',
   stickerSignature: 'Signature',
   stickerSnow: 'Snow',
   stickerInk: 'Ink',

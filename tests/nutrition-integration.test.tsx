@@ -1097,7 +1097,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
     }
   });
 
-  it('P0-02: opens Orbit Journal tools sheet to reach Goals, Saved Meals, /meal-plan, Analytics, Smart Log, and Sharing', async () => {
+  it('P0-02: opens Cime Journal tools sheet to reach Goals, Saved Meals, /meal-plan, Analytics, Smart Log, and Sharing', async () => {
     const s = await setup();
     try {
       await s.nutritionCore.ensureDefaultMealSlots('fr');
@@ -1120,7 +1120,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
       });
       await waitFor(
         () => Boolean(findButton(nutritionCoreFr['nutrition.diary.tools'])),
-        'Orbit diary tools button visible',
+        'Cime diary tools button visible',
       );
 
       // 1. Open tools sheet -> GoalSettings

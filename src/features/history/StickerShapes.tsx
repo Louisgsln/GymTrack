@@ -1,6 +1,5 @@
-import { Circle, G, Image, Path, Rect } from 'react-native-svg';
-import accord from '../../../assets/images/orbit-accord.png';
-import { APP_NAME } from '../../constants/brand';
+import { Circle, G, Path, Rect, SvgXml } from 'react-native-svg';
+import { cimeLogo, type CimeLogoLayout } from '../../theme/cimeLogo';
 import { palettes } from '../../theme/colors';
 import anatomy from '../statistics/anatomy.json';
 import { Caption } from './StoryCaption';
@@ -8,36 +7,24 @@ import { Caption } from './StoryCaption';
 export function StickerLogo({
   x,
   y,
-  size,
-  color,
+  width,
+  darkInk,
   left = false,
+  layout = 'horizontal',
 }: {
   x: number;
   y: number;
-  size: number;
-  color: string;
+  width: number;
+  darkInk: boolean;
   left?: boolean;
+  layout?: CimeLogoLayout;
 }) {
-  const start = left ? x : x - size * 1.65;
+  const logo = cimeLogo(layout, darkInk);
+  const height = (width * logo.height) / logo.width;
+  const xml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${logo.width} ${logo.height}">${logo.art}</svg>`;
   return (
-    <G>
-      <Image
-        href={accord}
-        x={start}
-        y={y - size * 0.47}
-        width={size * 0.96}
-        height={size * 0.96}
-      />
-      <Caption
-        x={start + size * 1.03}
-        y={y + size * 0.36}
-        size={size}
-        color={color}
-        align="start"
-        tracking={-0.045}
-      >
-        {APP_NAME}
-      </Caption>
+    <G x={left ? x : x - width / 2} y={y - height / 2}>
+      <SvgXml xml={xml} width={width} height={height} accessible={false} />
     </G>
   );
 }
@@ -84,7 +71,9 @@ export function Seal({
   date,
   color,
   accent,
+  darkInk,
 }: {
+  darkInk: boolean;
   title: string;
   date: string;
   color: string;
@@ -105,10 +94,13 @@ export function Seal({
       <ArcLetters text={date} color={color} bottom />
       <Circle cx={296} cy={390} r={10} fill={accent} />
       <Circle cx={784} cy={390} r={10} fill={accent} />
-      <Image href={accord} x={425} y={183} width={230} height={230} />
-      <Caption y={508} size={100} color={color} tracking={-0.05}>
-        {APP_NAME}
-      </Caption>
+      <StickerLogo
+        x={540}
+        y={352}
+        width={311}
+        darkInk={darkInk}
+        layout="vertical"
+      />
     </G>
   );
 }
@@ -170,7 +162,7 @@ export function StickerMuscles({
   active: string[];
   darkInk: boolean;
 }) {
-  const base = darkInk ? '#6D85B4' : '#DCE9FF';
+  const base = darkInk ? '#4D849B' : '#E8FBFF';
   return (
     <G>
       {([anatomy.front, anatomy.back] as const).map((side, index) => (
@@ -195,7 +187,7 @@ export function StickerMuscles({
                   selected
                     ? darkInk
                       ? palettes.light.primary
-                      : '#4BC3FF'
+                      : '#70E8FF'
                     : base
                 }
                 fillOpacity={selected ? 1 : 0.45}

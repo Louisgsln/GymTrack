@@ -1,6 +1,6 @@
-# Orbit
+# Cime
 
-Orbit est un carnet de musculation et de nutrition. Son nom évoque le cycle d’entraînement. Quand un exercice revient au programme, on retrouve les charges et les répétitions de la dernière séance pour mesurer sa progression.
+Cime réunit la musculation, la course à pied et la nutrition. Un planning commun permet de préparer les séances et de suivre sa progression.
 
 Le [cahier des charges](<Prompt maître — application complète Training + Nutrition type Hevy × MyFitnessPal.md>) définit les fonctionnalités. [FEATURE_MATRIX.md](FEATURE_MATRIX.md) conserve les 277 sections (0–276) et leur état réel.
 
@@ -8,9 +8,9 @@ Le [cahier des charges](<Prompt maître — application complète Training + Nut
 
 **Aujourd’hui**, **Journal**, **Séance**, **Progrès** et **Profil** donnent accès aux cinq espaces mobiles. Sur les petits écrans, le premier onglet s’appelle **Accueil**. L’apparence Givre, Minuit ou Système se règle dans Profil. Une séance active s’affiche en bleu nuit. La flèche de réduction ramène à l’accueil sans arrêter la séance ni changer la préférence enregistrée.
 
-L’accueil et le journal utilisent le même bilan nutritionnel. Les anneaux affichent la progression vers l’objectif calorique et le temps de repos restant. Le minuteur ouvre ses réglages au toucher. La police Manrope et les vues des trois disques en verre sont embarquées pour fonctionner hors ligne.
+L’accueil et le journal utilisent le même bilan nutritionnel. Les anneaux affichent la progression vers l’objectif calorique et le temps de repos restant. Le minuteur ouvre ses réglages au toucher. Les titres et les indicateurs utilisent Manrope Bold, le texte courant DM Sans. Les polices et les photos sont embarquées pour fonctionner hors ligne.
 
-Le [symbole Accord](Maquettes/Orbit/Accord.png) accompagne le nom complet Orbit sur mobile et sur le web. Il apparaît seul au démarrage et sur les icônes du téléphone et des montres. Les disques en verre illustrent l’entraînement.
+Le [logo Cime](assets/images/cime-horizontal.png) associe deux sommets au nom de l’application. Le [symbole](assets/images/cime-mark.png) apparaît seul au démarrage. Les couleurs Nuit, Glacier, Azur et Givre sont déclinées dans les deux thèmes.
 
 Les aperçus du [parcours de connexion](Maquettes/Orbit/Compte.png) et du [profil sportif](Maquettes/Orbit/Profil.png) utilisent React Native Web avec des données d’exemple. Ils montrent une version antérieure du logo.
 
@@ -73,11 +73,11 @@ Planifier → Programmes regroupe des routines dans un ordre choisi, avec répé
 
 Pour activer Supabase sur mobile, renseignez `EXPO_PUBLIC_SUPABASE_URL` et `EXPO_PUBLIC_SUPABASE_ANON_KEY` dans `.env.local` à la racine du dépôt. La seconde variable reçoit la clé publique `sb_publishable_…`. Aucun secret serveur ne doit être placé dans l’application. Redémarrez Expo après modification. La session se renouvelle lorsque l’application est au premier plan. Un ancien compte local reste accessible via **Me connecter → Retrouver un ancien compte sur cet appareil**.
 
-Au démarrage, Orbit restaure la session depuis SecureStore avant de choisir la base SQLite du compte. Sans session, la connexion ou l’inscription par e-mail est obligatoire, y compris via un lien direct. Les comptes déjà connectés conservent leur espace. Une perte de réseau temporaire conserve la session locale. Une déconnexion explicite ou une révocation confirmée ramène à la connexion.
+Au démarrage, Cime restaure la session depuis SecureStore avant de choisir la base SQLite du compte. Sans session, la connexion ou l’inscription par e-mail est obligatoire, y compris via un lien direct. Les comptes déjà connectés conservent leur espace. Une perte de réseau temporaire conserve la session locale. Une déconnexion explicite ou une révocation confirmée ramène à la connexion.
 
 Lors de la première utilisation, le questionnaire demande le nom affiché, les unités, l’objectif sportif, le niveau d’activité, l’expérience et le rythme hebdomadaire. Les mesures corporelles, le matériel, le régime et les allergènes restent facultatifs. Chaque étape validée est enregistrée. Le bilan permet de choisir si le journal doit reprendre l’estimation calorique disponible pour un adulte. Le poids de départ et les objectifs existants sont préservés. Le profil reste modifiable dans **Profil → Mon profil sportif**.
 
-Avec un compte Supabase, Orbit sauvegarde automatiquement le profil une fois le questionnaire terminé et réessaie à la réouverture de l’application si des changements sont encore en attente. Sur un nouvel appareil, Orbit vérifie ce profil avant de présenter le questionnaire. Les autres données, dont les séances et le journal, restent en attente de la commande **Profil → Gérer mon compte → Synchronisation → Synchroniser maintenant**.
+Avec un compte Supabase, Cime sauvegarde automatiquement le profil une fois le questionnaire terminé et réessaie à la réouverture de l’application si des changements sont encore en attente. Sur un nouvel appareil, Cime vérifie ce profil avant de présenter le questionnaire. Les autres données, dont les séances et le journal, restent en attente de la commande **Profil → Gérer mon compte → Synchronisation → Synchroniser maintenant**.
 
 En développement sans Supabase, chaque compte dispose d’un identifiant local et d’une base SQLite distincte. Un vérificateur de mot de passe bcrypt avec sel individuel est stocké dans SecureStore. La récupération par e-mail et la synchronisation entre appareils nécessitent un compte Supabase. L’ajout de la configuration cloud ne transfère pas les comptes locaux. Les données de l’ancien mode invité peuvent être copiées avec l’accord de l’utilisateur. Le [guide de déploiement](supabase/DEPLOYMENT.md) décrit la configuration des comptes distants et des liens de retour.
 
@@ -108,6 +108,6 @@ npm run size:mobile
 
 `eas.json` définit development/preview/production. `eas build --profile development --platform android` nécessite un projet EAS lié et des credentials. Les identifiants de bundle provisoires sont à réserver avant distribution. Les exports Hermes ne constituent pas un APK/IPA ni un test sur téléphone.
 
-Orbit embarque les démonstrations 3D, 30 000 références de produits vendus en France et 3 339 fiches Ciqual. La commande `npm run size:mobile` génère les exports de production dans `artifacts/mobile-size` et contrôle le poids de chaque plateforme. Voir la [revue de l’application et les mesures](REVUE_ORBIT.md). Le script de démonstration `npm run seed` génère un espace de travail hors ligne.
+Cime embarque les démonstrations 3D, 30 000 références de produits vendus en France et 3 339 fiches Ciqual. La commande `npm run size:mobile` génère les exports de production dans `artifacts/mobile-size` et contrôle le poids de chaque plateforme. Voir la [revue de l’application et les mesures](REVUE_ORBIT.md). Le script de démonstration `npm run seed` génère un espace de travail hors ligne.
 
 Voir [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), [DATABASE.md](DATABASE.md), [SYNC.md](SYNC.md), [SECURITY.md](SECURITY.md), [AI.md](AI.md), [PRIVACY.md](PRIVACY.md), [FOOD_DATA.md](FOOD_DATA.md), [FOOD_DATA_LICENSING.md](FOOD_DATA_LICENSING.md), [RAPPORT_UI_UX_PRO_GYMTRACK.md](RAPPORT_UI_UX_PRO_GYMTRACK.md) (rapport complet UI/UX & cahier de refonte agence Lot 30), [UI_UX_DESIGN_BRIEF.md](UI_UX_DESIGN_BRIEF.md) (inventaire écran par écran complémentaire), [supabase/DEPLOYMENT.md](supabase/DEPLOYMENT.md) et [TESTING.md](TESTING.md).

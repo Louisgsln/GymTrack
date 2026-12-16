@@ -1059,7 +1059,8 @@ export async function generatePrintableReportHtml(
   <title>${escapeHtml(labels.title)}</title>
   <style>
     ${webFontFaces(true)}
-    body { font-family: "Manrope", sans-serif; color: ${palettes.light.text}; background:${palettes.light.background};margin:24px; line-height: 1.5; }
+    h1,h2,h3,strong,th { font-family: "Manrope", sans-serif; font-weight: 700; }
+    body { font-family: "DM Sans", sans-serif; color: ${palettes.light.text}; background:${palettes.light.background};margin:24px; line-height: 1.5; }
     header { border-bottom: 2px solid ${palettes.light.text}; padding-bottom: 12px; margin-bottom: 20px; }
     h1 { margin: 0 0 6px 0; font-size: 22px; }
     h2 { margin: 20px 0 8px 0; font-size: 16px; border-bottom: 1px solid ${palettes.light.border}; padding-bottom: 4px; }

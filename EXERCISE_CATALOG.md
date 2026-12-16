@@ -1,12 +1,18 @@
-# Bibliothèque d’exercices — lot 20
+# Bibliothèque d’exercices Cime
+
+## Démonstrations 3D
+
+Les 924 mouvements intégrés disposent chacun d’une [animation originale Cime](scripts/orbit_animation/README.md). Le mannequin articulé apparaît sur fond Nuit. La couleur Glacier repère le groupe musculaire principal indiqué dans la fiche. Pour les mouvements qui le permettent, deux angles montrent simultanément la même répétition.
+
+L’application embarque les vidéos muettes MP4 H.264 de 640 × 360 pixels à 24 images/s, leurs affiches JPEG de 480 × 270 pixels et les miniatures JPEG de 192 × 168 pixels. Les GIF de 512 × 288 pixels à 24 images/s en moyenne sont disponibles séparément dans la galerie hors ligne. Les mouvements conservent leurs noms canoniques et leurs identifiants, y compris les neuf démonstrations avec haltères désormais produites par `arm_studio.py`.
 
 ## Machines de musculation
 
-Le catalogue actuel comprend 924 mouvements avec une démonstration 3D par fiche. Les sections historiques qui suivent décrivent le lot initial. Les 919 positions existantes sont conservées. Les cinq nouvelles définitions bilingues de `src/data/machineMovements.ts` sont ajoutées à la fin du catalogue. Elles utilisent le suivi en charge et répétitions.
+Les 919 positions existantes sont conservées. Les cinq nouvelles définitions bilingues de `src/data/machineMovements.ts` sont ajoutées à la fin du catalogue. Elles utilisent le suivi en charge et répétitions.
 
 Dans « Ajouter un exercice », le filtre « Marques » donne accès à 45 mouvements associés à 101 références ou noms de machines. La recherche reconnaît aussi les noms de marques et les références directement, par exemple « gym80 4353N », « Hammer Strength Low Row » et « Technogym MG80 ». Les correspondances de `src/data/machineModels.ts` sont lues localement à la recherche. Elles ne créent aucune copie de la fiche en base. Les favoris, la sélection et l’historique sont communs aux modèles d’un même mouvement. Les exercices personnels et importés conservent leur identité.
 
-Une différence de marque ou de nom commercial suffit pour ajouter une référence. Une nouvelle fiche exige une différence de geste, de trajectoire ou d’appui. Ainsi, les variantes debout et assise de l’abduction sont distinctes. Les démonstrations sont des [animations originales Orbit](scripts/orbit_animation/README.md). La géométrie des machines et les réglages peuvent varier.
+Une différence de marque ou de nom commercial suffit pour ajouter une référence. Une nouvelle fiche exige une différence de geste, de trajectoire ou d’appui. Ainsi, les variantes debout et assise de l’abduction sont distinctes. La géométrie des machines et les réglages peuvent varier.
 
 La recherche accepte les codes Hammer Strength avec ou sans tiret ou espace. Les noms allemands comme « Linear Rudermaschine » et « Seithebemaschine » renvoient à leur modèle gym80. Les modèles [4340](https://gym80.de/en/product/4340/), [4382](https://gym80.de/en/product/4382/) et [IL-HR](https://www.lifefitness.com/en-us/catalog/strength-training/plate-loaded/plate-loaded-iso-lateral-high-row) partagent une fiche de tirage haut. Le [Booty Booster 4352](https://gym80.de/en/product/4352/) et le Glute Drive PL-GLD partagent celle du hip thrust à la machine.
 
@@ -27,6 +33,8 @@ Les clubs [Fitness Park Amiens Centre](https://www.fitnesspark.fr/club/amiens/) 
 | Technogym       | [Pure Strength](https://www.technogym.com/en-US/category/pure-strength/), [Selection 900](https://www.technogym.com/en-US/category/selection-900/), [Rear Kick](https://www.technogym.com/en-INT/product/pure-strength-rear-kick_MG40.html), [Rotary Torso](https://www.technogym.com/en-INT/product/selection-900-rotary-torso_MNYP.html)                                                                       |
 
 ## Périmètre du lot initial
+
+Les sections suivantes décrivent le lot 20 à sa livraison, avant l’extension du catalogue et l’ajout des démonstrations 3D.
 
 §15 est livré localement avec un catalogue initial original, des alias recherchables et une provenance explicite. Il s’appuie sur le référentiel de muscles et d’équipements §16–17 ([TRAINING_TAXONOMY.md](TRAINING_TAXONOMY.md)), la création personnalisée §18 ([CUSTOM_EXERCISES.md](CUSTOM_EXERCISES.md)) et le sélecteur §19 ([EXERCISE_PICKER.md](EXERCISE_PICKER.md)).
 

@@ -20,13 +20,16 @@ function weightFrom(style: StyleProp<TextStyle>): TextStyle['fontWeight'] {
 /** Real text nodes preserve selection, accessibility and system font scaling. */
 export function AppText({ children, style, ...props }: TextProps) {
   const weight = weightFrom(style);
+  const numeric =
+    typeof children === 'number' ||
+    (typeof children === 'string' && /^[+−-]?\d[\d\s.,:%/×]*$/.test(children));
   return (
     <Text
       {...props}
       style={[
         { fontVariant: ['tabular-nums'] },
         style,
-        { fontFamily: fontFace(weight), fontWeight: 'normal' },
+        { fontFamily: fontFace(weight, numeric), fontWeight: 'normal' },
       ]}
     >
       {children}

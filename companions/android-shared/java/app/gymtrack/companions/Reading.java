@@ -44,7 +44,7 @@ public final class Reading {
     } catch (JSONException ex) {
       data = new JSONObject();
     }
-    boolean dark = data.optBoolean("dark"),
+    boolean dark = data.optBoolean("dark", true),
       fr = data
         .optString("locale", Locale.getDefault().getLanguage())
         .equals("fr");
@@ -71,7 +71,7 @@ public final class Reading {
         title = fr ? "Séance" : "Workout";
     }
     String value = "—",
-      detail = fr ? "Ouvrir Orbit" : "Open Orbit";
+      detail = fr ? "Ouvrir Cime" : "Open Cime";
     double p = -1;
     String today = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(
       new Date()

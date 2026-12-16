@@ -2,9 +2,9 @@ export const integrationsFr = {
   'integrations.phone.deleted':
     'Supprimer le relevé suspend son import pour cette journée.',
   'integrations.phone.intro':
-    'Orbit lit uniquement les pas des 7 derniers jours et enregistre les totaux dans ton compte Orbit. Aucune donnée n’est écrite dans {provider}.',
+    'Cime lit uniquement les pas des 7 derniers jours et enregistre les totaux dans ton compte Cime. Aucune donnée n’est écrite dans {provider}.',
   'integrations.phone.priority':
-    'Orbit utilise en priorité le total fourni par {provider}. Il peut inclure les pas de ta montre et de ton téléphone.',
+    'Cime utilise en priorité le total fourni par {provider}. Il peut inclure les pas de ta montre et de ton téléphone.',
   'integrations.phone.garmin': 'Avec ta Garmin',
   'integrations.phone.ios':
     'Dans Santé, ouvre ton profil → Apps et services → Connect. Autorise l’écriture des pas, puis garde Garmin Connect ouvert pendant la synchro de ta montre.',
@@ -12,23 +12,23 @@ export const integrationsFr = {
     'Sur Android 14 ou plus récent, autorise Garmin Connect à écrire les pas dans Santé Connect, puis synchronise ta montre.',
   'integrations.phone.guide': 'Voir le guide Garmin',
   'integrations.phone.go':
-    'Expo Go ne peut pas lire tes pas. Installe une version native d’Orbit pour autoriser la lecture depuis {provider}.',
+    'Expo Go ne peut pas lire tes pas. Installe une version native de Cime pour autoriser la lecture depuis {provider}.',
   'integrations.phone.build':
-    'Cette version d’Orbit ne contient pas le module de lecture des pas. Installe la nouvelle version de l’application.',
+    'Cette version de Cime ne contient pas le module de lecture des pas. Installe la nouvelle version de l’application.',
   'integrations.phone.native': 'Version native requise',
   'integrations.phone.connect': 'Autoriser la lecture des pas',
   'integrations.phone.pause': 'Arrêter l’import',
   'integrations.phone.keep':
     'Arrêter l’import conserve ton historique. Tu peux aussi retirer l’autorisation dans {provider}.',
   'integrations.phone.missing':
-    'Aucun nouveau total pour aujourd’hui. Vérifie les pas dans {provider} et l’autorisation de lecture d’Orbit.',
+    'Aucun nouveau total pour aujourd’hui. Vérifie les pas dans {provider} et l’autorisation de lecture de Cime.',
   'integrations.phone.paused':
     'L’import des pas du jour est suspendu après la suppression du relevé.',
   'integrations.phone.automatic':
-    'Orbit vérifie tes pas à l’ouverture puis toutes les 15 minutes.',
+    'Cime vérifie tes pas à l’ouverture puis toutes les 15 minutes.',
   'integrations.phone.settings': 'Ouvrir Santé Connect',
   'integrations.phone.error.AUTH':
-    'Lecture des pas non autorisée. Vérifie les permissions d’Orbit dans {provider}.',
+    'Lecture des pas non autorisée. Vérifie les permissions de Cime dans {provider}.',
   'integrations.phone.error.UPDATE':
     'Mets à jour Santé Connect pour lire les pas.',
   'integrations.phone.error.UNAVAILABLE':
@@ -43,14 +43,14 @@ export const integrationsFr = {
   'integrations.garmin.connected': 'Pas Garmin',
   'integrations.garmin.title': 'Garmin Connect',
   'integrations.garmin.intro':
-    'Orbit importe tes pas des 7 derniers jours. Dans Course à pied, tu peux aussi récupérer tes sorties à la demande. Ta clé personnelle est enregistrée dans le stockage sécurisé de ce téléphone.',
+    'Cime importe tes pas des 7 derniers jours. Dans Course à pied, tu peux aussi récupérer tes sorties à la demande. Ta clé personnelle est enregistrée dans le stockage sécurisé de ce téléphone.',
   'integrations.garmin.priority':
     'Les pas de Garmin remplacent les saisies manuelles dans le total. Si tu connectes aussi l’app santé du téléphone, son relevé est prioritaire.',
   'integrations.garmin.create': 'Créer ma clé sur Garmin Connect',
   'integrations.garmin.key': 'Clé personnelle Garmin',
   'integrations.garmin.paste': 'Colle ta clé ici',
   'integrations.garmin.auto':
-    'Orbit vérifie tes pas toutes les 15 minutes quand l’application est ouverte. Synchronise d’abord ta montre avec Garmin Connect.',
+    'Cime vérifie tes pas toutes les 15 minutes quand l’application est ouverte. Synchronise d’abord ta montre avec Garmin Connect.',
   'integrations.garmin.linked': 'Garmin connecté',
   'integrations.garmin.busy': 'Synchronisation…',
   'integrations.garmin.updated': 'Dernière synchro · {time}',
@@ -58,7 +58,7 @@ export const integrationsFr = {
   'integrations.garmin.none':
     'Aucun relevé reçu pour aujourd’hui lors de cette synchro.',
   'integrations.garmin.paused':
-    'Le relevé Garmin du jour a été supprimé. Orbit utilise les autres saisies de la journée.',
+    'Le relevé Garmin du jour a été supprimé. Cime utilise les autres saisies de la journée.',
   'integrations.garmin.restore': 'Réimporter les pas du jour',
   'integrations.garmin.sync': 'Synchroniser maintenant',
   'integrations.garmin.disconnect': 'Déconnecter Garmin',
@@ -71,7 +71,7 @@ export const integrationsFr = {
   'integrations.garmin.error.UNAVAILABLE':
     'Garmin est injoignable. Vérifie ta connexion puis réessaie.',
   'integrations.garmin.error.INVALID_DATA':
-    'Orbit n’a pas pu lire les relevés transmis par Garmin.',
+    'Cime n’a pas pu lire les relevés transmis par Garmin.',
   'integrations.garmin.error.STORAGE':
     'Impossible d’accéder aux données sur ce téléphone. Déverrouille-le puis réessaie.',
   'integrations.garmin.error.link':
@@ -199,7 +199,7 @@ export const integrationsEn: Record<IntegrationsMessageKey, string> = {
   'integrations.phone.deleted':
     'Deleting a reading pauses its import for that day.',
   'integrations.phone.intro':
-    'Orbit reads only your last 7 days of steps and saves daily totals to your Orbit account. Nothing is written to {provider}.',
+    'Cime reads only your last 7 days of steps and saves daily totals to your Cime account. Nothing is written to {provider}.',
   'integrations.phone.priority':
     'The {provider} total takes priority. It may include steps from your watch and phone.',
   'integrations.phone.garmin': 'Using a Garmin watch',
@@ -209,23 +209,23 @@ export const integrationsEn: Record<IntegrationsMessageKey, string> = {
     'On Android 14 or later, let Garmin Connect write your steps to Health Connect, then sync your watch.',
   'integrations.phone.guide': 'Open Garmin guide',
   'integrations.phone.go':
-    'Expo Go cannot read your steps. Install a native build of Orbit to allow access to {provider}.',
+    'Expo Go cannot read your steps. Install a native build of Cime to allow access to {provider}.',
   'integrations.phone.build':
-    'This version of Orbit does not include step tracking. Install the latest app build.',
+    'This version of Cime does not include step tracking. Install the latest app build.',
   'integrations.phone.native': 'Native build required',
   'integrations.phone.connect': 'Allow step access',
   'integrations.phone.pause': 'Stop importing',
   'integrations.phone.keep':
     'Stopping imports keeps your history. You can also revoke access in {provider}.',
   'integrations.phone.missing':
-    'No new reading for today. Check steps in {provider} and make sure Orbit can read them.',
+    'No new reading for today. Check steps in {provider} and make sure Cime can read them.',
   'integrations.phone.paused':
     'Today’s reading was deleted and its import is paused.',
   'integrations.phone.automatic':
-    'Steps are checked on launch and every 15 minutes while Orbit is open.',
+    'Steps are checked on launch and every 15 minutes while Cime is open.',
   'integrations.phone.settings': 'Open Health Connect',
   'integrations.phone.error.AUTH':
-    'Step access denied. Check Orbit permissions in {provider}.',
+    'Step access denied. Check Cime permissions in {provider}.',
   'integrations.phone.error.UPDATE': 'Update Health Connect to read steps.',
   'integrations.phone.error.UNAVAILABLE':
     '{provider} is unavailable on this device.',
@@ -238,21 +238,21 @@ export const integrationsEn: Record<IntegrationsMessageKey, string> = {
   'integrations.garmin.connected': 'Garmin steps',
   'integrations.garmin.title': 'Garmin Connect',
   'integrations.garmin.intro':
-    'Orbit imports your last 7 days of steps. You can also retrieve your runs on demand from Running. Your personal key is saved in secure storage on this phone.',
+    'Cime imports your last 7 days of steps. You can also retrieve your runs on demand from Running. Your personal key is saved in secure storage on this phone.',
   'integrations.garmin.priority':
     'Garmin steps replace manual steps in your total. Your phone’s health app takes priority if connected and providing data.',
   'integrations.garmin.create': 'Create my key on Garmin Connect',
   'integrations.garmin.key': 'Garmin personal key',
   'integrations.garmin.paste': 'Paste your key here',
   'integrations.garmin.auto':
-    'Orbit checks your steps every 15 minutes while the app is open. Sync your watch with Garmin Connect first.',
+    'Cime checks your steps every 15 minutes while the app is open. Sync your watch with Garmin Connect first.',
   'integrations.garmin.linked': 'Garmin connected',
   'integrations.garmin.busy': 'Syncing…',
   'integrations.garmin.updated': 'Last sync · {time}',
   'integrations.garmin.today': 'Today · {steps} steps',
   'integrations.garmin.none': 'No reading received for today during this sync.',
   'integrations.garmin.paused':
-    'Today’s Garmin reading was deleted. Orbit uses other entries for this day.',
+    'Today’s Garmin reading was deleted. Cime uses other entries for this day.',
   'integrations.garmin.restore': 'Reimport today’s steps',
   'integrations.garmin.sync': 'Sync now',
   'integrations.garmin.disconnect': 'Disconnect Garmin',
@@ -265,7 +265,7 @@ export const integrationsEn: Record<IntegrationsMessageKey, string> = {
   'integrations.garmin.error.UNAVAILABLE':
     'Garmin is unavailable. Check your connection and try again.',
   'integrations.garmin.error.INVALID_DATA':
-    'Orbit could not read the data provided by Garmin.',
+    'Cime could not read the data provided by Garmin.',
   'integrations.garmin.error.STORAGE':
     'Unable to access data on this phone. Unlock it and try again.',
   'integrations.garmin.error.link':

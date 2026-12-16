@@ -16,16 +16,6 @@ import java.nio.charset.StandardCharsets;
 public final class DashboardActivity extends Activity {
 
   private static final String QUICK_ACTION_PATH = "/gymtrack/quick-action";
-  private static final String ORBIT_LIGHT_BG = "#F0F5FF";
-  private static final String ORBIT_DARK_BG = "#09132D";
-  private static final String ORBIT_DARK_SURFACE = "#132042";
-  private static final String ORBIT_LIGHT_INK = "#09132D";
-  private static final String ORBIT_DARK_INK = "#F7F9FF";
-  private static final String ORBIT_LIGHT_MUTED = "#536280";
-  private static final String ORBIT_DARK_MUTED = "#AFBFDE";
-  private static final String ORBIT_ACCENT = "#204DF4";
-  private static final String ORBIT_LIGHT_TRACK = "#E0E7F6";
-  private static final String ORBIT_DARK_TRACK = "#2A395A";
 
   private final Handler handler = new Handler(Looper.getMainLooper());
   private final String[] kinds = { "train", "energy", "water", "steps" };
@@ -53,9 +43,11 @@ public final class DashboardActivity extends Activity {
     stack.setGravity(Gravity.CENTER);
     stack.setPadding(dp(20), dp(8), dp(20), dp(8));
     root.addView(stack);
-    title = text(stack, 12, false);
-    value = text(stack, 26, true);
-    detail = text(stack, 11, false);
+    title = text(stack, 12, R.font.cime_manrope_bold);
+    value = text(stack, 26, R.font.cime_manrope_bold);
+    value.setMaxLines(1);
+    value.setFontFeatureSettings("tnum");
+    detail = text(stack, 11, R.font.cime_dm_sans_regular);
 
     actionRow = new LinearLayout(this);
     actionRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -83,39 +75,12 @@ public final class DashboardActivity extends Activity {
     return Math.round(n * getResources().getDisplayMetrics().density);
   }
 
-  private Typeface resolveOrbitTypeface(boolean numeric) {
-    if (numeric) {
-      int monoId = getResources().getIdentifier(
-        "ibm_plex_mono_semibold",
-        "font",
-        getPackageName()
-      );
-      if (monoId != 0) {
-        try {
-          return getResources().getFont(monoId);
-        } catch (Exception ignored) {}
-      }
-      return Typeface.create(Typeface.MONOSPACE, Typeface.BOLD);
-    }
-    int manropeId = getResources().getIdentifier(
-      "manrope_semibold",
-      "font",
-      getPackageName()
-    );
-    if (manropeId != 0) {
-      try {
-        return getResources().getFont(manropeId);
-      } catch (Exception ignored) {}
-    }
-    return Typeface.create("sans-serif-medium", Typeface.NORMAL);
-  }
-
-  private TextView text(LinearLayout p, int size, boolean numeric) {
+  private TextView text(LinearLayout p, int size, int font) {
     TextView t = new TextView(this);
     t.setGravity(Gravity.CENTER);
     t.setTextSize(size);
-    t.setMaxLines(numeric ? 1 : 2);
-    t.setTypeface(resolveOrbitTypeface(numeric));
+    t.setMaxLines(2);
+    t.setTypeface(getResources().getFont(font));
     p.addView(t);
     return t;
   }
@@ -124,7 +89,7 @@ public final class DashboardActivity extends Activity {
     TextView button = new TextView(this);
     button.setGravity(Gravity.CENTER);
     button.setTextSize(10);
-    button.setTypeface(resolveOrbitTypeface(false));
+    button.setTypeface(getResources().getFont(R.font.cime_manrope_bold));
     button.setPadding(dp(9), dp(4), dp(9), dp(4));
     LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -173,17 +138,16 @@ public final class DashboardActivity extends Activity {
       ),
       kind
     );
-    int ink = Color.parseColor(r.dark ? ORBIT_DARK_INK : ORBIT_LIGHT_INK);
-    int muted = Color.parseColor(r.dark ? ORBIT_DARK_MUTED : ORBIT_LIGHT_MUTED);
-    int accent = Color.parseColor(ORBIT_ACCENT);
-    int surface = Color.parseColor(r.dark ? ORBIT_DARK_SURFACE : "#FFFFFF");
-    root.setBackgroundColor(
-      Color.parseColor(r.dark ? ORBIT_DARK_BG : ORBIT_LIGHT_BG)
-    );
+    int ink = getColor(r.dark ? R.color.cime_givre : R.color.cime_nuit);
+    int muted = getColor(r.dark ? R.color.cime_dark_muted : R.color.cime_light_muted);
+    int accent = getColor(r.dark ? R.color.cime_glacier : R.color.cime_light_accent);
+    int accentInk = r.dark ? getColor(R.color.cime_nuit) : Color.WHITE;
+    int surface = r.dark ? getColor(R.color.cime_dark_surface) : Color.WHITE;
+    root.setBackgroundColor(getColor(r.dark ? R.color.cime_nuit : R.color.cime_givre));
     title.setText(r.title);
     value.setText(r.value);
     detail.setText(r.detail);
-    title.setTextColor(muted);
+    title.setTextColor(accent);
     value.setTextColor(ink);
     detail.setTextColor(muted);
 
@@ -192,7 +156,7 @@ public final class DashboardActivity extends Activity {
       secondaryAction.setVisibility(View.GONE);
       primaryAction.setVisibility(View.VISIBLE);
       primaryAction.setText("+250 ml");
-      stylePill(primaryAction, accent, Color.WHITE);
+      stylePill(primaryAction, accent, accentInk);
       primaryAction.setOnClickListener(v ->
         triggerQuickAction("gymtrack://water/add?ml=250")
       );
@@ -206,7 +170,7 @@ public final class DashboardActivity extends Activity {
         triggerQuickAction("gymtrack://train?action=rest")
       );
       primaryAction.setText(r.french ? "Séance" : "Train");
-      stylePill(primaryAction, accent, Color.WHITE);
+      stylePill(primaryAction, accent, accentInk);
       primaryAction.setOnClickListener(v ->
         triggerQuickAction("gymtrack://train")
       );
@@ -273,12 +237,10 @@ public final class DashboardActivity extends Activity {
       float r = Math.min(getWidth(), getHeight()) * .43f,
         cx = getWidth() / 2f,
         cy = getHeight() / 2f;
-      paint.setColor(
-        Color.parseColor(data.dark ? ORBIT_DARK_TRACK : ORBIT_LIGHT_TRACK)
-      );
+      paint.setColor(getColor(data.dark ? R.color.cime_dark_track : R.color.cime_light_track));
       canvas.drawCircle(cx, cy, r, paint);
       if (data.progress > 0) {
-        paint.setColor(Color.parseColor(ORBIT_ACCENT));
+        paint.setColor(getColor(data.dark ? R.color.cime_glacier : R.color.cime_azur));
         canvas.drawArc(
           cx - r,
           cy - r,

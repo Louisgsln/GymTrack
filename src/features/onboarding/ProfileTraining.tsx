@@ -7,7 +7,6 @@ import {
   liftingExperienceValues,
   type LiftingExperience,
 } from '../../types/authSync';
-import { GoalBackdrop } from './SportsProfile';
 
 export function ProfileExperience({
   locale,
@@ -48,7 +47,6 @@ export function ProfileExperience({
               },
             ]}
           >
-            {selected && <GoalBackdrop />}
             <View style={s.bars}>
               {[10, 16, 22].map((height, bar) => (
                 <View

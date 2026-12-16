@@ -62,7 +62,7 @@ export function RoutineAction({
 }
 
 const glow = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 236" preserveAspectRatio="none">
- <defs><radialGradient id="glow"><stop stop-color="#478aff" stop-opacity=".46"/><stop offset="1" stop-color="#478aff" stop-opacity="0"/></radialGradient></defs>
+ <defs><radialGradient id="glow"><stop stop-color="#007FC9" stop-opacity=".46"/><stop offset="1" stop-color="#007FC9" stop-opacity="0"/></radialGradient></defs>
  <ellipse cx="180" cy="85" rx="196" ry="132" fill="url(#glow)"/>
 </svg>`;
 

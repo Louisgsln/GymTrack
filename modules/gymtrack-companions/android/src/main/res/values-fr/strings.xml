@@ -1,6 +1,6 @@
 <resources>
-    <string name="gym_energy">Orbit · Nutrition</string>
-    <string name="gym_water">Orbit · Hydratation</string>
-    <string name="gym_streak">Orbit · Régularité</string>
-    <string name="gym_actions">Orbit · Actions rapides</string>
+    <string name="gym_energy">Cime · Nutrition</string>
+    <string name="gym_water">Cime · Hydratation</string>
+    <string name="gym_streak">Cime · Régularité</string>
+    <string name="gym_actions">Cime · Actions rapides</string>
 </resources>

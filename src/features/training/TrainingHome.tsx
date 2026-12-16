@@ -2,10 +2,9 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { SvgXml } from 'react-native-svg';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
-import { PlateStack } from '../../components/PlateArt';
+import { BrandPhoto, RidgeBackdrop } from '../../components/BrandArt';
 import { SectionTitle } from '../../components/mobile';
 import { tMineral } from '../../i18n/mineralCopy';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -24,18 +23,6 @@ import { MixedWeek } from './MixedWeek';
 import type { HistoryData } from '../history/HistoryWorkout';
 import { TrainingHistory } from './TrainingHistory';
 import { DomainError, reportError } from '../../utils/errors';
-
-const studio = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 202" preserveAspectRatio="none">
-<defs>
-<linearGradient id="studio" x1="5%" y1="80%" x2="95%" y2="10%">
-  <stop stop-color="#102979"/><stop offset=".46" stop-color="#244deb"/><stop offset="1" stop-color="#9fcaff"/>
-</linearGradient>
-<radialGradient id="light"><stop stop-color="#eaffff"/><stop offset=".52" stop-color="#72d3ff" stop-opacity=".63"/><stop offset="1" stop-color="#365cf7" stop-opacity="0"/></radialGradient>
-</defs>
-<rect width="360" height="202" fill="url(#studio)"/>
-<ellipse cx="273" cy="111" rx="128" ry="152" fill="url(#light)"/>
-<ellipse cx="262" cy="178" rx="142" ry="32" fill="url(#light)" opacity=".55"/>
-</svg>`;
 
 function TrainingWeek({ history }: { history: readonly Workout[] }) {
   const c = useTheme();
@@ -214,12 +201,7 @@ export function TrainingHome({
         <>
           <View style={s.hero}>
             <View style={StyleSheet.absoluteFill} pointerEvents="none">
-              <SvgXml
-                xml={studio}
-                width="100%"
-                height="100%"
-                accessible={false}
-              />
+              <RidgeBackdrop />
             </View>
             <View style={s.copy}>
               <Text
@@ -245,13 +227,13 @@ export function TrainingHome({
                   { opacity: busy ? 0.62 : pressed ? 0.82 : 1 },
                 ]}
               >
-                <Icon name="play" color="#133296" size={18} />
+                <Icon name="play" color="#061A2A" size={18} />
                 <Text adjustsFontSizeToFit numberOfLines={1} style={s.playText}>
                   {tMineral(locale, 'mineral.train.start')}
                 </Text>
               </Pressable>
             </View>
-            <PlateStack pose="plates" width="51%" maxWidth={204} />
+            <BrandPhoto scene="strength" width="51%" maxWidth={204} />
           </View>
           {scheduled && (
             <View
@@ -327,7 +309,7 @@ const s = StyleSheet.create({
     position: 'relative',
     overflow: 'hidden',
     borderRadius: 26,
-    backgroundColor: '#244deb',
+    backgroundColor: '#0D293C',
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 193,
@@ -356,13 +338,13 @@ const s = StyleSheet.create({
     gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#fff',
+    backgroundColor: '#70E8FF',
     borderRadius: 24,
     paddingHorizontal: 13,
     minWidth: 122,
   },
   playText: {
-    color: '#133296',
+    color: '#061A2A',
     fontSize: 15,
     fontWeight: '800',
     flexShrink: 1,

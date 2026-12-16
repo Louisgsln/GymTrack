@@ -4,6 +4,7 @@ import { SvgXml } from 'react-native-svg';
 import { Icon } from '../../components/Icon';
 import { AppText } from '../../components/AppText';
 import { exerciseDemo } from './exerciseSearch';
+import { palettes } from '../../theme/colors';
 import { useTheme } from '../../theme/useTheme';
 import type { Exercise } from '../../types/entities';
 import anatomy from '../statistics/anatomy.json';
@@ -93,7 +94,8 @@ export function ExercisePhoto({
         {
           width: size * 1.14,
           height: size,
-          backgroundColor: c.soft,
+          backgroundColor:
+            demo && source !== undefined ? palettes.dark.soft : c.soft,
         },
       ]}
     >
@@ -102,6 +104,7 @@ export function ExercisePhoto({
           accessibilityLabel={label}
           accessible={!!label}
           source={source}
+          fadeDuration={demo ? 0 : undefined}
           resizeMode="cover"
           style={s.fill}
           onError={() => {
@@ -113,8 +116,10 @@ export function ExercisePhoto({
         <ExerciseFallback exercise={exercise} size={size} />
       )}
       {showBadge && demo && source !== undefined && (
-        <View style={[s.badge, { backgroundColor: c.primary }]}>
-          <AppText style={[s.badgeText, { color: c.onPrimary }]}>3D</AppText>
+        <View style={s.badge} pointerEvents="none">
+          <AppText maxFontSizeMultiplier={1.2} style={s.badgeText}>
+            3D
+          </AppText>
         </View>
       )}
     </View>
@@ -130,11 +135,13 @@ const s = StyleSheet.create({
   fill: { width: '100%', height: '100%' },
   badge: {
     position: 'absolute',
-    bottom: 3,
-    right: 3,
-    borderRadius: 7,
-    paddingHorizontal: 4,
+    bottom: 0,
+    right: 0,
+    borderTopLeftRadius: 8,
+    paddingLeft: 4,
+    paddingRight: 6,
     paddingVertical: 1,
+    backgroundColor: palettes.dark.background + 'E6',
   },
-  badgeText: { fontSize: 10, fontWeight: '800' },
+  badgeText: { fontSize: 10, fontWeight: '700', color: palettes.dark.accent },
 });

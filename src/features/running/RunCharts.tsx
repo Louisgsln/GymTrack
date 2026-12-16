@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
+import { Icon } from '../../components/Icon';
 import { AppText as Text } from '../../components/AppText';
 import { useTheme } from '../../theme/useTheme';
 import { RunMap } from './RunMap';
@@ -142,15 +143,25 @@ export function RunRoute({ track, locale, unit }: Props) {
             </Text>
           </>
         )}
-        <Text
-          accessibilityLabel={
-            (fr ? 'Dénivelé positif ' : 'Elevation gain ') + gain
-          }
-          style={[s.tick, { color: c.text, marginLeft: 'auto' }]}
+        <View
+          style={{
+            marginLeft: 'auto',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 4,
+          }}
         >
-          {fr ? 'D+ ' : 'Gain '}
-          {gain}
-        </Text>
+          <Icon name="elevation" color={c.accent} size={16} />
+          <Text
+            accessibilityLabel={
+              (fr ? 'Dénivelé positif ' : 'Elevation gain ') + gain
+            }
+            style={[s.tick, { color: c.text }]}
+          >
+            {fr ? 'D+ ' : 'Gain '}
+            {gain}
+          </Text>
+        </View>
       </View>
     </View>
   );

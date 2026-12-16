@@ -2,7 +2,8 @@ import { renderedText } from './helpers/renderedText';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import accord from '../assets/images/orbit-accord.png';
+import logo from '../assets/images/cime-horizontal.png';
+import lake from '../assets/images/cime-lake.png';
 import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
 import { todayEn, todayFr, tToday } from '../src/i18n/today';
 import {
@@ -372,8 +373,9 @@ describe('TodayDashboard UI (§12)', () => {
     expect(title.props.accessibilityRole).toBe('header');
     expect(renderedText(title)).toBe(todayFr['today.title']);
     expect(allText()).toContain(formatTodayDate('2026-09-15', 'fr'));
-    expect(allText()).not.toContain('Orbit');
-    expect(root!.root.findAllByProps({ source: accord })).toHaveLength(0);
+    expect(allText()).not.toContain('Cime');
+    expect(root!.root.findAllByProps({ source: lake })).toHaveLength(1);
+    expect(root!.root.findAllByProps({ source: logo })).toHaveLength(0);
   });
 
   it('renders populated dashboard, dispatches quick water taps, navigation callbacks, and opens QuickActionSheet', async () => {
@@ -439,7 +441,7 @@ describe('TodayDashboard UI (§12)', () => {
     expect(text).toContain('75%');
     expect(text).not.toContain('Streaks & Daily Check-in');
     expect(text).not.toContain('Completed days');
-    expect(findButton('Orbit tips')).toBeUndefined();
+    expect(findButton('Cime tips')).toBeUndefined();
 
     // Quick water 1-tap buttons
     await tap(todayEn['today.hydration.add250']);

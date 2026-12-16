@@ -4,88 +4,123 @@ in vec3 pos;
 in vec3 normal;
 in vec3 origin, ax, ay, az, paint;
 in vec4 detail;
-in float twist;
+in float surface;
 uniform mat4 camera;
 uniform mat3 orient;
 out vec3 local, n, base;
-out float shine;
-out vec3 world;
-flat out int region;
+out float shine, activity;
+
+flat out int region, kind;
+
+// Skinning is handled by skin.glsl. Props, hands, shoes and clothing
+// only need a rigid transform here.
 void main() {
     vec3 p=pos;
     vec3 N=normal;
-    if(detail.y!=0 || detail.z!=1) {
-        float a=clamp((pos.z-94.0)/50.0,0.,1.)*3.141593;
-        float t=sin(a)*sin(a);
-        float k=mix(1.,detail.z,t);
-        p.xy*=k;
-        p.y+=t*detail.y;
-        N.z-=sin(2.*a)*0.062832*(detail.y*N.y + dot(pos.xy,N.xy)*(detail.z-1.));
-    }
-    // Let the lower spine follow a fixed pelvis while the shoulders turn.
-    if(twist!=0.) {
-        float u=clamp((pos.z-97.)/43.,0.,1.);
-        float angle=twist*(1.-u*u*(3.-2.*u));
-        mat2 r=mat2(cos(angle),sin(angle),-sin(angle),cos(angle));
-        N.z+=twist*6.*u*(1.-u)/43.*dot(N.xy,vec2(-p.y,p.x));
-        p.xy=r*p.xy;
-        N.xy=r*N.xy;
-    }
-    world=origin+mat3(ax,ay,az)*p;
+    vec3 world=origin+mat3(ax,ay,az)*p;
     gl_Position=camera*vec4(world,1.);
     n=orient * (mat3(ax/dot(ax,ax),ay/dot(ay,ay),az/dot(az,az))*N);
     base=paint;
     local=pos;
     region=int(detail.x+.5);
     shine=detail.w;
+    activity=0.;
+    kind=int(surface+.5);
 }
 // Fragment
 #version 330
-in vec3 local, n, base, world;
-in float shine;
-flat in int region;
+in vec3 local, n, base;
+in float shine, activity;
+flat in int region, kind;
 layout(location=0) out vec4 pixel;
-float mask(float v,float a,float b) {return smoothstep(a-.8,a+.8,v)*(1.-smoothstep(b-.8,b+.8,v));}
+layout(location=1) out float joint;
+
+float mask(float v, float a, float b) {
+    return smoothstep(a-.82,a+.82,v)*(1.-smoothstep(b-.82,b+.82,v));
+}
+float ellipse(vec2 p, vec2 center, vec2 radius) {
+    vec2 d=(p-center)/radius;
+    return 1.-smoothstep(.82,1.14,dot(d,d));
+}
+
+// Continue the highlights across the fabric of the shorts. Skin uses
+// the vertex weights from fit_athlete.py, interpolated in skin.glsl.
+float fabricMask(float x, float y, float z) {
+    vec2 xz=vec2(x,z);
+    if(region==15) {
+        float quad=mask(z,7.+.42*x,40.5-.22*x-.35*local.x);
+        return quad*smoothstep(-1.9,2.7,y-.12*local.x);
+    }
+    if(region==16) return mask(z,7.,39.5-.16*x)*smoothstep(.1,3.2,-y);
+    if(region==18) return smoothstep(.5,5.2,-y)*ellipse(xz,vec2(9.2,-1.),vec2(10.9,11.));
+    if(region==19) return mask(z,5.,34.)*smoothstep(3.,7.,-local.x);
+    if(region==20) return mask(z,-2.,20.)*smoothstep(3.5,8.,local.x);
+    if(region==22) return smoothstep(.8,5.,-y+.22*local.x)*(1.-smoothstep(7.,15.,z));
+    return 0.;
+}
+
 void main() {
     vec3 N=normalize(n);
-    vec3 L=normalize(vec3(-.62,.91,.7));
     vec3 V=vec3(0,0,1);
+    vec3 L=normalize(vec3(-.82,1.,.52));
     float h=max(0.,dot(N,normalize(L+V)));
-    float rim=pow(1.-clamp(N.z,0.,1.),2.5);
-    float key=clamp(dot(N,L)*.52+.47,0.,1.);
-    float edge=max(0.,dot(N,normalize(vec3(.74,.67,-.56))));
+    float rim=pow(1.-clamp(N.z,0.,1.),2.7);
+    float key=clamp(dot(N,L)*.63+.45,0.,1.);
+    float edge=max(0.,dot(N,normalize(vec3(.82,.58,-.54))));
     float x=abs(local.x), y=local.y,z=local.z;
-    float m=0.;
-    if (region==1) m=mask(z,131.4,147.2)*smoothstep(8.,11.3,y)*smoothstep(.2,1.2,x);
-    if (region==2) m=mask(z,139.5,147.5)*smoothstep(7.,10.5,y)*smoothstep(.4,1.5,x);
-    if (region==3) m=mask(z,105.,131.2)*smoothstep(8.,10.2,y)*mask(x,.3,7.+(z-109.)*.14);
-    if (region==4) m=mask(z,104.,130.)*smoothstep(8.,11.,x)*mask(y,.3,12.);
-    if (region==5) m=mask(z,112.,143.)*smoothstep(5.,9.,x)*smoothstep(0.,6.,-y);
-    if (region==6) m=mask(z,114.,151.)*smoothstep(3.,7.,-y);
-    if (region==7) m=mask(z,127.,158.)*smoothstep(2.,6.,-y)*mask(x,0.,16.-abs(145.-z)*.68);
-    if (region==8) m=mask(z,103.,126.)*smoothstep(5.,8.,-y)*mask(x,0.,7.);
-    if (region==9) m=mask(z,150.,164.);
-    if (region==10) m=mask(z,5.,28.)*smoothstep(1.,4.,-y);
-    if (region==11) m=smoothstep(.5,4.,y);
-    if (region==12) m=smoothstep(.5,4.,-y);
-    if (region==13) m=smoothstep(1.,4.,local.x);
-    if (region==14) m=mask(z,2.,23.);
-    if (region==15) m=mask(z,21.,40.)*smoothstep(-2.,4.,y);
-    if (region==16) m=mask(z,21.,39.)*smoothstep(1.,5.,-y);
-    if (region==17) m=mask(z,1.,25.)*smoothstep(-1.,3.,-y);
-    if (region==18) m=smoothstep(4.,10.,-y);
-    if (region==19) m=smoothstep(3.,8.,-local.x);
-    if (region==20) m=smoothstep(3.,8.,local.x);
-    if (region==21) m=smoothstep(1.7,3.8,z);
-    if (region==22) m=smoothstep(4.,9.,-y)*(1.-smoothstep(9.,19.,z));
-    vec3 albedo=mix(base,vec3(.105,.395,.955),m);
-    vec3 fill=vec3(.55,.605,.698) + .13*N.y + vec3(.32,.304,.265)*key + .07*N.z;
-    vec3 reflected=vec3(.56,.74,1.)*(.23*edge+.09*rim);
-    float specular=(.095+.31*shine)*pow(h,23.+43.*shine);
-    vec3 finalColor=albedo*fill+reflected+specular;
-    if(shine>.85) {
-        float sheen=.48+.26*cos(N.y*7.+N.x*2.)+.21*sin(N.y*13.);
-        finalColor+=vec3(.44,.48,.52)*(sheen-.25);
+    float m=kind==16 ? activity : fabricMask(x,y,z);
+    vec3 albedo=base;
+    vec3 glacier=vec3(.439,.91,1.);
+    // The trim and the grooved plate rims catch a narrow strip of light.
+    if(kind==2) {
+        float hem=mask(z,14.55,15.45);
+        float seam=mask(y,-.6,.6)*smoothstep(7.,9.,local.x);
+        albedo=mix(albedo,vec3(.17,.55,.68),max(hem,seam)*.88);
     }
-    pixel=vec4(finalColor,1.);
+    if(kind==4) albedo*=.78;
+    if(kind==6) albedo=mix(vec3(.24,.63,.74),albedo,.48);
+    if(kind==7 && shine<.8) {
+        float radius=length(local.xy);
+        float ring=mask(radius*75.,67.,69.)*smoothstep(.44,.49,abs(z));
+        albedo=mix(albedo,vec3(.22,.54,.66),ring*.58);
+    }
+    vec3 fill=vec3(.36,.44,.51)+vec3(.61,.58,.55)*key+.07*N.y+.015*N.z;
+    vec3 bounce=vec3(.19,.62,.79)*(.37*edge+.25*rim);
+    float specular=(.065+.265*shine)*pow(h,30.+42.*shine);
+    vec3 result=albedo*fill+bounce+specular;
+    joint=kind==2 ? .18 : kind==3 ? .28 : 0.;
+    if(kind==1 || kind>=8) {
+        joint=.4+float(kind)/28.;
+        // Soft box from above, cool bounce, and a narrow rim across the
+        // silhouette. Matte material keeps the recesses of the sculpt legible.
+        float diffuse=smoothstep(-.55,.97,dot(N,L));
+        vec3 ambient=vec3(.351,.407,.46)+vec3(.052,.073,.092)*N.y;
+        vec3 sky=vec3(.645,.612,.58)*diffuse;
+        float side=pow(max(0.,dot(N,normalize(vec3(1.,.48,-.33)))),2.5);
+        result=base*(ambient+sky)+vec3(.25,.62,.81)*(.48*side+.27*rim);
+        result+=vec3(.032,.036,.038)*pow(h,14.);
+        if(kind==16){
+            // Preserve a soft chalk finish at the bridge of the nose and eyes.
+            result*=.96+.06*smoothstep(-.4,.8,N.z);
+            float eye=1.-smoothstep(.36,.79,length(vec2(abs(local.x)-3.08,(local.z-171.6)*1.25)));
+            result*=1.-.44*eye*smoothstep(8.,9.2,local.y);
+        }
+    }
+    if(shine>.85) {
+        float sheen=.43+.20*cos(N.y*7.+N.x*2.)+.15*sin(N.y*12.);
+        result+=vec3(.44,.50,.53)*(sheen-.26);
+    }
+    if(m>0.) {
+        // Cyan is restricted to the active belly. The light follows the
+        // volume so contractions remain readable even in the thumbnail.
+        vec3 active=mix(vec3(.0,.38,.68),glacier,pow(key,1.8));
+        float grain=(region<=2 ? z-.32*x : x+.07*z);
+        active*=.985+.015*cos(grain*3.1);
+        active+=.22*bounce+.12*specular;
+        // A translucent continuation under the fabric preserves the hem.
+        if(kind==2 || kind==3) active=mix(result,active,.72);
+        result=mix(result,active,m);
+    }
+    // The studio consumes RGB. Alpha records the visible target for QA.
+    pixel=vec4(result,m);
 }

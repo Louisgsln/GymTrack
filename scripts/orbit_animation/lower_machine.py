@@ -65,7 +65,14 @@ def bridge(i, p):
         # Keep the Smith bar on a fixed vertical track as the torso pivots.
         hip[1] = -9 - 11 * (h - sh[2]) / 53.2
         sh[1] = hip[1] - sqrt(53.2**2 - (h - sh[2]) ** 2)
-    f = Frame(hip, sh - hip, Z, yaw=70, elevation=14)
+    # Separate the near plate from the hips throughout the bridge.
+    f = Frame(
+        hip,
+        sh - hip,
+        Z,
+        yaw=55 if i in (90, 96, 204) else 70,
+        elevation=7 if i in (90, 96, 204) else 14,
+    )
     f.head(unit(f.up + Z * 0.38), Z)
     if i in (90, 96):
         bench(f, -53, 39, 100, 42)

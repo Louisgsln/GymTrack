@@ -262,7 +262,7 @@ describe('SocialFeedView UI', () => {
       />,
     );
 
-    expect(allText()).toContain('Membre Orbit');
+    expect(allText()).toContain('Membre Cime');
     expect(allText()).not.toContain(FRIEND_ID.slice(0, 8));
   });
 

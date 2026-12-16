@@ -10,7 +10,6 @@ import {
   type FitnessGoal,
 } from '../../types/authSync';
 import { goalSymbols } from './ProfileControls';
-import { GoalBackdrop } from './SportsProfile';
 
 type PickerProps<T> = {
   locale: 'fr' | 'en';
@@ -60,12 +59,9 @@ export function ProfileGoals({
             ]}
           >
             {selected && (
-              <>
-                <GoalBackdrop />
-                <View style={[s.check, { backgroundColor: c.onPrimary }]}>
-                  <Icon name="check" size={12} color={c.primary} />
-                </View>
-              </>
+              <View style={[s.check, { backgroundColor: c.onPrimary }]}>
+                <Icon name="check" size={12} color={c.primary} />
+              </View>
             )}
             <Icon
               name={goalSymbols[goal]}

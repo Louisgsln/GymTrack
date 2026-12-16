@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '../../src/components/AppText';
-import { PlateStack, StudioLight } from '../../src/components/PlateArt';
+import { BrandPhoto, StudioLight } from '../../src/components/BrandArt';
 import { BrandWordmark } from '../../src/components/WorkoutHero';
 import { Icon } from '../../src/components/Icon';
 import { EntryButton, EntryInput } from '../../src/components/EntryDesign';
@@ -258,14 +258,8 @@ function AccountForm({
                   {m(hint)}
                 </AppText>
               </View>
-              <PlateStack
-                pose={
-                  mode === 'register'
-                    ? 'progress'
-                    : mode === 'login'
-                      ? 'plates'
-                      : 'stack'
-                }
+              <BrandPhoto
+                scene={mode === 'register' ? 'run' : 'strength'}
                 width={stacked ? (compact ? 100 : 138) : '42%'}
                 maxWidth={186}
               />
@@ -568,7 +562,7 @@ const styles = StyleSheet.create({
     padding: 20,
     borderRadius: 28,
     borderWidth: 1,
-    boxShadow: '0 9px 28px rgba(13, 57, 141, 0.075)',
+    boxShadow: '0 9px 28px rgba(6, 26, 42, 0.075)',
   },
   address: {
     flexDirection: 'row',

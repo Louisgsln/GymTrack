@@ -64,7 +64,7 @@ export const stickers = [
 export type Sticker = (typeof stickers)[number];
 export const storyVariants = [
   ...stickers.map(({ id }) => id),
-  'orbit',
+  'cime',
   'ticket',
   'minimal',
 ] as const;
@@ -103,7 +103,7 @@ export function storyDescription(
     sprint: [duration, sets, volume ?? exercises],
     plates: [title, duration, sets, volume],
     signature: [data.longDate ?? date],
-    orbit: [title, duration, exercises, sets, volume, date],
+    cime: [title, duration, exercises, sets, volume, date],
     ticket: [date, title, duration, exercises, sets, volume],
     minimal: [title, duration, exercises, sets, volume, date],
   };

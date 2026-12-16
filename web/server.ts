@@ -1,11 +1,13 @@
 import {
-  BRAND_MARK_URL,
+  BRAND_IMAGES,
   FAVICON_LINK,
-  getBrandMark,
+  getBrandImagePath,
   getBrowserScript,
 } from './browser-assets';
+import { mineralCss } from './mineralCss';
 import { APP_NAME } from '../src/constants/brand';
 import { webFontData } from '../src/theme/webTypography';
+import { readFile } from 'node:fs/promises';
 import {
   createHash,
   createHmac,
@@ -743,15 +745,23 @@ function writeUnauthorized(
     res,
     401,
     `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${APP_NAME} — Authentication Required</title>
   ${FAVICON_LINK}
+  <style>
+    ${mineralCss}
+    body { margin: 0; background: var(--bg); color: var(--text); font: 17px/24px var(--font-ui); }
+    main { max-width: 32rem; margin: 12vh auto; padding: 24px; }
+    h1 { margin-top: 32px; font: 700 26px/32px var(--font-value); }
+    code { color: var(--accent); }
+  </style>
 </head>
 <body>
   <main role="alert">
+    <img src="${BRAND_IMAGES.dark}" width="145" height="29" alt="${APP_NAME}" />
     <h1>Authentication Required</h1>
     <p>Provide a valid <code>Authorization: Bearer &lt;token&gt;</code> header or authenticated session cookie to access this ${APP_NAME} instance.</p>
   </main>
@@ -1414,10 +1424,8 @@ export async function createGymTrackWebServer(
       );
       return;
     }
-    if (
-      normalizedPath === BRAND_MARK_URL ||
-      normalizedPath === '/favicon.ico'
-    ) {
+    const brandImagePath = getBrandImagePath(normalizedPath);
+    if (brandImagePath || normalizedPath === '/favicon.ico') {
       if (!isGetOrHead) {
         writeJson(
           res,
@@ -1429,12 +1437,12 @@ export async function createGymTrackWebServer(
         );
         return;
       }
-      if (normalizedPath === BRAND_MARK_URL) {
+      if (brandImagePath) {
         writeResponse(
           res,
           200,
           'image/png',
-          await getBrandMark(),
+          await readFile(brandImagePath),
           { 'Cache-Control': ASSET_CACHE_CONTROL },
           isHead,
         );

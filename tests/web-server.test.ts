@@ -14,6 +14,7 @@ import {
   verifyFood,
 } from '../src/services/adminService';
 import type { UserDataExportJson } from '../src/services/dataExport';
+import { palettes } from '../src/theme/colors';
 import { renderAdminWebDocument } from '../web/admin/render';
 import { BROWSER_BUNDLE_PATH, getBrowserScript } from '../web/browser-assets';
 import type { WebCompanionSnapshot } from '../web/companion/model';
@@ -48,11 +49,14 @@ function expectSecurityHeaders(response: Response): void {
   );
 }
 
-function expectOrbitBrand(html: string): void {
+function expectCimeBrand(html: string): void {
   expect(html).toContain(
-    '<link rel="icon" type="image/png" href="/assets/orbit-accord.png"',
+    '<link rel="icon" type="image/png" href="/assets/cime-icon.png"',
   );
-  expect(html).toContain('url("/assets/orbit-accord.png")');
+  expect(html).toContain('url("/assets/cime-horizontal.png")');
+  expect(html).toContain('url("/assets/cime-horizontal-light.png")');
+  expect(html).toContain('url("/assets/fonts/dm-sans-400.woff2")');
+  expect(html).toContain('url("/assets/fonts/manrope-700.woff2")');
 }
 
 async function seedCompanionDiskDb(dbPath: string, ownerId: UUID) {
@@ -207,8 +211,8 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       expect(defaultRootRes.status).toBe(200);
       expectSecurityHeaders(defaultRootRes);
       const defaultRootHtml = await defaultRootRes.text();
-      expect(defaultRootHtml).toContain('<title>Orbit —');
-      expectOrbitBrand(defaultRootHtml);
+      expect(defaultRootHtml).toContain('<title>Cime —');
+      expectCimeBrand(defaultRootHtml);
       expect(defaultRootHtml).toContain('Journal alimentaire');
       expect(defaultRootHtml).toContain('Bol Avoine Protéiné');
       expect(defaultRootHtml).not.toContain(
@@ -250,8 +254,8 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       const diaryHtml = await diaryRes.text();
       expect(diaryHtml).toContain('<!DOCTYPE html>');
       expect(diaryHtml).toContain('<html lang="fr" data-theme="dark">');
-      expect(diaryHtml).toContain('#09132D');
-      expect(diaryHtml).toContain('#8FB4FF');
+      expect(diaryHtml).toContain('--bg:#061A2A');
+      expect(diaryHtml).toContain('--accent:#70E8FF');
       expect(diaryHtml).toContain('Journal alimentaire');
       expect(diaryHtml).toContain('Bol Avoine Protéiné');
       expect(diaryHtml).toContain('540');
@@ -268,8 +272,8 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       expectSecurityHeaders(historyRes);
       const historyHtml = await historyRes.text();
       expect(historyHtml).toContain('<html lang="en" data-theme="light">');
-      expect(historyHtml).toContain('#F0F5FF');
-      expect(historyHtml).toContain('#204DF4');
+      expect(historyHtml).toContain(`--bg:${palettes.light.background}`);
+      expect(historyHtml).toContain(`--accent:${palettes.light.accent}`);
       expect(historyHtml).toContain('Séance Haut du Corps');
 
       // 3. GET /api/snapshot (real SQLite data, strictly excluding private notes & sensitive medication)
@@ -310,6 +314,9 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       expectSecurityHeaders(reportRes);
       const reportHtml = await reportRes.text();
       expect(reportHtml).toContain('<!DOCTYPE html>');
+      expect(reportHtml).toContain('font-family:"DM Sans";font-weight:400');
+      expect(reportHtml).toContain('font-family:"Manrope";font-weight:700');
+      expect(reportHtml.match(/data:font\/woff2;base64,/g)).toHaveLength(2);
       expect(reportHtml).toContain('Séance Haut du Corps');
       expect(reportHtml).toContain('Camille &lt;Athlete&gt;');
       expect(reportHtml).not.toContain('PRIVATE_DIARY_ENTRY_NOTE_DO_NOT_LEAK');
@@ -320,7 +327,7 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       const exportRes = await fetch(`${serverHandle.url}/api/export/json`);
       expect(exportRes.status).toBe(200);
       expect(exportRes.headers.get('content-disposition')).toContain(
-        'filename="orbit-export.json"',
+        'filename="cime-export.json"',
       );
       expect(exportRes.headers.get('content-type')).toContain(
         'application/json',
@@ -332,7 +339,7 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       expect(exportRaw).not.toContain('SENSITIVE_GLP1_MED_DO_NOT_LEAK');
       expect(exportRaw).not.toContain('SENSITIVE_MED_NOTE_DO_NOT_LEAK');
       const exportJson = JSON.parse(exportRaw) as UserDataExportJson;
-      expect(exportJson.appName).toBe('Orbit');
+      expect(exportJson.appName).toBe('Cime');
       expect(exportJson.options).toEqual({
         includeSensitiveHealth: false,
         includePrivateNotes: false,
@@ -371,19 +378,36 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       expect(csp).toContain("form-action 'self'");
       expect(faviconRes.headers.get('permissions-policy')).toBeTruthy();
 
-      const brandUrl = `${serverHandle.url}/assets/orbit-accord.png`;
-      const mark = await fetch(brandUrl);
-      expect(mark.status).toBe(200);
-      expectSecurityHeaders(mark);
-      expect(mark.headers.get('content-type')).toBe('image/png');
-      expect(mark.headers.get('cache-control')).toContain('max-age=');
-      const image = readFileSync(resolve('assets/images/orbit-accord.png'));
-      expect(Buffer.from(await mark.arrayBuffer()).equals(image)).toBe(true);
-      const head = await fetch(brandUrl, { method: 'HEAD' });
-      expect(head.status).toBe(200);
-      expect(head.headers.get('content-length')).toBe(String(image.length));
-      expect((await head.arrayBuffer()).byteLength).toBe(0);
-      expect((await fetch(brandUrl, { method: 'POST' })).status).toBe(405);
+      for (const filename of [
+        'cime-icon.png',
+        'cime-horizontal.png',
+        'cime-horizontal-light.png',
+        'cime-lake.png',
+      ]) {
+        const brandUrl = `${serverHandle.url}/assets/${filename}`;
+        const mark = await fetch(brandUrl);
+        expect(mark.status).toBe(200);
+        expectSecurityHeaders(mark);
+        expect(mark.headers.get('content-type')).toBe('image/png');
+        expect(mark.headers.get('cache-control')).toContain('max-age=');
+        const image = readFileSync(resolve('assets/images', filename));
+        expect(Buffer.from(await mark.arrayBuffer()).equals(image)).toBe(true);
+        const head = await fetch(brandUrl, { method: 'HEAD' });
+        expect(head.status).toBe(200);
+        expect(head.headers.get('content-length')).toBe(String(image.length));
+        expect((await head.arrayBuffer()).byteLength).toBe(0);
+        expect((await fetch(brandUrl, { method: 'POST' })).status).toBe(405);
+      }
+      for (const font of ['manrope-700', 'dm-sans-400']) {
+        const face = await fetch(
+          `${serverHandle.url}/assets/fonts/${font}.woff2`,
+        );
+        expect(face.status).toBe(200);
+        expect(face.headers.get('content-type')).toBe('font/woff2');
+        expect(
+          Buffer.from(await face.arrayBuffer()).toString('ascii', 0, 4),
+        ).toBe('wOF2');
+      }
 
       // 8. Pre-built browser asset served cleanly with Cache-Control and gzip compression
       const scriptRes = await fetch(`${serverHandle.url}/assets/gymtrack.js`);
@@ -571,8 +595,8 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       expectSecurityHeaders(adminPageRes);
       const adminHtml = await adminPageRes.text();
       expect(adminHtml).toContain('<!DOCTYPE html>');
-      expectOrbitBrand(adminHtml);
-      expect(adminHtml).toContain('Orbit Admin Console');
+      expectCimeBrand(adminHtml);
+      expect(adminHtml).toContain('Cime Admin Console');
       expect(adminHtml).toContain('SUPER_ADMIN');
       expect(adminHtml).toContain('data-testid="audit-log-immutable-badge"');
       expect(adminHtml).toContain('Append-Only');
@@ -645,7 +669,7 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       expect(adminFrRes.status).toBe(200);
       const adminFrHtml = await adminFrRes.text();
       expect(adminFrHtml).toContain('<html lang="fr"');
-      expect(adminFrHtml).toContain('Console Admin Orbit');
+      expect(adminFrHtml).toContain('Console Admin Cime');
       expect(adminFrHtml).toContain('Journal d’audit immuable');
 
       // Direct admin renderer smoke check (escapes custom title, U+2028, and U+2029 cleanly)
@@ -763,7 +787,7 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       expect(unauthRoot.headers.get('www-authenticate')).toContain('Bearer');
       expectSecurityHeaders(unauthRoot);
       expect(await unauthRoot.text()).toContain(
-        '<title>Orbit — Authentication Required</title>',
+        '<title>Cime — Authentication Required</title>',
       );
 
       const unauthSnapshot = await fetch(`${serverHandle.url}/api/snapshot`);
@@ -1727,7 +1751,7 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       );
       expect(reportsDarkHtml).toContain(":root[data-theme='dark']");
       expect(reportsDarkHtml).toContain('background: #ffffff !important');
-      expect(reportsDarkHtml).toContain('color: #09132d !important');
+      expect(reportsDarkHtml).toContain('color: #061A2A !important');
 
       // Hydrated SSR script embeds full snapshot + programs + rangeDays so browser avoids double /api/snapshot fetch on boot
       const bootstrapMatch =
@@ -1842,8 +1866,8 @@ describe('GymTrack local Web Companion & Admin HTTP servers (§184–§188)', ()
       ).text();
       expect(adminHtml).toContain('data-testid="admin-theme-toggle"');
       expect(adminHtml).toContain('Thème clair');
-      expect(adminHtml).toContain('background:#ffffff !important');
-      expect(adminHtml).toContain('color:#09132D !important');
+      expect(adminHtml).toContain('background: #ffffff !important');
+      expect(adminHtml).toContain('color: #061A2A !important');
     } finally {
       if (companionServer) await companionServer.close();
       if (adminServer) await adminServer.close();

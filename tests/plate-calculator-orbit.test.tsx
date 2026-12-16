@@ -115,7 +115,7 @@ async function tap(label: string) {
   await settle();
 }
 
-describe('Orbit PlateCalculator (P1-02)', () => {
+describe('Cime PlateCalculator (P1-02)', () => {
   it('computes optimal symmetric plate loading, shortfalls and below-bar states', () => {
     const exact = calculatePlates({
       unit: 'kg',

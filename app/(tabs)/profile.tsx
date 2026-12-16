@@ -1,8 +1,8 @@
+import { RidgeBackdrop } from '../../src/components/BrandArt';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { SvgXml } from 'react-native-svg';
 import { ProfileAvatar } from '../../src/features/profile/ProfileAvatar';
 import { AppText } from '../../src/components/AppText';
 import { Icon } from '../../src/components/Icon';
@@ -207,16 +207,11 @@ export default function Profile() {
         onPress={() => prefs('training')}
         style={({ pressed }) => [
           styles.training,
-          { opacity: pressed ? 0.8 : 1, backgroundColor: c.primary },
+          { opacity: pressed ? 0.8 : 1, backgroundColor: '#0D293C' },
         ]}
       >
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <SvgXml
-            xml={trainingLight}
-            width="100%"
-            height="100%"
-            accessible={false}
-          />
+          <RidgeBackdrop />
         </View>
         <View style={styles.trophy}>
           <Icon
@@ -228,16 +223,16 @@ export default function Profile() {
                   : 'calendar-days'
             }
             size={23}
-            color={c.onPrimary}
+            color="#E8FBFF"
           />
         </View>
         <View style={styles.sportText}>
-          <AppText style={[styles.trainingTitle, { color: c.onPrimary }]}>
+          <AppText style={[styles.trainingTitle, { color: '#E8FBFF' }]}>
             {trainingLabel}
           </AppText>
           {!!summary && <AppText style={styles.summary}>{summary}</AppText>}
         </View>
-        <Icon name="arrow-right" color={c.onPrimary} size={20} />
+        <Icon name="arrow-right" color="#E8FBFF" size={20} />
       </Pressable>
       <SectionTitle>{locale === 'fr' ? 'Compte' : 'Account'}</SectionTitle>
       <Group>
@@ -434,17 +429,6 @@ export default function Profile() {
   );
 }
 
-const trainingLight = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 80" preserveAspectRatio="none">
-<defs>
-<linearGradient id="blue" x1="0%" y1="100%" x2="95%" y2="0%">
-<stop stop-color="#153598"/><stop offset="0.62" stop-color="#214DF1"/><stop offset="1" stop-color="#4273FB"/>
-</linearGradient>
-<radialGradient id="ice"><stop stop-color="#8AE8FF" stop-opacity=".4"/><stop offset="1" stop-color="#76D6FF" stop-opacity="0"/></radialGradient>
-</defs>
-<rect width="360" height="80" fill="url(#blue)"/>
-<ellipse cx="355" cy="0" rx="102" ry="63" fill="url(#ice)"/>
-</svg>`;
-
 const styles = StyleSheet.create({
   identity: { alignItems: 'center', gap: 13, paddingBottom: 6 },
   copy: { alignItems: 'center', gap: 4, width: '100%' },
@@ -481,7 +465,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: '500',
     letterSpacing: -0.15,
-    color: '#E4EDFF',
+    color: '#E8FBFF',
   },
   accountEmail: {
     flexDirection: 'row',

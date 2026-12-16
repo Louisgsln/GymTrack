@@ -43,7 +43,7 @@ export function WorkoutName({
   const titleRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [focused, setFocused] = useState(false);
   const color = inSheet ? c.text : '#FFFFFF';
-  const accent = inSheet ? c.accent : '#D9EAFF';
+  const accent = inSheet ? c.accent : '#70E8FF';
   return (
     <>
       <View style={[s.row, inSheet && s.nameRow]}>

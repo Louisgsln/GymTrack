@@ -6,13 +6,23 @@ import { fileURLToPath } from 'node:url';
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 export const BROWSER_BUNDLE_PATH = resolve(moduleDir, 'dist', 'gymtrack.js');
 const BROWSER_ENTRY_PATH = resolve(moduleDir, 'browser.tsx');
-const BRAND_MARK_FILE = 'orbit-accord.png';
-export const BRAND_MARK_URL = `/assets/${BRAND_MARK_FILE}`;
-export const FAVICON_LINK = `<link rel="icon" type="image/png" href="${BRAND_MARK_URL}" />`;
+export const BRAND_IMAGES = {
+  icon: '/assets/cime-icon.png',
+  dark: '/assets/cime-horizontal.png',
+  light: '/assets/cime-horizontal-light.png',
+  lake: '/assets/cime-lake.png',
+} as const;
+export const FAVICON_LINK = `<link rel="icon" type="image/png" href="${BRAND_IMAGES.icon}" />`;
 
-export function getBrandMark(): Promise<Buffer> {
-  return readFile(
-    resolve(moduleDir, '..', 'assets', 'images', BRAND_MARK_FILE),
+export function getBrandImagePath(pathname: string): string | undefined {
+  const image = Object.values(BRAND_IMAGES).find((url) => url === pathname);
+  if (!image) return undefined;
+  return resolve(
+    moduleDir,
+    '..',
+    'assets',
+    'images',
+    image.slice('/assets/'.length),
   );
 }
 

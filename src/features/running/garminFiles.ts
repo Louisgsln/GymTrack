@@ -6,7 +6,7 @@ import {
   MAX_GARMIN_RUN_BYTES,
   type GarminRun,
 } from './garminActivity';
-import { encodeGarminWorkout, garminWorkoutName } from './garminWorkout';
+import { encodeGarminWorkout, garminWorkoutCode } from './garminWorkout';
 import type { Locale, RunPlan, RunTemplate } from './runPlan';
 
 function checkSize(size: number) {
@@ -73,7 +73,7 @@ export async function pickGarminRun(): Promise<GarminRun | null> {
 }
 
 function filename(item: RunPlan | RunTemplate) {
-  return `Orbit-${garminWorkoutName(item).slice(6, 12)}-${Date.now()}.fit`;
+  return `Cime-${garminWorkoutCode(item)}-${Date.now()}.fit`;
 }
 
 // Android's share sheet does not always have a "Save to files" target.

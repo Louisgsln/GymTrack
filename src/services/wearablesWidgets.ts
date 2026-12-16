@@ -549,7 +549,7 @@ export interface CompanionDisplayState {
  * Resolve how Watch / Widget surfaces render a persisted companion snapshot across midnight (P1-17):
  * - Same day -> live `TODAY` metrics.
  * - Next day (after 00:00) -> clean `YESTERDAY` ("Hier" / "Yesterday") state while preserving the streak
- *   and any active late-night workout instead of blanking to "— Ouvrir Orbit".
+ *   and any active late-night workout instead of blanking to "— Ouvrir Cime".
  * - Older than yesterday -> daily counters go stale, while the workout streak remains preserved.
  */
 export function resolveCompanionDisplayState(

@@ -3,16 +3,14 @@ import { PixelRatio, Platform } from 'react-native';
 import Svg, {
   Circle,
   Defs,
-  Ellipse,
   G,
   LinearGradient,
   Path,
   Rect,
   Stop,
 } from 'react-native-svg';
-import { APP_NAME } from '../../constants/brand';
+import { StickerLogo } from './StickerShapes';
 import { Caption } from './StoryCaption';
-import { StoryClock } from './StoryClock';
 import { WorkoutSticker } from './WorkoutSticker';
 import { findSticker, type StoryVariant } from './workoutStickers';
 import type { WorkoutStoryData } from './workoutStickerData';
@@ -23,34 +21,10 @@ export interface ArtworkHandle {
   png(): Promise<string>;
 }
 
-const white = '#FFFFFF';
-const ink = '#101E44';
-const cyan = '#77F5FF';
-const blue = '#204DF4';
-
-function Brand({ color = white }: { color?: string }) {
-  return (
-    <G>
-      <G
-        transform="translate(459 0)"
-        stroke={color}
-        fill="none"
-        strokeWidth={11}
-      >
-        {[0, 120, 240].map((angle) => (
-          <Path
-            key={angle}
-            rotation={angle}
-            d="M-25 -5C-9 -46 9 -46 25 -5C30 7 12 13 0 0"
-          />
-        ))}
-      </G>
-      <Caption x={582} y={17} size={49} color={color}>
-        {APP_NAME.toUpperCase()}
-      </Caption>
-    </G>
-  );
-}
+const white = '#E8FBFF';
+const ink = '#061A2A';
+const cyan = '#70E8FF';
+const blue = '#007FC9';
 
 function Metrics({
   data,
@@ -88,53 +62,48 @@ function Metrics({
   );
 }
 
-const star = 'M0 -46Q4 -5 39 0Q5 4 0 46Q-5 5 -39 0Q-5 -5 0 -46Z';
 interface DesignProps {
   data: WorkoutStoryData;
   darkInk: boolean;
 }
 
-function Orbit({ data, darkInk }: DesignProps) {
+function Summit({ data, darkInk }: DesignProps) {
   const color = darkInk ? ink : white;
   const accent = darkInk ? blue : cyan;
   return (
     <G>
       <Defs>
-        <LinearGradient id="ice" x1="0%" y1="0%" x2="0%" y2="100%">
-          <Stop offset="0" stopColor={white} />
-          <Stop offset="0.62" stopColor="#F4FFFF" />
-          <Stop offset="1" stopColor="#A6DFFF" />
-        </LinearGradient>
-        <LinearGradient id="ring" x1="0%" y1="0%" x2="95%" y2="20%">
-          <Stop offset="0" stopColor="#B3FAFF" />
-          <Stop offset="0.27" stopColor="#54DCFF" />
-          <Stop offset="0.52" stopColor="#257BFF" />
-          <Stop offset="0.76" stopColor="#5174FF" />
-          <Stop offset="1" stopColor="#8BF5FF" />
+        <LinearGradient id="summit" x1="0%" y1="0%" x2="0%" y2="100%">
+          <Stop offset="0" stopColor={blue} />
+          <Stop offset="0.57" stopColor="#0A3854" />
+          <Stop offset="1" stopColor={ink} />
         </LinearGradient>
       </Defs>
-      <G y={82}>
-        <Brand color={color} />
-      </G>
-      <Caption y={205} size={83} width={830} color={color}>
+      <StickerLogo x={540} y={80} width={330} darkInk={darkInk} />
+      <Caption y={209} size={83} width={880} color={color}>
         {data.title}
       </Caption>
-      <G transform="translate(540 445) rotate(-13)" fill="none">
-        <Ellipse rx={509} ry={144} stroke="#244CFC" strokeWidth={31} />
-        <Ellipse rx={511} ry={150} stroke="url(#ring)" strokeWidth={16} />
-        <Ellipse rx={495} ry={172} stroke="#89CEFF" strokeWidth={3} />
-      </G>
-      <StoryClock time={data.duration} />
-      <Path d={star} fill={color} transform="translate(945 237) scale(1.35)" />
       <Path
-        d={star}
-        fill={accent}
-        transform="translate(1004 188) scale(0.55)"
+        d="M37 457L316 292L463 362L652 241L850 369L920 333L1043 423V618Q1043 657 1004 657H76Q37 657 37 618Z"
+        fill="url(#summit)"
       />
-      <Path d={star} fill={accent} transform="translate(139 640) scale(1.1)" />
-      <Path d={star} fill={color} transform="translate(86 697) scale(0.55)" />
-      <Metrics data={data} y={750} color={color} accent={accent} />
-      <Caption y={838} size={39} color={darkInk ? ink : '#D7EBFF'} weight="700">
+      <Path
+        d="M37 457L316 292L218 399L272 377L197 439ZM316 292L463 362L652 241L557 382L596 369L556 431L501 397L459 416ZM850 369L920 333L892 374L925 366L874 416Z"
+        fill={cyan}
+        opacity={0.28}
+      />
+      <Path
+        d="M37 457L316 292L463 362L652 241L850 369L920 333L1043 423"
+        stroke={cyan}
+        strokeWidth={6}
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <Caption y={585} size={216} width={880} color={white} tracking={-0.03}>
+        {data.duration}
+      </Caption>
+      <Metrics data={data} y={753} color={color} accent={accent} />
+      <Caption y={838} size={39} color={color} weight="400">
         {data.date.toUpperCase()}
       </Caption>
     </G>
@@ -150,27 +119,22 @@ function Ticket({ data }: { data: WorkoutStoryData }) {
     <G transform="rotate(-4 540 450)">
       <Path
         d="M80 137Q80 89 128 89H952Q1000 89 1000 137V536A38 38 0 0 0 1000 612V763Q1000 811 952 811H128Q80 811 80 763V612A38 38 0 0 0 80 536Z"
-        fill="#F6FAFF"
+        fill={white}
       />
-      <Path
-        d="M80 203V137Q80 89 128 89H952Q1000 89 1000 137V203Z"
-        fill={blue}
-      />
-      <G transform="translate(-255 148) scale(0.92)">
-        <Brand />
-      </G>
+      <Path d="M80 203V137Q80 89 128 89H952Q1000 89 1000 137V203Z" fill={ink} />
+      <StickerLogo x={139} y={146} width={313} darkInk={false} left />
       <Caption x={946} y={164} size={40} width={485} align="end">
         {data.date.toUpperCase()}
       </Caption>
       <Caption y={307} size={76} width={816} color={ink}>
         {data.title}
       </Caption>
-      <Caption y={501} size={199} width={828} color={blue}>
+      <Caption y={501} size={199} width={828} color={ink}>
         {data.duration}
       </Caption>
       <Path
         d="M147 574H933"
-        stroke="#96AADD"
+        stroke="#87BFCE"
         strokeDasharray="17 15"
         strokeWidth={4}
       />
@@ -194,9 +158,7 @@ function Minimal({ data, darkInk }: DesignProps) {
   const color = darkInk ? ink : white;
   return (
     <G>
-      <G y={126}>
-        <Brand color={color} />
-      </G>
+      <StickerLogo x={540} y={126} width={331} darkInk={darkInk} />
       <Caption y={286} size={81} width={925} color={color}>
         {data.title}
       </Caption>
@@ -205,7 +167,7 @@ function Minimal({ data, darkInk }: DesignProps) {
       </Caption>
       <Path d="M126 579H954" stroke={color} strokeWidth={4} />
       <Metrics data={data} y={680} color={color} accent={color} />
-      <Caption y={790} size={43} weight="600" color={color}>
+      <Caption y={790} size={43} weight="400" color={color}>
         {data.date.toUpperCase()}
       </Caption>
     </G>
@@ -263,7 +225,7 @@ export function WorkoutStoryArt({ ref, data, variant, darkInk }: Props) {
   );
 
   const Classic =
-    variant === 'orbit' ? Orbit : variant === 'ticket' ? Ticket : Minimal;
+    variant === 'cime' ? Summit : variant === 'ticket' ? Ticket : Minimal;
   return (
     <Svg
       ref={svg}

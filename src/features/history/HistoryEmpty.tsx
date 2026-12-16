@@ -9,20 +9,20 @@ import { useTheme } from '../../theme/useTheme';
 import { PlannerArt } from '../routines/PlannerArt';
 
 const glow = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 310 224">
-  <defs><radialGradient id="l"><stop stop-color="#378dff" stop-opacity=".36"/><stop offset="1" stop-color="#204df4" stop-opacity="0"/></radialGradient></defs>
+  <defs><radialGradient id="l"><stop stop-color="#70E8FF" stop-opacity=".36"/><stop offset="1" stop-color="#007FC9" stop-opacity="0"/></radialGradient></defs>
   <ellipse cx="155" cy="112" rx="155" ry="112" fill="url(#l)"/>
 </svg>`;
 const clock = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 88">
   <defs>
-    <linearGradient id="rim" x1="20%" y1="0%" x2="67%" y2="100%"><stop stop-color="#f8ffff"/><stop offset=".48" stop-color="#93ddff"/><stop offset=".72" stop-color="#476add"/><stop offset="1" stop-color="#283a94"/></linearGradient>
-    <linearGradient id="face" x1="10%" y1="0%" x2="85%" y2="94%"><stop stop-color="#ffffff"/><stop offset=".41" stop-color="#eaf4ff"/><stop offset="1" stop-color="#98b9ff"/></linearGradient>
+    <linearGradient id="rim" x1="20%" y1="0%" x2="67%" y2="100%"><stop stop-color="#E8FBFF"/><stop offset=".48" stop-color="#70E8FF"/><stop offset=".72" stop-color="#007FC9"/><stop offset="1" stop-color="#064362"/></linearGradient>
+    <linearGradient id="face" x1="10%" y1="0%" x2="85%" y2="94%"><stop stop-color="#ffffff"/><stop offset=".41" stop-color="#E8FBFF"/><stop offset="1" stop-color="#98DDEF"/></linearGradient>
   </defs>
-  <circle cx="45" cy="47" r="37" fill="#061c74" opacity=".27"/>
-  <circle cx="44" cy="44" r="36" fill="url(#rim)" stroke="#567aff" stroke-width="1.5"/>
+  <circle cx="45" cy="47" r="37" fill="#061A2A" opacity=".27"/>
+  <circle cx="44" cy="44" r="36" fill="url(#rim)" stroke="#007FC9" stroke-width="1.5"/>
   <circle cx="42" cy="41" r="33" fill="url(#face)" stroke="#fff" stroke-width="1.4"/>
-  <path d="M42 14v3M15 41h3M42 65v3M66 41h3" stroke="#7195dd" stroke-width="3" stroke-linecap="round"/>
-  <path d="M42 24v17l12 7" fill="none" stroke="#153caa" stroke-linejoin="round" stroke-linecap="round" stroke-width="5"/>
-  <circle cx="42" cy="41" r="4.3" fill="#2c63fe"/>
+  <path d="M42 14v3M15 41h3M42 65v3M66 41h3" stroke="#247A9A" stroke-width="3" stroke-linecap="round"/>
+  <path d="M42 24v17l12 7" fill="none" stroke="#061A2A" stroke-linejoin="round" stroke-linecap="round" stroke-width="5"/>
+  <circle cx="42" cy="41" r="4.3" fill="#007FC9"/>
 </svg>`;
 
 export function HistoryEmpty({

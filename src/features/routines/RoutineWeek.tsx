@@ -1,24 +1,11 @@
+import { RidgeBackdrop } from '../../components/BrandArt';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { SvgXml } from 'react-native-svg';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { tMineral } from '../../i18n/mineralCopy';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
 import { PlannerArt } from './PlannerArt';
-
-const backdrop = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 112" preserveAspectRatio="none">
-  <defs>
-    <linearGradient id="blue" x1="0%" y1="85%" x2="95%" y2="10%">
-      <stop stop-color="#112878"/><stop offset=".55" stop-color="#244deb"/><stop offset="1" stop-color="#7c92ff"/>
-    </linearGradient>
-    <radialGradient id="glow">
-      <stop stop-color="#c5edff"/><stop offset="1" stop-color="#8ec6ff" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect width="360" height="112" fill="url(#blue)"/>
-  <ellipse cx="302" cy="63" rx="98" ry="99" fill="url(#glow)"/>
-</svg>`;
 
 export function RoutineWeek({
   week,
@@ -42,7 +29,7 @@ export function RoutineWeek({
       style={({ pressed }) => [s.banner, pressed && { opacity: 0.8 }]}
     >
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <SvgXml xml={backdrop} width="100%" height="100%" accessible={false} />
+        <RidgeBackdrop />
       </View>
       <View style={s.details}>
         <View style={s.heading}>
@@ -76,7 +63,7 @@ export function RoutineWeek({
 
 const s = StyleSheet.create({
   banner: {
-    backgroundColor: '#1C43D5',
+    backgroundColor: '#0D293C',
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 24,
@@ -103,10 +90,10 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   planned: { backgroundColor: '#FFFFFF' },
-  letter: { color: '#EEF4FF', fontSize: 12, fontWeight: '700' },
-  selected: { color: '#163CC3', fontWeight: '800' },
+  letter: { color: '#E8FBFF', fontSize: 12, fontWeight: '700' },
+  selected: { color: '#00689E', fontWeight: '800' },
   hint: {
-    color: '#F1F6FF',
+    color: '#E8FBFF',
     fontSize: 14,
     fontWeight: '500',
     lineHeight: 19,

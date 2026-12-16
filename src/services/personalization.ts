@@ -1,4 +1,5 @@
 import { APP_NAME } from '../constants/brand';
+import { cimeLogo } from '../theme/cimeLogo';
 import { webFontFaces } from '../theme/webTypography';
 import { palettes } from '../theme/colors';
 import { usePreferences } from '../store/preferences';
@@ -546,7 +547,6 @@ export function resolveActiveShareCardTheme(
 
 /**
  * Render a clean, XML-safe SVG representation of a `ShareCardData` (§239).
- * Respects the active Orbit theme (`light` `#F0F5FF`/`#204DF4` or `dark` `#09132D`/`#204DF4`).
  */
 export function renderShareCardSvg(
   card: ShareCardData,
@@ -559,6 +559,7 @@ export function renderShareCardSvg(
   const safeSubtitle = card.subtitle ? escapeXml(card.subtitle) : '';
   const safeDate = card.date ? escapeXml(card.date) : '';
   const safeFooter = escapeXml(card.footer);
+  const logo = cimeLogo('horizontal', resolvedMode === 'light');
 
   const statBlocks = card.stats
     .slice(0, 6)
@@ -569,7 +570,7 @@ export function renderShareCardSvg(
       const y = 165 + row * 78;
       return [
         `<rect x="${x}" y="${y}" width="164" height="64" rx="12" fill="${palette.surface}" stroke="${palette.border}" stroke-width="1" />`,
-        `<text x="${x + 14}" y="${y + 24}" fill="${palette.muted}" font-family="Manrope, sans-serif" font-size="12">${escapeXml(stat.label)}</text>`,
+        `<text x="${x + 14}" y="${y + 24}" fill="${palette.muted}" font-family="DM Sans, sans-serif" font-size="12">${escapeXml(stat.label)}</text>`,
         `<text x="${x + 14}" y="${y + 48}" fill="${palette.text}" font-family="Manrope, sans-serif" font-size="18" font-weight="700">${escapeXml(stat.value)}</text>`,
       ].join('');
     })
@@ -582,14 +583,14 @@ export function renderShareCardSvg(
     `<rect x="36" y="30" width="162" height="28" rx="14" fill="${palette.primary}" />`,
     `<text x="50" y="49" fill="${palette.onPrimary}" font-family="Manrope, sans-serif" font-size="12" font-weight="700">${safeBadge}</text>`,
     safeDate
-      ? `<text x="564" y="49" text-anchor="end" fill="${palette.muted}" font-family="Manrope, sans-serif" font-size="13">${safeDate}</text>`
+      ? `<text x="564" y="49" text-anchor="end" fill="${palette.muted}" font-family="DM Sans, sans-serif" font-size="13">${safeDate}</text>`
       : '',
     `<text x="36" y="100" fill="${palette.text}" font-family="Manrope, sans-serif" font-size="28" font-weight="700">${safeTitle}</text>`,
     safeSubtitle
-      ? `<text x="36" y="130" fill="${palette.muted}" font-family="Manrope, sans-serif" font-size="15">${safeSubtitle}</text>`
+      ? `<text x="36" y="130" fill="${palette.muted}" font-family="DM Sans, sans-serif" font-size="15">${safeSubtitle}</text>`
       : '',
     statBlocks,
-    `<text x="36" y="334" fill="${palette.muted}" font-family="Manrope, sans-serif" font-size="13" font-weight="600">${safeFooter}</text>`,
+    `<g transform="translate(36 319) scale(${120 / logo.width})" role="img"><title>${safeFooter}</title>${logo.art}</g>`,
     `</svg>`,
   ]
     .filter(Boolean)

@@ -75,7 +75,7 @@ async function scheduleRun() {
   });
 }
 
-it('preselects an explicitly opened plan or a matching Orbit code, never just the date', async () => {
+it('preselects an explicitly opened plan or a matching Cime code, never just the date', async () => {
   const schedule = await scheduleRun();
   const plan = schedule.plans[0]!;
   expect(garminPlanChoices(fit, schedule, [])).toEqual({
@@ -86,11 +86,16 @@ it('preselects an explicitly opened plan or a matching Orbit code, never just th
   expect(
     garminPlanChoices({ date: '2026-09-06' }, schedule, [], plan).selected,
   ).toEqual(plan);
-  const tagged = { date, workoutName: garminWorkoutName(plan).slice(0, 12) };
+  const tagged = { date, workoutName: garminWorkoutName(plan).slice(0, 11) };
   expect(garminPlanChoices(tagged, schedule, []).selected).toEqual(plan);
+  const legacy = {
+    date,
+    workoutName: tagged.workoutName.replace('Cime ', 'Orbit '),
+  };
+  expect(garminPlanChoices(legacy, schedule, []).selected).toEqual(plan);
   expect(
     garminPlanChoices(
-      { date, workoutName: 'Orbit 123456 Other' },
+      { date, workoutName: 'Cime 123456 Other' },
       schedule,
       [],
       plan,

@@ -1,5 +1,8 @@
+import { cimeIcons } from './cimeIcons';
+
 // Lucide SVG artwork, licensed under ISC. See assets/Lucide-LICENSE.txt.
 export const iconPaths = {
+  ...cimeIcons,
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11.5V16m0-8h.01"/>',
   camera:
     '<path d="M3 8a2 2 0 0 1 2-2h2.5L9 3.5h6L16.5 6H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="4"/>',
@@ -26,8 +29,6 @@ export const iconPaths = {
     '<circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2m3-14v6m-3-3h6"/>',
   'eye-off':
     '<path d="m3 3 18 18M6 6.7A18 18 0 0 0 2 12s4 7 10 7a10 10 0 0 0 5-1.4M9 5.4A10 10 0 0 1 12 5c6 0 10 7 10 7a18 18 0 0 1-2.6 3.6M10 10a2.8 2.8 0 0 0 4 4"/>',
-  target:
-    '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
   ruler: '<path d="m2 16 14-14 6 6L8 22Zm3-3 2 2m1-5 3 3m0-6 2 2m1-5 3 3"/>',
   globe:
     '<circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/>',
@@ -65,8 +66,6 @@ export const iconPaths = {
     '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /> <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />',
   'book-open':
     '<path d="M12 5v16" /> <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z" />',
-  dumbbell:
-    '<path d="M17.596 12.768a2 2 0 1 0 2.829-2.829l-1.768-1.767a2 2 0 0 0 2.828-2.829l-2.828-2.828a2 2 0 0 0-2.829 2.828l-1.767-1.768a2 2 0 1 0-2.829 2.829z" /> <path d="m2.5 21.5 1.4-1.4" /> <path d="m20.1 3.9 1.4-1.4" /> <path d="M5.343 21.485a2 2 0 1 0 2.829-2.828l1.767 1.768a2 2 0 1 0 2.829-2.829l-6.364-6.364a2 2 0 1 0-2.829 2.829l1.768 1.767a2 2 0 0 0-2.828 2.829z" /> <path d="m9.6 14.4 4.8-4.8" />',
   'chart-no-axes-column-increasing':
     '<path d="M5 21v-6" /> <path d="M12 21V9" /> <path d="M19 21V3" />',
   'circle-user-round':
@@ -78,12 +77,8 @@ export const iconPaths = {
   'share-2':
     '<circle cx="18" cy="5" r="3" /> <circle cx="6" cy="12" r="3" /> <circle cx="18" cy="19" r="3" /> <line x1="8.59" x2="15.42" y1="13.51" y2="17.49" /> <line x1="15.41" x2="8.59" y1="6.51" y2="10.49" />',
   plus: '<path d="M5 12h14" /> <path d="M12 5v14" />',
-  droplets:
-    '<path d="M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7.29 6.75 7 5.3c-.29 1.45-1.14 2.84-2.29 3.76S3 11.1 3 12.25c0 2.22 1.8 4.05 4 4.05" /> <path d="M12.56 6.6A11 11 0 0 0 14 3.02c.5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a6.98 6.98 0 0 1-11.91 4.97" />',
   footprints:
     '<path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0" /> <path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0" /> <path d="M16 17h4" /> <path d="M4 13h4" />',
-  utensils:
-    '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" /> <path d="M7 2v20" /> <path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2zm0 0v7" />',
   pause: '<path d="M7 5v14M17 5v14" stroke-width="4" />',
   play: '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />',
   timer:
@@ -96,9 +91,6 @@ export const iconPaths = {
     '<path d="M8 2v3" /> <path d="M16 2v3" /> <rect x="3" y="3" width="18" height="18" rx="2" /> <path d="M3 9h18" /> <path d="M8 13h.01" /> <path d="M12 13h.01" /> <path d="M16 13h.01" /> <path d="M8 17h.01" /> <path d="M12 17h.01" /> <path d="M16 17h.01" />',
   trophy:
     '<path d="M10 14.66V17a1 1 0 0 1-1 1 2 2 0 0 0-2 2v2" /> <path d="M14 14.66V17a1 1 0 0 0 1 1 2 2 0 0 1 2 2v2" /> <path d="M17.916 10H19.5A2.5 2.5 0 0 0 22 7.5V5a1 1 0 0 0-1-1h-3" /> <path d="M4 22h16" /> <path d="M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z" /> <path d="M6.084 10H4.5A2.5 2.5 0 0 1 2 7.5V5a1 1 0 0 1 1-1h3" />',
-  // Orbit activity and hydration pictograms on a 24-point grid.
-  runner:
-    '<circle cx="15" cy="4" r="2"/><path d="m3 11 4-4 5 1 4 4 5-1M12 8l-3 6 6 2 2 5M9 14l-3 5H2"/>',
   bike: '<circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="m5.5 16.5 4-9 3 9h-7M8 5h4M10 9h6l-3.5 7.5M18.5 16.5 15 4h3.5"/>',
   swim: '<path d="m3 14 9-5 4 4M12 9 8 5l5-3M2 16q2.5 2 5 0t5 0 5 0 5 0M2 20q2.5 2 5 0t5 0 5 0 5 0"/><circle cx="18.5" cy="8" r="2.3"/>',
   ball: '<circle cx="12" cy="12" r="9.5"/><path d="m5.3 5.3 13.4 13.4M5.3 18.7 18.7 5.3M10 2.8C9.8 9 15 14.2 21.2 14M2.8 10C9 9.8 14.2 15 14 21.2"/>',

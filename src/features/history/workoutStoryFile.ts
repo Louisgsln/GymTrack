@@ -2,6 +2,7 @@ import type { File } from 'expo-file-system';
 import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
+import { APP_NAME } from '../../constants/brand';
 
 function discard(file: File) {
   try {
@@ -32,7 +33,7 @@ async function stagePng(
     }
   }
 
-  const file = new File(cache, `orbit-${randomUUID()}.png`);
+  const file = new File(cache, `${APP_NAME.toLowerCase()}-${randomUUID()}.png`);
   let shared = false;
   try {
     await file.write(base64, { encoding: 'base64' });

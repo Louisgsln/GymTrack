@@ -67,7 +67,7 @@ function newestFirst(a: Reading, b: Reading) {
   );
 }
 const light = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" preserveAspectRatio="none">
-<defs><radialGradient id="wash"><stop stop-color="#3066ff" stop-opacity=".24"/><stop offset="1" stop-color="#254cff" stop-opacity="0"/></radialGradient></defs>
+<defs><radialGradient id="wash"><stop stop-color="#007FC9" stop-opacity=".24"/><stop offset="1" stop-color="#007FC9" stop-opacity="0"/></radialGradient></defs>
 <ellipse cx="273" cy="48" rx="178" ry="127" fill="url(#wash)"/></svg>`;
 
 function WeightHero({
@@ -517,7 +517,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 6,
     gap: 6,
   },
-  chosen: { boxShadow: '0px 2px 6px rgba(10,32,89,0.08)' },
+  chosen: { boxShadow: '0px 2px 6px rgba(6,26,42,0.08)' },
   tabLabel: {
     fontSize: 14,
     fontWeight: '700',

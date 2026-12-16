@@ -1,9 +1,9 @@
 {
   "type": "watch",
   "name": "GymTrackWatch",
-  "displayName": "Orbit",
+  "displayName": "Cime",
   "bundleIdentifier": ".watchkitapp",
   "deploymentTarget": "10.0",
   "frameworks": ["SwiftUI", "WatchConnectivity"],
-  "icon": "../../assets/images/orbit-icon.png"
+  "icon": "../../assets/images/cime-icon.png"
 }

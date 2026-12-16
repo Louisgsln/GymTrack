@@ -394,7 +394,7 @@ const s = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
     alignItems: 'center',
-    backgroundColor: 'rgba(9,19,45,0.46)',
+    backgroundColor: 'rgba(6,26,42,0.46)',
   },
   sheet: {
     width: '100%',

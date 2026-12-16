@@ -56,7 +56,7 @@ vi.mock('expo-file-system', () => {
 const png =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=';
 const directory = 'file:///cache/workout-stories/';
-const uri = directory + 'orbit-random.png';
+const uri = directory + 'cime-random.png';
 
 describe('workout PNG export', () => {
   beforeEach(() => {

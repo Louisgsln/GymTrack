@@ -17,6 +17,7 @@ import type { TodayWeightProgress } from './weightProgress';
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
+import { palettes } from '../../theme/colors';
 import { useTheme } from '../../theme/useTheme';
 import {
   activeHomeCardOrder,
@@ -335,7 +336,10 @@ export function TodayDashboard({
           summary.workoutsCompletedToday > 1 ||
           (!showHistory && summary.workoutsCompletedToday === 1)) && (
           <Text
-            style={[styles.captionText, { color: c.text, fontWeight: '600' }]}
+            style={[
+              styles.captionText,
+              { color: palettes.dark.text, fontWeight: '600' },
+            ]}
           >
             {summary.activeWorkout
               ? tToday(locale, 'today.training.activeProgress', {

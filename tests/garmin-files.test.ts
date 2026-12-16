@@ -132,12 +132,10 @@ it('bounds both input size and the declared decompressed size before inflation',
 });
 
 it('handles cancellation and uses the selected file without modifying it', async () => {
-  native.pick
-    .mockResolvedValueOnce({ canceled: true })
-    .mockResolvedValueOnce({
-      canceled: false,
-      result: { size: fit.length, bytes: native.bytes, delete: native.remove },
-    });
+  native.pick.mockResolvedValueOnce({ canceled: true }).mockResolvedValueOnce({
+    canceled: false,
+    result: { size: fit.length, bytes: native.bytes, delete: native.remove },
+  });
   await expect(pickGarminRun()).resolves.toBeNull();
   expect(native.bytes).not.toHaveBeenCalled();
   expect(native.pick).toHaveBeenCalledWith({ mimeTypes: ['*/*'] });
@@ -170,7 +168,7 @@ it('can save directly to a chosen folder on Android and cancel without writing',
   expect(native.write).not.toHaveBeenCalled();
   const name = await saveGarminWorkout(item);
   expect(createFile).toHaveBeenCalledWith(name, 'application/octet-stream');
-  expect(name).toMatch(/^Orbit-3VAG42-\d+\.fit$/);
+  expect(name).toMatch(/^Cime-3VAG42-\d+\.fit$/);
   expect(
     new Decoder(
       Stream.fromByteArray(native.write.mock.calls[0]![0]),
@@ -199,7 +197,7 @@ it('shares a fully written FIT and retains recent exports for delayed readers', 
   ).read();
   expect(decoded.messages.workoutMesgs).toMatchObject([{ sport: 'running' }]);
   expect(native.share).toHaveBeenCalledWith(
-    expect.stringMatching(/Orbit-3VAG42-\d+\.fit$/),
+    expect.stringMatching(/Cime-3VAG42-\d+\.fit$/),
     expect.objectContaining({ dialogTitle: 'Exporter la séance Garmin' }),
   );
   expect(native.remove).toHaveBeenCalledExactlyOnceWith(

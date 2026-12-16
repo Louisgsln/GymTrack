@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
+import { APP_NAME } from '../../constants/brand';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useTheme } from '../../theme/useTheme';
 import {
@@ -42,11 +43,11 @@ const squares = Array.from({ length: 16 }, (_, y) =>
 const backdrop = `<svg viewBox="0 0 480 320" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="sky" x1="0%" y1="0%" x2="95%" y2="100%">
-      <stop offset="0" stop-color="#0A1735"/><stop offset="0.56" stop-color="#142A55"/><stop offset="1" stop-color="#244880"/>
+      <stop offset="0" stop-color="#061A2A"/><stop offset="0.56" stop-color="#0B334B"/><stop offset="1" stop-color="#124F6F"/>
     </linearGradient>
   </defs>
   <rect width="480" height="320" fill="url(#sky)"/>
-  <path d="${squares}" fill="#FFFFFF" fill-opacity="0.031"/>
+  <path d="${squares}" fill="#E8FBFF" fill-opacity="0.031"/>
 </svg>`;
 
 export function WorkoutStoryEditor({
@@ -66,8 +67,8 @@ export function WorkoutStoryEditor({
   const current = findSticker(variant);
   const label = current
     ? t(current.label)
-    : variant === 'orbit'
-      ? 'Orbit'
+    : variant === 'cime'
+      ? APP_NAME
       : t(variant === 'ticket' ? 'storyTicket' : 'storyMinimal');
   const index = storyVariants.indexOf(variant);
   const count = storyVariants.length;
@@ -92,7 +93,7 @@ export function WorkoutStoryEditor({
         ]}
       >
         <View style={[styles.arrowFace, previous && styles.previous]}>
-          <Icon name="chevron-right" color="#204DF4" size={23} />
+          <Icon name="chevron-right" color="#061A2A" size={23} />
         </View>
       </Pressable>
     );
@@ -139,13 +140,13 @@ export function WorkoutStoryEditor({
                     <View
                       style={[
                         styles.swatch,
-                        { backgroundColor: ink ? '#101E44' : '#FFFFFF' },
+                        { backgroundColor: ink ? '#061A2A' : '#E8FBFF' },
                       ]}
                     />
                     <AppText
                       style={[
                         styles.small,
-                        { color: selected ? '#112452' : '#E5EDFF' },
+                        { color: selected ? '#061A2A' : '#E8FBFF' },
                       ]}
                     >
                       {title}
@@ -273,7 +274,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#E8FBFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -282,23 +283,23 @@ const styles = StyleSheet.create({
     height: 12,
     width: 12,
     borderRadius: 6,
-    borderColor: '#9FB3D4',
+    borderColor: '#90B4C4',
     borderWidth: 1,
   },
   stage: {
-    backgroundColor: '#182655',
+    backgroundColor: '#0B334B',
     borderRadius: 22,
     overflow: 'hidden',
     alignItems: 'center',
     padding: 8,
     gap: 4,
   },
-  png: { fontSize: 12, fontWeight: '700', color: '#E2EBFF', lineHeight: 38 },
-  light: { backgroundColor: 'rgba(242,247,255,0.84)' },
+  png: { fontSize: 12, fontWeight: '700', color: '#E8FBFF', lineHeight: 38 },
+  light: { backgroundColor: 'rgba(232,251,255,0.92)' },
   tones: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(6,14,52,0.62)',
+    backgroundColor: 'rgba(6,26,42,0.72)',
     padding: 3,
     borderRadius: 18,
   },
@@ -311,7 +312,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     justifyContent: 'center',
   },
-  activeTone: { backgroundColor: '#FFFFFF' },
+  activeTone: { backgroundColor: '#E8FBFF' },
   small: { fontSize: 12, fontWeight: '700' },
   row: { flexDirection: 'row', gap: 8 },
   tip: { textAlign: 'center', fontSize: 12, lineHeight: 17, fontWeight: '500' },

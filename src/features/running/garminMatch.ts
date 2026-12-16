@@ -7,7 +7,7 @@ import {
   type RunSchedule,
   type RunTemplate,
 } from './runPlan';
-import { garminWorkoutName } from './garminWorkout';
+import { garminWorkoutCode } from './garminWorkout';
 import type { GarminRun } from './garminActivity';
 import type { GarminRunSummary } from '../../providers/garminPersonal';
 import { DomainError } from '../../utils/errors';
@@ -52,10 +52,10 @@ export function garminPlanChoices(
     plans.unshift(explicit);
   const template = weeklyTemplate(schedule, run.date);
   const tag = run.workoutName
-    ?.match(/^Orbit [A-Z0-9]{6}(?=\s|$)/i)?.[0]
-    .toLowerCase();
+    ?.match(/^(?:Cime|Orbit) ([A-Z0-9]{6})(?=\s|$)/i)?.[1]
+    ?.toUpperCase();
   const matchesTag = (candidate: RunPlan | RunTemplate) =>
-    garminWorkoutName(candidate).slice(0, 12).toLowerCase() === tag;
+    garminWorkoutCode(candidate) === tag;
   const matches = tag
     ? plans.filter(
         (plan) =>

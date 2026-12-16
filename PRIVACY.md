@@ -1,6 +1,6 @@
 # Privacy & GDPR Architecture
 
-Orbit enforces privacy-by-default across local SQLite, optional Supabase synchronization, social features, data exports, media storage, and telemetry.
+Cime enforces privacy-by-default across local SQLite, optional Supabase synchronization, social features, data exports, media storage, and telemetry.
 
 ## 1. Private-by-Default Data Domains
 
@@ -24,11 +24,11 @@ Workout export is initiated by the runner. The FIT file includes the workout nam
 
 The runner can choose an original FIT or ZIP file. In development and Expo Go, a linked personal Garmin account also supports on-demand retrieval of the last seven days of runs and download of the chosen activity. The existing per-account key remains in secure storage. Automatic step updates do not fetch running activities.
 
-Confirmation saves an activity summary to the account, including date, times, distance, label, energy if available, source and the event identifier. The original file is not sent to Orbit’s server. Heart rate, cadence, elevation and the optional GPS track are stored with the local run record and follow its deletion rules. GPS storage is off by default for each import.
+Confirmation saves an activity summary to the account, including date, times, distance, label, energy if available, source and the event identifier. The original file is not sent to Cime’s server. Heart rate, cadence, elevation and the optional GPS track are stored with the local run record and follow its deletion rules. GPS storage is off by default for each import.
 
 ### Phone step imports
 
-Orbit asks for read access to step counts only when the user chooses the import in Profile. Apple Health (HealthKit) and Android 14+ Health Connect provide daily totals which may already include multiple devices. The app reads the last seven local calendar days. It stores the date, step count, source and normal record identifiers in `step_entries`. These records use the same account synchronization as manual step entries. Orbit does not write to either health service.
+Cime asks for read access to step counts only when the user chooses the import in Profile. Apple Health (HealthKit) and Android 14+ Health Connect provide daily totals which may already include multiple devices. The app reads the last seven local calendar days. It stores the date, step count, source and normal record identifiers in `step_entries`. These records use the same account synchronization as manual step entries. Cime does not write to either health service.
 
 The import setting belongs to the current account on this installation. Stopping imports keeps past entries. The user can delete individual readings in Activity and revoke permission in the phone's health settings. A day without a reading never overwrites an existing count with zero. When there are overlapping totals, the phone health service takes precedence over direct Garmin imports, then manual entries.
 

@@ -2,10 +2,9 @@ import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Sheet } from '../../components/mobile';
-import { PlateStack } from '../../components/PlateArt';
+import { BrandPhoto } from '../../components/BrandArt';
 import { usePreferences } from '../../store/preferences';
 import { useTheme } from '../../theme/useTheme';
-import { RunningArt } from '../running/RunningArt';
 import type { RoutineSport } from './RoutineSportsPager';
 
 export function RoutineSportPicker({
@@ -57,11 +56,7 @@ export function RoutineSportPicker({
               ]}
             >
               <View style={s.art}>
-                {running ? (
-                  <RunningArt />
-                ) : (
-                  <PlateStack pose="side" width={86} />
-                )}
+                <BrandPhoto scene={running ? 'run' : 'strength'} width={86} />
               </View>
               <AppText
                 numberOfLines={1}

@@ -9,9 +9,10 @@ void main(){
 #version 330
 uniform sampler2D scene;
 uniform sampler2D depth;
+uniform sampler2D joints;
 uniform float span;
 uniform vec4 contacts[32];
-uniform int count;
+uniform int count, views;
 in vec2 uv;
 out vec4 color;
 void main(){
@@ -19,13 +20,17 @@ void main(){
     float d=texture(depth,uv).r;
     vec3 c=texture(scene,uv).rgb;
     if (d>=.9999) {
-        c=mix(vec3(.92,.948,.992),vec3(.801,.855,.94),smoothstep(.08,1.18,uv.y));
-        c+=.015-.035*pow(uv.x*2.-1.,2.);
+        // Night cyclorama with a broad cool strip behind each athlete.
+        vec2 p=vec2(fract(uv.x*float(views))-.5,uv.y);
+        float sky=exp(-dot(p-vec2(0.,.48),p-vec2(0.,.48))*4.);
+        float floorLight=exp(-39.*pow(abs(p.y-.105),2.)-5.*p.x*p.x);
+        c=vec3(.0235,.102,.165)+sky*vec3(.045,.127,.154);
+        c+=floorLight*vec3(.105,.207,.228);
         for(int i=0;i<count;i++){
             vec4 pin=contacts[i];
             vec2 delta=(uv-pin.xy)*aspect * vec2(1.,3.) / pin.z;
             float r=dot(delta,delta);
-            if(r<6.) c-=vec3(.2,.19,.158)*pin.w*exp(-r);
+            if(r<6.) c*=1.-min(.77,pin.w*.78)*exp(-r);
         }
     } else {
         vec2 stepv=vec2(.584,.812)/aspect;
@@ -37,7 +42,33 @@ void main(){
             sh+=smoothstep(.55,r*1.35,delta)*(1.-smoothstep(5.,22.,delta));
             stepv=mat2(-.73737,-1.2008,.38,-.73737)*stepv;
         }
-        c*=1.-sh*.026;
+        // Blend surface lighting only where adjacent skin patches meet.
+        // Depth, material and target masks protect fingers, tools, clothes
+        // and muscle colour from spilling across a joint.
+        float part=texture(joints,uv).r;
+        float seam=0.;
+        if(part>.01) {
+            float tint=texture(scene,uv).a;
+            vec3 sum=c;
+            float total=1.;
+            for(int j=0;j<20;j++) {
+                float radius=.3+.108*float(j);
+                vec2 at=uv+stepv*radius/span;
+                float samplePart=texture(joints,at).r;
+                float dz=abs(texture(depth,at).r-d)*1400.;
+                vec4 neighbor=texture(scene,at);
+                float sameMaterial=1.-abs(step(.35,part)-step(.35,samplePart));
+                float w=sameMaterial*step(.01,samplePart)*(1.-smoothstep(.76,3.8,dz));
+                w*=(1.-smoothstep(.08,.72,abs(tint-neighbor.a)))*(1.-.24*radius);
+                seam+=w*step(.02,abs(part-samplePart));
+                sum+=neighbor.rgb*w;
+                total+=w;
+                stepv=mat2(-.73737,-1.2008,.38,-.73737)*stepv;
+            }
+            seam=smoothstep(.04,3.,seam);
+            c=mix(c,sum/total,.88*seam);
+        }
+        c*=1.-sh*mix(.035,.013,seam);
     }
     color=vec4(c,1.);
 }

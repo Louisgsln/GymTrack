@@ -1,4 +1,4 @@
-"""Orbit exercise registry for core, bodyweight, mobility and stretching movements."""
+"""Cime exercise registry for core, bodyweight, mobility and stretching movements."""
 
 import ground_abs
 import ground_mobility

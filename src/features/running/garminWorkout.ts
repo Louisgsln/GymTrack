@@ -23,9 +23,12 @@ function workoutCode(id: string) {
   return (hash >>> 0) % 36 ** 6;
 }
 
+export function garminWorkoutCode(item: RunPlan | RunTemplate): string {
+  return workoutCode(item.id).toString(36).toUpperCase().padStart(6, '0');
+}
+
 export function garminWorkoutName(item: RunPlan | RunTemplate): string {
-  const code = workoutCode(item.id).toString(36).toUpperCase().padStart(6, '0');
-  let name = `Orbit ${code} `;
+  let name = `Cime ${garminWorkoutCode(item)} `;
   const encoder = new TextEncoder();
   const title = item.title.replace(/[\p{Cc}\p{Cs}\s]+/gu, ' ').trim();
   // Leave one byte for the null terminator in a 32-byte display name.

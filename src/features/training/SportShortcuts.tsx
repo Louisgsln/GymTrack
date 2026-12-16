@@ -1,8 +1,7 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Icon } from '../../components/Icon';
 import { AppText as Text } from '../../components/AppText';
-import { PlateStack } from '../../components/PlateArt';
-import { RunningArt } from '../running/RunningArt';
+import { BrandPhoto } from '../../components/BrandArt';
 import { useTheme } from '../../theme/useTheme';
 import { useTranslation } from '../../i18n/useTranslation';
 
@@ -44,7 +43,7 @@ export function SportShortcuts({
         ]}
       >
         <View style={s.visual}>
-          <PlateStack pose="side" width={86} />
+          <BrandPhoto scene="strength" width="100%" style={s.photo} />
         </View>
         <Text
           adjustsFontSizeToFit
@@ -75,7 +74,7 @@ export function SportShortcuts({
         ]}
       >
         <View style={s.visual}>
-          <RunningArt />
+          <BrandPhoto scene="run" width="100%" style={s.photo} />
         </View>
         <Text
           adjustsFontSizeToFit
@@ -103,8 +102,6 @@ const s = StyleSheet.create({
   sport: {
     flex: 1,
     borderRadius: 22,
-    paddingHorizontal: 9,
-    paddingTop: 6,
     paddingBottom: 15,
     gap: 5,
     alignItems: 'center',
@@ -112,11 +109,21 @@ const s = StyleSheet.create({
   },
   visual: {
     width: '100%',
-    height: 85,
-    alignItems: 'center',
-    justifyContent: 'center',
+    aspectRatio: 1.65,
+    overflow: 'hidden',
+    marginBottom: 6,
   },
-  sportLabel: { fontSize: 17, fontWeight: '800', letterSpacing: -0.6 },
+  photo: {
+    borderRadius: 0,
+    height: '130%',
+    aspectRatio: undefined,
+  },
+  sportLabel: {
+    paddingHorizontal: 6,
+    fontSize: 17,
+    fontWeight: '800',
+    letterSpacing: -0.6,
+  },
   sportAction: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   actionText: {
     fontSize: 13,

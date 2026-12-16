@@ -280,7 +280,7 @@ describe('TodayDashboard personalization', () => {
         'today-card-ACTIVITY',
       );
 
-      expect(findPressable('Orbit tips')).toBeUndefined();
+      expect(findPressable('Cime tips')).toBeUndefined();
       expect(allText()).not.toContain('Find anything fast');
 
       const savedPrefs =

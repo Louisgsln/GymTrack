@@ -146,7 +146,7 @@ export function ExerciseLibrary({
     () => results.slice(0, (visiblePage + 1) * 30),
     [results, visiblePage],
   );
-  // The Orbit catalogue always uses the thumbnail from its 3D demo.
+  // The Cime catalogue always uses the thumbnail from its 3D demo.
   const personalIds = useMemo(
     () => exercises.filter((e) => e.source !== 'GYMTRACK').map((e) => e.id),
     [exercises],

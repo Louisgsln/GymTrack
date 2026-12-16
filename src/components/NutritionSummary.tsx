@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { tToday } from '../i18n/today';
 import { useTheme } from '../theme/useTheme';
 import { AppText } from './AppText';
+import { BrandPhoto } from './BrandArt';
 import { MetricRing } from './MetricRing';
 
 interface NutritionSummaryProps {
@@ -75,8 +76,10 @@ export function NutritionSummary(props: NutritionSummaryProps) {
             </AppText>
           ) : null}
         </View>
-        {known(caloriesConsumed) && goal !== undefined && (
+        {known(caloriesConsumed) && goal !== undefined ? (
           <MetricRing percent={(100 * caloriesConsumed) / goal} />
+        ) : (
+          <BrandPhoto scene="nutrition" width={76} />
         )}
       </View>
       <View style={styles.macros}>

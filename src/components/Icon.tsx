@@ -21,7 +21,7 @@ export function Icon({
     '" stroke="' +
     color +
     '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
-    iconPaths[name] +
+    iconPaths[name].replaceAll('currentColor', color) +
     '</svg>';
   return <SvgXml xml={xml} width={size} height={size} accessible={false} />;
 }

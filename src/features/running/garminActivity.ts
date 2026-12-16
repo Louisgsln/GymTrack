@@ -235,7 +235,7 @@ export function decodeGarminRun(bytes: Uint8Array): GarminRun {
     const start = Utils.convertDateTimeToDate(startTime);
     const name = messages.workoutMesgs?.[0]?.wktName;
     const workoutName = typeof name === 'string' ? name.trim() : undefined;
-    // FIT running cadence is strides/min, Orbit displays steps/min.
+    // FIT running cadence is strides/min, Cime displays steps/min.
     const cadence = session.avgRunningCadence ?? session.avgCadence;
     const fraction =
       finite(avgFractionalCadence) && avgFractionalCadence < 1

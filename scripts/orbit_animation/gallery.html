@@ -3,19 +3,32 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Orbit · Exercices en mouvement</title>
+    <title>Cime · Exercices en mouvement</title>
     <style>
+      /* CIME_FONTS */
       * {
         box-sizing: border-box;
       }
+      :root {
+        color-scheme: dark;
+        --base: #061a2a;
+        --panel: #0d293c;
+        --raised: #153749;
+        --edge: #23465a;
+        --muted: #a3bdcb;
+        --text: #e8fbff;
+        --accent: #70e8ff;
+        --title: Manrope, system-ui, sans-serif;
+      }
       body {
-        background: #08132e;
-        color: #f5f8ff;
+        background: var(--base);
+        color: var(--text);
         margin: 0 auto;
         padding: clamp(16px, 4vw, 48px);
         max-width: 1220px;
         font:
-          16px/1.45 system-ui,
+          16px/1.45 'DM Sans',
+          system-ui,
           sans-serif;
       }
       header,
@@ -28,15 +41,20 @@
       }
       header {
         margin-bottom: 26px;
+        justify-content: flex-start;
+        gap: 20px;
       }
-      header b {
-        font-size: 30px;
-        letter-spacing: -1.6px;
+      header img {
+        width: 134px;
+      }
+      header small {
+        border-left: 1px solid var(--edge);
+        padding-left: 20px;
       }
       small,
       #count,
       p {
-        color: #abc0e4;
+        color: var(--muted);
       }
       main {
         display: grid;
@@ -46,23 +64,41 @@
       }
       article,
       aside {
-        padding: 18px;
-        border-radius: 26px;
-        background: #142648;
+        border-radius: 24px;
+        overflow: hidden;
+        background: var(--panel);
       }
-      img {
-        background: #e4ecff;
+      aside,
+      .copy {
+        padding: 20px;
+      }
+      #animation {
+        background: var(--base);
         display: block;
         width: 100%;
         aspect-ratio: 16/9;
-        border-radius: 15px;
         object-fit: contain;
       }
+      #muscle {
+        font: 700 14px/1.4 var(--title);
+        color: var(--accent);
+        margin-bottom: 8px;
+      }
+      #muscle::before {
+        content: '';
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        margin-right: 8px;
+        border-radius: 50%;
+        background: currentColor;
+      }
       h1 {
+        font-family: var(--title);
         font-size: clamp(20px, 2.4vw, 29px);
         line-height: 1.15;
         letter-spacing: -0.7px;
-        margin: 20px 0 6px;
+        margin: 0 0 6px;
       }
       p {
         margin: 0 0 24px;
@@ -74,42 +110,58 @@
         padding: 12px 16px;
         font: inherit;
         color: inherit;
-        background: #20355a;
+        background: var(--raised);
         cursor: pointer;
         border: none;
       }
-      button:hover {
-        background: #2b4676;
+      button:focus-visible,
+      a:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
       }
-      button[aria-current='true'] {
-        background: #315dec;
-        color: white;
+      button:disabled {
+        cursor: default;
+        opacity: 0.5;
+      }
+      button:enabled:hover {
+        background: var(--edge);
+      }
+      nav button,
+      a {
+        border-radius: 100px;
+        font-family: var(--title);
+        font-weight: 700;
       }
       a {
-        background: #244bf4;
+        color: var(--base);
+        background: var(--accent);
         text-decoration: none;
-        font-weight: 600;
         white-space: nowrap;
       }
+      a:focus-visible {
+        outline-color: var(--base);
+      }
       input {
-        border: 1px solid #536a97;
+        border: 1px solid var(--edge);
         padding: 12px 14px;
         cursor: text;
         width: 100%;
-        background: #0d1a35;
+        background: var(--base);
       }
       input::placeholder {
-        color: #abc0e4;
+        color: var(--muted);
       }
       .top {
         margin: 14px 0;
         padding-inline: 5px;
-        font-weight: 600;
+        font-family: var(--title);
+        font-weight: 700;
       }
       #list {
         height: min(58vh, 600px);
         overflow: auto;
-        scrollbar-color: #506d9f transparent;
+        scrollbar-color: var(--edge) transparent;
       }
       #list button {
         display: block;
@@ -119,14 +171,24 @@
         padding: 12px;
       }
       #list button:hover {
-        background: #20355a;
+        background: var(--raised);
       }
       #list button[aria-current='true'] {
-        background: #29447a;
-        color: #c5d8ff;
+        background: var(--raised);
+        color: var(--accent);
+        box-shadow: inset 3px 0 var(--accent);
       }
       nav button {
-        min-width: 50px;
+        min-width: 46px;
+        color: var(--accent);
+        padding-inline: 10px;
+      }
+      #empty {
+        padding: 20px;
+        margin: 0;
+      }
+      [hidden] {
+        display: none;
       }
       @media (max-width: 760px) {
         header {
@@ -140,8 +202,11 @@
         article,
         aside {
           width: 100%;
-          padding: 13px;
           border-radius: 20px;
+        }
+        aside,
+        .copy {
+          padding: 14px;
         }
         #list {
           height: 39vh;
@@ -160,24 +225,36 @@
     </style>
   </head>
   <body>
-    <header><b>Orbit</b><small>Exercices en mouvement</small></header>
+    <header>
+      <img src="data:image/png;base64,ORBIT_LOGO" alt="Cime" /><small
+        >Exercices en mouvement</small
+      >
+    </header>
     <main>
       <article>
-        <img id="animation" alt="" />
-        <h1 id="name"></h1>
-        <p id="en"></p>
-        <nav aria-label="Parcourir les exercices">
-          <button id="prev" aria-label="Exercice précédent">←</button>
-          <a id="download" target="_blank" rel="noopener">Ouvrir le GIF</a>
-          <button id="next" aria-label="Exercice suivant">→</button>
-        </nav>
+        <p id="empty" hidden>Aucun exercice ne correspond à la recherche.</p>
+        <div id="card">
+          <img id="animation" alt="" />
+          <div class="copy">
+            <div aria-live="polite">
+              <div id="muscle" hidden></div>
+              <h1 id="name"></h1>
+              <p id="en" lang="en"></p>
+            </div>
+            <nav aria-label="Parcourir les exercices">
+              <button id="prev" aria-label="Exercice précédent">←</button>
+              <a id="download" target="_blank" rel="noopener">Ouvrir le GIF</a>
+              <button id="next" aria-label="Exercice suivant">→</button>
+            </nav>
+          </div>
+        </div>
       </article>
       <aside>
         <input
           id="query"
           type="search"
           autocomplete="off"
-          placeholder="Rechercher en français ou en anglais"
+          placeholder="Exercice ou muscle"
           aria-label="Rechercher un exercice"
         />
         <div class="top">
@@ -199,10 +276,12 @@
       let matches = catalog,
         current = 0;
       function openExercise(position) {
+        get('empty').hidden = matches.length > 0;
+        get('card').hidden = !matches.length;
         if (!matches.length) return;
         get('list').children[current]?.removeAttribute('aria-current');
         current = (position + matches.length) % matches.length;
-        const [fr, en, url] = matches[current];
+        const [fr, en, url, muscle] = matches[current];
         const selected = get('list').children[current];
         selected.setAttribute('aria-current', 'true');
         const list = get('list');
@@ -216,20 +295,27 @@
         }
         get('animation').src = url;
         get('animation').alt = fr;
+        get('muscle').hidden = !muscle;
+        get('muscle').textContent = muscle || '';
         get('name').textContent = fr;
         get('en').textContent = en;
         get('download').href = url;
       }
       function search() {
         const words = normalize(get('query').value).split(' ');
-        matches = catalog.filter(([fr, en]) =>
-          words.every((w) => normalize(fr + ' ' + en).includes(w)),
+        matches = catalog.filter(([fr, en, , muscle]) =>
+          words.every((w) => normalize([fr, en, muscle].join(' ')).includes(w)),
         );
         get('list').replaceChildren(
           ...matches.map(([fr], i) => {
             const btn = document.createElement('button');
             btn.textContent = fr;
-            btn.onclick = () => openExercise(i);
+            btn.onclick = () => {
+              openExercise(i);
+              if (matchMedia('(max-width:760px)').matches) {
+                get('card').scrollIntoView({ block: 'nearest' });
+              }
+            };
             return btn;
           }),
         );

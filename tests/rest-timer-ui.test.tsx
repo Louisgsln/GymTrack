@@ -481,7 +481,7 @@ it('triggers light haptic on ±15s adjustments and success haptic once when rest
   expect(vibrateMock).toHaveBeenCalledTimes(1);
 });
 
-it('respects the active Orbit theme during an active workout and minimizes it without ending the session', async () => {
+it('respects the active Cime theme during an active workout and minimizes it without ending the session', async () => {
   usePreferences.setState({ theme: 'light' });
   const { workout } = await startWithSet(services);
   await mount();

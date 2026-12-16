@@ -68,20 +68,21 @@ final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
                         if let ratio = entry.progress {
                             Circle()
                                 .trim(from: 0, to: min(1, max(0, ratio)))
-                                .stroke(data.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                                .stroke(data.progressTint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
                         }
                         VStack(spacing: 4) {
-                            Text(entry.title).font(GymType.ui(12)).foregroundStyle(data.muted)
-                            Text(entry.value).font(GymType.number(27)).minimumScaleFactor(0.6).foregroundStyle(data.ink)
-                            Text(entry.detail).font(GymType.ui(10)).lineLimit(2).foregroundStyle(data.muted)
+                            Text(entry.title).font(GymType.heading(12)).foregroundStyle(data.accent)
+                            Text(entry.value).font(GymType.heading(27)).monospacedDigit()
+                                .lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(data.ink)
+                            Text(entry.detail).font(GymType.body(11)).lineLimit(2).foregroundStyle(data.muted)
 
                             if kind == "water" {
                                 Button {
                                     trigger("gymtrack://water/add?ml=250", feedback: "+250 ml")
                                 } label: {
                                     Text("+250 ml")
-                                        .font(GymType.ui(11))
+                                        .font(GymType.heading(11))
                                         .foregroundStyle(data.accentInk)
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 4)
@@ -94,7 +95,7 @@ final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
                                         trigger("gymtrack://train?action=rest", feedback: data.label("Repos", "Rest"))
                                     } label: {
                                         Text(data.label("Repos", "Rest"))
-                                            .font(GymType.ui(10))
+                                            .font(GymType.heading(10))
                                             .foregroundStyle(data.ink)
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 4)
@@ -106,7 +107,7 @@ final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
                                         trigger("gymtrack://train", feedback: data.label("Séance", "Workout"))
                                     } label: {
                                         Text(data.label("Séance", "Train"))
-                                            .font(GymType.ui(10))
+                                            .font(GymType.heading(10))
                                             .foregroundStyle(data.accentInk)
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 4)
@@ -118,7 +119,7 @@ final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
 
                             if let feedback = store.lastActionFeedback {
                                 Text(feedback)
-                                    .font(GymType.ui(10))
+                                    .font(GymType.body(10))
                                     .foregroundStyle(data.accent)
                             }
                         }.multilineTextAlignment(.center).padding(12)

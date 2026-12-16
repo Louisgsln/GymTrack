@@ -6,19 +6,37 @@ from math import cos, pi, sin
 import numpy as np
 from rig import X, Y, Z, axes, cross, perpendicular, unit
 
+# Cime studio materials. Keep the brightest cyan for primary muscle groups.
 COLORS = {
-    "skin": (0.835, 0.865, 0.923),
-    "white": (0.962, 0.972, 1),
-    "metal": (0.49, 0.58, 0.72),
-    "night": (0.082, 0.138, 0.26),
-    "blue": (0.08, 0.32, 0.94),
-    "ice": (0.43, 0.74, 0.98),
-    "rubber": (0.061, 0.088, 0.15),
-    "pad": (0.12, 0.205, 0.366),
-    "band": (0.01, 0.59, 0.9),
+    "skin": (0.888, 0.933, 0.946),
+    "white": (0.91, 0.984, 1.0),
+    "metal": (0.49, 0.61, 0.69),
+    "night": (0.136, 0.235, 0.297),
+    "blue": (0.025, 0.322, 0.49),
+    "ice": (0.44, 0.91, 1.0),
+    "rubber": (0.061, 0.104, 0.148),
+    "pad": (0.176, 0.301, 0.37),
+    "band": (0.03, 0.5, 0.79),
     "wood": (0.73, 0.54, 0.35),
-    "cable": (0.225, 0.287, 0.39),
-    "active": (0.105, 0.395, 0.955),
+    "cable": (0.43, 0.58, 0.66),
+}
+# Surface families used for the lighting pass. Regions are muscle masks,
+# independent of the material of the underlying segment.
+SURFACES = {
+    "shorts": 2,
+    "hips": 3,
+    "belt": 4,
+    "shoe": 5,
+    "sole": 6,
+    "cylinder": 7,
+    "torso": 8,
+    "upper": 9,
+    "thigh": 10,
+    "shin": 11,
+    "deltoid": 12,
+    "biceps": 13,
+    "forearm": 14,
+    "head": 15,
 }
 BODY = {
     "chest": 1,
@@ -73,6 +91,7 @@ def primitives():
 
 class Scene:
     def __init__(self, frame, primary):
+        self.primary = primary
         self.instances = defaultdict(list)
         self.contacts = []
         self.pose(frame.finish(), primary)
@@ -81,7 +100,16 @@ class Scene:
         }
 
     def add(
-        self, mesh, pos, basis, material="skin", region=0, curve=0, waist=1, twist=0
+        self,
+        mesh,
+        pos,
+        basis,
+        material="skin",
+        region=0,
+        curve=0,
+        waist=1,
+        twist=0,
+        tension=(0.0, 0.0, 0.0, 0.0),
     ):
         rgb = COLORS[material] if isinstance(material, str) else material
         spec = (
@@ -101,11 +129,22 @@ class Scene:
                 waist,
                 spec,
                 twist,
+                SURFACES.get(mesh, 1 if material == "skin" else 0),
+                *tension,
             )
         )
 
     def pose(self, f, primary):
         u, d, x, h = f.up, f.front, f.x, f.hip
+        # Drive each shoulder girdle from its own upper arm. Project in
+        # anatomical space, so prone, upright and supine movements agree.
+        reach = []
+        for side in (-1, 1):
+            joint, elbow, _ = f.arms[side]
+            axis = unit(elbow - joint)
+            lift = (1 + axis @ u) * 0.5
+            across = (axis @ d) - 0.45 * side * (axis @ x)
+            reach.extend((lift, across))
         self.add(
             "torso",
             h - u * 94,
@@ -115,6 +154,7 @@ class Scene:
             getattr(f, "curve", 0),
             getattr(f, "waist", 1),
             getattr(f, "twist", 0),
+            tension=reach,
         )
         self.add(
             "head",
@@ -146,9 +186,36 @@ class Scene:
                 hum, bend + ref * max(0.0, 0.16 - float(bend @ bend) * 2)
             )
             arm = s * cross(hum, bend), bend, (c - a) / 31.7
-            self.add("upper", a, arm, "skin", 10 if primary == "triceps" else 0)
-            self.add("deltoid", a, arm, "skin", SHOULDER.get(primary, 0))
-            self.add("biceps", a, arm, "active" if primary == "biceps" else "skin")
+            flex = min(1.0, max(0.0, (1.0 - float(hum @ dist)) / 1.7))
+            self.add(
+                "upper",
+                a,
+                arm,
+                "skin",
+                10 if primary == "triceps" else 0,
+                tension=(flex, 0, 0, 0),
+            )
+            # Keep the cap anchored to the clavicle. Transport the anterior
+            # direction with elevation instead of spinning it with the elbow.
+            cap_front = perpendicular(
+                hum, d + (hum @ d) * (u - hum) / max(0.5, 1.0 - hum @ u)
+            )
+            cap = (s * cross(hum, cap_front), cap_front, arm[2])
+            self.add("deltoid", a, cap, "skin", SHOULDER.get(primary, 0))
+            # The muscle belly shortens and thickens as the elbow bends.
+            # Keep the insertion near the elbow and leave both bones unchanged.
+            belly = (
+                arm[0] * (1.0 + 0.045 * flex),
+                arm[1] * (1.0 + 0.17 * flex),
+                arm[2] * (1.0 - 0.10 * flex),
+            )
+            self.add(
+                "biceps",
+                a + 1.35 * flex * hum,
+                belly,
+                "skin",
+                23 if primary == "biceps" else 0,
+            )
             palm, axis, opened = f.hands[s]
             if palm is None:
                 palm = -x * s if abs(dist @ x) < 0.84 else -u
@@ -169,7 +236,8 @@ class Scene:
                     normal, getattr(f, "fingers", {}).get(s, dist + d * 0.52)
                 )
                 axis = cross(normal, hand_z)
-            grip = (axis * s, normal, hand_z)
+            # The thumb is on the radial side, towards the torso when prone.
+            grip = (-axis * s, normal, hand_z)
             wrist = b - hand_z * 6.2
             wrist_axis = unit(wrist - c)
             fore_y = perpendicular(wrist_axis, normal)
@@ -188,12 +256,14 @@ class Scene:
             thigh, shin = unit(knee - hip), unit(ankle - knee)
             front = perpendicular(thigh, -shin + 0.19 * shoe[1] + 0.1 * d)
             basis = cross(thigh, front) * s, front, (knee - hip) / 44.0
+            bend_angle = (1.0 - float(thigh @ shin)) * 0.5
             self.add(
                 "thigh",
                 hip,
                 basis,
                 "skin",
                 {"quadriceps": 15, "hamstrings": 16, "adductors": 19}.get(primary, 0),
+                tension=(bend_angle, 0, 0, 0),
             )
             self.add(
                 "shorts",
@@ -215,6 +285,7 @@ class Scene:
                 (cross(shin, front) * s, front, (ankle - knee) / 42.1),
                 "skin",
                 17 if primary == "calves" else 0,
+                tension=(float(shin @ shoe[1]), bend_angle, 0, 0),
             )
             floor = ankle - shoe[2] * 8
             self.add("shoe", floor, shoe, "night")
@@ -233,3 +304,46 @@ class Scene:
                 shadow(c, min(45, max(size) * 0.7), 0.26)
         for other in f.others:
             self.pose(other, "")
+
+
+def stabilize_shoulders(frames):
+    """Choose one continuous cap orientation per arm, including the loop seam."""
+
+    def unit_rows(x):
+        return x / np.maximum(1e-8, np.linalg.norm(x, axis=1, keepdims=True))
+
+    def angle_step(x):
+        dot = np.sum(x * np.roll(x, 1, axis=0), axis=1)
+        return np.arccos(np.clip(dot, -1.0, 1.0))
+
+    torso = np.stack([f.instances["torso"][0, 3:12] for f in frames]).reshape(-1, 3, 3)
+    x, d, u = torso.transpose(1, 0, 2)
+    changes = []
+    for index, side in enumerate((-1, 1)):
+        caps = [f.instances["deltoid"][index] for f in frames]
+        hum = unit_rows(np.stack([c[9:12] for c in caps]))
+        swing = angle_step(hum)
+        front = np.stack([c[6:9] for c in caps])
+        score = float(np.max(angle_step(front) - swing))
+        if score <= np.deg2rad(40):
+            continue
+
+        # A near-vertical reach can reverse the projected forward axis.
+        # Transport it from a lateral reference chosen for the whole motion
+        # rather than changing the reference halfway through the lift.
+        best = front
+        projection = np.sum(hum * d, axis=1, keepdims=True)
+        for angle in (0.66, 0.90, 1.18, pi / 2, 1.85):
+            via = side * x * sin(angle) - u * cos(angle)
+            denom = 1.0 + np.sum(hum * via, axis=1, keepdims=True)
+            if np.min(denom) < 0.05:
+                continue
+            candidate = unit_rows(d - projection * (via + hum) / denom)
+            residual = float(np.max(angle_step(candidate) - swing))
+            if residual < score:
+                best, score = candidate, residual
+        for c, across, normal in zip(caps, side * np.cross(hum, best), best):
+            c[3:6] = across
+            c[6:9] = normal
+        changes.append(float(np.degrees(score)))
+    return changes

@@ -367,7 +367,7 @@ describe('ShareCardModal UI (§239)', () => {
     expect(allText()).not.toContain('Réessaie.');
   });
 
-  it('renders Orbit dark theme SVG when user preference is dark (P2-15)', async () => {
+  it('renders Cime dark theme SVG when user preference is dark (P2-15)', async () => {
     const prevTheme = usePreferences.getState().theme;
     const payloads: ShareCardExportPayload[] = [];
     try {
@@ -378,7 +378,7 @@ describe('ShareCardModal UI (§239)', () => {
           visible
           input={{
             kind: 'STREAK',
-            title: 'Orbit',
+            title: 'Cime',
             streakDays: 14,
           }}
           onShare={(payload) => void payloads.push(payload)}
@@ -738,7 +738,7 @@ describe('Wave 2 Global Search routes/params/FR catalog, modal polish & guest pr
         locale="fr"
         visible
         embeddedInSheet
-        input={{ kind: 'STREAK', title: 'Orbit', streakDays: 13 }}
+        input={{ kind: 'STREAK', title: 'Cime', streakDays: 13 }}
         onClose={vi.fn()}
       />,
     );

@@ -51,7 +51,7 @@ export class PhoneStepSync {
     private readonly now = () => new Date(),
   ) {}
 
-  // Local to the device and the signed-in Orbit account. No system permission
+  // Local to the device and the signed-in Cime account. No system permission
   // or cloud record by itself ever opts another account into a health import.
   private get setting() {
     return 'orbit.steps.' + this.platform.source + '.' + this.repo.ownerId;

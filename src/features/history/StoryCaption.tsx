@@ -7,8 +7,8 @@ export function Caption({
   x = 540,
   size,
   width = 900,
-  color = '#FFFFFF',
-  weight = '800',
+  color = '#E8FBFF',
+  weight = '700',
   align = 'middle',
   tracking = 0,
 }: {
@@ -19,7 +19,7 @@ export function Caption({
   size: number;
   width?: number;
   color?: string;
-  weight?: '600' | '700' | '800';
+  weight?: '400' | '700';
   align?: 'middle' | 'start' | 'end';
 }) {
   const chars = Array.from(children.trim().replace(/\s+/gu, ' '));
@@ -48,7 +48,7 @@ export function Caption({
       ),
   );
   // Android converts glyphs to paths. Even-odd fill preserves the counters
-  // in Manrope letters such as the "b" in Orbit and the "g" in kg.
+  // in glyphs such as the "g" in kg.
   return (
     <Text
       x={x}

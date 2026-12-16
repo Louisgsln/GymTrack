@@ -77,7 +77,7 @@ it('preserves the original bilingual definitions and covers every tracking type,
   }
 });
 
-it('retains French cues and 3D Orbit previews across the exercise catalog', () => {
+it('retains French cues and 3D Cime previews across the exercise catalog', () => {
   const cues: Record<string, string> = frenchCues;
   for (const { id } of freeExercises)
     expect(cues[id]?.length).toBeGreaterThan(15);

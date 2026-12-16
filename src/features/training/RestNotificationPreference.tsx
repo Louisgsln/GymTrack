@@ -79,7 +79,9 @@ export function RestNotificationPreference() {
             },
           ]}
         >
-          <View style={styles.thumb} />
+          <View
+            style={[styles.thumb, checked && { backgroundColor: c.onPrimary }]}
+          />
         </View>
       </Pressable>
       {(denied || failed) && (

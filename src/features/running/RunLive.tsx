@@ -1,3 +1,4 @@
+import { RidgeBackdrop } from '../../components/BrandArt';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
@@ -29,28 +30,10 @@ type LiveProps = Display & {
   signal?: boolean;
 };
 
-const backdrop = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 150" preserveAspectRatio="none">
-  <defs>
-    <linearGradient id="runBlue" x1="0%" y1="0%" x2="95%" y2="100%">
-      <stop stop-color="#1438C8"/><stop offset=".62" stop-color="#214DF4"/><stop offset="1" stop-color="#153CB8"/>
-    </linearGradient>
-    <radialGradient id="runGlow">
-      <stop stop-color="#40C8FA"/><stop offset="1" stop-color="#40C8FA" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect width="360" height="150" fill="url(#runBlue)"/>
-  <ellipse cx="388" cy="-26" rx="211" ry="125" fill="url(#runGlow)"/>
-  <g transform="rotate(-32 210 58)" fill="none" stroke="#FFFFFF">
-    <ellipse cx="198" cy="73" rx="245" ry="64" opacity=".10"/>
-    <ellipse cx="198" cy="73" rx="252" ry="79" opacity=".17"/>
-    <ellipse cx="198" cy="73" rx="262" ry="103" opacity=".08"/>
-  </g>
-</svg>`;
-
 const fill = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 7" preserveAspectRatio="none">
   <defs>
     <linearGradient id="lapBlue">
-      <stop stop-color="#2C55FF"/><stop offset="1" stop-color="#36BEF6"/>
+      <stop stop-color="#007FC9"/><stop offset="1" stop-color="#70E8FF"/>
     </linearGradient>
   </defs>
   <rect width="100" height="7" fill="url(#lapBlue)"/>
@@ -81,7 +64,6 @@ function RunDistanceHero({
   complete,
   pace,
 }: LiveProps) {
-  const c = useTheme();
   const fr = locale === 'fr';
   const status = running
     ? fr
@@ -91,9 +73,9 @@ function RunDistanceHero({
       ? 'En pause'
       : 'Paused';
   return (
-    <View style={[s.hero, { backgroundColor: c.primary }]}>
+    <View style={[s.hero, { backgroundColor: '#0D293C' }]}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <SvgXml xml={backdrop} width="100%" height="100%" accessible={false} />
+        <RidgeBackdrop />
       </View>
       {complete ? (
         <View style={s.summary}>
@@ -130,7 +112,7 @@ function RunDistanceHero({
             <Icon
               name={running ? 'timer' : 'pause'}
               size={19}
-              color={c.onPrimary}
+              color="#E8FBFF"
             />
             <Text style={s.elapsed} testID="run-timer-elapsed">
               {formatDuration(Math.floor(elapsedMs / 1000))}
@@ -141,7 +123,7 @@ function RunDistanceHero({
       )}
       {!!pace && !complete && (
         <View style={s.center}>
-          <Icon name="target" size={16} color={c.onPrimary} />
+          <Icon name="pace" size={16} color="#70E8FF" />
           <Text style={s.whiteLabel}>
             {fr ? 'Allure cible' : 'Target pace'} · {formatPace(pace, unit)} /
             {unit}

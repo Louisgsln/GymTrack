@@ -20,6 +20,6 @@ function StartupProbe() {
     }
     void run();
   }, []);
-  return <Text>Orbit simulator probe</Text>;
+  return <Text>Cime simulator probe</Text>;
 }
 registerRootComponent(StartupProbe);

@@ -219,7 +219,7 @@ const s = StyleSheet.create({
     gap: 6,
     borderRadius: 24,
     borderWidth: StyleSheet.hairlineWidth,
-    boxShadow: '0 4px 16px rgba(13, 57, 141, 0.1)',
+    boxShadow: '0 4px 16px rgba(6, 26, 42, 0.1)',
     paddingLeft: 12,
     paddingRight: 9,
     paddingVertical: 8,

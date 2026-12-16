@@ -293,7 +293,7 @@ describe('ExportImportView UI', () => {
     const shareUri = vi.fn(async () => {});
     const delivered = await deliverMobileExportFile(
       {
-        filename: 'Orbit-export-2026-09-05.json',
+        filename: 'Cime-export-2026-09-05.json',
         content: '{"schemaVersion":1,"ok":true}',
         mimeType: 'application/json',
         dialogTitle: 'JSON',
@@ -310,14 +310,12 @@ describe('ExportImportView UI', () => {
       },
     );
     expect(delivered.status).toBe('SHARED');
-    expect(delivered.fileUri).toBe(
-      'file:///cache/Orbit-export-2026-09-05.json',
-    );
+    expect(delivered.fileUri).toBe('file:///cache/Cime-export-2026-09-05.json');
     expect(written.get(delivered.fileUri!)).toBe(
       '{"schemaVersion":1,"ok":true}',
     );
     expect(shareUri).toHaveBeenCalledWith(
-      'file:///cache/Orbit-export-2026-09-05.json',
+      'file:///cache/Cime-export-2026-09-05.json',
       {
         mimeType: 'application/json',
         dialogTitle: 'JSON',
@@ -327,7 +325,7 @@ describe('ExportImportView UI', () => {
 
     const savedOnly = await deliverMobileExportFile(
       {
-        filename: 'Orbit-report.html',
+        filename: 'Cime-report.html',
         content: '<!DOCTYPE html><html></html>',
         mimeType: 'text/html',
       },
@@ -364,17 +362,17 @@ describe('ExportImportView UI', () => {
     await tap('Exporter en JSON');
     expect(onShareFile).toHaveBeenCalledWith(
       expect.objectContaining({
-        filename: 'Orbit-export-2026-09-05.json',
+        filename: 'Cime-export-2026-09-05.json',
         content: '{"schemaVersion":1}',
         mimeType: 'application/json',
       }),
     );
-    expect(allText()).toContain('Orbit-export-2026-09-05.json');
+    expect(allText()).toContain('Cime-export-2026-09-05.json');
 
     await tap('Générer le rapport imprimable');
     expect(onShareFile).toHaveBeenCalledWith(
       expect.objectContaining({
-        filename: 'Orbit-report-2026-08-06-2026-09-05.html',
+        filename: 'Cime-report-2026-08-06-2026-09-05.html',
         mimeType: 'text/html',
       }),
     );
@@ -399,7 +397,7 @@ describe('ExportImportView UI', () => {
     await tap('Générer le rapport imprimable');
     expect(onShareFile).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        filename: 'Orbit-report-2026-08-30-2026-09-05.html',
+        filename: 'Cime-report-2026-08-30-2026-09-05.html',
         mimeType: 'text/html',
       }),
     );
@@ -427,7 +425,7 @@ describe('ExportImportView UI', () => {
     }));
     const onConfirmImport = vi.fn(async () => ({ importedCount: 1200 }));
 
-    const richReportHtml = `<!DOCTYPE html><html lang="fr"><head><title>Rapport imprimable Orbit</title><style>body { color: #111; }</style></head><body><header><h1>Rapport imprimable Orbit</h1><p class="meta">Période: 2026-08-06 — 2026-09-05</p><div class="privacy">Les notes privées sont exclues.</div></header><section><h2>Entraînement &amp; Volume</h2><div class="grid"><div class="stat"><span>Séances terminées</span><strong>18</strong></div><div class="stat"><span>Volume de travail total</span><strong>42500 kg</strong></div></div></section></body></html>`;
+    const richReportHtml = `<!DOCTYPE html><html lang="fr"><head><title>Rapport imprimable Cime</title><style>body { color: #111; }</style></head><body><header><h1>Rapport imprimable Cime</h1><p class="meta">Période: 2026-08-06 — 2026-09-05</p><div class="privacy">Les notes privées sont exclues.</div></header><section><h2>Entraînement &amp; Volume</h2><div class="grid"><div class="stat"><span>Séances terminées</span><strong>18</strong></div><div class="stat"><span>Volume de travail total</span><strong>42500 kg</strong></div></div></section></body></html>`;
 
     await mount(
       <ExportImportView
@@ -445,7 +443,7 @@ describe('ExportImportView UI', () => {
     // Structured readable HTML preview (zero raw HTML/CSS tags)
     await tap('Générer le rapport imprimable');
     const previewText = allText();
-    expect(previewText).toContain('Rapport imprimable Orbit');
+    expect(previewText).toContain('Rapport imprimable Cime');
     expect(previewText).toContain('Période: 2026-08-06 — 2026-09-05');
     expect(previewText).toContain('Entraînement & Volume');
     expect(previewText).toContain('Séances terminées : 18');

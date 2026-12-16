@@ -1,4 +1,4 @@
-"""Orbit lower-body catalogue."""
+"""Cime lower-body catalogue."""
 
 import lower_cardio
 import lower_jump

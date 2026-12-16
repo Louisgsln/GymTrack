@@ -26,7 +26,7 @@ export interface SkeletonLineProps {
 }
 
 /**
- * Orbit shimmer-free placeholder bar using `c.soft` or `c.raised` surface tokens.
+ * Cime shimmer-free placeholder bar using `c.soft` or `c.raised` surface tokens.
  */
 export function SkeletonLine({
   width = '100%',
@@ -63,7 +63,7 @@ export interface SkeletonCardProps {
 }
 
 /**
- * Orbit card loading placeholder (`c.surface` container with `c.soft`/`c.raised` bars).
+ * Cime card loading placeholder (`c.surface` container with `c.soft`/`c.raised` bars).
  */
 export function SkeletonCard({
   lines = 3,
@@ -109,7 +109,7 @@ export interface SkeletonDashboardProps {
 }
 
 /**
- * Full Orbit dashboard loading skeleton mirroring Today's header, hero, nutrition ring,
+ * Full Cime dashboard loading skeleton mirroring Today's header, hero, nutrition ring,
  * and secondary cards.
  */
 export function SkeletonDashboard({

@@ -1900,7 +1900,7 @@ describe('DiaryView UI', () => {
     expect(nodes('Modal').some((m) => m.props.visible === true)).toBe(true);
   });
 
-  it('renders an Orbit headerAction button in the diary header when provided', async () => {
+  it('renders an Cime headerAction button in the diary header when provided', async () => {
     const onOpenTools = vi.fn();
     await mount(
       <DiaryView

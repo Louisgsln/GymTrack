@@ -201,7 +201,7 @@ def squat(i, p):
     shift = 32 * t if side else 0
     if i in (104, 770):
         tilt = (23 if i == 104 else 28) * t
-        rear = 4 + 55 * sin(rad(tilt)) - 10 * cos(rad(tilt)) + 10
+        rear = 4 + 55 * sin(rad(tilt)) - 13.1 * cos(rad(tilt)) + 13.1
         h -= 0.25
     if i in (293, 106):
         tilt = 3
@@ -457,6 +457,8 @@ def deadlift(i, p):
         press_feet(f, width, 0.6 if sumo else 0.14, step)
 
     if good:
+        if i in (123, 709, 843):
+            f.yaw, f.elevation = 128, 22
         if i in (196, 197):
             top = f.hip + 57 * f.up - 6 * f.front
             if i == 197:

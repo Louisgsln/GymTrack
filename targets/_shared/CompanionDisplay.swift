@@ -1,6 +1,27 @@
 import CoreText
 import SwiftUI
 
+private enum CimePalette {
+    static let nuit = rgb(0x061A2A)
+    static let givre = rgb(0xE8FBFF)
+    static let glacier = rgb(0x70E8FF)
+    static let azur = rgb(0x007FC9)
+    static let lightAccent = rgb(0x00689E)
+    static let darkSurface = rgb(0x0D293C)
+    static let darkTrack = rgb(0x153749)
+    static let lightTrack = rgb(0xDCF4FB)
+    static let darkMuted = rgb(0xA3BDCB)
+    static let lightMuted = rgb(0x496577)
+
+    private static func rgb(_ hex: UInt32) -> Color {
+        Color(
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255
+        )
+    }
+}
+
 struct GymReading {
     let title: String
     let value: String
@@ -16,15 +37,15 @@ struct GymSnapshot {
 
     var french: Bool { (source["locale"] as? String ?? Locale.current.language.languageCode?.identifier) == "fr" }
     func label(_ fr: String, _ en: String) -> String { french ? fr : en }
-    var dark: Bool { source["dark"] as? Bool ?? false }
-    // Orbit palette (#F0F5FF / #204DF4 / #09132D / #132042)
-    var background: Color { dark ? Color(red: 0.035, green: 0.075, blue: 0.176) : Color(red: 0.941, green: 0.961, blue: 1.0) }
-    var surface: Color { dark ? Color(red: 0.075, green: 0.125, blue: 0.259) : Color.white }
-    var ink: Color { dark ? Color(red: 0.969, green: 0.976, blue: 1.0) : Color(red: 0.035, green: 0.075, blue: 0.176) }
-    var muted: Color { dark ? Color(red: 0.686, green: 0.749, blue: 0.871) : Color(red: 0.325, green: 0.384, blue: 0.502) }
-    var accent: Color { Color(red: 0.125, green: 0.302, blue: 0.957) }
-    var accentInk: Color { Color.white }
-    var track: Color { dark ? Color(red: 0.165, green: 0.224, blue: 0.353) : Color(red: 0.878, green: 0.906, blue: 0.965) }
+    var dark: Bool { source["dark"] as? Bool ?? true }
+    var background: Color { dark ? CimePalette.nuit : CimePalette.givre }
+    var surface: Color { dark ? CimePalette.darkSurface : .white }
+    var ink: Color { dark ? CimePalette.givre : CimePalette.nuit }
+    var muted: Color { dark ? CimePalette.darkMuted : CimePalette.lightMuted }
+    var accent: Color { dark ? CimePalette.glacier : CimePalette.lightAccent }
+    var accentInk: Color { dark ? CimePalette.nuit : .white }
+    var progressTint: Color { dark ? CimePalette.glacier : CimePalette.azur }
+    var track: Color { dark ? CimePalette.darkTrack : CimePalette.lightTrack }
 
     func reading(_ kind: String, at date: Date) -> GymReading {
         let watch = source["watch"] as? [String: Any] ?? [:]
@@ -50,9 +71,9 @@ struct GymSnapshot {
         case "streak": label("Régularité", "Consistency")
         default: label("Séance", "Workout")
         }
-        let empty = GymReading(title: title, value: "—", detail: label("Ouvrir Orbit", "Open Orbit"), progress: nil)
+        let empty = GymReading(title: title, value: "—", detail: label("Ouvrir Cime", "Open Cime"), progress: nil)
 
-        // Preserve workout streak across midnight rollover without blanking to "— Ouvrir Orbit".
+        // Preserve workout streak across midnight rollover without blanking to "— Ouvrir Cime".
         if kind == "streak" {
             let streak = widgets["WORKOUT_STREAK"] as? [String: Any] ?? [:]
             guard !streak.isEmpty else { return empty }
@@ -137,25 +158,22 @@ struct GymSnapshot {
 }
 
 enum GymType {
-    private static let hasManrope: Bool = {
-        for name in ["Manrope-SemiBold", "Manrope-Bold", "IBMPlexMono-SemiBold"] {
-            if let url = Bundle.main.url(forResource: name, withExtension: "ttf") {
-                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-            }
-        }
-        return Bundle.main.url(forResource: "Manrope-SemiBold", withExtension: "ttf") != nil
-    }()
+    private static let headingName = register("Manrope-Bold")
+    private static let bodyName = register("DMSans-Regular")
 
-    private static let hasMono: Bool = {
-        _ = hasManrope
-        return Bundle.main.url(forResource: "IBMPlexMono-SemiBold", withExtension: "ttf") != nil
-    }()
-
-    static func ui(_ size: CGFloat) -> Font {
-        hasManrope ? .custom("Manrope-SemiBold", size: size) : .system(size: size, weight: .semibold)
+    private static func register(_ name: String) -> String? {
+        guard let url = Bundle.main.url(forResource: "Cime-" + name, withExtension: "ttf") else { return nil }
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        return name
     }
 
-    static func number(_ size: CGFloat) -> Font {
-        hasMono ? .custom("IBMPlexMono-SemiBold", size: size) : .system(size: size, weight: .bold, design: .monospaced)
+    static func heading(_ size: CGFloat) -> Font {
+        guard let headingName else { return .system(size: size, weight: .bold) }
+        return .custom(headingName, size: size)
+    }
+
+    static func body(_ size: CGFloat) -> Font {
+        guard let bodyName else { return .system(size: size) }
+        return .custom(bodyName, size: size)
     }
 }

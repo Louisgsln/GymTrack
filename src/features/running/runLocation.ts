@@ -115,8 +115,8 @@ export function watchRun(watch: Watch): () => void {
               foregroundService: {
                 notificationTitle:
                   watch.locale === 'fr'
-                    ? 'Orbit · Course en cours'
-                    : 'Orbit · Run in progress',
+                    ? 'Cime · Course en cours'
+                    : 'Cime · Run in progress',
                 notificationBody:
                   watch.locale === 'fr'
                     ? 'Suivi GPS de votre sortie'

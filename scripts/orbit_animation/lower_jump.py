@@ -482,8 +482,8 @@ def jump(i, p):
         elif i == 406:
             f.arm(
                 s,
-                f.hip + 71 * f.up - 8 * f.front + s * 7 * X,
-                f.shoulder(s) + s * 38 * X + 18 * Y,
+                f.hip + 71 * f.up - 8 * f.front + s * 7 * f.x,
+                f.shoulder(s) + s * 38 * f.x + 18 * f.front,
             )
         elif i == 497:
             hand = f.hip + 41 * f.up + 42 * f.front + s * 7 * X

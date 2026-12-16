@@ -45,8 +45,8 @@ export function buildShareCardFileName(
 }
 
 /**
- * Prepare a themed Orbit share card image file (attempting PNG rasterization via
- * `expo-image-manipulator` with a clean Orbit-themed SVG fallback).
+ * Prepare a themed share card image file (attempting PNG rasterization via
+ * `expo-image-manipulator` with a themed SVG fallback).
  */
 export async function prepareShareCardImageAsset(
   payload: ShareCardExportPayload,
@@ -97,7 +97,7 @@ export async function prepareShareCardImageAsset(
       }
     }
   } catch {
-    // Fallback cleanly to the themed Orbit SVG when native SVG->PNG decoding is unavailable.
+    // Fallback cleanly to the themed SVG when native SVG->PNG decoding is unavailable.
   }
 
   return {

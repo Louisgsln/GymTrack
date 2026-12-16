@@ -11,7 +11,7 @@ import { useServices } from '../../providers/AppProvider';
 import { useRunRecord } from './useRuns';
 import { GarminRunMetrics } from './GarminRunMetrics';
 import { RunRecap } from './RunRecap';
-import { RunningArt } from './RunningArt';
+import { BrandPhoto } from '../../components/BrandArt';
 import {
   formatDistance,
   formatDuration,
@@ -174,7 +174,11 @@ export function RunHistory({
     return (
       <View style={[...card, s.empty]}>
         <View style={s.art}>
-          <RunningArt />
+          <BrandPhoto
+            scene="run"
+            width="100%"
+            style={{ height: '100%', aspectRatio: undefined }}
+          />
         </View>
         <Text style={[...title, s.center]}>
           {fr ? 'Aucune sortie enregistrée' : 'No runs yet'}

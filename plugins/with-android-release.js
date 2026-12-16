@@ -14,7 +14,7 @@ const withReleaseSize =
         propName: 'android.enableShrinkResourcesInReleaseBuilds',
         propValueGetter: () => 'true',
       },
-      // Orbit demos use MP4. Keep WebP support for imported photos.
+      // Cime demos use MP4. Keep WebP support for imported photos.
       { propName: 'expo.gif.enabled', propValueGetter: () => 'false' },
     ],
     'withReleaseSize',

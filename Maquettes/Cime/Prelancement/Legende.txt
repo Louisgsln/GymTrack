@@ -1,0 +1,7 @@
+Tu gardes la séance jambes ou la sortie longue le mercredi ? 👀
+
+Je développe Cime pour celles et ceux qui courent et font de la muscu. Dans cet exemple, les deux séances tombent le même jour. En deux gestes, je déplace la sortie au dimanche et je vois toute ma semaine.
+
+Pour le prochain épisode, j’aimerais essayer avec une vraie semaine. La tienne, peut-être ?
+
+Écris « CIME » en DM avec tes jours de muscu et de course. Je te demanderai ton accord avant de montrer ton planning. Si tu veux participer aux premiers tests, dis-le-moi aussi.

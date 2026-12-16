@@ -1,8 +1,10 @@
 """Render selected movements or an entire module. GIFs stay outside the mobile bundle."""
 
 import argparse
+import base64
 import importlib
 import json
+import os
 import re
 import time
 import unicodedata
@@ -13,12 +15,26 @@ from pathlib import Path
 import av
 import cv2
 import numpy as np
-from gpu import CACHE, Studio
-from model import Scene
+from gpu import CACHE, TILE_RATIO, Studio
+from model import Scene, stabilize_shoulders
 from PIL import Image
 
-DEST = Path("assets/orbit-training/catalog")
-GIF = Path("artifacts/Orbit-GIF/catalog")
+DEST = Path(os.environ.get("CIME_MEDIA_DIR", "assets/orbit-training")) / "catalog"
+GIF = Path(os.environ.get("CIME_GIF_DIR", "artifacts/Cime-GIF")) / "catalog"
+MODULES = (
+    "arm_studio",
+    "upper",
+    "lower",
+    "ground",
+    "dynamic",
+    "fp_squat",
+    "fp_back",
+    "fp_glutes",
+    "fp_guided",
+    "pure_row",
+    "pure_chest",
+    "pure_dual",
+)
 FPS = 24
 cv2.setNumThreads(1)
 OLD = {
@@ -50,7 +66,7 @@ def gif(path, images):
         for rgb in images
     ]
     timing = [
-        10 * (round((k + 1) * 100 / 12) - round(k * 100 / 12))
+        10 * (round((k + 1) * 100 / FPS) - round(k * 100 / FPS))
         for k in range(len(images))
     ]
     frames[0].save(
@@ -64,11 +80,38 @@ def gif(path, images):
     )
 
 
+def outputs(row):
+    i = row["i"]
+    # Preserve the nine legacy asset URLs already imported by the app.
+    if i in OLD:
+        name = OLD[i]
+        return (
+            DEST.parent / name,
+            DEST.parent / (name + "-thumb"),
+            GIF.parent / (name + ".gif"),
+        )
+    name = f"orbit_{i:03}"
+    return DEST / name, DEST / (name + "_thumb"), GIF / (slug(row) + ".gif")
+
+
 def encode(row, images, thumb, poster):
-    name = f"orbit_{row['i']:03}"
-    movie = DEST / (name + ".mp4")
+    base, tile, loop = outputs(row)
+    cover = Image.fromarray(poster)
+    cover.resize((480, 270), Image.Resampling.LANCZOS).save(
+        base.with_suffix(".jpg"), quality=73, optimize=True
+    )
+    square = Image.fromarray(thumb)
+    square.save(tile.with_suffix(".jpg"), quality=79, optimize=True)
+    if row["i"] in OLD:
+        cover.save(base.with_suffix(".png"))
+        square.save(tile.with_suffix(".png"))
+    if images is None:
+        return 0
+    movie = base.with_suffix(".mp4")
     with av.open(
-        str(movie), mode="w", options={"movflags": "+faststart", "movie_timescale": "12288"}
+        str(movie),
+        mode="w",
+        options={"movflags": "+faststart", "movie_timescale": "12288"},
     ) as out:
         track = out.add_stream(
             "libx264", rate=FPS, options={"crf": "26", "preset": "slow", "threads": "2"}
@@ -84,55 +127,78 @@ def encode(row, images, thumb, poster):
                 out.mux(packet)
         for packet in track.encode(None):
             out.mux(packet)
-    Image.fromarray(images[poster]).save(
-        DEST / (name + ".jpg"), quality=80, optimize=True
-    )
-    Image.fromarray(thumb).save(DEST / (name + "_thumb.jpg"), quality=82, optimize=True)
     gif(
-        GIF / (slug(row) + ".gif"),
-        [
-            cv2.resize(img, (448, 252), interpolation=cv2.INTER_AREA)
-            for img in images[::2]
-        ],
+        loop,
+        [cv2.resize(img, (512, 288), interpolation=cv2.INTER_AREA) for img in images],
     )
     return movie.stat().st_size
 
 
-def render(s, make, row):
+def cycle(make, row):
     i = row["i"]
     start = make(i, 0)
     total = 2 * round(start.duration * FPS / 2)
     frames = [Scene(make(i, p / total), row["primary"]) for p in range(total)]
+    residuals = stabilize_shoulders(frames)
+    if any(v > 40.0 for v in residuals):
+        raise ValueError(f"Unstable shoulder orientation in {i}: {residuals}")
+    return start, frames
+
+
+def render(s, make, row, stills_only=False):
+    start, frames = cycle(make, row)
+    total = len(frames)
     s.cameras(frames, start.yaw, start.elevation)
-    images = [
-        cv2.resize(s.draw(f), (640, 360), interpolation=cv2.INTER_AREA) for f in frames
-    ]
-    # Use an active frame of the demo as its cover.
-    small = np.stack(
-        [cv2.resize(im, (80, 45), interpolation=cv2.INTER_AREA) for im in images]
-    ).astype(np.float32)
-    dist = np.mean(np.abs(small - small[0]), axis=(1, 2, 3))
-    peak = float(dist.max())
-    if peak < 0.008:
-        raise ValueError(f"{i} motion not visible ({peak})")
-    poster = (
-        int(np.argmax(dist))
-        if not hasattr(start, "poster")
-        else round(start.poster * total) % total
-    )
+
+    def draw(frame):
+        return cv2.resize(s.draw(frame), (640, 360), interpolation=cv2.INTER_AREA)
+
+    # Select the same active pose with or without a full video render.
+    if hasattr(start, "poster"):
+        poster = round(start.poster * total) % total
+    else:
+        bones = ("torso", "head", "upper", "forearm", "thigh", "shin", "shoe")
+        points = np.stack(
+            [
+                np.concatenate([frame.instances[m][:, :12] for m in bones])
+                for frame in frames
+            ]
+        )
+        delta = points - points[0]
+        delta[:, :, 3:] *= 6  # Include rotation for small wrist and neck movements.
+        displacement = np.sum(delta**2, axis=(1, 2))
+        poster = int(np.argmax(displacement)) if displacement.max() > 0 else total // 2
+
+    images = None if stills_only else [draw(f) for f in frames]
+    cover = draw(frames[poster]) if stills_only else images[poster]
     s.cameras([frames[poster]], start.yaw, start.elevation, dual=False)
     img = s.draw(frames[poster])
     # Crop just the single, centered view to the 1.14:1 gallery cell.
-    l = img.shape[1] // 2
-    radius = round(img.shape[0] * 0.57)
+    center = img.shape[1] // 2
+    radius = round(img.shape[0] * TILE_RATIO / 2)
     thumb = cv2.resize(
-        img[:, l - radius : l + radius], (192, 168), interpolation=cv2.INTER_AREA
+        img[:, center - radius : center + radius],
+        (192, 168),
+        interpolation=cv2.INTER_AREA,
     )
-    return images, thumb, poster
+    return images, thumb, cover
 
 
 def package(rows):
     template = Path(__file__).with_name("gallery.html").read_text(encoding="utf-8")
+
+    logo = Path("assets/images/cime-horizontal.png").read_bytes()
+    fonts = json.loads(Path("src/theme/webFonts.json").read_text(encoding="utf-8"))
+    faces = "".join(
+        f'@font-face{{font-family:"{family}";font-weight:{weight};'
+        f'src:url("data:font/woff2;base64,{fonts[key]}") format("woff2")}}'
+        for key, family, weight in (
+            ("dm-sans-400", "DM Sans", 400),
+            ("manrope-700", "Manrope", 700),
+        )
+    )
+    template = template.replace("ORBIT_LOGO", base64.b64encode(logo).decode("ascii"))
+    template = template.replace("/* CIME_FONTS */", faces)
 
     def gallery(packed):
         entries = []
@@ -141,16 +207,16 @@ def package(rows):
             file = (
                 name if packed else OLD[i] + ".gif" if i in OLD else "catalog/" + name
             )
-            entries.append([row["fr"], row["name"], file])
+            entries.append([row["fr"], row["name"], file, row["muscleFr"]])
         return template.replace(
             "ORBIT_ROWS", json.dumps(entries).replace("<", "\\u003c")
         )
 
-    (GIF.parent / "Orbit.html").write_text(gallery(False), encoding="utf-8")
-    archive = GIF.parent / f"Orbit-{len(rows)}-exercices.zip"
+    (GIF.parent / "Cime.html").write_text(gallery(False), encoding="utf-8")
+    archive = GIF.parent / f"Cime-{len(rows)}-exercices.zip"
     pending = archive.with_suffix(".part")
     with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED, compresslevel=2) as out:
-        out.writestr("Orbit.html", gallery(True))
+        out.writestr("Cime.html", gallery(True))
         for i, row in enumerate(rows):
             path = (
                 GIF.parent / (OLD[i] + ".gif")
@@ -173,23 +239,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "module",
-        choices=[
-            "upper",
-            "lower",
-            "ground",
-            "dynamic",
-            "fp_squat",
-            "fp_back",
-            "fp_glutes",
-            "fp_guided",
-            "pure_row",
-            "pure_chest",
-            "pure_dual",
-            "package",
-        ],
+        choices=[*MODULES, "package"],
     )
     parser.add_argument("indices", nargs="*", type=int)
     parser.add_argument("--missing", action="store_true")
+    parser.add_argument("--stills-only", action="store_true")
     args = parser.parse_args()
     rows = json.loads((CACHE / "catalog.json").read_text(encoding="utf-8"))
     if args.module == "package":
@@ -207,15 +261,19 @@ def main():
     size = 0
     futures = []
     failed = []
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         for n, i in enumerate(ids, 1):
             row = rows[i]
-            if args.missing and (GIF / (slug(row) + ".gif")).exists():
+            if (
+                args.missing
+                and outputs(row)[2].exists()
+                and outputs(row)[0].with_suffix(".mp4").exists()
+            ):
                 continue
             try:
-                data = render(s, mod.make, row)
+                data = render(s, mod.make, row, args.stills_only)
                 futures.append(pool.submit(encode, row, *data))
-                if len(futures) >= 4:
+                if len(futures) >= 3:
                     size += futures.pop(0).result()
             except (ArithmeticError, ValueError, RuntimeError, OSError):
                 import traceback

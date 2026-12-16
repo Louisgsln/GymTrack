@@ -1,9 +1,8 @@
 import { type ReactNode, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { SvgXml } from 'react-native-svg';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
-import { PlateStack } from '../../components/PlateArt';
+import { BrandPhoto, RidgeBackdrop } from '../../components/BrandArt';
 import { useTheme } from '../../theme/useTheme';
 import { Card, Label } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -60,12 +59,7 @@ export function WorkoutSummaryMetrics({
           ]}
         >
           <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            <SvgXml
-              xml={studio}
-              accessible={false}
-              width="100%"
-              height="100%"
-            />
+            <RidgeBackdrop />
           </View>
           <View style={s.time}>
             {name}
@@ -90,7 +84,7 @@ export function WorkoutSummaryMetrics({
               </AppText>
             </View>
           </View>
-          <PlateStack pose="progress" width="36%" maxWidth={90} />
+          <BrandPhoto scene="strength" width="36%" maxWidth={90} />
         </View>
         <View style={[s.details, narrow && { paddingHorizontal: 6 }]}>
           <View style={s.stats}>
@@ -288,26 +282,10 @@ export function WorkoutSummaryMetrics({
   );
 }
 
-const studio = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 128" preserveAspectRatio="none">
-  <defs>
-    <linearGradient id="sessionBlue" x1="0%" y1="88%" x2="95%" y2="12%">
-      <stop stop-color="#102573"/><stop offset=".5" stop-color="#204bec"/><stop offset="1" stop-color="#87bdff"/>
-    </linearGradient>
-    <radialGradient id="sessionLight">
-      <stop stop-color="#fff"/><stop offset=".45" stop-color="#89eaff" stop-opacity=".7"/><stop offset="1" stop-color="#1b67ff" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect width="360" height="128" fill="url(#sessionBlue)"/>
-  <ellipse cx="288" cy="68" rx="112" ry="104" fill="url(#sessionLight)"/>
-  <g transform="rotate(-22 289 63)" stroke="#d7f6ff" fill="none">
-    <ellipse cx="289" cy="63" rx="92" ry="29" opacity=".56"/>
-    <circle cx="197" cy="63" r="3" fill="#b9f6ff"/>
-  </g>
-</svg>`;
 const s = StyleSheet.create({
   card: { borderRadius: 24, overflow: 'hidden' },
   hero: {
-    backgroundColor: '#204DF4',
+    backgroundColor: '#0D293C',
     flexDirection: 'row',
     alignItems: 'center',
     paddingLeft: 18,

@@ -30,7 +30,7 @@ export const OPEN_FOOD_FACTS_SEARCH_URL =
   'https://search.openfoodfacts.org/search';
 export const DEFAULT_OFF_TIMEOUT_MS = 5000;
 export const DEFAULT_OFF_USER_AGENT =
-  'Orbit/1.0 (GymTrack/1.0; offline-first-nutrition-client)';
+  'Cime/1.0 (GymTrack/1.0; offline-first-nutrition-client)';
 
 const OFF_COMMON_FIELDS = [
   'code',

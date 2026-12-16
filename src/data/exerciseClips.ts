@@ -31,7 +31,7 @@ export type ExerciseClip = {
   poster: number;
   thumbnail: number;
   video: number;
-  provider: 'Orbit';
+  provider: 'Cime';
   aspectRatio: number;
 };
 
@@ -88,7 +88,7 @@ const originals = {
 
 const clips = new Map<string, ExerciseClip>();
 for (const [name, media] of Object.entries(originals)) {
-  clips.set(name, { ...media, provider: 'Orbit', aspectRatio: 16 / 9 });
+  clips.set(name, { ...media, provider: 'Cime', aspectRatio: 16 / 9 });
 }
 
 export const exerciseClips: ReadonlyMap<string, ExerciseClip> = clips;

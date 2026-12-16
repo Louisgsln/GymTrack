@@ -5,12 +5,14 @@ from pathlib import Path
 
 import moderngl as gl
 import numpy as np
+from athlete import REPLACED, Athlete
 from model import primitives
 from rig import cross, v
 
 HERE = Path(__file__).parent
 CACHE = Path("artifacts/orbite-check/orbit-render")
 RATIO = 16 / 9
+TILE_RATIO = 192 / 168
 
 
 def view(yaw, elevation):
@@ -29,7 +31,9 @@ class Studio:
     def __init__(self, width=1024):
         ctx = self.ctx = gl.create_standalone_context()
         self.dim = (width, round(width / RATIO))
-        self.program = shader(ctx, "lighting.glsl")
+        vertex, fragment = (HERE / "lighting.glsl").read_text().split("// Fragment")
+        self.program = ctx.program(vertex_shader=vertex, fragment_shader=fragment)
+        self.athlete = Athlete(ctx, fragment)
         self.post = shader(ctx, "finish.glsl")
         self.quad = ctx.vertex_array(self.post, [])
         image = ctx.texture(self.dim, 4)
@@ -37,11 +41,15 @@ class Studio:
         depth.compare_func = ""
         depth.filter = (gl.NEAREST, gl.NEAREST)
         depth.repeat_x = depth.repeat_y = False
+        joints = ctx.texture(self.dim, 1)
+        joints.filter = (gl.NEAREST, gl.NEAREST)
+        joints.use(2)
+        self.post["joints"] = 2
         image.use(0)
         depth.use(1)
         self.post["scene"] = 0
         self.post["depth"] = 1
-        self.scene = ctx.framebuffer([image], depth)
+        self.scene = ctx.framebuffer([image, joints], depth)
         self.final = ctx.simple_framebuffer(self.dim)
         self.batches = {}
         with np.load(CACHE / "figure.npz") as data:
@@ -53,29 +61,29 @@ class Studio:
 
     def register(self, name, vertices, faces):
         ctx = self.ctx
-        buf = ctx.buffer(reserve=512 * 20 * 4, dynamic=True)
+        pts = vertices[:, :3]
+        mid, extent = (pts.min(0) + pts.max(0)) / 2, (pts.max(0) - pts.min(0)) / 2
+        if name in REPLACED:
+            # Only the bounding boxes of these meshes inform the camera.
+            self.batches[name] = (None, None, mid, extent)
+            return
+        buf = ctx.buffer(reserve=512 * 25 * 4, dynamic=True)
         layout = [
             (ctx.buffer(vertices.tobytes()), "3f 3f", "pos", "normal"),
             (
                 buf,
-                "3f 3f 3f 3f 3f 4f 1f /i",
+                "3f 3f 3f 3f 3f 4f 4x 1f 16x /i",
                 "origin",
                 "ax",
                 "ay",
                 "az",
                 "paint",
                 "detail",
-                "twist",
+                "surface",
             ),
         ]
         vao = ctx.vertex_array(self.program, layout, ctx.buffer(faces.tobytes()))
-        pts = vertices[:, :3]
-        self.batches[name] = (
-            buf,
-            vao,
-            (pts.min(0) + pts.max(0)) / 2,
-            (pts.max(0) - pts.min(0)) / 2,
-        )
+        self.batches[name] = (buf, vao, mid, extent)
 
     def bounds(self, frames):
         points = []
@@ -101,17 +109,38 @@ class Studio:
 
         first = camera(yaw, elevation)
         # Second, complementary angle where both views can stay legible.
-        second = camera(
-            yaw - 78 if yaw % 180 > 48 else yaw + 78, min(42, elevation + 6)
-        )
+        second_yaw = yaw - 78 if yaw % 180 > 48 else yaw + 78
+        target = frames[0].primary
+        if (
+            target
+            in {
+                "back",
+                "lats",
+                "traps",
+                "lower_back",
+                "rear_delts",
+                "triceps",
+                "hamstrings",
+                "glutes",
+                "calves",
+            }
+            and abs(yaw) <= 90
+        ):
+            second_yaw = yaw + (85 if yaw >= 0 else -85)
+        # Expose the sternum above a bench without losing the side view.
+        lift = 19 if target in {"chest", "upper_chest"} else 6
+        second = camera(second_yaw, min(46, elevation + lift))
         views = [first]
         if (
             dual
             and max(first[2][0], second[2][0]) < max(first[2][1], second[2][1]) * 1.04
         ):
             views.append(second)
+        # Single views are center-cropped to a tile after rendering.
+        visible_ratio = RATIO if dual else TILE_RATIO
         span = (
-            max(max(ext[1], ext[0] * len(views) / RATIO) for _, _, ext in views) * 1.12
+            max(max(ext[1], ext[0] * len(views) / visible_ratio) for _, _, ext in views)
+            * 1.075
         )
         self.cams = []
         self.span = span
@@ -130,9 +159,11 @@ class Studio:
         ctx = self.ctx
         self.scene.use()
         ctx.enable(gl.DEPTH_TEST)
-        self.scene.clear(1.0, 1.0, 1.0, depth=1.0)
+        self.scene.clear(1.0, 1.0, 1.0, alpha=0.0, depth=1.0)
         batches = []
         for name, instances in frame.instances.items():
+            if name in REPLACED:
+                continue
             buf, vao, _, _ = self.batches[name]
             buf.write(instances)
             batches.append((vao, len(instances)))
@@ -140,6 +171,7 @@ class Studio:
         for proj, orientation in self.cams:
             self.program["camera"].write(proj.T.copy())
             self.program["orient"].write(orientation.T.copy())
+            self.athlete.draw(frame, proj, orientation)
             for vao, count in batches:
                 vao.render(instances=count)
             for x, y, z, r, w in frame.contacts[: 32 // len(self.cams)]:
@@ -148,6 +180,7 @@ class Studio:
         self.final.use()
         ctx.disable(gl.DEPTH_TEST)
         self.post["span"] = self.span
+        self.post["views"] = len(self.cams)
         self.post["count"] = len(contacts)
         self.post["contacts"].write(
             np.array(contacts + [(0, 0, 1, 0)] * (32 - len(contacts)), dtype="f")

@@ -24,8 +24,8 @@ import { AppText as Text } from './AppText';
 import { fontFace, typography } from '../theme/typography';
 
 /** WCAG 1.4.11 (>= 3:1) non-text UI border colors for inputs on light/dark surfaces. */
-export const INPUT_BORDER_LIGHT = '#7785A1';
-export const INPUT_BORDER_DARK = '#8398BE';
+export const INPUT_BORDER_LIGHT = '#738D9A';
+export const INPUT_BORDER_DARK = '#82A4B5';
 
 export function inputBorderColor(
   theme: ReturnType<typeof useTheme>,

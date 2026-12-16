@@ -543,7 +543,7 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
         'day marked completed on TodayDashboard',
       );
       expect(allText()).not.toContain('Régularité & Bilan');
-      expect(findButton('Astuces Orbit')).toBeUndefined();
+      expect(findButton('Astuces Cime')).toBeUndefined();
       expect(findButton('Rouvrir la journée')).toBeUndefined();
 
       // 4. Mount BoundProgressView -> verify overview, weight, and hydration tabs

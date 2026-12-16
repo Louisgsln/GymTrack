@@ -135,8 +135,8 @@ describe('Extended Offline Food Catalog (120+ foods) & Hardened Open Food Facts'
     },
   );
 
-  it('identifies Orbit, searches in French with a 5s timeout and falls back to cached OFF foods offline', async () => {
-    expect(DEFAULT_OFF_USER_AGENT).toContain('Orbit/1.0');
+  it('identifies Cime, searches in French with a 5s timeout and falls back to cached OFF foods offline', async () => {
+    expect(DEFAULT_OFF_USER_AGENT).toContain('Cime/1.0');
     expect(DEFAULT_OFF_TIMEOUT_MS).toBe(5000);
 
     const env = await setup();

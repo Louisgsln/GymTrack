@@ -99,6 +99,16 @@ it.each(stickers)(
     await act(async () => {
       root = create(view(false), { createNodeMock: () => ({ toDataURL }) });
     });
+    const logoXml = () =>
+      root!.root.find((node) => String(node.type) === 'SvgXml').props.xml;
+    if (variant === 'essentiel') {
+      expect(logoXml()).toContain('viewBox="0 0 969 192"');
+      expect(logoXml()).toContain('id="g-left"');
+    }
+    if (variant === 'seal')
+      expect(logoXml()).toContain('viewBox="0 0 575 541"');
+    if (variant === 'plates')
+      expect(logoXml()).toContain('viewBox="0 0 424 237"');
     const caption = () => renderedText(root!.root).replace(/\s+/gu, '');
     expect(caption()).not.toMatch(/03:15|2026|Développécouché|5records|kg|lb/i);
     if (variant === 'series') {
@@ -116,6 +126,10 @@ it.each(stickers)(
     };
     await expectStickerExport();
     await act(async () => root!.update(view(true)));
+    if (variant === 'essentiel') {
+      expect(logoXml()).toContain('fill="#061A2A"');
+      expect(logoXml()).not.toContain('id="g-left"');
+    }
     if (variant === 'volume') expect(caption()).toContain('585lb');
     if (variant === 'series') expect(caption()).toContain('13×45lb');
     if (variant === 'records') expect(caption()).toMatch(/2records/i);
@@ -126,7 +140,7 @@ it.each(stickers)(
 );
 
 it.each([
-  ['android', 'orbit', 1080, 900],
+  ['android', 'cime', 1080, 900],
   ['android', 'ticket', 1080, 900],
   ['ios', 'minimal', 360, 300],
 ] as const)(

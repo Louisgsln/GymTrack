@@ -316,34 +316,6 @@ iframe {
   }
 }
 
-@media print {
-  :root,
-  :root[data-theme='dark'] {
-    --bg: #ffffff;
-    --surface: #ffffff;
-    --raised: #f6f8fc;
-    --text: #09132d;
-    --muted: #435275;
-    --border: #d4ddeb;
-    --soft: #f0f5ff;
-    color-scheme: light;
-  }
-
-  header[role='banner'],
-  nav,
-  .skip-link,
-  .header-controls {
-    display: none;
-  }
-
-  html,
-  body,
-  main {
-    background: #ffffff !important;
-    color: #09132d !important;
-    border: none;
-  }
-}
 ${desktopLayout}
 `.trim();
 

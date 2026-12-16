@@ -43,7 +43,7 @@ describe('GymTrack shortcuts', () => {
       expect(redirectSystemPath({ path, initial })).toBe(expected);
   });
 });
-describe('Orbite measurement typography', () => {
+describe('Cime measurement typography', () => {
   it('preserves local decimal separators, units and natural-language words', () => {
     const text = 'Charge 82,5 kg · 01:24 · B12';
     const runs = splitMeasurements(text);
@@ -52,9 +52,11 @@ describe('Orbite measurement typography', () => {
       '82,5',
       '01:24',
     ]);
-    expect(fontFace(600, true)).toBe('Manrope-SemiBold');
-    expect(fontFace(600)).toBe('Manrope-SemiBold');
-    expect(fontFace(800)).toBe('Manrope-ExtraBold');
+    expect(fontFace(400)).toBe('DMSans-Regular');
+    expect(fontFace(400, true)).toBe('Manrope-Bold');
+    expect(fontFace(600, true)).toBe('Manrope-Bold');
+    expect(fontFace(600)).toBe('Manrope-Bold');
+    expect(fontFace(800)).toBe('Manrope-Bold');
   });
 });
 

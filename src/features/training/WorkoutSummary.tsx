@@ -397,7 +397,12 @@ function Editor({
                 },
               ]}
             >
-              <View style={styles.thumb} />
+              <View
+                style={[
+                  styles.thumb,
+                  updateRoutine && { backgroundColor: c.onPrimary },
+                ]}
+              />
             </View>
           </Pressable>
         )}

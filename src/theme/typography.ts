@@ -3,10 +3,10 @@ export const typography = {
   title: 34,
   heading: 20,
   cardTitle: 16,
-  body: 15,
-  caption: 13,
+  body: 16,
+  caption: 14,
   micro: 11,
-  metric: 34,
+  metric: 32,
   stat: 26,
 };
 export function fontFace(
@@ -14,11 +14,7 @@ export function fontFace(
   numeric = false,
 ): string {
   const n = weight === 'bold' ? 700 : Number(weight) || 400;
-  if (n >= 800) return 'Manrope-ExtraBold';
-  if (n >= 700) return 'Manrope-Bold';
-  if (n >= 600) return 'Manrope-SemiBold';
-  if (n >= 500 || numeric) return 'Manrope-Medium';
-  return 'Manrope-Regular';
+  return n >= 600 || numeric ? 'Manrope-Bold' : 'DMSans-Regular';
 }
 interface TextRun {
   text: string;

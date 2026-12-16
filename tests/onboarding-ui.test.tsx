@@ -176,7 +176,7 @@ describe('OnboardingFlow UI (§11)', () => {
     await tap('Passer cette étape');
     expect(allText()).toContain('Course à pied');
     expect(allText()).not.toMatch(/musculation|matériel/i);
-    await tap('Accéder à Orbit');
+    await tap('Accéder à Cime');
     expect(onComplete).toHaveBeenCalledWith(
       expect.objectContaining({
         trainingInterest: 'running',
@@ -247,7 +247,7 @@ describe('OnboardingFlow UI (§11)', () => {
     expect(onStepChange.mock.calls.map(([step]) => step)).toEqual([
       1, 2, 3, 4, 5,
     ]);
-    await tap('Accéder à Orbit');
+    await tap('Accéder à Cime');
     expect(onComplete).toHaveBeenCalledWith(
       {
         displayName: 'Camille',
@@ -807,7 +807,7 @@ describe('OnboardingFlow UI (§11)', () => {
     await tap('Back');
     expect(allText()).toContain('Step 6 of 6');
     expect(onSaveStep).toHaveBeenCalledTimes(1);
-    await tap('Open Orbit');
+    await tap('Open Cime');
     expect(onComplete).toHaveBeenCalledWith(
       expect.objectContaining({ displayName: 'Max', weeklySessions: 5 }),
       false,
@@ -836,7 +836,7 @@ describe('OnboardingFlow UI (§11)', () => {
     await tap('Next');
     expect(findButton(checkbox)?.props.accessibilityState.checked).toBe(false);
     await tap(checkbox);
-    await tap('Open Orbit');
+    await tap('Open Cime');
     expect(onComplete).toHaveBeenCalledWith(
       expect.objectContaining({ displayName: 'Max' }),
       true,
@@ -861,7 +861,7 @@ describe('OnboardingFlow UI (§11)', () => {
       );
       expect(allText()).not.toContain('kcal/day');
       expect(findButton('Use this estimate in my diary')).toBeUndefined();
-      await tap('Open Orbit');
+      await tap('Open Cime');
       expect(onComplete).toHaveBeenCalledWith(
         expect.objectContaining(metrics),
         false,

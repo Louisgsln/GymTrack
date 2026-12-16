@@ -1,7 +1,6 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { useTheme } from '../../theme/useTheme';
-import { GoalBackdrop } from './SportsProfile';
 
 export function ProfileSegments<T extends string>({
   options,
@@ -49,7 +48,6 @@ export function ProfileSegments<T extends string>({
               selected && { backgroundColor: c.primary },
             ]}
           >
-            {selected && <GoalBackdrop />}
             <Text
               style={[
                 s.optionLabel,

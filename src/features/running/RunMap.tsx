@@ -80,7 +80,7 @@ export function RunMap({
                 <Polyline
                   key={index}
                   coordinates={line}
-                  strokeColor="#204DF4"
+                  strokeColor="#007FC9"
                   strokeWidth={4}
                 />
               ) : null,
@@ -96,7 +96,7 @@ export function RunMap({
             <Marker
               coordinate={{ latitude: end.latitude, longitude: end.longitude }}
               title={fr ? 'Arrivée' : 'Finish'}
-              pinColor="#204DF4"
+              pinColor="#007FC9"
             />
           </MapView>
         </View>

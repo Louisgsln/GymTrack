@@ -21,7 +21,7 @@ import { useTranslation } from '../i18n/useTranslation';
 import { useTheme } from '../theme/useTheme';
 import { Button, Card, Label, Page } from '../components/ui';
 import { BrandWordmark } from '../components/WorkoutHero';
-import { PlateStack, StudioLight } from '../components/PlateArt';
+import { BrandPhoto, StudioLight } from '../components/BrandArt';
 
 const Context = createContext<Services | null>(null);
 const SessionContext = createContext<{
@@ -242,7 +242,7 @@ export function AppProvider({
     return (
       <Page backdrop={<StudioLight />}>
         <BrandWordmark />
-        <PlateStack width="62%" maxWidth={236} pose="side" />
+        <BrandPhoto width="62%" maxWidth={236} scene="run" />
         <Card>
           <Label testID="startup-status">{t(failure ?? 'loading')}</Label>
           {failure && (

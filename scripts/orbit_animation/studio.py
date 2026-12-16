@@ -1,4 +1,4 @@
-"""Original Orbit training loops. Build the athlete once and reuse the rig across poses."""
+"""Legacy Blender reference. Cime uses arm_studio.py for production loops. Build the athlete once and reuse the rig across poses."""
 
 import argparse
 import math

@@ -95,7 +95,7 @@ def load(f, bar, i, r=19):
 
 
 def back_bar(f, i=0):
-    bar = f.hip + 55 * f.up - 10 * f.front
+    bar = f.hip + 55 * f.up - 13.1 * f.front
     for s in SIDES:
         f.arm(
             s,

@@ -1992,7 +1992,7 @@ const styles = StyleSheet.create({
     paddingVertical: 15,
     borderRadius: radius.lg,
     borderWidth: 1,
-    boxShadow: '0 6px 22px rgba(13, 57, 141, 0.06)',
+    boxShadow: '0 6px 22px rgba(6, 26, 42, 0.06)',
   },
   notice: {
     flexDirection: 'row',

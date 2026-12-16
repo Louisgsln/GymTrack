@@ -6,7 +6,7 @@ import { SkeletonLine } from '../../components/Skeleton';
 import { WorkoutHero } from '../../components/WorkoutHero';
 import { tToday } from '../../i18n/today';
 import { radius } from '../../theme/radius';
-import { useTheme } from '../../theme/useTheme';
+import { ThemeOverride, useTheme } from '../../theme/useTheme';
 import type { TrainingInterest } from '../../types/authSync';
 
 export interface TodayRunning {
@@ -77,7 +77,15 @@ interface Props {
   restDay: boolean;
 }
 
-export function TodayWorkoutHero({
+export function TodayWorkoutHero(props: PropsWithChildren<Props>) {
+  return (
+    <ThemeOverride mode="dark">
+      <SessionCard {...props} />
+    </ThemeOverride>
+  );
+}
+
+function SessionCard({
   locale,
   interest,
   strength,
@@ -135,7 +143,7 @@ export function TodayWorkoutHero({
     <WorkoutHero
       compact
       eyebrow={restDay ? tToday(locale, 'today.rest.eyebrow') : card.eyebrow}
-      icon={restDay ? 'moon' : 'calendar-days'}
+      icon={restDay ? 'recovery' : 'calendar-days'}
       title={restDay ? tToday(locale, 'today.rest.title') : card.title}
       overlay={
         card.streak && (

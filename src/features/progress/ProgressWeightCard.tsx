@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
-import { PlateStack } from '../../components/PlateArt';
+import { BrandPhoto } from '../../components/BrandArt';
 import { tToday } from '../../i18n/today';
 import { useTheme } from '../../theme/useTheme';
 import { QuickWeightSheet } from '../today/QuickWeightSheet';
@@ -21,8 +21,8 @@ interface Props {
 
 const light = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 218" preserveAspectRatio="none">
   <defs><radialGradient id="wash">
-    <stop stop-color="#3066ff" stop-opacity=".24"/>
-    <stop offset="1" stop-color="#254cff" stop-opacity="0"/>
+    <stop stop-color="#007FC9" stop-opacity=".24"/>
+    <stop offset="1" stop-color="#007FC9" stop-opacity="0"/>
   </radialGradient></defs>
   <ellipse cx="317" cy="0" rx="249" ry="206" fill="url(#wash)"/>
 </svg>`;
@@ -186,7 +186,7 @@ export function ProgressWeightCard({
             </>
           )}
         </View>
-        {!chart && <PlateStack pose="progress" width="31%" maxWidth={112} />}
+        {!chart && <BrandPhoto scene="lake" width="31%" maxWidth={112} />}
       </View>
       {chart && (
         <WeightChart

@@ -1527,7 +1527,8 @@ export function WebCompanionApp({
       <header role="banner">
         <div>
           <h1>
-            {APP_NAME} — {t.companionSubtitle}
+            <span className="visually-hidden">{APP_NAME} — </span>
+            <span className="product-area">{t.companionSubtitle}</span>
           </h1>
           <p>
             <span>

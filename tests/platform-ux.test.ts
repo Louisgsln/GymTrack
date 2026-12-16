@@ -591,7 +591,9 @@ describe('Wave 8 Platform UX — Personalization, Allergens, Share Cards, Deep L
 
     const defaultSvg = renderShareCardSvg(defaultCard);
     expect(defaultSvg).toContain('<svg');
-    expect(defaultSvg).toContain('>Orbit</text>');
+    expect(defaultSvg).toContain('<title>Cime</title>');
+    expect(defaultSvg).toContain('font-family="DM Sans, sans-serif"');
+    expect(defaultSvg).toContain('font-family="Manrope, sans-serif"');
     expect(defaultSvg).toContain('Upper Body &lt;Push&gt; &amp; Pull');
     expect(defaultSvg).not.toContain('78.4');
     expect(defaultSvg).not.toContain('2350');
@@ -613,18 +615,21 @@ describe('Wave 8 Platform UX — Personalization, Allergens, Share Cards, Deep L
     expect(optedInSvg).toContain('78.4 kg');
     expect(optedInSvg).toContain('2350 kcal');
 
-    // P2-15: Orbit Light & Dark theme support + clean PNG/SVG share filenames
+    // P2-15: Cime Light & Dark theme support + clean PNG/SVG share filenames
     const lightSvg = renderShareCardSvg(defaultCard, 'light');
     expect(lightSvg).toContain(`fill="${palettes.light.background}"`);
     expect(lightSvg).toContain(`fill="${palettes.light.primary}"`);
     expect(lightSvg).toContain('data-theme="light"');
+    expect(lightSvg).toContain('fill="#061A2A" fill-rule="evenodd"');
 
     const darkSvg = renderShareCardSvg(defaultCard, 'dark');
     expect(darkSvg).toContain(`fill="${palettes.dark.background}"`);
     expect(darkSvg).toContain(`fill="${palettes.dark.primary}"`);
     expect(darkSvg).toContain('data-theme="dark"');
+    expect(darkSvg).toContain('fill="#FFFFFF" fill-rule="evenodd"');
+    expect(darkSvg).toContain('id="g-left"');
 
-    // Respects active Orbit theme from preferences when themeMode is omitted
+    // Respects active Cime theme from preferences when themeMode is omitted
     const prevTheme = usePreferences.getState().theme;
     try {
       usePreferences.setState({ theme: 'dark' });
@@ -637,7 +642,7 @@ describe('Wave 8 Platform UX — Personalization, Allergens, Share Cards, Deep L
 
     expect(
       buildShareCardFileName(defaultCard, 'png', 'dark', 1700000000000),
-    ).toBe('orbit-workout-upper-body-push-pull-dark-1700000000000.png');
+    ).toBe('cime-workout-upper-body-push-pull-dark-1700000000000.png');
     expect(typeof prepareShareCardImageAsset).toBe('function');
   });
 

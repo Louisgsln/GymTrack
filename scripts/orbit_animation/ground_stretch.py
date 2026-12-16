@@ -108,6 +108,8 @@ def lying(i, p):
             ]
             belt(f, point, grips)
     elif i in (443, 605):
+        if i == 443:
+            f.yaw, f.elevation = 95, 1
         for s in SIDES:
             if i == 605 and s == -1:
                 back(f, s, 0)
@@ -190,6 +192,7 @@ def prone(i, p):
                 line(f, h, ankle, "band", 1.5)
                 f.arm(1, h)
         elif i == 728:
+            f.yaw, f.elevation = 255, 20
             f.leg(1, f.socket(1) + 84 * unit(-Y - X * 0.26 - Z * 0.21), foot=X, sole=Y)
             h = f.shoulder(1) + 65 * arc(-18 + 15 * t, Y, Z)
             f.arm(1, h, open=True)
@@ -265,6 +268,8 @@ def sitting(i, p):
         elevation=19,
         duration=4.2,
     )
+    if i == 610:
+        f.yaw, f.elevation = 135, 8
     if i in (302, 424, 874):
         f.curve = -3 * t
         f.head(arc(11 + 27 * t, f.up, f.front), arc(11 + 27 * t, f.front, -f.up))
@@ -407,8 +412,8 @@ def rolling(i, p):
             hip,
             arc(a, -Y, Z),
             arc(12 if i == 511 else 0, arc(a, Z, Y), -X),
-            yaw=55,
-            elevation=19,
+            yaw={530: 135, 511: 102}.get(i, 55),
+            elevation=5 if i != 673 else 19,
         )
         c = v(-13 if i == 511 else 0, shift * 0.5 - (21 if i == 530 else 44), 8)
         roller(f, c)

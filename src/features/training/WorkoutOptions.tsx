@@ -38,7 +38,7 @@ export function WorkoutOptions({
               { opacity: blocked ? 0.45 : pressed ? 0.65 : 1 },
             ]}
           >
-            <Icon name="layers" color={c.accent} size={21} />
+            <Icon name="sets" color={c.accent} size={21} />
             <View style={s.content}>
               <AppText style={[s.label, { color: c.text }]}>
                 {t('guidedMode')}
@@ -56,7 +56,9 @@ export function WorkoutOptions({
                 },
               ]}
             >
-              <View style={s.thumb} />
+              <View
+                style={[s.thumb, guided && { backgroundColor: c.onPrimary }]}
+              />
             </View>
           </Pressable>
         )}

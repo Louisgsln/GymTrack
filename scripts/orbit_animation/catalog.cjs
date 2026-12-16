@@ -21,6 +21,7 @@ require.extensions['.ts'] = (mod, file) => {
   });
   mod._compile(outputText, file);
 };
+const { muscles } = require('../../src/features/training/taxonomy.ts');
 const { exerciseCatalog } = require('../../src/features/training/catalog.ts');
 const { machineLabelsFr } = require('../../src/data/machineModels.ts');
 const { exercisePhotoIds } = require('../../src/data/exercisePhotoIds.ts');
@@ -38,6 +39,7 @@ const rows = names.map((name, i) => {
     name,
     fr: machineLabelsFr[name] ?? entry.aliases[0],
     primary: entry.primaryMuscle,
+    muscleFr: muscles.find((m) => m.id === entry.primaryMuscle).fr,
     secondary: entry.secondaryMuscles,
     gear: entry.equipment,
     photo,
@@ -91,7 +93,6 @@ if (process.argv.includes('--machines')) {
     modelsFor,
     modelSearchNames,
   } = require('../../src/data/machineModels.ts');
-  const { muscles } = require('../../src/features/training/taxonomy.ts');
   // This selection includes both new machines and existing movements with
   // newly indexed codes. Show only the relevant models in the selection.
   const selection = new Set([
@@ -132,12 +133,14 @@ if (process.argv.includes('--machines')) {
     machines.flatMap((m) => m.models).filter((m) => m.selected).length,
     selection.size,
   );
+  const { webFontFaces } = require('../../src/theme/webTypography.ts');
   const html = fs.readFileSync(require.resolve('./machines.html'), 'utf8');
-  fs.mkdirSync('artifacts/Orbit-GIF', { recursive: true });
+  fs.mkdirSync('artifacts/Cime-GIF', { recursive: true });
   fs.writeFileSync(
-    'artifacts/Orbit-GIF/Orbit-machines.html',
+    'artifacts/Cime-GIF/Cime-machines.html',
     html
-      .replace('ORBIT_LOGO', media('assets/images/orbit-mark.png'))
+      .replace('/* CIME_FONTS */', webFontFaces(true))
+      .replace('ORBIT_LOGO', media('assets/images/cime-horizontal.png'))
       .replace('ORBIT_MACHINES', () =>
         JSON.stringify(machines).replaceAll('<', '\\u003c'),
       ),

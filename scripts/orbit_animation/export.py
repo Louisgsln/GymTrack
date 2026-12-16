@@ -1,4 +1,4 @@
-"""Render and encode an original Orbit collection. Run from the project root."""
+"""Optional Blender reference renders. Use batch.py arm_studio for the app."""
 
 import argparse
 import subprocess as sp
@@ -7,9 +7,9 @@ import zipfile
 from pathlib import Path
 
 STUDIO = Path(__file__).with_name("studio.py")
-CLIPS = Path("assets/orbit-training")
+CLIPS = Path("artifacts/Cime-Blender/clips")
 CACHE = Path("artifacts/orbite-check/orbit-render/final")
-OUTPUT = Path("artifacts/Orbit-GIF")
+OUTPUT = Path("artifacts/Cime-Blender")
 # Length (frames at 24 fps), thumbnail pose (fraction of the lift).
 MOVES = {
     "dumbbell-curl": (72, 0.65),
@@ -133,7 +133,7 @@ def main():
         encode(slug)
     if set(clips) == MOVES.keys():
         with zipfile.ZipFile(
-            OUTPUT / "Orbit-9-exercices.zip", "w", zipfile.ZIP_DEFLATED
+            OUTPUT / "Cime-Blender-9-exercices.zip", "w", zipfile.ZIP_DEFLATED
         ) as archive:
             for slug in clips:
                 archive.write(OUTPUT / f"{slug}.gif", f"{slug}.gif")

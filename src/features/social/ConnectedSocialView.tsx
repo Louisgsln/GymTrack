@@ -3,6 +3,7 @@ import { Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { APP_NAME } from '../../constants/brand';
 import { tSocialFeed } from '../../i18n/socialFeed';
 import { tSocialSharing } from '../../i18n/socialSharing';
 import { tUiPolish } from '../../i18n/uiPolish';
@@ -319,7 +320,7 @@ export function decodeSocialInviteCode(
         ? parsed.n.trim()
         : username
           ? `@${username}`
-          : 'Orbit';
+          : APP_NAME;
     return {
       userId: parsed.uid,
       displayName,
@@ -380,7 +381,7 @@ export function encodePortableDiarySnapshot(input: {
   const body = encodeBase64Url(
     JSON.stringify({
       v: 1,
-      ownerName: input.ownerName.trim().slice(0, 60) || 'Orbit',
+      ownerName: input.ownerName.trim().slice(0, 60) || APP_NAME,
       expiresAt: input.expiresAt ?? null,
       snapshot: safeSnapshot,
     }),
@@ -439,7 +440,7 @@ export function decodePortableDiarySnapshot(
   const ownerName =
     typeof parsed.ownerName === 'string' && parsed.ownerName.trim().length > 0
       ? parsed.ownerName.trim()
-      : 'Orbit';
+      : APP_NAME;
   return { ownerName, expiresAt, snapshot: snap };
 }
 

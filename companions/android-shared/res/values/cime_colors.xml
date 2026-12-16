@@ -1,0 +1,12 @@
+<resources>
+    <color name="cime_nuit">#061A2A</color>
+    <color name="cime_givre">#E8FBFF</color>
+    <color name="cime_glacier">#70E8FF</color>
+    <color name="cime_azur">#007FC9</color>
+    <color name="cime_light_accent">#00689E</color>
+    <color name="cime_light_muted">#496577</color>
+    <color name="cime_light_track">#DCF4FB</color>
+    <color name="cime_dark_surface">#0D293C</color>
+    <color name="cime_dark_muted">#A3BDCB</color>
+    <color name="cime_dark_track">#153749</color>
+</resources>

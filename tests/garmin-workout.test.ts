@@ -44,7 +44,7 @@ function decode(item: RunPlan | RunTemplate) {
 
 it('round-trips an open timed run without exposing private notes', () => {
   const item = { ...template, recovery: 60, note: 'Private memo' };
-  expect(garminWorkoutName(item)).toBe('Orbit 3VAG42 Footing');
+  expect(garminWorkoutName(item)).toBe('Cime 3VAG42 Footing');
   expect(decode(item)).toMatchObject([
     {
       intensity: 'active',
@@ -82,12 +82,12 @@ it('encodes the scheduled occurrence with a speed range on each effort only', ()
     effort,
     { intensity: 'cooldown', durationTime: 300, targetType: 'open' },
   ]);
-  expect(garminWorkoutName(run).slice(0, 12)).not.toBe(
+  expect(garminWorkoutName(run).slice(0, 11)).not.toBe(
     garminWorkoutName({
       ...run,
       id: `weekly:${template.id}:2026-12-23`,
       date: '2026-12-23',
-    }).slice(0, 12),
+    }).slice(0, 11),
   );
 });
 
@@ -106,7 +106,7 @@ it('keeps recovery only between two efforts and repeats even without recovery', 
 
 it('preserves the code and complete UTF-8 characters after sanitizing a title', () => {
   const item = { ...template, title: '  Été\u0000\n🏃🏃🏃🏃🏃' };
-  expect(garminWorkoutName(item)).toBe('Orbit 3VAG42 Été 🏃🏃🏃');
+  expect(garminWorkoutName(item)).toBe('Cime 3VAG42 Été 🏃🏃🏃');
   decode(item);
 });
 

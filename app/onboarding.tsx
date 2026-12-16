@@ -4,7 +4,7 @@ import { Keyboard, Pressable, type ScrollView, View } from 'react-native';
 import { AppText } from '../src/components/AppText';
 import { Icon } from '../src/components/Icon';
 import { BrandWordmark } from '../src/components/WorkoutHero';
-import { StudioLight } from '../src/components/PlateArt';
+import { StudioLight } from '../src/components/BrandArt';
 import { Button, Label, Page } from '../src/components/ui';
 import { LocalMigrationPrompt } from '../src/features/auth/LocalMigrationPrompt';
 import { withNativeLocalGuestDb } from '../src/features/auth/guestDatabase';

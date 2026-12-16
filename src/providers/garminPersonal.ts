@@ -168,7 +168,7 @@ async function getSummarySteps(
   date: string,
   bearer: string,
 ) {
-  // Only extract the step count. The other wellness data stays out of Orbit.
+  // Only extract the step count. The other wellness data stays out of Cime.
   const raw = await getData(
     fetcher,
     SUMMARY_PATH + '?calendarDate=' + date,

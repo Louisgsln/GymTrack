@@ -1,4 +1,4 @@
-"""Orbit skeleton and training equipment, in cm. Axes and grips in CONTRACT.md."""
+"""Cime skeleton and training equipment, in cm. Axes and grips in CONTRACT.md."""
 
 import itertools
 from math import cos, radians, sqrt, tau
@@ -170,7 +170,8 @@ class Frame:
 
     def plate(self, c, axis, r, width, color="night"):
         self.disc(c, axis, r, width * 0.86, color)
-        self.disc(c, axis, r * 0.82, width * 0.93, color)
+        self.disc(c, axis, r * 0.86, width * 0.91, "band")
+        self.disc(c, axis, r * 0.79, width * 0.95, color)
         self.disc(c, axis, r * 0.48, width, color)
         self.disc(c, axis, 2.6, width + 0.5, "metal")
 
@@ -179,7 +180,7 @@ class Frame:
         self.disc(c, u, 1.52, 31, "metal")
         for s in (-1, 1):
             self.plate(c + u * (s * 11.3), u, 9.4, 8)
-            self.disc(c + u * (s * 15.65), u, 2.4, 0.45, "blue")
+            self.disc(c + u * (s * 15.65), u, 2.4, 0.45, "ice")
 
     def kettlebell(self, center, axis=X, down=-Z):
         c, d = np.asarray(center, float), unit(down)

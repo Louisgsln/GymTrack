@@ -214,14 +214,14 @@ const originals = [
   ['Zottman Curl', 'Curl Zottman', 'zottman-curl'],
 ] as const;
 
-it('ships a dedicated Orbit clip for every built-in movement and variant', () => {
+it('ships a dedicated Cime clip for every built-in movement and variant', () => {
   expect(exerciseClips.size).toBe(924);
   expect(exerciseClips.size).toBe(exerciseCatalog.length);
   const videos = new Set<number>();
   const studio = new Set<string>(originals.map(([name]) => name));
   for (const [id, { name }] of exerciseCatalog.entries()) {
     const clip = exerciseDemo({ source: 'GYMTRACK', name });
-    expect(clip?.provider).toBe('Orbit');
+    expect(clip?.provider).toBe('Cime');
     expect(clip?.thumbnail).toBeTruthy();
     expect(clip?.poster).toBeTruthy();
     if (!studio.has(name)) {
@@ -301,7 +301,7 @@ it('keeps one favorite and the same demo across three references for the high ro
   }
 });
 
-it('finds all Orbit demos and filters by muscle in the offline library', async () => {
+it('finds all Cime demos and filters by muscle in the offline library', async () => {
   await installExerciseCatalog(services.repo);
   await openForm();
   await type(fr.search, '3D');
@@ -312,10 +312,10 @@ it('finds all Orbit demos and filters by muscle in the offline library', async (
   expect(
     button(`${fr.exerciseDetails} · Écarté couché haltères`),
   ).toBeDefined();
-  await type(fr.search, 'Orbit');
+  await type(fr.search, 'Cime');
   expect(text()).toContain(exerciseCatalog.length + ' exercices');
   for (const [canonical, name, slug] of originals) {
-    await type(fr.search, 'Orbit ' + name);
+    await type(fr.search, 'Cime ' + name);
     expect(button(fr.exerciseDetails + ' · ' + name)).toBeDefined();
     const thumbnail = nodes('Image').find(
       (n) => n.props.accessibilityLabel === fr.exerciseThumbnail + ' · ' + name,
@@ -325,7 +325,7 @@ it('finds all Orbit demos and filters by muscle in the offline library', async (
     );
     expect(thumbnail?.props.source).toContain('/' + slug + '-thumb.jpg');
   }
-  await type(fr.search, 'Orbit pectoraux écarté');
+  await type(fr.search, 'Cime pectoraux écarté');
   expect(
     button(`${fr.exerciseDetails} · Écarté couché haltères`),
   ).toBeDefined();
@@ -333,7 +333,7 @@ it('finds all Orbit demos and filters by muscle in the offline library', async (
 });
 
 it.each(originals)(
-  'plays the matching Orbit animation for %s',
+  'plays the matching Cime animation for %s',
   async (canonical, name, slug) => {
     const player = await openDemo(name);
     expect(exerciseClips.get(canonical)?.poster).toContain('/' + slug + '.jpg');
@@ -352,6 +352,37 @@ it.each(originals)(
     expect(detailNodes('Image')).toHaveLength(0);
   },
 );
+
+it('keeps the poster until the first frame and the muscle cue outside the video in both themes', async () => {
+  const clip = exerciseClips.get('Barbell Bench Press')!;
+  await installExerciseCatalog(services.repo);
+  const exercise = (await services.repo.list('exercises')).find(
+    (e) => e.name === 'Barbell Bench Press',
+  )!;
+  await mount(<ExerciseDetails exercise={exercise} onClose={() => {}} />);
+  const poster = detailNodes('Image')[0]!;
+  expect(poster.props.source).toBe(clip.poster);
+  expect(detailNodes('VideoView')).toHaveLength(0);
+  expect(demoButton().props.accessibilityHint).toBe('Pectoraux · Barre');
+  await toggleDemo();
+  const video = detailNodes('VideoView')[0]!;
+  expect(video.props.contentFit).toBe('contain');
+  expect(detailNodes('Image')[0]).toBe(poster);
+  const stage = poster.parent!;
+  expect(stage.findByProps({ player: video.props.player })).toBe(video);
+  expect(renderedText(stage)).toBe('');
+  await act(async () => video.props.onFirstFrameRender());
+  expect(detailNodes('Image')).toHaveLength(0);
+  await act(async () =>
+    usePreferences.setState({ theme: 'light', locale: 'en' }),
+  );
+  expect(renderedText(demoButton())).toBe('Chest · Barbell');
+  expect(demoButton().props.accessibilityHint).toBe('Chest · Barbell');
+  expect(detailNodes('VideoView')[0]!.props.player).toBe(video.props.player);
+  await act(async () =>
+    usePreferences.setState({ theme: 'dark', locale: 'fr' }),
+  );
+});
 
 it('plays the pull-up demo on demand and pauses and resumes the same clip', async () => {
   const player = await openDemo('Tractions pronation');
@@ -396,7 +427,7 @@ it.each([
   },
 );
 
-it('keeps a personal exercise separate from an Orbit exercise of the same name', async () => {
+it('keeps a personal exercise separate from a Cime exercise of the same name', async () => {
   await installExerciseCatalog(services.repo);
   await services.training.createExercise({ ...exerciseInput, name: 'Pull-up' });
   await openForm();
@@ -546,7 +577,11 @@ it('uses dark theme tokens in ExercisePhoto/ExerciseDemo, respects Light mode in
   await mount(
     <>
       <ExercisePhoto exercise={bench} />
-      <ExerciseDemo clip={clip} name="Développé couché" />
+      <ExerciseDemo
+        clip={clip}
+        name="Développé couché"
+        caption="Pectoraux · Barre"
+      />
     </>,
   );
   const photoView = nodes('View').find(

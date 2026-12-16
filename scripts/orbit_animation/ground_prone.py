@@ -141,12 +141,19 @@ def push(i, p):
     hip = center + spine * 85.8
     if i == 645:
         hip -= right * 23 * step(t, 0.49, 0.99)
+    # Keep hand placement readable while opening a line of sight to the chest.
+    if i in (130, 785):
+        yaw, elevation = 68, 0
+    elif i in (5, 25, 354, 458, 471, 627, 628, 640, 642, 646, 741):
+        yaw, elevation = 48, 6
+    else:
+        yaw, elevation = (26, 42) if i == 311 else (58, 42 if i == 73 else 23)
     f = Frame(
         hip,
         spine,
         arc(roll, under, right),
-        yaw=40 if i == 785 else 58 if i != 311 else 26,
-        elevation=23 if i not in (311, 471, 646, 73, 785) else 42,
+        yaw=yaw,
+        elevation=elevation,
         duration=3.8
         if i in (311, 645, 646, 627, 180)
         else 1.65
@@ -267,7 +274,14 @@ def plank(i, p):
         hip = knee + 44 * arc((89 if h else 86) - (101 if h else 71) * t, Y, Z)
         ang = (-36 if h else -10) * (1 - t) + (-13 if h else 1) * t
         d = arc(ang)
-        f = Frame(hip, d, arc(ang - 90), yaw=67, elevation=14, duration=3.7)
+        f = Frame(
+            hip,
+            d,
+            arc(ang - 90),
+            yaw=125 if h else 74,
+            elevation=4 if h else -4,
+            duration=3.7,
+        )
         if h:
             bench(f, v(0, -30, h), 41, 89)
         z = 11 if i == 80 else 13
@@ -334,8 +348,8 @@ def plank(i, p):
         hip,
         arc(b),
         arc(b - 90),
-        yaw=69,
-        elevation=14,
+        yaw=73 if i in (8, 200, 387, 855) else 69,
+        elevation=-4 if i in (8, 200, 387, 855) else 14,
         duration=4.2 if i in (448, 8) else 3.2,
     )
     if i == 8:

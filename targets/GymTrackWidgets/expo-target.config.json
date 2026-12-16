@@ -1,7 +1,7 @@
 {
   "type": "widget",
   "name": "GymTrackWidgets",
-  "displayName": "Orbit",
+  "displayName": "Cime",
   "bundleIdentifier": ".widgets",
   "deploymentTarget": "17.0",
   "frameworks": ["SwiftUI", "WidgetKit"],

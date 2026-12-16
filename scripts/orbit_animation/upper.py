@@ -656,6 +656,8 @@ def row(i, p, t):
             17,
             stance=22 if longbar or kb else 15,
         )
+        if i in (26, 27, 668, 763, 845):
+            f.yaw, f.elevation = 124, 26
         if i == 845:
             offset = 29 * Z
             f.hip += offset
@@ -1393,6 +1395,8 @@ def curl(i, p, t):
         )
     elif i in (535, 537, 551):
         f = bench(0, 53, 31, floor=i == 535, flatlegs=i == 535, neck=i == 537)
+        if i == 537:
+            f.yaw, f.elevation = 240, 24
     elif i in (701, 702):
         f = seat(yaw=39)
     else:
@@ -1814,6 +1818,9 @@ def rotator(i, p, t):
         angle = 27 if i == 577 else 0
         up = arc(-Y, Z, angle)
         f = Frame(v(0, 0, 66), up, -X, -53, 24)
+        if i == 389:
+            f.yaw, f.elevation = 140, 40
+            f.poster = 0.22
         mid = f.hip - f.x * 24
         length = 96 if i == 577 else 182
         pt = mid + 26 * up if i == 577 else mid - 8 * up

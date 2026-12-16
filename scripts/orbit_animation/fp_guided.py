@@ -1,4 +1,4 @@
-"""Orbit weight-stack machines. Dimensions in cm, axes follow rig.py."""
+"""Cime weight-stack machines. Dimensions in cm, axes follow rig.py."""
 
 from math import cos, sin
 

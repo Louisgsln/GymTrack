@@ -8,6 +8,7 @@ version = '1.0.0'
 
 android {
   namespace 'app.orbit.steps'
+  sourceSets.main.res.srcDir file('../../../companions/android-shared/res')
 }
 
 dependencies {

@@ -1,6 +1,4 @@
-import { Circle, Ellipse, G, Image, Path, Rect } from 'react-native-svg';
-import stack from '../../../assets/images/orbit-stack.png';
-import discs from '../../../assets/images/orbit-progress.png';
+import { Circle, G, Path, Rect } from 'react-native-svg';
 import { fr, en } from '../../i18n/messages';
 import { palettes } from '../../theme/colors';
 import { Icon } from '../../components/Icon';
@@ -24,11 +22,10 @@ interface Props {
 
 // The preview and exported PNG use the same drawing and filtered workout data.
 export function WorkoutSticker({ variant, data, darkInk }: Props) {
-  const color = darkInk ? palettes.light.text : '#FFFFFF';
-  const sub = darkInk ? '#334A72' : '#D8E6FF';
+  const color = darkInk ? palettes.light.text : palettes.dark.text;
+  const sub = darkInk ? '#34566C' : '#C7E4EE';
   const accent = darkInk ? palettes.light.primary : palettes.dark.accent;
-  const bright = darkInk ? palettes.light.primary : '#87D9FF';
-  const hair = darkInk ? '#658BCB' : '#ADCEFF';
+  const hair = darkInk ? '#669AAF' : '#ABDEEE';
   const t = data.locale === 'en' ? en : fr;
   const { duration, volume, sets, date, title, highlight } = data;
   const setLabel = data.setCount === 1 ? t.set : t.summarySetCount;
@@ -48,8 +45,8 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
     },
   ] as const;
   const stats = [duration, volume ?? sets].join('   ·   ');
-  const brand = (x: number, y: number, size: number, left = false) => (
-    <StickerLogo x={x} y={y} size={size} color={color} left={left} />
+  const brand = (x: number, y: number, width: number, left = false) => (
+    <StickerLogo x={x} y={y} width={width} darkInk={darkInk} left={left} />
   );
   const rule = (d: string) => (
     <Path
@@ -65,7 +62,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
     case 'essentiel':
       return (
         <G>
-          {brand(540, 172, 78)}
+          {brand(540, 172, 285)}
           {metrics.map(({ value, label }, i) => {
             const x = [211, 523, 847][i]!;
             return (
@@ -85,7 +82,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
                   y={460}
                   size={49}
                   width={325}
-                  weight="600"
+                  weight="400"
                   color={sub}
                 >
                   {label}
@@ -99,26 +96,32 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
     case 'satellite':
       return (
         <G>
-          <G transform="translate(540 320) rotate(-14)">
-            <Ellipse
-              rx={500}
-              ry={219}
-              stroke={accent}
-              fill="none"
-              strokeWidth={7}
-            />
-            <Circle cx={400} cy={-131} r={22} fill={bright} />
+          <G
+            fill="none"
+            stroke={accent}
+            strokeWidth={8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            {[0, 1, 2].map((i) => (
+              <Path
+                key={i}
+                d="M66 239L285 106L388 164L562 44L762 167L844 119L1014 215"
+                transform={`translate(0 ${i * 26})`}
+                opacity={1 - i * 0.33}
+              />
+            ))}
           </G>
           <Caption
-            y={duration.length > 5 ? 370 : 407}
+            y={duration.length > 5 ? 478 : 522}
             size={238}
-            width={660}
+            width={911}
             color={color}
             tracking={-0.044}
           >
             {duration}
           </Caption>
-          {brand(543, 652, 62)}
+          {brand(540, 633, 275)}
         </G>
       );
     case 'volume': {
@@ -127,7 +130,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
       const unit = match?.[2];
       return (
         <G>
-          {brand(99, 183, 64, true)}
+          {brand(99, 183, 235, true)}
           <Caption
             x={84}
             y={405}
@@ -157,13 +160,15 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
             y={505}
             size={60}
             width={550}
-            weight="600"
+            weight="400"
             color={sub}
             align="start"
           >
             {volume ? t.stickerTotalVolume : t.completedSets}
           </Caption>
-          <Image href={stack} x={676} y={140} width={365} height={365} />
+          <G x={693} y={152}>
+            <Icon name="dumbbell" color={accent} size={332} />
+          </G>
         </G>
       );
     }
@@ -186,7 +191,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
             size={50}
             width={202}
             tracking={0.08}
-            color={bright}
+            color={accent}
             weight="700"
           >
             {data.weekday ?? ''}
@@ -194,7 +199,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
           <Caption x={160} y={400} size={136} width={202} color={color}>
             {data.day ?? ''}
           </Caption>
-          {brand(344, 202, 58, true)}
+          {brand(344, 202, 210, true)}
           <Caption
             x={340}
             y={342}
@@ -222,10 +227,11 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
     case 'seal':
       return (
         <Seal
+          darkInk={darkInk}
           title={t.sharedWorkout}
           date={date}
           color={color}
-          accent={bright}
+          accent={accent}
         />
       );
     case 'series':
@@ -241,7 +247,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
           >
             {highlight?.value || sets}
           </Caption>
-          <Caption y={550} size={64} width={956} color={color} weight="600">
+          <Caption y={550} size={64} width={956} color={color} weight="400">
             {highlight?.name || title}
           </Caption>
         </G>
@@ -265,7 +271,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
             y={363}
             size={54}
             align="start"
-            weight="600"
+            weight="400"
             color={sub}
           >
             {t.elapsed}
@@ -282,7 +288,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
             size={54}
             width={370}
             align="end"
-            weight="600"
+            weight="400"
             color={sub}
           >
             {volume ? t.stickerVolume : setLabel}
@@ -298,7 +304,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
           >
             {volume ?? setCount}
           </Caption>
-          {brand(80, 511, 61, true)}
+          {brand(80, 511, 225, true)}
         </G>
       );
     case 'records': {
@@ -310,7 +316,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
           <G x={25} y={139}>
             <RecordTrophy size={326} />
           </G>
-          {brand(383, 184, 59, true)}
+          {brand(383, 184, 215, true)}
           <Caption
             x={375}
             y={338}
@@ -328,7 +334,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
             size={56}
             width={648}
             color={sub}
-            weight="600"
+            weight="400"
             align="start"
           >
             {volume ? date : t.stickerReps + ' · ' + date}
@@ -339,7 +345,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
     case 'dial':
       return (
         <G>
-          <Dial color={color} accent={bright} />
+          <Dial color={color} accent={accent} />
           <Caption
             y={duration.length > 5 ? 364 : 384}
             size={145}
@@ -352,7 +358,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
           <Caption y={472} size={42} tracking={0.16} weight="700" color={sub}>
             {t.elapsed.toUpperCase()}
           </Caption>
-          {brand(540, 545, 45)}
+          {brand(540, 545, 165)}
         </G>
       );
     case 'muscles': {
@@ -361,7 +367,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
       return (
         <G>
           <StickerMuscles active={data.muscles ?? []} darkInk={darkInk} />
-          {brand(513, 202, 59, true)}
+          {brand(513, 202, 215, true)}
           {(split > 0
             ? [label.slice(0, split), label.slice(split + 1)]
             : [label]
@@ -407,10 +413,10 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
             strokeWidth={5}
             strokeOpacity={0.9}
           />
-          <Circle cx={136} cy={313} r={62} fill={palettes.light.primary} />
+          <Circle cx={136} cy={313} r={62} fill={accent} />
           <Path
             d="M106 313L127 334L166 293"
-            stroke="#FFFFFF"
+            stroke={darkInk ? palettes.light.onPrimary : palettes.light.text}
             strokeWidth={10}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -427,19 +433,19 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
           >
             {t.sharedWorkout}
           </Caption>
-          {brand(540, 508, 61)}
+          {brand(540, 508, 225)}
         </G>
       );
     case 'summary':
       return (
         <G>
-          {brand(145, 84, 66, true)}
+          {brand(145, 84, 240, true)}
           {metrics.map(({ value, label, icon }, i) => {
             const y = 232 + i * 154;
             return (
               <G key={label}>
                 <G x={145} y={y - 53}>
-                  <Icon name={icon} color={bright} size={63} />
+                  <Icon name={icon} color={accent} size={63} />
                 </G>
                 <Caption
                   x={247}
@@ -448,7 +454,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
                   width={321}
                   align="start"
                   color={sub}
-                  weight="600"
+                  weight="400"
                 >
                   {label}
                 </Caption>
@@ -472,7 +478,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
     case 'sprint':
       return (
         <G>
-          {brand(146, 132, 67, true)}
+          {brand(146, 132, 245, true)}
           <G transform="matrix(1 0 -0.194 1 599 330)">
             {[-484, -445, -406].map((x, i) => (
               <Rect
@@ -482,7 +488,7 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
                 width={24}
                 height={201}
                 rx={7}
-                fill={i === 2 ? bright : accent}
+                fill={accent}
                 opacity={0.44 + i * 0.27}
               />
             ))}
@@ -513,18 +519,13 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
     case 'plates':
       return (
         <G>
-          <Ellipse
-            cx={540}
-            cy={261}
-            rx={321}
-            ry={106}
-            transform="rotate(-19 540 261)"
-            stroke={accent}
-            strokeWidth={4}
-            fill="none"
+          <StickerLogo
+            x={540}
+            y={233}
+            width={611}
+            darkInk={darkInk}
+            layout="symbol"
           />
-          <Circle cx={240} cy={377} r={11} fill={bright} />
-          <Image href={discs} x={343} y={46} width={403} height={403} />
           <Caption y={559} size={97} color={color} width={860} tracking={-0.04}>
             {title}
           </Caption>
@@ -536,11 +537,15 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
     case 'signature':
       return (
         <G>
-          {brand(540, 277, 172)}
+          {brand(540, 277, 630)}
           {rule('M134 391H489 M591 391H946')}
           <Path
-            d="M540 358Q543 387 570 391Q543 395 540 424Q537 395 510 391Q537 387 540 358Z"
-            fill={bright}
+            d="M489 391L519 367L535 380L557 352L591 391"
+            fill="none"
+            strokeWidth={5}
+            stroke={accent}
+            strokeLinejoin="round"
+            strokeLinecap="round"
           />
           <Caption
             y={519}

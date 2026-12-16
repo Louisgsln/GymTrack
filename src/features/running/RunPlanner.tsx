@@ -10,7 +10,7 @@ import { MonthCalendar } from '../history/HistoryCalendar';
 import { displayDay } from '../history/dates';
 import { getWeekDates, shiftDiaryDate } from '../nutrition/diaryOperations';
 import { shortWeekdays, weekdayForDate } from '../programs/week';
-import { RunningArt } from './RunningArt';
+import { BrandPhoto } from '../../components/BrandArt';
 import {
   kinds,
   preset,
@@ -225,7 +225,11 @@ export function RunPlanner({
     <>
       <View style={[s.hero, { backgroundColor: c.surface }]}>
         <View style={s.illustration} pointerEvents="none">
-          <RunningArt />
+          <BrandPhoto
+            scene="run"
+            width="100%"
+            style={{ height: '100%', aspectRatio: undefined }}
+          />
         </View>
         <View style={s.intro}>
           {upcoming && (

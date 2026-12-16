@@ -364,7 +364,7 @@ it('opens directly on a sticker with weights but no notes and exports a PNG on r
   expect(art().variant).toBe('ticket');
   await tap(fr.storyPreviousDesign);
   expect(art()).toMatchObject({
-    variant: 'orbit',
+    variant: 'cime',
     darkInk: true,
   });
   await tap(fr.stickerSnow);
@@ -392,7 +392,7 @@ it('cycles through all 18 designs with weights and records included automaticall
   const art = () => root!.root.findByType(WorkoutStoryArt).props;
   const designs = [
     ['essentiel', 'Essentiel'],
-    ['satellite', 'Satellite'],
+    ['satellite', 'Crête'],
     ['volume', 'Volume'],
     ['journal', 'Journal'],
     ['seal', 'Sceau'],
@@ -404,9 +404,9 @@ it('cycles through all 18 designs with weights and records included automaticall
     ['done', 'Validé'],
     ['summary', 'Bilan'],
     ['sprint', 'Sprint'],
-    ['plates', 'Disques'],
+    ['plates', 'Sommet'],
     ['signature', 'Signature'],
-    ['orbit', 'Orbit'],
+    ['cime', 'Cime'],
     ['ticket', 'Ticket'],
     ['minimal', 'Minimal'],
   ] as const;

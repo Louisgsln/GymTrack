@@ -27,7 +27,7 @@ import { ExercisePicker } from '../training/ExercisePicker';
 import { ExerciseOrderSheet } from './ExerciseOrderSheet';
 import { groupLabels } from '../training/supersets';
 const glow = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 200" preserveAspectRatio="none">
-<defs><radialGradient id="glow"><stop stop-color="#478aff" stop-opacity=".44"/><stop offset="1" stop-color="#478aff" stop-opacity="0"/></radialGradient></defs>
+<defs><radialGradient id="glow"><stop stop-color="#007FC9" stop-opacity=".44"/><stop offset="1" stop-color="#007FC9" stop-opacity="0"/></radialGradient></defs>
 <ellipse cx="180" cy="72" rx="162" ry="116" fill="url(#glow)"/>
 </svg>`;
 

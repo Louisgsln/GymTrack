@@ -34,7 +34,7 @@ export function HistorySummary({
 
   return (
     <View style={s.summary}>
-      <View style={[s.band, { backgroundColor: c.primary }]}>
+      <View style={s.band}>
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <SvgXml
             xml={background}
@@ -53,7 +53,7 @@ export function HistorySummary({
             ]}
           >
             <View style={s.caption}>
-              <Icon name={icon} size={15} color="#E0ECFF" />
+              <Icon name={icon} size={15} color="#70E8FF" />
               <AppText
                 accessibilityLabel={description}
                 numberOfLines={1}
@@ -96,21 +96,20 @@ export function HistorySummary({
 
 const background = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 86" preserveAspectRatio="none">
   <defs>
-    <linearGradient id="blue" x1="0%" y1="100%" x2="95%" y2="0%">
-      <stop stop-color="#132D93"/><stop offset=".58" stop-color="#204EF5"/><stop offset="1" stop-color="#2372EF"/>
+    <linearGradient id="nuit" x1="0%" y1="100%" x2="95%" y2="0%">
+      <stop stop-color="#061A2A"/><stop offset=".58" stop-color="#0A2B41"/><stop offset="1" stop-color="#0B435F"/>
     </linearGradient>
   </defs>
-  <rect width="360" height="86" fill="url(#blue)"/>
-  <g fill="none" stroke="#BCEDFF" transform="rotate(-25 310 54)">
-    <ellipse cx="310" cy="54" rx="162" ry="64" stroke-opacity=".14" stroke-width="1.5"/>
-    <ellipse cx="310" cy="54" rx="146" ry="54" stroke-opacity=".09" stroke-width="9"/>
-    <ellipse cx="310" cy="54" rx="125" ry="44" stroke-opacity=".19"/>
-  </g>
+  <rect width="360" height="86" fill="url(#nuit)"/>
+  <path d="M92 86L211 46L236 55L308 9L360 34V86Z" fill="#007FC9" opacity=".14"/>
+  <path d="M164 86L258 65L308 9L282 57L360 34V86Z" fill="#70E8FF" opacity=".08"/>
+  <path d="M214 86L272 62L303 73L360 46V86Z" fill="#061A2A" opacity=".38"/>
 </svg>`;
 
 const s = StyleSheet.create({
   summary: { gap: 7 },
   band: {
+    backgroundColor: '#061A2A',
     overflow: 'hidden',
     borderRadius: 18,
     flexDirection: 'row',
@@ -119,7 +118,7 @@ const s = StyleSheet.create({
   },
   metric: { flex: 1.2, gap: 3, paddingHorizontal: 5, justifyContent: 'center' },
   sets: { flex: 0.9 },
-  divider: { borderLeftWidth: 1, borderLeftColor: 'rgba(255,255,255,0.25)' },
+  divider: { borderLeftWidth: 1, borderLeftColor: 'rgba(112,232,255,0.25)' },
   caption: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -128,18 +127,18 @@ const s = StyleSheet.create({
   },
   label: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '400',
     lineHeight: 18,
-    color: '#E8F2FF',
+    color: '#D2F5FD',
     flexShrink: 1,
   },
   value: {
     fontSize: 23,
     letterSpacing: -0.75,
-    fontWeight: '800',
+    fontWeight: '700',
     textAlign: 'center',
     lineHeight: 30,
-    color: '#FFFFFF',
+    color: '#E8FBFF',
   },
   detail: { fontSize: 13, fontWeight: '500', lineHeight: 19 },
 });

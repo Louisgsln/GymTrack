@@ -8,9 +8,9 @@ export const mineralCopyFr = {
   'mineral.common.back': 'Retour',
   'mineral.common.close': 'Fermer',
   'mineral.common.loading': 'Chargement…',
-  'mineral.welcome.title': 'Votre carnet\nde muscu.',
+  'mineral.welcome.title': 'La force\net le souffle.',
   'mineral.welcome.subtitle':
-    'Notez vos séries, suivez vos charges et gardez un œil sur votre nutrition.',
+    'Cime réunit tes sorties, tes séances de musculation et tes repas pour que tu puisses suivre ta semaine au même endroit.',
   'mineral.welcome.createAccount': 'Créer mon compte',
   'mineral.welcome.signIn': 'Me connecter',
   'mineral.account.login': 'Connexion',
@@ -155,9 +155,9 @@ export const mineralCopyEn: Record<MineralCopyKey, string> = {
   'mineral.common.back': 'Back',
   'mineral.common.close': 'Close',
   'mineral.common.loading': 'Loading…',
-  'mineral.welcome.title': 'Your lifting\nlog.',
+  'mineral.welcome.title': 'Strength meets\nendurance.',
   'mineral.welcome.subtitle':
-    'Log your sets, track your lifts and keep an eye on your nutrition.',
+    'Track your runs, strength workouts and meals together. See your whole week in Cime.',
   'mineral.welcome.createAccount': 'Create an account',
   'mineral.welcome.signIn': 'Sign in',
   'mineral.account.login': 'Sign in',

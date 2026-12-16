@@ -808,8 +808,8 @@ const styles = StyleSheet.create({
   },
   large: { width: 52, height: 52, borderRadius: 26 },
   glass: {
-    backgroundColor: 'rgba(22, 38, 71, 0.78)',
-    borderColor: 'rgba(221, 234, 255, 0.22)',
+    backgroundColor: 'rgba(13, 41, 60, 0.78)',
+    borderColor: 'rgba(232, 251, 255, 0.22)',
     borderWidth: 1,
   },
   lit: { backgroundColor: palettes.dark.accent },

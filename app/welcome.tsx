@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import {
   Pressable,
   ScrollView,
@@ -16,11 +17,19 @@ import { useServices } from '../src/providers/AppProvider';
 import { usePreferences } from '../src/store/preferences';
 import { tMineral } from '../src/i18n/mineralCopy';
 import { useTranslation } from '../src/i18n/useTranslation';
-import { useTheme } from '../src/theme/useTheme';
+import { ThemeOverride, useTheme } from '../src/theme/useTheme';
 import { BrandWordmark } from '../src/components/WorkoutHero';
-import { PlateStack, StudioLight } from '../src/components/PlateArt';
+import { BrandPhoto } from '../src/components/BrandArt';
 
 export default function Welcome() {
+  return (
+    <ThemeOverride mode="dark">
+      <WelcomeContent />
+    </ThemeOverride>
+  );
+}
+
+function WelcomeContent() {
   const c = useTheme(),
     t = useTranslation(),
     locale = usePreferences((s) => s.locale),
@@ -29,12 +38,9 @@ export default function Welcome() {
   const insets = useSafeAreaInsets();
   const usableHeight = height - insets.top - insets.bottom;
   const compact = width < 360 || usableHeight < 680 || fontScale > 1.25;
-  const plateWidth = Math.min(
-    364,
-    Math.min(
-      width * 0.84,
-      Math.max(104, usableHeight * (compact ? 0.32 : 0.37)),
-    ),
+  const photoHeight = Math.min(
+    380,
+    Math.max(130, usableHeight * (compact ? 0.26 : 0.36)),
   );
   const [title, highlight] = tMineral(locale, 'mineral.welcome.title').split(
     '\n',
@@ -54,7 +60,7 @@ export default function Welcome() {
   };
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
-      <StudioLight height={plateWidth * 1.48 + 136} />
+      <StatusBar style="light" />
       <ScrollView
         contentContainerStyle={[
           s.page,
@@ -103,14 +109,22 @@ export default function Welcome() {
             })}
           </View>
         </View>
-        <PlateStack width={plateWidth} />
+        <BrandPhoto
+          scene="lake"
+          width="100%"
+          style={{
+            height: photoHeight,
+            aspectRatio: undefined,
+            borderRadius: 26,
+          }}
+        />
         <View style={{ gap: compact ? 6 : 10 }}>
           <AppText
             accessibilityRole="header"
             testID="welcome-screen"
             style={{
-              fontSize: compact ? 36 : 46,
-              lineHeight: compact ? 40 : 50,
+              fontSize: compact ? 34 : 40,
+              lineHeight: compact ? 39 : 46,
               letterSpacing: compact ? -1.2 : -1.8,
               fontWeight: '800',
               color: c.text,
@@ -124,8 +138,8 @@ export default function Welcome() {
           </AppText>
           <AppText
             style={{
-              fontSize: compact ? 15 : 16,
-              lineHeight: compact ? 20 : 23,
+              fontSize: compact ? 15 : 17,
+              lineHeight: compact ? 20 : 24,
               color: c.muted,
             }}
           >

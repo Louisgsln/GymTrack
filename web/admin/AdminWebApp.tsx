@@ -873,13 +873,20 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
     }
   }
 
+  const heading = (
+    <h1>
+      <span className="visually-hidden">{t.appTitle}</span>
+      <span className="product-area" aria-hidden="true">
+        {locale === 'fr' ? 'Administration' : 'Admin Console'}
+      </span>
+    </h1>
+  );
+
   // Explicit RBAC Access Denied Gate when actorRole is null (§185)
   if (!actorRole) {
     return (
       <main aria-label={t.appTitle} data-testid="admin-web-root" lang={locale}>
-        <header>
-          <h1>{t.appTitle}</h1>
-        </header>
+        <header>{heading}</header>
         <section
           role="alert"
           aria-live="assertive"
@@ -942,7 +949,7 @@ export function AdminWebApp(props: AdminWebAppProps): React.ReactElement {
   return (
     <main aria-label={t.appTitle} data-testid="admin-web-root" lang={locale}>
       <header>
-        <h1>{t.appTitle}</h1>
+        {heading}
         <div className="header-controls">
           <p data-testid="admin-actor-badge">
             {t.signedInAs} {actorLabel ?? actorId ?? t.defaultActor} ·{' '}

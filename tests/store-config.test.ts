@@ -6,8 +6,21 @@ import appConfig, { createAppConfig } from '../app.config';
 const REPO_ROOT = resolve(process.cwd());
 
 describe('App Store & Google Play / Wear OS store compliance configuration', () => {
-  it('displays Orbit across the app, watches and widgets while keeping the existing installation identity', () => {
-    expect(appConfig.name).toBe('Orbit');
+  it('displays Cime across the app, watches and widgets while keeping the existing installation identity', () => {
+    expect(appConfig.name).toBe('Cime');
+    expect(appConfig.icon).toBe('./assets/images/cime-icon.png');
+    expect(appConfig.android?.adaptiveIcon).toMatchObject({
+      foregroundImage: './assets/images/cime-foreground.png',
+      backgroundImage: './assets/images/cime-background.png',
+      monochromeImage: './assets/images/cime-monochrome.png',
+    });
+    expect(appConfig.plugins).toContainEqual([
+      'expo-splash-screen',
+      expect.objectContaining({
+        image: './assets/images/cime-mark.png',
+        backgroundColor: '#061A2A',
+      }),
+    ]);
     expect(appConfig.ios?.bundleIdentifier).toBe('app.gymtrack.mobile');
     expect(appConfig.android?.package).toBe('app.gymtrack.mobile');
     expect(appConfig.scheme).toBe('gymtrack');
@@ -189,8 +202,8 @@ describe('App Store & Google Play / Wear OS store compliance configuration', () 
     }
 
     // No hardcoded French display names in GymTrackWidgets.swift
-    expect(swift).not.toContain('"Orbit · Hydratation"');
-    expect(swift).not.toContain('"Orbit · Régularité"');
+    expect(swift).not.toContain('"Cime · Hydratation"');
+    expect(swift).not.toContain('"Cime · Régularité"');
   });
 
   it('uses the same device registration and resumable setup on the French and English Maestro paths', () => {
@@ -288,7 +301,7 @@ describe('App Store & Google Play / Wear OS store compliance configuration', () 
     );
   });
 
-  it('keeps legacy dead exercise photo binaries removed from the repo while retaining Orbit 3D training assets (P2-26)', () => {
+  it('keeps legacy dead exercise photo binaries removed from the repo while retaining Cime 3D training assets (P2-26)', () => {
     expect(existsSync(resolve(REPO_ROOT, 'assets', 'exercises'))).toBe(false);
     expect(
       existsSync(resolve(REPO_ROOT, 'src', 'data', 'exercisePhotos.ts')),

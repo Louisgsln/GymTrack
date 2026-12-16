@@ -37,7 +37,7 @@ export function createAppConfig(
   return {
     ...BRAND_CONFIG,
     version: '1.0.0',
-    icon: './assets/images/orbit-icon.png',
+    icon: './assets/images/cime-icon.png',
     orientation: 'portrait',
     userInterfaceStyle: 'automatic',
     platforms: ['ios', 'android'],
@@ -48,7 +48,7 @@ export function createAppConfig(
           NSLocationWhenInUseUsageDescription: gpsEn,
           NSLocationAlwaysAndWhenInUseUsageDescription: lockedEn,
           NSHealthShareUsageDescription:
-            'Allow Orbit to read your daily steps for your activity log, including steps shared by Garmin Connect.',
+            'Allow Cime to read your daily steps for your activity log, including steps shared by Garmin Connect.',
           NSPhotoLibraryUsageDescription:
             'Choose a profile photo or add photos and videos to your workouts and progress log.',
           NSPhotoLibraryAddUsageDescription: saveStoryEn,
@@ -60,7 +60,7 @@ export function createAppConfig(
           NSLocationWhenInUseUsageDescription: gpsFr,
           NSLocationAlwaysAndWhenInUseUsageDescription: lockedFr,
           NSHealthShareUsageDescription:
-            'Autorise Orbit à lire tes pas quotidiens pour ton suivi d’activité, y compris les pas partagés par Garmin Connect.',
+            'Autorise Cime à lire tes pas quotidiens pour ton suivi d’activité, y compris les pas partagés par Garmin Connect.',
           NSPhotoLibraryUsageDescription:
             'Choisir une photo de profil ou ajouter des photos et vidéos à vos séances et à votre suivi de progression.',
           NSPhotoLibraryAddUsageDescription: saveStoryFr,
@@ -74,12 +74,12 @@ export function createAppConfig(
       [
         'expo-splash-screen',
         {
-          backgroundColor: '#F0F5FF',
-          image: './assets/images/orbit-mark.png',
+          backgroundColor: '#061A2A',
+          image: './assets/images/cime-mark.png',
           imageWidth: 184,
           dark: {
-            backgroundColor: '#09132D',
-            image: './assets/images/orbit-mark.png',
+            backgroundColor: '#061A2A',
+            image: './assets/images/cime-mark.png',
           },
         },
       ],
@@ -143,7 +143,7 @@ export function createAppConfig(
       ...(appleTeamId ? { appleTeamId } : {}),
       infoPlist: {
         NSHealthShareUsageDescription:
-          'Allow Orbit to read daily steps for your activity log. / Autorise Orbit à lire tes pas pour ton suivi d’activité.',
+          'Allow Cime to read daily steps for your activity log. / Autorise Cime à lire tes pas pour ton suivi d’activité.',
         UIViewControllerBasedStatusBarAppearance: true,
         ITSAppUsesNonExemptEncryption: false,
       },
@@ -166,9 +166,10 @@ export function createAppConfig(
     },
     android: {
       adaptiveIcon: {
-        foregroundImage: './assets/images/orbit-mark.png',
-        monochromeImage: './assets/images/orbit-mark.png',
-        backgroundColor: '#F0F5FF',
+        foregroundImage: './assets/images/cime-foreground.png',
+        backgroundImage: './assets/images/cime-background.png',
+        monochromeImage: './assets/images/cime-monochrome.png',
+        backgroundColor: '#061A2A',
       },
       package: 'app.gymtrack.mobile',
       intentFilters: [

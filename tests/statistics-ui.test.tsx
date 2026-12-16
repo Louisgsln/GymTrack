@@ -632,7 +632,7 @@ it('searches and displays French exercise labels in WorkoutStatistics and Workou
   expect(text()).not.toContain('Développé couché barre');
 });
 
-it('exposes direct Orbit shortcuts for Strength & Volume and Muscle Map on ProgressOverview (P1-08)', async () => {
+it('exposes direct Cime shortcuts for Strength & Volume and Muscle Map on ProgressOverview (P1-08)', async () => {
   const onOpenWorkoutStats = vi.fn();
   const onOpenMuscleStats = vi.fn();
   const overview = await services.healthProgress.buildProgressOverview({

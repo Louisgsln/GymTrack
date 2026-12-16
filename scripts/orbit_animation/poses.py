@@ -4,8 +4,7 @@ import argparse
 import importlib
 import json
 
-from gpu import CACHE, Studio
-from model import Scene
+from batch import CACHE, Studio, cycle
 from PIL import Image, ImageDraw
 
 
@@ -26,17 +25,13 @@ def preview():
     sheet = Image.new("RGB", (w * len(a.at), h * len(a.indices)))
     label = ImageDraw.Draw(sheet)
     for row, i in enumerate(a.indices):
-        f = mod.make(i, 0)
-        fs = [Scene(mod.make(i, p), cat[i]["primary"]) for p in a.at]
-        s.cameras(
-            fs + [Scene(mod.make(i, k / 15), cat[i]["primary"]) for k in range(15)],
-            f.yaw,
-            f.elevation,
-        )
-        for col, frame in enumerate(fs):
+        f, frames = cycle(mod.make, cat[i])
+        s.cameras(frames, f.yaw, f.elevation)
+        for col, phase in enumerate(a.at):
+            frame = frames[round(phase * len(frames)) % len(frames)]
             im = Image.fromarray(s.draw(frame)).resize((w, h), Image.Resampling.LANCZOS)
             sheet.paste(im, (col * w, row * h))
-            label.text((col * w + 3, row * h + 2), str(i), fill="black")
+            label.text((col * w + 3, row * h + 2), str(i), fill="#70E8FF")
     print(path / (a.name + ".png"))
     sheet.save(path / (a.name + ".png"))
 

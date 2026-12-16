@@ -18,17 +18,17 @@ function makeGuide(width: number, height: number) {
   const xml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">
     <defs>
       <linearGradient id="shade" x1="0%" y1="0%" x2="0%" y2="100%">
-        <stop offset="0%" stop-color="#06102A" stop-opacity=".88"/>
-        <stop offset="38%" stop-color="#06102A" stop-opacity=".45"/>
-        <stop offset="66%" stop-color="#06102A" stop-opacity=".64"/>
-        <stop offset="100%" stop-color="#06102A" stop-opacity=".94"/>
+        <stop offset="0%" stop-color="#061A2A" stop-opacity=".88"/>
+        <stop offset="38%" stop-color="#061A2A" stop-opacity=".45"/>
+        <stop offset="66%" stop-color="#061A2A" stop-opacity=".64"/>
+        <stop offset="100%" stop-color="#061A2A" stop-opacity=".94"/>
       </linearGradient>
       <linearGradient id="beam" x1="0%" y1="0%" x2="100%" y2="0%">
-        <stop offset="0%" stop-color="#3476FF" stop-opacity="0"/>
-        <stop offset="22%" stop-color="#3476FF"/>
-        <stop offset="50%" stop-color="#81C4FF"/>
-        <stop offset="78%" stop-color="#3476FF"/>
-        <stop offset="100%" stop-color="#3476FF" stop-opacity="0"/>
+        <stop offset="0%" stop-color="#007FC9" stop-opacity="0"/>
+        <stop offset="22%" stop-color="#007FC9"/>
+        <stop offset="50%" stop-color="#70E8FF"/>
+        <stop offset="78%" stop-color="#007FC9"/>
+        <stop offset="100%" stop-color="#007FC9" stop-opacity="0"/>
       </linearGradient>
     </defs>
     <path fill="url(#shade)" fill-rule="evenodd" d="M0 0H${width}V${height}H0Z
@@ -98,7 +98,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     paddingHorizontal: 16,
     paddingVertical: 10,
-    backgroundColor: 'rgba(9, 19, 45, 0.78)',
+    backgroundColor: 'rgba(6, 26, 42, 0.78)',
   },
   message: {
     color: palettes.dark.text,

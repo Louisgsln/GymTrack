@@ -2,8 +2,9 @@ import type { PropsWithChildren, ReactNode } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { DayArtwork } from './DayArtwork';
 import type { IconName } from '../theme/icons';
-import discs from '../../assets/images/orbite.jpg';
-import accord from '../../assets/images/orbit-accord.png';
+import strength from '../../assets/images/cime-strength.jpg';
+import darkLogo from '../../assets/images/cime-horizontal.png';
+import lightLogo from '../../assets/images/cime-horizontal-light.png';
 import { APP_NAME } from '../constants/brand';
 import { palettes } from '../theme/colors';
 import { radius } from '../theme/radius';
@@ -14,24 +15,20 @@ import { Icon } from './Icon';
 export function BrandWordmark() {
   const c = useTheme();
   return (
-    <View style={styles.brand} accessible accessibilityLabel={APP_NAME}>
-      <Image accessible={false} source={accord} style={styles.mark} />
-      <AppText
-        numberOfLines={1}
-        allowFontScaling={false}
-        adjustsFontSizeToFit
-        style={[styles.name, { color: c.text }]}
-      >
-        {APP_NAME}
-      </AppText>
-    </View>
+    <Image
+      accessible
+      accessibilityLabel={APP_NAME}
+      resizeMode="contain"
+      source={c === palettes.dark ? darkLogo : lightLogo}
+      style={styles.brand}
+    />
   );
 }
 
 export function TrainingPhoto({ height }: { height?: number }) {
   return (
     <Image
-      source={discs}
+      source={strength}
       accessible={false}
       resizeMode="cover"
       style={
@@ -58,7 +55,7 @@ export function WorkoutHero({
   overlay?: ReactNode;
 } & PropsWithChildren) {
   const c = useTheme();
-  const tint = c === palettes.dark ? '#142C60' : '#DCE7FF';
+  const tint = palettes.dark.surface;
   const singleWord = !/\s/.test(title.trim()) && title.length <= 13;
   return (
     <View
@@ -108,9 +105,12 @@ export function WorkoutHero({
 }
 
 const styles = StyleSheet.create({
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 1 },
-  mark: { width: 25, height: 25 },
-  name: { fontWeight: '800', fontSize: 28, letterSpacing: -1.5, flexShrink: 1 },
+  brand: {
+    width: 140,
+    maxWidth: '100%',
+    height: 28,
+    flexShrink: 1,
+  },
   fullImage: { width: '100%', aspectRatio: 1.5 },
   card: { borderRadius: radius.lg, overflow: 'hidden' },
   heading: {
