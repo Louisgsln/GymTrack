@@ -6,6 +6,7 @@ import { Icon } from '../../components/Icon';
 import { tToday } from '../../i18n/today';
 import { tUiPolish } from '../../i18n/uiPolish';
 import { useTheme } from '../../theme/useTheme';
+import { iconTile, panel } from '../../theme/surfaces';
 import { weightForDisplay } from '../progress/body';
 import { QuickWeightSheet } from './QuickWeightSheet';
 import type { TodayWeightProgress } from './weightProgress';
@@ -135,10 +136,12 @@ export function TodayWeightCard({
         onPress={() => onOpen?.()}
         style={({ pressed }) => [
           s.card,
-          { backgroundColor: c.surface, opacity: pressed ? 0.8 : 1 },
+          panel(c),
+          { opacity: pressed ? 0.8 : 1 },
         ]}
       >
         <View style={s.header}>
+          <Icon name="scale" size={20} color={c.accent} />
           <Text style={[s.title, { color: c.text }]}>
             {tUiPolish(locale, 'uiPolish.today.progressCard.title')}
           </Text>
@@ -201,12 +204,7 @@ export function TodayWeightCard({
         style={s.add}
       >
         {({ pressed }) => (
-          <View
-            style={[
-              s.circle,
-              { backgroundColor: c.soft, opacity: pressed ? 0.7 : 1 },
-            ]}
-          >
+          <View style={[iconTile(c, 34), { opacity: pressed ? 0.7 : 1 }]}>
             <Icon name="plus" color={c.accent} size={21} />
           </View>
         )}
@@ -226,7 +224,7 @@ export function TodayWeightCard({
 }
 
 const s = StyleSheet.create({
-  card: { padding: 16, borderRadius: 25, gap: 12 },
+  card: { padding: 16, gap: 12 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -246,13 +244,6 @@ const s = StyleSheet.create({
     right: 10,
     height: 44,
     width: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  circle: {
-    height: 34,
-    width: 34,
-    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },

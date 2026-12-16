@@ -34,6 +34,7 @@ vi.mock('../../src/features/media/MediaViewer', () => ({
 }));
 
 vi.mock('expo-router', () => ({
+  useIsFocused: () => true,
   router: { navigate: vi.fn() },
 }));
 

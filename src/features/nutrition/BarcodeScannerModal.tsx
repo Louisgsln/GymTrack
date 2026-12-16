@@ -37,6 +37,7 @@ import { palettes } from '../../theme/colors';
 import type { IconName } from '../../theme/icons';
 import { fontFace } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
+import { radius } from '../../theme/radius';
 import { normalizeBarcode } from './providers/types';
 
 export const SUPPORTED_BARCODE_TYPES = [
@@ -802,11 +803,11 @@ const styles = StyleSheet.create({
   round: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  large: { width: 52, height: 52, borderRadius: 26 },
+  large: { width: 52, height: 52, borderRadius: radius.md },
   glass: {
     backgroundColor: 'rgba(13, 41, 60, 0.78)',
     borderColor: 'rgba(232, 251, 255, 0.22)',
@@ -822,7 +823,7 @@ const styles = StyleSheet.create({
     minHeight: 52,
     paddingHorizontal: 8,
     paddingVertical: 12,
-    borderRadius: 28,
+    borderRadius: radius.md,
   },
   liveManual: { flex: 1, backgroundColor: palettes.light.soft },
   actionText: {
@@ -850,7 +851,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: 76,
     height: 76,
-    borderRadius: 26,
+    borderRadius: radius.lg,
     marginBottom: 8,
   },
   statusTitle: {
@@ -874,7 +875,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    borderRadius: 18,
+    borderRadius: radius.md,
     borderWidth: 1.5,
     gap: 12,
   },

@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
+import { inset } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type { ActivityEntry } from '../../types/healthProgress';
 import { RunPaceChart, RunRoute } from './RunCharts';
@@ -158,7 +160,7 @@ export function RunRecap(props: Props) {
           </Text>
         </View>
       )}
-      <View style={[s.chart, { backgroundColor: c.background }]}>
+      <View style={[s.chart, inset(c)]}>
         <View style={[s.switch, { backgroundColor: c.soft }]}>
           {tabs.map(([id, label]) => {
             const selected = id === tab;
@@ -208,17 +210,17 @@ const s = StyleSheet.create({
   stack: { gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   label: { fontSize: 14, fontWeight: '700', lineHeight: 20, flexShrink: 1 },
-  chart: { gap: 12, borderRadius: 22, padding: 12 },
+  chart: { gap: 12, padding: 12 },
   switch: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 4,
-    borderRadius: 16,
+    borderRadius: radius.md,
   },
   tab: {
     flex: 1,
     minHeight: 44,
-    borderRadius: 13,
+    borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,

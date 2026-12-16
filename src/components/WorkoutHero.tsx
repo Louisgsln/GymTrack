@@ -7,7 +7,7 @@ import darkLogo from '../../assets/images/cime-horizontal.png';
 import lightLogo from '../../assets/images/cime-horizontal-light.png';
 import { APP_NAME } from '../constants/brand';
 import { palettes } from '../theme/colors';
-import { radius } from '../theme/radius';
+import { panel } from '../theme/surfaces';
 import { useTheme } from '../theme/useTheme';
 import { AppText } from './AppText';
 import { Icon } from './Icon';
@@ -58,16 +58,14 @@ export function WorkoutHero({
   const tint = palettes.dark.surface;
   const singleWord = !/\s/.test(title.trim()) && title.length <= 13;
   return (
-    <View
-      style={[styles.card, { backgroundColor: compact ? tint : c.surface }]}
-    >
+    <View style={[panel(compact ? palettes.dark : c), styles.card]}>
       {compact ? <DayArtwork tint={tint} /> : <TrainingPhoto height={170} />}
       <View style={[styles.copy, compact && styles.compact]}>
         {(eyebrow || accessory) && (
           <View style={styles.heading}>
             {eyebrow && (
               <View style={styles.eyebrow}>
-                <Icon name={icon} size={16} color={c.accent} />
+                <Icon name={icon} size={18} color={c.accent} />
                 <AppText
                   numberOfLines={2}
                   style={[styles.caption, { color: c.accent }]}
@@ -112,7 +110,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   fullImage: { width: '100%', aspectRatio: 1.5 },
-  card: { borderRadius: radius.lg, overflow: 'hidden' },
+  card: { overflow: 'hidden' },
   heading: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -122,11 +120,11 @@ const styles = StyleSheet.create({
     marginVertical: -5,
   },
   body: { width: '58%', gap: 7 },
-  caption: { flexShrink: 1, fontSize: 12, fontWeight: '700' },
+  caption: { flexShrink: 1, fontSize: 13, fontWeight: '700' },
   copy: { padding: 18, gap: 12 },
   compact: {
-    minHeight: 232,
-    paddingTop: 16,
+    minHeight: 222,
+    paddingTop: 14,
     paddingBottom: 18,
     gap: 7,
     justifyContent: 'center',

@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { tOnboarding } from '../../i18n/onboarding';
+import { inset, selectedSurface } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import {
   activityLevelValues,
@@ -53,23 +54,22 @@ export function ProfileGoals({
               {
                 flexBasis:
                   columns === 3 ? '30%' : columns === 2 ? '46%' : '100%',
-                backgroundColor: selected ? c.primary : c.raised,
+                ...inset(c),
+                borderWidth: 1,
+                borderColor: c.edge,
+                ...(selected && selectedSurface(c)),
                 opacity: disabled ? 0.55 : pressed ? 0.75 : 1,
               },
             ]}
           >
             {selected && (
-              <View style={[s.check, { backgroundColor: c.onPrimary }]}>
-                <Icon name="check" size={12} color={c.primary} />
+              <View style={[s.check, { backgroundColor: c.primary }]}>
+                <Icon name="check" size={12} color={c.onPrimary} />
               </View>
             )}
-            <Icon
-              name={goalSymbols[goal]}
-              size={25}
-              color={selected ? c.onPrimary : c.accent}
-            />
+            <Icon name={goalSymbols[goal]} size={22} color={c.accent} />
             <Text
-              style={[s.goalLabel, { color: selected ? c.onPrimary : c.text }]}
+              style={[s.goalLabel, { color: selected ? c.accent : c.text }]}
               adjustsFontSizeToFit={columns === 3}
               minimumFontScale={0.88}
               numberOfLines={columns === 3 ? 1 : undefined}
@@ -187,7 +187,7 @@ export function ProfileActivity({
         ))}
       </View>
       <View
-        style={[s.description, { backgroundColor: c.raised }]}
+        style={[s.description, inset(c)]}
         accessibilityLiveRegion="polite"
         accessible
       >
@@ -216,7 +216,6 @@ const s = StyleSheet.create({
     flexGrow: 1,
     minWidth: 0,
     overflow: 'hidden',
-    borderRadius: 18,
     minHeight: 82,
     alignItems: 'center',
     justifyContent: 'center',
@@ -263,7 +262,6 @@ const s = StyleSheet.create({
     minHeight: 88,
     marginTop: 10,
     padding: 13,
-    borderRadius: 17,
     flexDirection: 'row',
     gap: 11,
     alignItems: 'center',

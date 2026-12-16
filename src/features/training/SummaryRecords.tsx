@@ -4,6 +4,8 @@ import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
+import { panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { RecordTrophy } from '../history/RecordTrophy';
 import { exerciseDisplayName } from './exerciseSearch';
@@ -71,7 +73,7 @@ export function SummaryRecords({
     </View>
   );
   return (
-    <View style={[s.panel, { backgroundColor: c.surface }]}>
+    <View style={[s.panel, panel(c)]}>
       {collapsible ? (
         <Pressable
           testID="provisional-records-toggle"
@@ -129,7 +131,7 @@ export function SummaryRecords({
                   style={({ pressed }) => [
                     s.tile,
                     {
-                      backgroundColor: open ? c.soft : c.raised,
+                      backgroundColor: open ? c.selected : c.raised,
                       opacity: pressed ? 0.65 : 1,
                     },
                   ]}
@@ -175,7 +177,6 @@ const s = StyleSheet.create({
     paddingTop: 4,
     paddingBottom: 10,
     gap: 4,
-    borderRadius: 22,
   },
   header: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   identity: { flex: 1, minWidth: 0 },
@@ -191,7 +192,7 @@ const s = StyleSheet.create({
     textAlign: 'center',
     paddingHorizontal: 7,
     paddingVertical: 3,
-    borderRadius: 14,
+    borderRadius: radius.sm,
     fontWeight: '800',
     fontSize: 15,
   },
@@ -207,7 +208,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 5,
     paddingHorizontal: 10,
-    borderRadius: 13,
+    borderRadius: radius.md,
   },
   line: {
     flexDirection: 'row',

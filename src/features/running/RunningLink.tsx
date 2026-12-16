@@ -1,9 +1,9 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
+import { iconTile, panel } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import type { Locale } from './runPlan';
-import { RunningArt } from './RunningArt';
 
 export function RunningLink({
   locale,
@@ -22,11 +22,12 @@ export function RunningLink({
       onPress={onPress}
       style={({ pressed }) => [
         s.link,
-        { backgroundColor: pressed ? c.raised : c.surface },
+        panel(c),
+        pressed && { backgroundColor: c.raised },
       ]}
     >
-      <View style={s.art} pointerEvents="none">
-        <RunningArt />
+      <View style={iconTile(c, 44)}>
+        <Icon name="runner" color={c.accent} size={22} />
       </View>
       <View style={s.content}>
         <Text style={[s.title, { color: c.text }]}>{title}</Text>
@@ -41,14 +42,12 @@ export function RunningLink({
 const s = StyleSheet.create({
   link: {
     flexDirection: 'row',
-    borderRadius: 22,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
     alignItems: 'center',
-    gap: 11,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    gap: 12,
   },
-  art: { width: 56, height: 56 },
   content: { flex: 1, gap: 3 },
-  title: { fontSize: 18, letterSpacing: -0.55, fontWeight: '800' },
+  title: { fontSize: 17, fontWeight: '700', letterSpacing: -0.4 },
   detail: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
 });

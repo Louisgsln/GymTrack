@@ -3,6 +3,7 @@ import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import type { HealthProgressServices } from '../../services/healthProgress';
 import { useRunHistory } from '../running/useRuns';
+import { panel, iconTile } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import { displayDay } from '../history/dates';
 import { shiftDiaryDate } from '../nutrition/diaryOperations';
@@ -111,11 +112,12 @@ export function RunProgressCard({
       disabled={!onOpen}
       style={({ pressed }) => [
         s.card,
-        { backgroundColor: c.surface, opacity: pressed ? 0.72 : 1 },
+        panel(c),
+        pressed && { backgroundColor: c.raised },
       ]}
     >
       <View style={s.row}>
-        <View style={[s.badge, { backgroundColor: c.soft }]}>
+        <View style={iconTile(c)}>
           <Icon name="runner" size={22} color={c.accent} />
         </View>
         <View style={s.grow}>
@@ -174,15 +176,8 @@ export function RunProgressCard({
 }
 
 const s = StyleSheet.create({
-  card: { borderRadius: 24, padding: 18, gap: 14 },
+  card: { padding: 16, gap: 14 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  badge: {
-    width: 42,
-    height: 42,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   grow: { flex: 1, minWidth: 0, gap: 3 },
   title: { fontSize: 19, fontWeight: '800', letterSpacing: -0.6 },
   value: { fontSize: 18, fontWeight: '800', letterSpacing: -0.5 },

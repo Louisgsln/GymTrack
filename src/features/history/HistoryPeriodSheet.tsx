@@ -6,6 +6,8 @@ import { Sheet } from '../../components/mobile';
 import { Button } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
+import { selectedSurface } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { MonthCalendar } from './HistoryCalendar';
 import {
@@ -91,9 +93,13 @@ export function HistoryPeriodSheet({
                   }}
                   style={({ pressed }) => [
                     s.date,
+                    active
+                      ? selectedSurface(c)
+                      : {
+                          backgroundColor: c.raised,
+                          borderColor: 'transparent',
+                        },
                     {
-                      backgroundColor: active ? c.soft : c.background,
-                      borderColor: active ? c.accent : 'transparent',
                       opacity: pressed ? 0.7 : 1,
                     },
                   ]}
@@ -214,7 +220,7 @@ const s = StyleSheet.create({
   dates: { flexDirection: 'row', gap: 8, marginVertical: 4 },
   quick: {
     flex: 1,
-    borderRadius: 18,
+    borderRadius: radius.md,
     minHeight: 46,
     justifyContent: 'center',
     alignItems: 'center',
@@ -235,7 +241,7 @@ const s = StyleSheet.create({
     flex: 1,
     paddingVertical: 10,
     paddingHorizontal: 12,
-    borderRadius: 16,
+    borderRadius: radius.md,
     borderWidth: 1,
     gap: 3,
   },

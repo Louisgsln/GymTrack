@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { useTranslation } from '../../i18n/useTranslation';
+import { inset } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 
 export function WorkoutOptions({
@@ -24,7 +26,7 @@ export function WorkoutOptions({
   if (!onGuide && !organizer) return null;
   return (
     <>
-      <View style={[s.tools, { backgroundColor: c.raised }]}>
+      <View style={[s.tools, inset(c)]}>
         {onGuide && (
           <Pressable
             accessibilityRole="switch"
@@ -154,7 +156,7 @@ export function WorkoutEndActions({
 }
 
 const s = StyleSheet.create({
-  tools: { borderRadius: 16, paddingHorizontal: 14 },
+  tools: { paddingHorizontal: 14 },
   action: {
     minHeight: 56,
     flexDirection: 'row',
@@ -183,7 +185,7 @@ const s = StyleSheet.create({
     flexGrow: 1,
     flexBasis: 135,
     minHeight: 48,
-    borderRadius: 24,
+    borderRadius: radius.md,
     paddingHorizontal: 8,
     paddingVertical: 11,
     flexDirection: 'row',

@@ -4,6 +4,8 @@ import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { tProgress } from '../../i18n/progress';
 import { tToday } from '../../i18n/today';
+import { radius } from '../../theme/radius';
+import { inset } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import { MonthCalendar } from '../history/HistoryCalendar';
 import { displayDay } from '../history/dates';
@@ -69,7 +71,7 @@ export function BodyEntryDate({
 
   return (
     <>
-      <View style={[s.dates, { backgroundColor: c.background }]}>
+      <View style={[s.dates, inset(c)]}>
         {dateOptions.map(({ id, date, label }) => {
           const calendar = date === null;
           const selected = calendarMonth
@@ -77,7 +79,7 @@ export function BodyEntryDate({
             : calendar
               ? customDate
               : selectedDate === date;
-          const color = selected ? c.accent : c.muted;
+          const color = selected ? c.onPrimary : c.muted;
           return (
             <Pressable
               key={id}
@@ -103,9 +105,9 @@ export function BodyEntryDate({
                 id === 'yesterday' && s.shortOption,
                 {
                   backgroundColor: selected
-                    ? c.soft
+                    ? c.primary
                     : pressed
-                      ? c.raised
+                      ? c.soft
                       : 'transparent',
                 },
               ]}
@@ -141,14 +143,14 @@ export function BodyEntryDate({
 }
 
 const s = StyleSheet.create({
-  dates: { flexDirection: 'row', borderRadius: 16, padding: 4, gap: 2 },
+  dates: { flexDirection: 'row', padding: 4, gap: 2 },
   option: {
     flex: 1,
-    minHeight: 42,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 12,
+    borderRadius: radius.sm,
     paddingHorizontal: 4,
     gap: 5,
   },

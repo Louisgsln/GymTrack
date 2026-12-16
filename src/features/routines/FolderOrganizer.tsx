@@ -4,6 +4,7 @@ import { Button, Field, Label, Row } from '../../components/ui';
 import { ReorderButtons } from '../../components/ReorderButtons';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type { Routine, RoutineFolder } from '../../types/entities';
 import { folderRows } from './folderDrag';
@@ -193,7 +194,7 @@ export function FolderOrganizer({
 }
 const styles = StyleSheet.create({
   moveBox: {
-    borderRadius: 14,
+    borderRadius: radius.md,
     padding: 12,
     gap: 8,
     borderWidth: StyleSheet.hairlineWidth,

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
+import { Icon } from '../../components/Icon';
+import type { IconName } from '../../theme/icons';
 import { Sheet } from '../../components/mobile';
 import { Label } from '../../components/ui';
 import { tMineral } from '../../i18n/mineralCopy';
@@ -9,7 +11,22 @@ import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
+import { iconTile } from '../../theme/surfaces';
 import type { TodayQuickAction, TodayQuickActionId } from './model';
+
+const actionIcons = {
+  RESUME_WORKOUT: 'play',
+  START_WORKOUT: 'dumbbell',
+  PLAN_RUN: 'runner',
+  LOG_FOOD: 'utensils',
+  QUICK_ADD: 'zap',
+  LOG_WATER: 'droplets',
+  LOG_WEIGHT: 'scale',
+  LOG_ACTIVITY: 'activity',
+  COMPLETE_DAY: 'check',
+  REOPEN_DAY: 'refresh-cw',
+  SCAN_BARCODE: 'scan-barcode',
+} satisfies Record<TodayQuickActionId | 'SCAN_BARCODE', IconName>;
 
 export interface QuickActionSheetProps {
   visible: boolean;
@@ -63,31 +80,66 @@ export function QuickActionSheet({
     'mineral.quickAction.scanBarcode.subtitle',
   );
 
-  const renderBarcodeRow = () => (
+  const renderAction = (
+    id: keyof typeof actionIcons,
+    label: string,
+    subtitle: string,
+    emphasized = false,
+  ) => (
     <Pressable
-      key="SCAN_BARCODE"
-      testID="quick-action-SCAN_BARCODE"
+      testID={'quick-action-' + id}
       accessibilityRole="button"
-      accessibilityLabel={barcodeLabel}
-      accessibilityHint={barcodeSubtitle}
-      onPress={handleScanBarcode}
+      accessibilityLabel={label}
+      accessibilityHint={subtitle}
+      onPress={
+        id === 'SCAN_BARCODE' ? handleScanBarcode : () => onSelectAction(id)
+      }
       style={({ pressed }) => [
         styles.actionRow,
         {
-          backgroundColor: c.soft,
-          borderColor: c.border,
+          backgroundColor: emphasized ? c.primary : c.raised,
+          borderColor: emphasized ? c.primary : c.edge,
           opacity: pressed ? 0.75 : 1,
         },
       ]}
     >
-      <Text style={[styles.actionLabel, { color: c.accent }]}>
-        {barcodeLabel}
-      </Text>
-      <Text style={[styles.actionSubtitle, { color: c.muted }]}>
-        {barcodeSubtitle}
-      </Text>
+      <View
+        style={[
+          iconTile(c, 38),
+          emphasized && {
+            backgroundColor: c.onPrimary,
+            borderColor: c.onPrimary,
+          },
+        ]}
+      >
+        <Icon
+          name={actionIcons[id]}
+          size={21}
+          color={emphasized ? c.primary : c.accent}
+        />
+      </View>
+      <View style={styles.copy}>
+        <Text
+          style={[
+            styles.actionLabel,
+            { color: emphasized ? c.onPrimary : c.text },
+          ]}
+        >
+          {label}
+        </Text>
+        <Text
+          style={[
+            styles.actionSubtitle,
+            { color: emphasized ? c.onPrimary : c.muted },
+          ]}
+        >
+          {subtitle}
+        </Text>
+      </View>
     </Pressable>
   );
+
+  const barcode = renderAction('SCAN_BARCODE', barcodeLabel, barcodeSubtitle);
 
   const logFoodIndex = actions.findIndex((action) => action.id === 'LOG_FOOD');
 
@@ -114,43 +166,12 @@ export function QuickActionSheet({
 
           return (
             <View key={action.id} style={styles.actionGroup}>
-              <Pressable
-                testID={`quick-action-${action.id}`}
-                accessibilityRole="button"
-                accessibilityLabel={label}
-                accessibilityHint={subtitle}
-                onPress={() => onSelectAction(action.id)}
-                style={({ pressed }) => [
-                  styles.actionRow,
-                  {
-                    backgroundColor: emphasized ? c.accent : c.surface,
-                    borderColor: emphasized ? c.accent : c.border,
-                    opacity: pressed ? 0.75 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.actionLabel,
-                    { color: emphasized ? c.accentText : c.text },
-                  ]}
-                >
-                  {label}
-                </Text>
-                <Text
-                  style={[
-                    styles.actionSubtitle,
-                    { color: emphasized ? c.accentText : c.muted },
-                  ]}
-                >
-                  {subtitle}
-                </Text>
-              </Pressable>
-              {index === logFoodIndex ? renderBarcodeRow() : null}
+              {renderAction(action.id, label, subtitle, emphasized)}
+              {index === logFoodIndex ? barcode : null}
             </View>
           );
         })}
-        {logFoodIndex === -1 ? renderBarcodeRow() : null}
+        {logFoodIndex === -1 ? barcode : null}
       </View>
     </Sheet>
   );
@@ -165,12 +186,14 @@ const styles = StyleSheet.create({
   },
   actionRow: {
     borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
     padding: spacing.md,
     minHeight: 56,
-    justifyContent: 'center',
-    gap: spacing.xs,
   },
+  copy: { flex: 1, gap: 2 },
   actionLabel: {
     fontSize: typography.body,
     fontWeight: '700',

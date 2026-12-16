@@ -17,6 +17,8 @@ import {
   type HealthActivityKey,
 } from '../../i18n/healthActivity';
 import { useTheme } from '../../theme/useTheme';
+import { iconTile } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import {
   waterDisplayUnits,
   type WaterDisplayUnit,
@@ -284,14 +286,13 @@ export function WaterCard({
               disabled={busy}
               onPress={() => onChangeDate(shiftIsoDate(activeDate, -1))}
               style={({ pressed }) => [
-                styles.dateNavBtn,
+                iconTile(c, 44),
                 {
-                  backgroundColor: c.soft,
                   opacity: pressed || busy ? 0.65 : 1,
                 },
               ]}
             >
-              <Text style={[styles.dateNavArrow, { color: c.accent }]}>‹</Text>
+              <Icon name="arrow-left" color={c.accent} size={20} />
             </Pressable>
             <Pressable
               testID="water-date-label"
@@ -324,14 +325,13 @@ export function WaterCard({
                 if (canGoNext) onChangeDate(shiftIsoDate(activeDate, 1));
               }}
               style={({ pressed }) => [
-                styles.dateNavBtn,
+                iconTile(c, 44),
                 {
-                  backgroundColor: c.soft,
                   opacity: !canGoNext ? 0.35 : pressed || busy ? 0.65 : 1,
                 },
               ]}
             >
-              <Text style={[styles.dateNavArrow, { color: c.accent }]}>›</Text>
+              <Icon name="arrow-right" color={c.accent} size={20} />
             </Pressable>
           </View>
         </Card>
@@ -625,7 +625,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   addHead: { justifyContent: 'space-between', marginBottom: 2 },
-  segmented: { flexDirection: 'row', borderRadius: 13, padding: 3 },
+  segmented: { flexDirection: 'row', borderRadius: radius.md, padding: 3 },
   unitTab: {
     minWidth: 35,
     minHeight: 35,
@@ -640,7 +640,7 @@ const styles = StyleSheet.create({
     minHeight: 46,
     flexBasis: '29%',
     flexGrow: 1,
-    borderRadius: 15,
+    borderRadius: radius.md,
     paddingHorizontal: 5,
     justifyContent: 'center',
     gap: 3,
@@ -651,7 +651,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 16,
+    borderRadius: radius.md,
   },
   submitText: { fontSize: 15, fontWeight: '700' },
   dateBar: {
@@ -660,14 +660,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  dateNavBtn: {
-    minWidth: 44,
-    minHeight: 44,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dateNavArrow: { fontSize: 22, fontWeight: '700', lineHeight: 24 },
   dateCenter: {
     flex: 1,
     alignItems: 'center',

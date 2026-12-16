@@ -1,6 +1,7 @@
 import { Pressable, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { iconPaths, type IconName } from '../theme/icons';
+import { radius } from '../theme/radius';
 import { useTheme } from '../theme/useTheme';
 import { AppText } from './AppText';
 
@@ -20,7 +21,7 @@ export function Icon({
     (filled ? color : 'none') +
     '" stroke="' +
     color +
-    '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+    '" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' +
     iconPaths[name].replaceAll('currentColor', color) +
     '</svg>';
   return <SvgXml xml={xml} width={size} height={size} accessible={false} />;
@@ -29,6 +30,7 @@ export function IconButton({
   name,
   label,
   onPress,
+  onPressIn,
   badge,
   disabled = false,
   color,
@@ -41,6 +43,7 @@ export function IconButton({
   name: IconName;
   label: string;
   onPress: () => void;
+  onPressIn?: () => void;
   badge?: number;
   disabled?: boolean;
   color?: string;
@@ -51,6 +54,11 @@ export function IconButton({
   testID?: string;
 }) {
   const c = useTheme();
+  // Keep the touch target generous without making adjacent controls touch.
+  const quiet = name === 'ellipsis' || name === 'trash';
+  const framed = !quiet || selected;
+  const side = Math.max(34, size + 12);
+  const ink = color ?? (quiet && !selected ? c.muted : c.accent);
   return (
     <Pressable
       testID={testID}
@@ -58,32 +66,62 @@ export function IconButton({
       accessibilityLabel={label}
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
+      onPressIn={onPressIn}
       onPress={onPress}
       style={({ pressed }) => ({
-        opacity: disabled ? 0.45 : pressed && backgroundColor ? 0.8 : 1,
+        opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
         minWidth: 44,
         minHeight: 44,
         alignItems: 'center',
         justifyContent: 'center',
-        borderRadius: 10,
-        backgroundColor: backgroundColor ?? (pressed ? c.soft : 'transparent'),
-        ...(borderColor ? { borderWidth: 1, borderColor } : {}),
       })}
     >
-      <Icon name={name} color={color ?? c.text} size={size} />
+      <View
+        style={{
+          minWidth: side,
+          minHeight: side,
+          alignItems: 'center',
+          justifyContent: 'center',
+          borderRadius: radius.sm,
+          backgroundColor:
+            backgroundColor ??
+            (selected ? c.selected : framed ? c.iconSurface : 'transparent'),
+          borderWidth: 1,
+          borderColor:
+            borderColor ??
+            (selected
+              ? c.accent
+              : framed && !backgroundColor
+                ? c.iconEdge
+                : 'transparent'),
+        }}
+      >
+        <Icon name={name} color={ink} size={size} />
+      </View>
       {badge !== undefined && badge > 0 && (
         <View
           style={{
             position: 'absolute',
             right: 0,
             top: 0,
-            borderRadius: 10,
-            paddingHorizontal: 3,
-            backgroundColor: c.accent,
+            minWidth: 18,
+            minHeight: 18,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: radius.pill,
+            paddingHorizontal: 4,
+            borderWidth: 1,
+            borderColor: c.surface,
+            backgroundColor: c.primary,
           }}
         >
           <AppText
-            style={{ fontSize: 10, fontWeight: '700', color: c.accentText }}
+            style={{
+              fontSize: 10,
+              lineHeight: 14,
+              fontWeight: '700',
+              color: c.onPrimary,
+            }}
           >
             {badge > 99 ? '99+' : badge}
           </AppText>

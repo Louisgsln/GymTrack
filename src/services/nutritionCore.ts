@@ -17,6 +17,7 @@ import {
 import {
   archiveMealSlot,
   createMealSlot,
+  type CreateMealSlotInput,
   deleteMealSlot,
   ensureDefaultMealSlots,
   listMealSlots,
@@ -34,6 +35,7 @@ import {
   deleteDiaryEntry,
   getDateRangeCalendarSummary,
   getDayDiary,
+  getDiaryWeek,
   getFrequentFoods,
   getNutritionPrefs,
   getRecentFoods,
@@ -110,18 +112,20 @@ export function createNutritionCoreServices(
       ensureDefaultMealSlots(db, repo, ownerId, locale),
     listMealSlots: (opts?: { includeArchived?: boolean }) =>
       listMealSlots(repo, ownerId, opts),
-    createMealSlot: (input: { label: string; key?: string }) =>
+    createMealSlot: (input: CreateMealSlotInput) =>
       createMealSlot(db, repo, ownerId, input),
     renameMealSlot: (slotId: string, label: string) =>
       renameMealSlot(repo, ownerId, slotId, label),
-    reorderMealSlots: (orderedSlotIds: string[]) =>
-      reorderMealSlots(db, repo, ownerId, orderedSlotIds),
+    reorderMealSlots: (orderedSlotIds: string[], diaryDate?: string) =>
+      reorderMealSlots(db, repo, ownerId, orderedSlotIds, diaryDate),
     archiveMealSlot: (slotId: string) => archiveMealSlot(repo, ownerId, slotId),
     deleteMealSlot: (slotId: string, contents?: MealContents) =>
       deleteMealSlot(repo, ownerId, slotId, contents),
 
     getDayDiary: (diaryDate: string) =>
       getDayDiary(db, repo, ownerId, diaryDate),
+    getDiaryWeek: (anchorDate: string) =>
+      getDiaryWeek(repo, ownerId, anchorDate),
     getDateRangeCalendarSummary: (
       startDate: string,
       endDate: string,

@@ -8,6 +8,7 @@ import {
 import { radius } from '../theme/radius';
 import { spacing } from '../theme/spacing';
 import { useTheme } from '../theme/useTheme';
+import { panel } from '../theme/surfaces';
 
 const DEFAULT_LINE_WIDTHS: readonly DimensionValue[] = [
   '100%',
@@ -78,11 +79,7 @@ export function SkeletonCard({
       testID={testID}
       accessible={false}
       importantForAccessibility="no-hide-descendants"
-      style={[
-        styles.card,
-        compact && styles.cardCompact,
-        { backgroundColor: c.surface, borderColor: c.border },
-      ]}
+      style={[styles.card, compact && styles.cardCompact, panel(c)]}
     >
       {showHeader ? (
         <View style={styles.cardHeader}>
@@ -98,6 +95,21 @@ export function SkeletonCard({
           tone={idx === 0 && !showHeader ? 'soft' : 'raised'}
         />
       ))}
+    </View>
+  );
+}
+
+export function TabLoadingCards({ label }: { label: string }) {
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      accessibilityState={{ busy: true }}
+      style={styles.dashboard}
+    >
+      <SkeletonCard lines={3} />
+      <SkeletonCard lines={5} />
+      <SkeletonCard lines={2} />
     </View>
   );
 }
@@ -136,7 +148,7 @@ export function SkeletonDashboard({
                 key={index}
                 width={44}
                 height={44}
-                borderRadius={22}
+                borderRadius={radius.md}
                 tone="soft"
               />
             ))}
@@ -146,12 +158,7 @@ export function SkeletonDashboard({
       </View>
 
       {/* Workout hero placeholder */}
-      <View
-        style={[
-          styles.heroCard,
-          { backgroundColor: c.surface, borderColor: c.border },
-        ]}
-      >
+      <View style={[styles.heroCard, panel(c)]}>
         <SkeletonLine
           width="100%"
           height={compact ? 92 : 124}
@@ -172,13 +179,7 @@ export function SkeletonDashboard({
       </View>
 
       {/* Nutrition ring & macros placeholder */}
-      <View
-        style={[
-          styles.card,
-          compact && styles.cardCompact,
-          { backgroundColor: c.surface, borderColor: c.border },
-        ]}
-      >
+      <View style={[styles.card, compact && styles.cardCompact, panel(c)]}>
         <View style={styles.cardHeader}>
           <SkeletonLine width="36%" height={18} tone="soft" />
           <SkeletonLine width={64} height={14} tone="raised" />

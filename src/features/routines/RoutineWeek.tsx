@@ -1,3 +1,4 @@
+import { radius } from '../../theme/radius';
 import { RidgeBackdrop } from '../../components/BrandArt';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
@@ -34,7 +35,7 @@ export function RoutineWeek({
       <View style={s.details}>
         <View style={s.heading}>
           <AppText style={s.title}>{t('programs')}</AppText>
-          <Icon name="chevron-right" color="#FFFFFF" size={18} />
+          <Icon name="chevron-right" color="#70E8FF" size={18} />
         </View>
         {days.length ? (
           <View style={s.week}>
@@ -66,7 +67,7 @@ const s = StyleSheet.create({
     backgroundColor: '#0D293C',
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 24,
+    borderRadius: radius.lg,
     minHeight: 112,
     overflow: 'hidden',
     paddingLeft: 18,
@@ -77,21 +78,21 @@ const s = StyleSheet.create({
     fontWeight: '800',
     fontSize: 22,
     letterSpacing: -0.75,
-    color: '#FFFFFF',
+    color: '#E8FBFF',
     flexShrink: 1,
   },
   week: { flexDirection: 'row', maxWidth: 216, gap: 5 },
   day: {
     backgroundColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 18,
+    borderRadius: radius.sm,
     aspectRatio: 1,
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  planned: { backgroundColor: '#FFFFFF' },
+  planned: { backgroundColor: '#70E8FF' },
   letter: { color: '#E8FBFF', fontSize: 12, fontWeight: '700' },
-  selected: { color: '#00689E', fontWeight: '800' },
+  selected: { color: '#061A2A', fontWeight: '800' },
   hint: {
     color: '#E8FBFF',
     fontSize: 14,

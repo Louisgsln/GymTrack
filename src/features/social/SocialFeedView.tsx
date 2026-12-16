@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
+import { Icon } from '../../components/Icon';
+import type { IconName } from '../../theme/icons';
 import { EmptyArtwork } from '../../components/EmptyArtwork';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { tSocialFeed, type SocialFeedMessageKey } from '../../i18n/socialFeed';
@@ -19,6 +21,7 @@ import {
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
+import { selectedSurface } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import {
   likeReactions,
@@ -117,11 +120,11 @@ const REACTION_LABEL_KEYS: Record<LikeReaction, UiPolishKey> = {
   STRONG: 'uiPolish.social.reaction.STRONG',
 };
 
-const REACTION_ICONS: Record<LikeReaction, string> = {
-  LIKE: '👍',
-  FIRE: '🔥',
-  CLAP: '👏',
-  STRONG: '💪',
+const REACTION_ICONS: Record<LikeReaction, IconName> = {
+  LIKE: 'thumbs-up',
+  FIRE: 'flame',
+  CLAP: 'clap',
+  STRONG: 'flex',
 };
 
 const UUID_PATTERN =
@@ -771,28 +774,29 @@ export function SocialFeedView({
                       }}
                       style={[
                         styles.reactionChip,
-                        {
-                          backgroundColor: isActiveReaction
-                            ? theme.accent
-                            : theme.raised,
-                          borderColor: isActiveReaction
-                            ? theme.accent
-                            : theme.border,
-                          opacity: likeEntry.pending ? 0.5 : 1,
-                        },
+                        isActiveReaction
+                          ? selectedSurface(theme)
+                          : {
+                              backgroundColor: theme.raised,
+                              borderColor: theme.edge,
+                            },
+                        { opacity: likeEntry.pending ? 0.5 : 1 },
                       ]}
                     >
+                      <Icon
+                        name={REACTION_ICONS[reaction]}
+                        size={18}
+                        color={theme.accent}
+                      />
                       <Text
                         style={[
                           styles.chipText,
                           {
-                            color: isActiveReaction
-                              ? theme.accentText
-                              : theme.text,
+                            color: isActiveReaction ? theme.accent : theme.text,
                           },
                         ]}
                       >
-                        {`${REACTION_ICONS[reaction]} ${reactionLabel}`}
+                        {reactionLabel}
                       </Text>
                     </Pressable>
                   );
@@ -1010,7 +1014,10 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
-    borderRadius: radius.pill,
+    borderRadius: radius.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     borderWidth: 1,
     justifyContent: 'center',
   },

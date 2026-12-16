@@ -24,6 +24,8 @@ import type { SocialServices } from '../../services/social';
 import type { FeedScope } from '../../services/socialFeed';
 import type { SocialPrivacySettingsPatch } from '../../services/socialGraph';
 import { usePreferences } from '../../store/preferences';
+import { radius } from '../../theme/radius';
+import { inset } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import {
   commentSchema,
@@ -1735,7 +1737,7 @@ export function BoundSocialView({
           accessibilityRole="alert"
           style={[
             styles.localModeBanner,
-            { backgroundColor: theme.raised, borderColor: theme.accent },
+            { backgroundColor: theme.iconSurface, borderColor: theme.iconEdge },
           ]}
         >
           <Text style={[styles.localModeTitle, { color: theme.accent }]}>
@@ -2281,13 +2283,7 @@ export function BoundSocialView({
                 return (
                   <View
                     key={follow.id}
-                    style={[
-                      styles.memberRow,
-                      {
-                        backgroundColor: theme.raised,
-                        borderColor: theme.border,
-                      },
-                    ]}
+                    style={[styles.memberRow, inset(theme)]}
                   >
                     <Label>{name}</Label>
                     <Row>
@@ -2412,13 +2408,7 @@ export function BoundSocialView({
                   return (
                     <View
                       key={block.id}
-                      style={[
-                        styles.memberRow,
-                        {
-                          backgroundColor: theme.raised,
-                          borderColor: theme.border,
-                        },
-                      ]}
+                      style={[styles.memberRow, inset(theme)]}
                     >
                       <Label>{name}</Label>
                       <Pressable
@@ -2501,7 +2491,7 @@ export function BoundSocialView({
 const styles = StyleSheet.create({
   localModeBanner: {
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: radius.md,
     padding: 12,
     gap: 4,
   },
@@ -2511,13 +2501,11 @@ const styles = StyleSheet.create({
   },
   inviteBox: {
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: radius.md,
     padding: 12,
     gap: 6,
   },
   memberRow: {
-    borderWidth: 1,
-    borderRadius: 12,
     padding: 12,
     gap: 8,
   },
@@ -2525,7 +2513,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 12,
+    borderRadius: radius.md,
     justifyContent: 'center',
   },
   inlineBtnText: {

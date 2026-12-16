@@ -8,6 +8,7 @@ import { LOW_INTAKE_WARNING_THRESHOLD_KCAL } from '../../services/dailyCompletio
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
+import { selectedSurface } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import type { DailyCompletion } from '../../types/healthProgress';
 
@@ -111,12 +112,7 @@ export function CompleteDayModal({
         </Text>
 
         {isCompleted ? (
-          <View
-            style={[
-              styles.noticeBox,
-              { backgroundColor: theme.raised, borderColor: theme.accent },
-            ]}
-          >
+          <View style={[styles.noticeBox, selectedSurface(theme)]}>
             <Text style={[styles.noticeText, { color: theme.text }]}>
               {tProgress(locale, 'progress.completeDay.completedBadge')}
             </Text>
@@ -182,7 +178,7 @@ const styles = StyleSheet.create({
   },
   noticeBox: {
     borderWidth: 1,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     padding: spacing.md,
   },
   noticeText: {

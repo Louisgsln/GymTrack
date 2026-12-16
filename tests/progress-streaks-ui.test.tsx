@@ -1240,8 +1240,9 @@ describe('Measurement SVG evolution chart (P3-08)', () => {
       },
     ];
 
-    await mount(
+    const body = (isFocused: boolean) => (
       <BodyMetricsView
+        isFocused={isFocused}
         locale="fr"
         weightUnit="kg"
         referenceDate="2026-09-05"
@@ -1252,11 +1253,15 @@ describe('Measurement SVG evolution chart (P3-08)', () => {
         onDeleteWeight={vi.fn()}
         onCreateMeasurementType={vi.fn()}
         onLogMeasurement={vi.fn()}
-      />,
+      />
     );
+    await mount(body(true));
 
     // Default 90D period shows Month 1 -> Month 3 delta: 86.0 -> 82.5 = −3,5 cm sur 90 j
     await pressId('body-tab-measurements');
+    expect(findButton(types[0]!.label)?.props.accessibilityState.expanded).toBe(
+      false,
+    );
     await tap(types[0]!.label);
     expect(
       root!.root.findByProps({ testID: 'measurement-chart-svg' }),
@@ -1299,5 +1304,11 @@ describe('Measurement SVG evolution chart (P3-08)', () => {
       root!.root.findAllByProps({ testID: 'measurement-chart-svg' }),
     ).toHaveLength(0);
     expect(allText()).toContain(progressFr['progress.body.chart.needTwo']);
+    await act(async () => root!.update(body(false)));
+    await act(async () => root!.update(body(true)));
+    expect(findButton('Hanches')?.props.accessibilityState.expanded).toBe(
+      false,
+    );
+    expect(allText()).not.toContain(progressFr['progress.body.chart.needTwo']);
   });
 });

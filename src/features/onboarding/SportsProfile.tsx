@@ -4,7 +4,8 @@ import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { Group, MenuRow } from '../../components/mobile';
 import { tOnboarding, type OnboardingMessageKey } from '../../i18n/onboarding';
-import { radius } from '../../theme/radius';
+import { palettes } from '../../theme/colors';
+import { panel, iconTile } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import {
   localizedMeasurement,
@@ -101,17 +102,18 @@ export function SportsProfile({ draft, energy, onEdit }: Props) {
         accessibilityValue={{ text: goal + ', ' + activity }}
         style={({ pressed }) => [
           s.goal,
-          { backgroundColor: '#0D293C', opacity: pressed ? 0.85 : 1 },
+          panel(palettes.dark),
+          { opacity: pressed ? 0.85 : 1 },
         ]}
       >
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <RidgeBackdrop />
         </View>
         <View style={s.row}>
-          <Icon name="target" color="#70E8FF" size={19} />
+          <Icon name="target" color={palettes.dark.accent} size={22} />
           <Text style={s.goalLabel}>{t('onboarding.field.fitnessGoal')}</Text>
-          <View style={s.goalEdit}>
-            <Icon name="pencil" size={16} color="#FFFFFF" />
+          <View style={iconTile(palettes.dark, 32)}>
+            <Icon name="pencil" size={16} color={palettes.dark.accent} />
           </View>
         </View>
         <Text style={s.goalValue}>{goal}</Text>
@@ -138,15 +140,16 @@ export function SportsProfile({ draft, energy, onEdit }: Props) {
         }}
         style={({ pressed }) => [
           s.measures,
-          { backgroundColor: pressed ? c.raised : c.surface },
+          panel(c),
+          pressed && { backgroundColor: c.raised },
         ]}
       >
         <View style={s.row}>
-          <Icon name="scale" size={20} color={c.accent} />
+          <Icon name="scale" size={22} color={c.accent} />
           <Text style={[s.title, { color: c.text }]}>
             {t('onboarding.sport.measures')}
           </Text>
-          <View style={[s.edit, { backgroundColor: c.soft }]}>
+          <View style={iconTile(c, 32)}>
             <Icon name="pencil" size={16} color={c.accent} />
           </View>
         </View>
@@ -199,7 +202,7 @@ export function SportsProfile({ draft, energy, onEdit }: Props) {
           testID="sport-energy-estimate"
           accessible
           accessibilityRole="text"
-          style={[s.energy, { backgroundColor: c.surface }]}
+          style={[s.energy, panel(c)]}
         >
           <View style={s.grow}>
             <Text style={[s.energyLabel, { color: c.muted }]}>
@@ -229,8 +232,7 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   goal: {
     overflow: 'hidden',
-    borderRadius: radius.lg,
-    paddingHorizontal: 19,
+    paddingHorizontal: 16,
     paddingTop: 14,
     paddingBottom: 19,
     gap: 6,
@@ -246,29 +248,13 @@ const s = StyleSheet.create({
     marginBottom: 3,
   },
   activity: { color: '#E8FBFF', fontSize: 15, fontWeight: '500', flex: 1 },
-  goalEdit: {
-    height: 32,
-    width: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(8,29,106,0.42)',
-  },
   measures: {
-    borderRadius: radius.lg,
-    paddingHorizontal: 17,
+    paddingHorizontal: 16,
     paddingTop: 14,
     paddingBottom: 19,
     gap: 15,
   },
   title: { fontSize: 18, letterSpacing: -0.55, fontWeight: '700', flex: 1 },
-  edit: {
-    height: 32,
-    width: 32,
-    borderRadius: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   metrics: { flexDirection: 'row' },
   metric: { flex: 1, gap: 3, minWidth: 0 },
   divider: { borderLeftWidth: StyleSheet.hairlineWidth, paddingLeft: 12 },
@@ -280,8 +266,7 @@ const s = StyleSheet.create({
     overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: radius.lg,
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingVertical: 15,
     minHeight: 94,
   },

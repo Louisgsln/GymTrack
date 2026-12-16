@@ -5,6 +5,8 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { useTranslation } from '../../i18n/useTranslation';
+import { panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { RestProgressArc } from './RestProgressArc';
 import { restArcDrawing, type RestInterval } from './restProgress';
@@ -95,7 +97,7 @@ function AdjustRest({ clock, delta }: { clock: RestClock; delta: -15 | 15 }) {
         alignItems: 'center',
         justifyContent: 'center',
         flex: 1,
-        borderRadius: 16,
+        borderRadius: radius.md,
         backgroundColor: c.soft,
         opacity: atLimit ? 0.4 : pressed ? 0.65 : 1,
       })}
@@ -125,7 +127,7 @@ function SkipRest({ clock }: { clock: RestClock }) {
       style={({ pressed }) => ({
         minHeight: 44,
         paddingHorizontal: 9,
-        borderRadius: 16,
+        borderRadius: radius.md,
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: c.primary,
@@ -157,8 +159,7 @@ export function RestTimerBar({ clock }: { clock: RestClock }) {
           testID="rest-timer-bar"
           style={{
             ...s.bar,
-            backgroundColor: c.surface,
-            borderColor: c.border,
+            ...panel(c),
           }}
         >
           <View
@@ -217,8 +218,6 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    borderRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
     boxShadow: '0 4px 16px rgba(6, 26, 42, 0.1)',
     paddingLeft: 12,
     paddingRight: 9,

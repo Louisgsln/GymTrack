@@ -8,6 +8,8 @@ import { Icon } from '../../components/Icon';
 import { ExercisePhoto } from './ExercisePhoto';
 import { ExerciseToolbar } from './ExerciseToolbar';
 import { AppText } from '../../components/AppText';
+import { radius } from '../../theme/radius';
+import { iconTile } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
@@ -398,8 +400,11 @@ export function ExerciseLibrary({
           >
             <View
               style={[
-                s.circle,
-                { backgroundColor: isPicked ? c.primary : c.soft },
+                iconTile(c, 36),
+                isPicked && {
+                  backgroundColor: c.primary,
+                  borderColor: c.primary,
+                },
               ]}
             >
               {isPicked && multiple ? (
@@ -812,15 +817,8 @@ const s = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'center',
   },
-  circle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   number: { fontSize: 14, fontWeight: '800' },
-  panel: { maxHeight: 224, flexShrink: 1, borderRadius: 18 },
+  panel: { maxHeight: 224, flexShrink: 1, borderRadius: radius.md },
   panelBody: { gap: 9, padding: 12 },
   finish: { gap: 10, paddingBottom: 16 },
   selection: { paddingBottom: 10, gap: 6, borderTopWidth: 1 },
@@ -828,7 +826,7 @@ const s = StyleSheet.create({
   picks: { gap: 7, alignItems: 'center' },
   pick: {
     minHeight: 36,
-    borderRadius: 14,
+    borderRadius: radius.sm,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,
@@ -843,7 +841,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    borderRadius: 20,
+    borderRadius: radius.md,
     paddingHorizontal: 13,
     minHeight: 36,
   },

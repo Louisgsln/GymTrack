@@ -6,6 +6,7 @@ import { Button, Label } from '../../components/ui';
 import { useAction } from '../../hooks/useAction';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { exerciseDisplayName } from '../training/exerciseSearch';
 import { GroupEditor } from '../training/GroupEditor';
@@ -153,13 +154,13 @@ export function ExerciseOrderSheet({
 }
 
 const s = StyleSheet.create({
-  tabs: { flexDirection: 'row', borderRadius: 16, padding: 4, gap: 4 },
+  tabs: { flexDirection: 'row', borderRadius: radius.md, padding: 4, gap: 4 },
   tab: {
     flex: 1,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 13,
+    borderRadius: radius.sm,
   },
   tabLabel: { fontWeight: '700', fontSize: 14 },
   groups: { flexGrow: 0, flexShrink: 1 },

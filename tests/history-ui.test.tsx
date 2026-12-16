@@ -45,6 +45,7 @@ vi.mock('../src/providers/AppProvider', () => ({
   useServices: () => services,
 }));
 vi.mock('expo-router', () => ({
+  useIsFocused: () => true,
   router: {
     navigate: vi.fn(),
     push: vi.fn(),
@@ -140,6 +141,28 @@ it('releases the Android back button when the progress tab loses focus', async (
   });
   expect(backListener).toHaveBeenCalledTimes(2);
 });
+it('collapses the activity details when switching tabs', async () => {
+  const tree = (isFocused: boolean) => (
+    <QueryClientProvider client={client}>
+      <HistoryScreen
+        initialView="PROGRESS"
+        progressTab="ACTIVITY"
+        isFocused={isFocused}
+      />
+    </QueryClientProvider>
+  );
+  await act(async () => {
+    root = create(tree(true));
+  });
+  await settle();
+  const details = 'Détail des calories';
+  expect(button(details).props.accessibilityState.expanded).toBe(false);
+  await tap(details);
+  expect(button(details).props.accessibilityState.expanded).toBe(true);
+  await act(async () => root!.update(tree(false)));
+  await act(async () => root!.update(tree(true)));
+  expect(button(details).props.accessibilityState.expanded).toBe(false);
+});
 const button = (label: string) =>
   root!.root.findAll(
     (n) =>
@@ -170,6 +193,33 @@ async function shareFixture(seconds = 0) {
   await services.training.finish(workout.id);
   return { workout, item, set };
 }
+it('collapses history on blur without discarding a workout being edited', async () => {
+  await shareFixture();
+  const tree = (isFocused: boolean) => (
+    <QueryClientProvider client={client}>
+      <HistoryScreen initialView="HISTORY" isFocused={isFocused} />
+    </QueryClientProvider>
+  );
+  const switchTabs = async () => {
+    await act(async () => root!.update(tree(false)));
+    await act(async () => root!.update(tree(true)));
+  };
+  await act(async () => {
+    root = create(tree(true));
+  });
+  await settle();
+  await tap(fr.details);
+  expect(button(fr.close).props.accessibilityState.expanded).toBe(true);
+  await switchTabs();
+  expect(button(fr.details).props.accessibilityState.expanded).toBe(false);
+  await tap(fr.details);
+  await tap(fr.workoutActions);
+  await tap(fr.editFinishedWorkout);
+  const title = () => root!.root.findByProps({ testID: 'history-edit-title' });
+  await act(async () => title().props.onChangeText('Brouillon'));
+  await switchTabs();
+  expect(title().props.value).toBe('Brouillon');
+});
 it('scopes running totals to the selected progress period and hides strength-only data', async () => {
   await shareFixture();
   usePreferences.setState({ trainingInterest: 'running' });

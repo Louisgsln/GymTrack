@@ -9,6 +9,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { SkeletonCard, TabLoadingCards } from '../../components/Skeleton';
 import { useTranslation } from '../../i18n/useTranslation';
 import { tNutrition } from '../../i18n/nutritionCore';
 import { usePreferences } from '../../store/preferences';
@@ -647,10 +648,13 @@ export function BoundDiaryView({
   useEffect(() => () => pendingSearch.current?.abort(), []);
   const weekDates = useMemo(() => getWeekDates(date), [date]);
 
-  const dayQuery = useQuery({
-    queryKey: ['nutrition', 'day', core.ownerId, date],
-    queryFn: () => core.getDayDiary(date),
+  const weekOptions = (start: string) => ({
+    queryKey: ['nutrition', 'day', core.ownerId, 'week', start],
+    queryFn: () => core.getDiaryWeek(start),
+    staleTime: 5000,
   });
+  const weekQuery = useQuery(weekOptions(weekDates[0]!));
+  const dayData = weekQuery.data?.[date];
 
   const profileQuery = useQuery({
     queryKey: ['nutrition', 'userAllergens', authSync?.ownerId ?? core.ownerId],
@@ -660,31 +664,28 @@ export function BoundDiaryView({
   const resolvedUserAllergens =
     explicitUserAllergens ?? profileQuery.data?.allergens ?? undefined;
 
-  const weekSummaryQuery = useQuery({
+  const goalOptions = (days: string[]) => ({
     queryKey: [
       'nutrition',
-      'week',
+      'goal',
       core.ownerId,
-      weekDates[0],
-      weekDates[weekDates.length - 1],
+      'week',
+      days[0],
+      resolvedToday,
     ],
-    queryFn: () =>
-      core.getDateRangeCalendarSummary(
-        weekDates[0] ?? date,
-        weekDates[weekDates.length - 1] ?? date,
-      ),
+    staleTime: 5000,
+    queryFn: () => advanced.resolveDiaryWeekGoals(days),
   });
+  const goalQuery = useQuery(goalOptions(weekDates));
 
-  const goalQuery = useQuery({
-    queryKey: ['nutrition', 'goal', core.ownerId, date],
-    queryFn: async () => {
-      const [activeGoal, computedGoal] = await Promise.all([
-        advanced.getActiveNutritionGoal(),
-        advanced.resolveDailyNutritionGoal(date),
-      ]);
-      return { activeGoal, computedGoal };
-    },
-  });
+  // Selecting a visible day needs no new reads. Warm the destination only
+  // when crossing a week boundary or jumping back to today.
+  const prepareDay = (day: string) => {
+    if (weekDates.includes(day)) return;
+    const days = getWeekDates(day);
+    void queryClient.prefetchQuery(weekOptions(days[0]!));
+    void queryClient.prefetchQuery(goalOptions(days));
+  };
 
   const mealsRecipesQuery = useQuery({
     queryKey: ['nutrition', 'mealsRecipes', core.ownerId],
@@ -1141,7 +1142,7 @@ export function BoundDiaryView({
     setEditError(null);
     try {
       const targetSlot =
-        (dayQuery.data?.slots ?? []).find((s) => s.id === editSlotId) ?? null;
+        (dayData?.slots ?? []).find((s) => s.id === editSlotId) ?? null;
       const trimmedNote = editNote.trim();
       await core.updateDiaryEntry(editingEntry.id, {
         ...(targetSlot
@@ -1166,7 +1167,7 @@ export function BoundDiaryView({
     }
   }, [
     core,
-    dayQuery.data,
+    dayData,
     editNote,
     editPreview,
     editSaving,
@@ -1195,21 +1196,21 @@ export function BoundDiaryView({
 
   const handleCreateMealSlot = useCallback(
     async (label: string) => {
-      await core.createMealSlot({ label });
+      await core.createMealSlot({ label, diaryDate: date });
       await invalidateNutrition();
     },
-    [core, invalidateNutrition],
+    [core, date, invalidateNutrition],
   );
 
   const handleReorderMealSlots = useCallback(
     async (ids: string[]) => {
-      await core.reorderMealSlots(ids);
+      await core.reorderMealSlots(ids, date);
       // Slot positions apply to every date, independently of food search and totals.
       await queryClient.invalidateQueries({
         queryKey: ['nutrition', 'day', core.ownerId],
       });
     },
-    [core, queryClient],
+    [core, date, queryClient],
   );
 
   const handleDeleteMealSlot = useCallback(
@@ -1238,6 +1239,7 @@ export function BoundDiaryView({
       const { sourceDate } = await core.copyPreviousMeal({
         targetDate: date,
         mealSlotId,
+        lookbackDays: 1,
       });
       if (sourceDate) await refreshDiaryTotals();
       return sourceDate;
@@ -1337,7 +1339,7 @@ export function BoundDiaryView({
   // Wave 2 handlers: Saved Meals, Recipes, Goals
   const handleLogSavedMeal = useCallback(
     async (savedMealId: string, scale: number, mealSlotId?: string | null) => {
-      const slots = dayQuery.data?.slots ?? [];
+      const slots = dayData?.slots ?? [];
       const savedMealEntry = mealsRecipesQuery.data?.savedMeals.find(
         (m) => m.meal.id === savedMealId,
       );
@@ -1371,7 +1373,7 @@ export function BoundDiaryView({
     [
       advanced,
       date,
-      dayQuery.data?.slots,
+      dayData?.slots,
       refreshDiaryTotals,
       locale,
       mealsRecipesQuery.data?.savedMeals,
@@ -1383,22 +1385,25 @@ export function BoundDiaryView({
     setEditingSavedMeal(null);
     setSmName('');
     setSmDescription('');
-    setSmDefaultSlotId(dayQuery.data?.slots[0]?.id ?? null);
+    setSmDefaultSlotId(dayData?.slots[0]?.id ?? null);
     setSmItems([]);
     setSmSearchQuery('');
     setSmSearchResults([]);
     setSmAmountText('100');
     setSmError(null);
     setMealsSubView('SAVED_MEAL_EDITOR');
-  }, [dayQuery.data?.slots]);
+  }, [dayData?.slots]);
 
   const handleOpenEditSavedMeal = useCallback(
     (entry: SavedMealWithItems) => {
+      const slots = dayData?.slots ?? [];
       setEditingSavedMeal(entry);
       setSmName(entry.meal.name);
       setSmDescription(entry.meal.description ?? '');
       setSmDefaultSlotId(
-        entry.meal.defaultMealSlotId ?? dayQuery.data?.slots[0]?.id ?? null,
+        slots.find((slot) => slot.id === entry.meal.defaultMealSlotId)?.id ??
+          slots[0]?.id ??
+          null,
       );
       setSmItems(
         entry.items.map((item, position) => ({
@@ -1421,7 +1426,7 @@ export function BoundDiaryView({
       setSmError(null);
       setMealsSubView('SAVED_MEAL_EDITOR');
     },
-    [dayQuery.data?.slots],
+    [dayData?.slots],
   );
 
   const handleSearchCatalogForPicker = useCallback(
@@ -1521,7 +1526,7 @@ export function BoundDiaryView({
 
   const handleLogRecipeServing = useCallback(
     async (recipeId: string, servings: number, mealSlotId?: string | null) => {
-      const slots = dayQuery.data?.slots ?? [];
+      const slots = dayData?.slots ?? [];
       const chosenSlotId = mealSlotId ?? recipeLogSlotId;
       const targetSlot =
         (chosenSlotId ? slots.find((s) => s.id === chosenSlotId) : undefined) ??
@@ -1553,7 +1558,7 @@ export function BoundDiaryView({
     [
       advanced,
       date,
-      dayQuery.data?.slots,
+      dayData?.slots,
       refreshDiaryTotals,
       locale,
       mealsRecipesQuery.data?.recipes,
@@ -1815,7 +1820,7 @@ export function BoundDiaryView({
     async (payload: MealScanConfirmPayload) => {
       await smartHealth.smartLogging.confirmMealScan(payload);
       await refreshDiaryTotals([payload.diaryDate]);
-      const fallbackSlot = dayQuery.data?.slots[0];
+      const fallbackSlot = dayData?.slots[0];
       setDiaryToast(
         tNutrition(locale, 'nutrition.diary.loggedToSlot', {
           name: t('smartLogScanAction'),
@@ -1828,12 +1833,12 @@ export function BoundDiaryView({
       );
       setSection('DIARY');
     },
-    [dayQuery.data?.slots, refreshDiaryTotals, locale, smartHealth, t],
+    [dayData?.slots, refreshDiaryTotals, locale, smartHealth, t],
   );
 
   const handleParseVoiceTranscript = useCallback(
     async (transcript: string) => {
-      const slots = dayQuery.data?.slots ?? [];
+      const slots = dayData?.slots ?? [];
       const chosenSlotId =
         smartLogSlotId && slots.some((s) => s.id === smartLogSlotId)
           ? smartLogSlotId
@@ -1845,7 +1850,7 @@ export function BoundDiaryView({
         mealSlotId: chosenSlotId,
       });
     },
-    [date, dayQuery.data?.slots, locale, smartHealth, smartLogSlotId],
+    [date, dayData?.slots, locale, smartHealth, smartLogSlotId],
   );
 
   const handleConfirmVoiceLog = useCallback(
@@ -1921,7 +1926,6 @@ export function BoundDiaryView({
     [queryClient, social],
   );
 
-  const dayData = dayQuery.data;
   const mealSlots = useMemo(
     () =>
       (dayData?.slots ?? []).map((slot) => ({
@@ -1943,23 +1947,34 @@ export function BoundDiaryView({
   const loggedDates = useMemo(
     () =>
       new Set(
-        (weekSummaryQuery.data ?? [])
-          .filter((d) => d.entryCount > 0)
+        Object.values(weekQuery.data ?? {})
+          .filter((d) => d.dayTotals.entryCount > 0)
           .map((d) => d.diaryDate),
       ),
-    [weekSummaryQuery.data],
+    [weekQuery.data],
   );
 
-  if (dayQuery.isPending && !dayQuery.data) {
-    return <Label>{t('loading')}</Label>;
+  // Keep the Journal and its calendar mounted after the initial load, including
+  // on a failed day read. Never use another day's meal actions as placeholders.
+  const [readyOwner, setReadyOwner] = useState<string>();
+  if (dayData && readyOwner !== core.ownerId) setReadyOwner(core.ownerId);
+  const keepCalendar = section === 'DIARY' && readyOwner === core.ownerId;
+  if (!keepCalendar && weekQuery.isPending && !dayData) {
+    return (
+      <View style={{ gap: 14 }}>
+        {section === 'DIARY' && <Heading title={t('diaryNav')} />}
+        <TabLoadingCards label={t('loading')} />
+      </View>
+    );
   }
 
-  if (dayQuery.isError && !dayQuery.data)
-    return (
-      <Button title={t('retry')} onPress={() => void dayQuery.refetch()} />
-    );
+  const dayRetry =
+    weekQuery.isError && !dayData ? (
+      <Button title={t('retry')} onPress={() => void weekQuery.refetch()} />
+    ) : null;
+  if (!keepCalendar && dayRetry) return dayRetry;
   const activeGoal = goalQuery.data?.activeGoal ?? null;
-  const computedGoal = goalQuery.data?.computedGoal ?? null;
+  const computedGoal = goalQuery.data?.byDate[date] ?? null;
   const fr = locale === 'fr';
   const sections: Record<NutritionSectionTab, string> = {
     DIARY: t('diaryNav'),
@@ -2091,6 +2106,7 @@ export function BoundDiaryView({
       {section === 'DIARY' && (
         <>
           <DiaryView
+            isFocused={isFocused}
             title={sections.DIARY}
             headerAction={toolsAction}
             initialAction={initialAction}
@@ -2131,6 +2147,20 @@ export function BoundDiaryView({
                 : undefined
             }
             onChangeDate={setDate}
+            onPrepareDate={prepareDay}
+            dayFallback={
+              dayRetry ??
+              (!dayData ? (
+                <View
+                  accessibilityState={{ busy: true }}
+                  accessibilityLabel={t('loading')}
+                  style={{ gap: 14 }}
+                >
+                  <SkeletonCard lines={5} />
+                  <SkeletonCard lines={8} />
+                </View>
+              ) : null)
+            }
             onCreateMealSlot={handleCreateMealSlot}
             onReorderMealSlots={handleReorderMealSlots}
             onDeleteMealSlot={handleDeleteMealSlot}

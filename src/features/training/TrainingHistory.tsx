@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
@@ -8,6 +8,7 @@ import { tMineral } from '../../i18n/mineralCopy';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
 import { usePreferences } from '../../store/preferences';
+import { iconTile } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import { displayDay, localDay } from '../history/dates';
 import { HistoryWorkout, type HistoryData } from '../history/HistoryWorkout';
@@ -30,6 +31,7 @@ export function TrainingHistory({
   mixed: boolean;
   today: string;
 }) {
+  const isFocused = useIsFocused();
   const c = useTheme();
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
@@ -100,7 +102,9 @@ export function TrainingHistory({
                 key={item.key}
                 data={data}
                 workout={workout}
+                isFocused={isFocused}
                 expanded
+                embedded
                 onToggle={() => setSelected(null)}
               />
             );
@@ -146,7 +150,7 @@ export function TrainingHistory({
         ) : (
           !recent.length && (
             <View style={s.empty}>
-              <View style={[s.icon, { backgroundColor: c.soft }]}>
+              <View style={iconTile(c)}>
                 <Icon name="history" size={20} color={c.accent} />
               </View>
               <Text style={[s.emptyText, { color: c.muted }]}>
@@ -183,12 +187,5 @@ const s = StyleSheet.create({
   },
   linkText: { fontWeight: '700', fontSize: 13 },
   empty: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12 },
-  icon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   emptyText: { flex: 1, fontSize: 14, lineHeight: 20 },
 });

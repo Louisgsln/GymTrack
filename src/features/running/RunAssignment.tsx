@@ -5,6 +5,8 @@ import { Icon } from '../../components/Icon';
 import { Sheet } from '../../components/mobile';
 import { Button } from '../../components/ui';
 import { tMineral } from '../../i18n/mineralCopy';
+import { inset, selectedSurface } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { displayDay } from '../history/dates';
 import { planSummary, type Locale, type RunTemplate } from './runPlan';
@@ -78,7 +80,7 @@ export function RunAssignment({
         {!!strength && (
           <View
             testID="run-assignment-strength"
-            style={[s.row, s.strength, { backgroundColor: c.background }]}
+            style={[s.row, s.strength, inset(c)]}
           >
             <Icon name="dumbbell" size={17} color={c.muted} />
             <Text style={[s.grow, s.detail, { color: c.muted }]}>
@@ -112,18 +114,20 @@ export function RunAssignment({
               style={({ pressed }) => [
                 s.row,
                 s.choice,
+                checked
+                  ? selectedSurface(c)
+                  : {
+                      backgroundColor: pressed ? c.raised : 'transparent',
+                      borderColor: 'transparent',
+                      borderWidth: 1,
+                    },
                 {
-                  backgroundColor: checked
-                    ? c.soft
-                    : pressed
-                      ? c.raised
-                      : 'transparent',
                   opacity: busy || pressed ? 0.65 : 1,
                 },
               ]}
             >
               <Icon
-                name={template ? 'runner' : 'moon'}
+                name={template ? 'runner' : 'recovery'}
                 size={21}
                 color={color}
               />
@@ -199,13 +203,12 @@ const s = StyleSheet.create({
   strength: {
     paddingHorizontal: 12,
     paddingVertical: 9,
-    borderRadius: 14,
     marginBottom: 6,
   },
   choice: {
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 16,
+    borderRadius: radius.md,
     minHeight: 52,
   },
   grow: { flex: 1, minWidth: 0, gap: 3 },
@@ -224,6 +227,6 @@ const s = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 26,
+    borderRadius: radius.md,
   },
 });

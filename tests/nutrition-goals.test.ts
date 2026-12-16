@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { getWeekDates } from '../src/features/nutrition/diaryOperations';
 import {
   ACTIVITY_SOURCE_PRIORITY,
   applyExerciseCalorieSetting,
@@ -642,6 +643,76 @@ describe('SQLite v10 Nutrition Goals Service Persistence', () => {
       await expect(
         getActiveNutritionGoal(sys.repo, randomUUID()),
       ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    } finally {
+      sys.close();
+    }
+  });
+
+  it('reads goals, training and activities once per week while keeping each date independent', async () => {
+    const sys = await setup();
+    try {
+      const { nutritionAdvanced: nutrition } = sys;
+      const days = getWeekDates('2026-09-09');
+      const empty = await nutrition.resolveDiaryWeekGoals(days);
+      expect(empty.activeGoal).toBeNull();
+      expect(Object.values(empty.byDate)).toEqual(days.map(() => null));
+
+      sys.clock.value = '2026-09-09T12:00:00.000Z';
+      const goal = await nutrition.saveNutritionGoal({
+        mode: 'GRAMS',
+        targetCalories: 2400,
+        proteinG: 180,
+        carbsG: 250,
+        fatG: 75,
+        trainingDayCaloriesDelta: 300,
+        exerciseCalorieMode: 'ADD_TO_GOAL',
+      });
+      await nutrition.setDailyNutritionOverride({
+        diaryDate: '2026-09-10',
+        dayType: 'CUSTOM',
+        customCalories: 1900,
+      });
+      await sys.healthProgress.logActivity({
+        diaryDate: '2026-09-08',
+        activityType: 'RUNNING',
+        label: 'Sortie',
+        durationMinutes: 30,
+        caloriesEstimated: 320,
+      });
+      await sys.training.start('Mercredi');
+      const program = await sys.programs.create('Programme');
+      const routine = await sys.routines.create('Muscu');
+      const item = await sys.programs.addRoutine(program.id, routine.id);
+      await sys.programs.assignDay(1, item.id);
+      await sys.programs.assignDay(5, item.id);
+
+      const reads = vi.spyOn(sys.db, 'all');
+      const { activeGoal, byDate } =
+        await nutrition.resolveDiaryWeekGoals(days);
+      expect(activeGoal).toEqual(goal);
+      expect(byDate['2026-09-07']?.dayType).toBe('REST');
+      expect(byDate['2026-09-08']?.exerciseCaloriesAdded).toBe(320);
+      expect(byDate['2026-09-09']?.dayTypeSource).toBe('WORKOUT_HISTORY');
+      expect(byDate['2026-09-10']?.effectiveCalories).toBe(1900);
+      expect(byDate['2026-09-11']?.dayTypeSource).toBe('PROGRAM');
+      expect(byDate['2026-09-12']?.effectiveCalories).toBe(2400);
+      for (const table of [
+        'nutrition_goals',
+        'daily_nutrition_overrides',
+        'workouts',
+        'activity_entries',
+        'program_routines',
+      ]) {
+        expect(
+          reads.mock.calls.filter(([sql]) => sql.includes('FROM ' + table)),
+          table,
+        ).toHaveLength(1);
+      }
+      for (const day of days) {
+        expect(byDate[day]).toEqual(
+          await nutrition.resolveDailyNutritionGoal(day),
+        );
+      }
     } finally {
       sys.close();
     }

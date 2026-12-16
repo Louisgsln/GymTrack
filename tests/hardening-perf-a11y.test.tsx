@@ -714,13 +714,23 @@ describe('§194 Accessibility across key screens', () => {
 
     const { pressables } = assertInteractiveControlsAccessible(r, 'DiaryView');
     const labels = pressables.map((p) => p.props.accessibilityLabel);
-    expect(labels).toContain(nutritionCoreFr['nutrition.diary.prevDay']);
-    expect(labels).toContain(nutritionCoreFr['nutrition.diary.nextDay']);
+    expect(labels).toContain(nutritionCoreFr['nutrition.diary.prevWeek']);
+    expect(labels).toContain(nutritionCoreFr['nutrition.diary.nextWeek']);
     expect(labels).not.toContain('Options du jour');
     expect(labels).not.toContain('Masquer les heures');
     expect(labels).not.toContain('Note privée du jour');
     expect(labels).toContain(nutritionCoreFr['nutrition.diary.addSlot']);
-    const food = pressables.find(
+    const breakfast = pressables.find(
+      (p) => p.props.accessibilityLabel === 'Petit-déjeuner',
+    );
+    expect(breakfast?.props.accessibilityState.expanded).toBe(false);
+    await act(async () => {
+      breakfast!.props.onPress();
+    });
+    const food = assertInteractiveControlsAccessible(
+      r,
+      'Expanded meal',
+    ).pressables.find(
       (p) => p.props.accessibilityLabel === 'Options · Flocons d’avoine',
     );
     expect(food?.props.accessibilityValue.text).toContain('80 g');

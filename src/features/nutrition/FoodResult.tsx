@@ -4,6 +4,7 @@ import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { tNutrition } from '../../i18n/nutritionCore';
 import { useTheme } from '../../theme/useTheme';
+import { iconTile } from '../../theme/surfaces';
 import type { CanonicalFoodItem } from '../../types/nutrition';
 import { computeEntryFromCanonicalFood } from './diaryOperations';
 
@@ -120,7 +121,7 @@ export function FoodResult({
             { opacity: busy || pressed ? 0.5 : 1 },
           ]}
         >
-          <View style={[styles.add, { backgroundColor: c.soft }]}>
+          <View style={iconTile(c, 34)}>
             <Icon name="plus" size={20} color={c.accent} />
           </View>
         </Pressable>
@@ -168,12 +169,5 @@ const styles = StyleSheet.create({
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  add: {
-    width: 35,
-    height: 35,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 18,
   },
 });

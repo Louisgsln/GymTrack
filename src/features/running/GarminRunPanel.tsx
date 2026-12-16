@@ -16,6 +16,8 @@ import {
   isRecordedRun,
   type GarminImport,
 } from '../../services/garminRunImport';
+import { inset, selectedSurface } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { displayDay } from '../history/dates';
 import { GarminRunMetrics } from './GarminRunMetrics';
@@ -75,7 +77,7 @@ export function GarminRunPanel({ locale, unit, item, onBusy, onDone }: Props) {
   const lock = useRef(false);
   const muted = [s.small, { color: c.muted }];
   const heading = [s.label, { color: c.text }];
-  const card = [s.card, { backgroundColor: c.background }];
+  const card = [s.card, inset(c)];
   const shortDay = (date: string) =>
     displayDay(date, locale, {
       day: 'numeric',
@@ -308,7 +310,13 @@ export function GarminRunPanel({ locale, unit, item, onBusy, onDone }: Props) {
                   style={[
                     s.row,
                     s.option,
-                    { backgroundColor: selected ? c.soft : c.background },
+                    selected
+                      ? selectedSurface(c)
+                      : {
+                          backgroundColor: c.raised,
+                          borderColor: 'transparent',
+                          borderWidth: 1,
+                        },
                   ]}
                   onPress={() => setPlan(p)}
                 >
@@ -563,7 +571,7 @@ export function GarminRunPanel({ locale, unit, item, onBusy, onDone }: Props) {
 const s = StyleSheet.create({
   flex: { flex: 1, minWidth: 0, gap: 3 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
-  card: { borderRadius: 20, padding: 16, gap: 10 },
+  card: { padding: 16, gap: 10 },
   label: {
     fontSize: 16,
     fontWeight: '700',
@@ -571,7 +579,11 @@ const s = StyleSheet.create({
     lineHeight: 22,
   },
   small: { fontSize: 14, fontWeight: '500', lineHeight: 20 },
-  option: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16 },
+  option: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+  },
   group: { gap: 10 },
   check: {
     width: 22,

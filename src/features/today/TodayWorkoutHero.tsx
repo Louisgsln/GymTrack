@@ -105,13 +105,15 @@ function SessionCard({
     showRun ? 'today.switch.running' : 'today.switch.strength',
   );
   const currentSport = (
-    <View style={[styles.sport, { backgroundColor: c.surface }]}>
-      <Icon name={showRun ? 'runner' : 'dumbbell'} color={c.accent} size={16} />
+    <View
+      style={[styles.sport, { backgroundColor: mixed ? c.selected : c.raised }]}
+    >
+      <Icon name={showRun ? 'runner' : 'dumbbell'} color={c.accent} size={19} />
       <Text
         testID="today-sport-label"
         numberOfLines={1}
         adjustsFontSizeToFit
-        style={[styles.switchLabel, { color: c.text }]}
+        style={[styles.switchLabel, { color: c.accent }]}
       >
         {sport}
       </Text>
@@ -153,7 +155,14 @@ function SessionCard({
             accessibilityRole="text"
             accessibilityLabel={card.streak.label}
             pointerEvents="none"
-            style={[styles.streak, { backgroundColor: c.surface }]}
+            style={[
+              styles.streak,
+              {
+                backgroundColor: c.background,
+                borderColor: c.iconEdge,
+                borderWidth: 1,
+              },
+            ]}
           >
             <Icon name="flame" color={c.accent} size={15} filled />
             <Text
@@ -170,7 +179,10 @@ function SessionCard({
         <View
           style={[
             styles.switchPill,
-            { backgroundColor: c.raised, borderColor: c.border },
+            {
+              backgroundColor: mixed ? c.background : c.raised,
+              borderColor: c.iconEdge,
+            },
           ]}
         >
           {showRun && switchSport}
@@ -228,6 +240,7 @@ function SessionCard({
       >
         <Icon
           name={card.done ? 'history' : 'play'}
+          filled={!card.done}
           color={c.onPrimary}
           size={16}
         />
@@ -268,8 +281,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     maxWidth: '54%',
     padding: 3,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.md,
+    borderWidth: 1,
   },
   sport: {
     flexDirection: 'row',
@@ -277,7 +290,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 10,
     minHeight: 32,
-    borderRadius: radius.pill,
+    borderRadius: radius.sm,
     flexShrink: 1,
   },
   switchTarget: {
@@ -312,7 +325,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     minWidth: 136,
     maxWidth: '100%',
-    borderRadius: radius.pill,
+    borderRadius: radius.md,
     gap: 8,
   },
   startLabel: {

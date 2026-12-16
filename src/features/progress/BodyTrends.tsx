@@ -9,6 +9,8 @@ import Svg, {
 } from 'react-native-svg';
 import { AppText as Text } from '../../components/AppText';
 import { tProgress } from '../../i18n/progress';
+import { radius } from '../../theme/radius';
+import { panel, inset } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import type {
   WeightEntry,
@@ -47,7 +49,7 @@ function Periods<P extends WeightTrendPeriod>({
 }) {
   const c = useTheme();
   return (
-    <View style={[s.periods, { backgroundColor: c.raised }]}>
+    <View style={[s.periods, inset(c)]}>
       {options.map((p) => {
         const selected = value === p;
         const title = tProgress(locale, `progress.common.period.${p}`);
@@ -136,10 +138,7 @@ export function WeightTrend({
         )
       : null;
   return (
-    <View
-      testID="body-weight-trend"
-      style={[s.chart, { backgroundColor: c.surface }]}
-    >
+    <View testID="body-weight-trend" style={[s.chart, panel(c)]}>
       <View style={s.row}>
         <Text accessibilityRole="header" style={[s.heading, { color: c.text }]}>
           {fr ? 'Évolution' : 'Trend'}
@@ -411,7 +410,7 @@ export function MeasurementTrend({
 }
 
 const s = StyleSheet.create({
-  chart: { borderRadius: 24, padding: 16, gap: 12 },
+  chart: { padding: 16, gap: 12 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -419,13 +418,13 @@ const s = StyleSheet.create({
     gap: 6,
     flexWrap: 'wrap',
   },
-  periods: { flexDirection: 'row', padding: 3, borderRadius: 15 },
+  periods: { flexDirection: 'row', padding: 4 },
   period: {
     flex: 1,
-    minHeight: 38,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 12,
+    borderRadius: radius.sm,
     paddingHorizontal: 3,
   },
   duration: { fontSize: 13, fontWeight: '700', textAlign: 'center' },
@@ -433,7 +432,7 @@ const s = StyleSheet.create({
   delta: {
     fontSize: 14,
     fontWeight: '700',
-    borderRadius: 12,
+    borderRadius: radius.sm,
     paddingHorizontal: 9,
     paddingVertical: 5,
     overflow: 'hidden',

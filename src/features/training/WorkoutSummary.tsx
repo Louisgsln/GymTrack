@@ -3,6 +3,8 @@ import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
+import { inset, panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { WorkoutName, WorkoutNotes } from './WorkoutFields';
 import { SummaryCalories } from './SummaryCalories';
@@ -79,7 +81,7 @@ export function WorkoutSummary({
         />
       </View>
       {info && (
-        <View style={[styles.info, { backgroundColor: c.surface }]}>
+        <View style={[styles.info, panel(c)]}>
           <Label muted>{t('summaryHelp')}</Label>
           <Label muted>{t('summaryCounting')}</Label>
           {!!query.data?.records.length && (
@@ -300,7 +302,7 @@ function Editor({
         exercises={data.exercises}
         provisional
       />
-      <View style={[styles.preferences, { backgroundColor: c.surface }]}>
+      <View style={[styles.preferences, panel(c)]}>
         <SummaryCalories
           estimate={data.calorieEstimate}
           value={calories}
@@ -318,7 +320,7 @@ function Editor({
         <AppText style={[styles.label, { color: c.text }]}>
           {t('summaryPrivacy')}
         </AppText>
-        <View style={[styles.segments, { backgroundColor: c.background }]}>
+        <View style={[styles.segments, inset(c)]}>
           {(['PRIVATE', 'FRIENDS', 'PUBLIC'] as const).map((value) => {
             const selected = privacy === value;
             const color = selected ? c.onPrimary : c.muted;
@@ -493,11 +495,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   grow: { flex: 1, minWidth: 0 },
-  info: { padding: 16, borderRadius: 20, gap: 10 },
+  info: { padding: 16, gap: 10 },
   preferences: {
     paddingHorizontal: 15,
     paddingVertical: 12,
-    borderRadius: 22,
     gap: 9,
   },
   label: {
@@ -506,7 +507,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     fontWeight: '700',
   },
-  segments: { flexDirection: 'row', borderRadius: 17, padding: 3 },
+  segments: { flexDirection: 'row', padding: 3 },
   choice: {
     flexDirection: 'row',
     minHeight: 44,
@@ -515,7 +516,7 @@ const styles = StyleSheet.create({
     gap: 5,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 14,
+    borderRadius: radius.sm,
     paddingHorizontal: 3,
   },
   choiceText: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
@@ -530,7 +531,7 @@ const styles = StyleSheet.create({
   },
   save: {
     minHeight: 54,
-    borderRadius: 27,
+    borderRadius: radius.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

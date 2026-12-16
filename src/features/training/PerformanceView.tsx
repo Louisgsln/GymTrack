@@ -5,6 +5,8 @@ import { Icon } from '../../components/Icon';
 import { Label } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
+import { inset } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type { Exercise } from '../../types/entities';
 import { fromKg } from './calculations';
@@ -243,7 +245,7 @@ function ProvisionalRecords({ groups, exercises, format }: RecordGroups) {
     </View>
   );
   return (
-    <View style={[s.panel, { backgroundColor: c.raised }]}>
+    <View style={[s.panel, inset(c)]}>
       {collapsible ? (
         <Pressable
           testID="provisional-records-toggle"
@@ -314,7 +316,6 @@ const s = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 3,
     paddingBottom: 14,
-    borderRadius: 22,
   },
   heading: {
     minHeight: 46,
@@ -338,7 +339,7 @@ const s = StyleSheet.create({
     gap: 4,
     paddingVertical: 12,
     paddingHorizontal: 9,
-    borderRadius: 15,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -15,6 +15,8 @@ import { tNutrition, type NutritionCoreKey } from '../../i18n/nutritionCore';
 import { fontFace } from '../../theme/typography';
 import { FoodResult } from './FoodResult';
 import { useTheme } from '../../theme/useTheme';
+import { panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import type { CanonicalFoodItem } from '../../types/nutrition';
 import {
   BarcodeScannerModal,
@@ -508,7 +510,7 @@ export function FoodSearch({
         </View>
       )}
       {showResults && (
-        <View style={[s.list, { backgroundColor: c.surface }]}>
+        <View style={[panel(c), s.list]}>
           {displayedFoods.map((food, i) => {
             const canEditCustom = Boolean(
               onEditFood && food.provider === 'CUSTOM',
@@ -652,7 +654,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     minHeight: 52,
     flex: 1,
-    borderRadius: 18,
+    borderRadius: radius.md,
     borderWidth: 1.3,
     paddingLeft: 14,
     gap: 8,
@@ -673,7 +675,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   scan: {
-    borderRadius: 18,
+    borderRadius: radius.md,
     width: 52,
     height: 52,
     alignItems: 'center',
@@ -691,7 +693,7 @@ const s = StyleSheet.create({
   },
   extend: {
     flexShrink: 1,
-    borderRadius: 15,
+    borderRadius: radius.md,
     paddingHorizontal: 10,
     minHeight: 44,
     flexDirection: 'row',
@@ -720,7 +722,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 6,
   },
-  list: { borderRadius: 22, overflow: 'hidden' },
+  list: { overflow: 'hidden' },
   customEditRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',

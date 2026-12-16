@@ -41,6 +41,7 @@ vi.mock('../src/features/media/MediaViewer', () => ({
 let params: Record<string, string> = {};
 vi.mock('expo-router', () => ({
   router: { navigate },
+  useIsFocused: () => true,
   useLocalSearchParams: () => params,
 }));
 vi.mock('react-native', () => ({
@@ -227,6 +228,8 @@ it('opens routines, programs and history from an empty workout hub without start
   );
   expect(days).toHaveLength(7);
   expect(days[5]?.props.accessibilityLabel).toContain(fr.today);
+  expect(renderedText(button(fr.start)!)).toContain('Séance libre');
+  expect(renderedText(button('Course à pied')!)).toContain('Mes sorties');
   await tap(fr.routines);
   expect(navigate).toHaveBeenLastCalledWith('/plan');
   await tap(fr.programs);

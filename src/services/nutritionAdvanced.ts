@@ -9,6 +9,7 @@ import {
   getActiveNutritionGoal,
   listDailyNutritionOverrides,
   resolveDailyNutritionGoal,
+  resolveDiaryWeekGoals,
   saveNutritionGoal,
   setDailyNutritionOverride,
   type ResolveDailyNutritionGoalOptions,
@@ -114,6 +115,8 @@ export function createNutritionAdvancedServices(
       diaryDate: string,
       opts?: ResolveDailyNutritionGoalOptions,
     ) => resolveDailyNutritionGoal(repo, ownerId, diaryDate, opts),
+    resolveDiaryWeekGoals: (dates: readonly string[]) =>
+      resolveDiaryWeekGoals(repo, ownerId, dates),
   };
 }
 

@@ -19,6 +19,7 @@ import {
   Button,
   inputBorderColor,
 } from '../../components/ui';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { fontFace } from '../../theme/typography';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -543,7 +544,7 @@ export function SetTargetFields({
                   minWidth: 0,
                   minHeight: 44,
                   borderWidth: hint ? 2 : 1,
-                  borderRadius: 10,
+                  borderRadius: radius.sm,
                   padding: 2,
                   textAlign: 'center',
                   fontSize: fields.length > 2 ? 15 : 17,
@@ -642,7 +643,7 @@ export function SetTargetFields({
                       alignItems: 'center',
                       justifyContent: 'center',
                       paddingHorizontal: 10,
-                      borderRadius: 10,
+                      borderRadius: radius.sm,
                       backgroundColor: pressed ? c.soft : c.raised,
                       borderWidth: 1,
                       borderColor: c.border,
@@ -676,7 +677,7 @@ export function SetTargetFields({
                 alignItems: 'center',
                 justifyContent: 'center',
                 paddingHorizontal: 12,
-                borderRadius: 10,
+                borderRadius: radius.sm,
                 backgroundColor: c.accent,
               }}
             >
@@ -735,7 +736,7 @@ export function SetTargetFields({
                 alignItems: 'center',
                 justifyContent: 'center',
                 paddingHorizontal: 10,
-                borderRadius: 10,
+                borderRadius: radius.sm,
                 backgroundColor: pressed ? c.soft : c.raised,
                 borderWidth: 1,
                 borderColor: c.border,

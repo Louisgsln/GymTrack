@@ -1,5 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { router } from 'expo-router';
 import { AppText as Text } from '../../components/AppText';
 import { Icon, IconButton } from '../../components/Icon';
@@ -9,6 +15,8 @@ import { useServices } from '../../providers/AppProvider';
 import type { ProgramService } from '../../services/programs';
 import { useRunPlanning } from '../running/useRuns';
 import { usePreferences } from '../../store/preferences';
+import { iconTile, panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type { Workout } from '../../types/entities';
 import type { ActivityEntry } from '../../types/healthProgress';
@@ -140,6 +148,7 @@ export function MixedWeek({
   onStartScheduled,
 }: Props) {
   const c = useTheme();
+  const { width, fontScale } = useWindowDimensions();
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
   const fr = locale === 'fr';
@@ -216,11 +225,119 @@ export function MixedWeek({
     }
   };
   const failure = schedule.isError || runs.isError;
+  const multiple = items.length > 1 || (items.length === 1 && failure);
+  // Reserve two lines even on rest days, with room for larger system text.
+  const rowHeight = Math.max(
+    44,
+    Math.ceil(s.name.lineHeight * fontScale) +
+      Math.ceil(s.detail.lineHeight * fontScale) +
+      s.item.paddingBottom,
+  );
+  const sessionLinks = items.map((item) => {
+    const lifted = isStrength(item);
+    const start = isToday && item.kind === 'routine' && !item.done;
+    const label = [
+      start ? t('startScheduledWorkout') : lifted ? strength : running,
+      item.title,
+      item.detail,
+      item.done && t('scheduledDoneBadge'),
+    ]
+      .filter(Boolean)
+      .join(', ');
+    return (
+      <Pressable
+        key={item.kind + item.id}
+        testID={
+          start
+            ? 'training-start-scheduled'
+            : item.kind === 'plan'
+              ? `training-week-run-${item.id}`
+              : `training-week-${item.kind}-${item.id}`
+        }
+        accessibilityRole="button"
+        accessibilityState={{ disabled: busy }}
+        accessibilityLabel={label}
+        disabled={busy}
+        onPress={() => open(item)}
+        style={({ pressed }) => [
+          s.item,
+          multiple && { width: Math.min(width * 0.64, 290) },
+          { opacity: busy ? 0.55 : pressed ? 0.7 : 1 },
+        ]}
+      >
+        <View style={iconTile(c, 32)}>
+          <Icon
+            name={lifted ? 'dumbbell' : 'runner'}
+            color={lifted ? c.azure : c.accent}
+            size={18}
+          />
+        </View>
+        <View style={s.space}>
+          <Text style={[s.name, { color: c.text }]} numberOfLines={1}>
+            {item.title}
+          </Text>
+          {!!item.detail && (
+            <Text style={[s.detail, { color: c.muted }]} numberOfLines={1}>
+              {item.detail}
+            </Text>
+          )}
+        </View>
+        {start ? (
+          <View style={[s.start, { backgroundColor: c.primary }]}>
+            <Icon name="play" filled size={14} color={c.onPrimary} />
+          </View>
+        ) : item.done ? (
+          <View
+            testID={
+              isToday && item.kind === 'routine'
+                ? 'training-scheduled-done-badge'
+                : undefined
+            }
+            style={s.done}
+          >
+            <Icon name="check" size={16} color={c.success} />
+            <Text style={[s.meta, { color: c.success }]} numberOfLines={1}>
+              {t('scheduledDoneBadge')}
+            </Text>
+          </View>
+        ) : (
+          <Icon name="chevron-right" size={17} color={c.muted} />
+        )}
+      </Pressable>
+    );
+  });
+  const content = (
+    <>
+      {sessionLinks}
+      {failure ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('retry')}
+          style={s.retry}
+          onPress={() => {
+            void schedule.refetch();
+            void runs.refetch();
+          }}
+        >
+          <Text style={[s.meta, { color: c.danger }]} numberOfLines={1}>
+            {fr ? 'Course indisponible' : 'Runs unavailable'} · {t('retry')}
+          </Text>
+        </Pressable>
+      ) : (
+        !items.length && (
+          <Text style={[s.empty, { color: c.muted }]} numberOfLines={1}>
+            {schedule.isPending || runs.isPending
+              ? t('loading')
+              : fr
+                ? 'Aucune séance prévue'
+                : 'No sessions scheduled'}
+          </Text>
+        )
+      )}
+    </>
+  );
   return (
-    <View
-      testID="training-week"
-      style={[s.card, { backgroundColor: c.surface }]}
-    >
+    <View testID="training-week" style={[s.card, panel(c)]}>
       <View style={s.top}>
         <Text
           style={[s.heading, { color: c.text }]}
@@ -239,14 +356,16 @@ export function MixedWeek({
           testID="training-week-previous"
           label={fr ? 'Semaine précédente' : 'Previous week'}
           onPress={() => setPicked(shiftDiaryDate(day, -7))}
-          size={19}
+          size={20}
+          color={c.accent}
         />
         <IconButton
           name="arrow-right"
           testID="training-week-next"
           label={fr ? 'Semaine suivante' : 'Next week'}
           onPress={() => setPicked(shiftDiaryDate(day, 7))}
-          size={19}
+          size={20}
+          color={c.accent}
         />
       </View>
       <View style={s.week}>
@@ -279,7 +398,7 @@ export function MixedWeek({
                   s.day,
                   {
                     backgroundColor: selected
-                      ? c.soft
+                      ? c.primary
                       : pressed
                         ? c.raised
                         : 'transparent',
@@ -289,7 +408,9 @@ export function MixedWeek({
                 <Text
                   style={[
                     s.weekday,
-                    { color: selected || now ? c.accent : c.muted },
+                    {
+                      color: selected ? c.onPrimary : now ? c.accent : c.muted,
+                    },
                   ]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
@@ -300,7 +421,6 @@ export function MixedWeek({
                   style={[
                     s.disc,
                     {
-                      backgroundColor: selected ? c.primary : 'transparent',
                       borderColor: now && !selected ? c.accent : 'transparent',
                     },
                   ]}
@@ -311,10 +431,21 @@ export function MixedWeek({
                 </View>
                 <View style={s.dots}>
                   {liftCount > 0 && (
-                    <View style={[s.dot, { backgroundColor: c.fat }]} />
+                    <View
+                      style={[
+                        s.dot,
+                        s.strengthMark,
+                        { backgroundColor: selected ? c.onPrimary : c.azure },
+                      ]}
+                    />
                   )}
                   {runCount > 0 && (
-                    <View style={[s.dot, { backgroundColor: c.accent }]} />
+                    <View
+                      style={[
+                        s.dot,
+                        { backgroundColor: selected ? c.onPrimary : c.accent },
+                      ]}
+                    />
                   )}
                 </View>
               </Pressable>
@@ -328,127 +459,31 @@ export function MixedWeek({
         }
         style={[s.agenda, { borderTopColor: c.border }]}
       >
-        <View style={s.dateRow}>
-          <Text style={[s.dateTitle, { color: c.text }]}>
-            {scheduledToday && items.length === 1
-              ? t('scheduledTodayTitle')
-              : isToday
-                ? `${t('today')} · ${dateTitle}`
-                : dateTitle.charAt(0).toUpperCase() + dateTitle.slice(1)}
-          </Text>
-          {!isToday && (
-            <Pressable
-              testID="training-week-today"
-              accessibilityRole="button"
-              accessibilityLabel={t('today')}
-              hitSlop={6}
-              onPress={() => setPicked(null)}
+        <Text
+          style={[s.dateTitle, { color: c.muted }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+        >
+          {scheduledToday && items.length === 1
+            ? t('scheduledTodayTitle')
+            : isToday
+              ? `${t('today')} · ${dateTitle}`
+              : dateTitle.charAt(0).toUpperCase() + dateTitle.slice(1)}
+        </Text>
+        <View testID="training-week-sessions" style={{ height: rowHeight }}>
+          {multiple ? (
+            <ScrollView
+              key={day}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={s.sessionList}
             >
-              <Text style={[s.meta, { color: c.accent }]}>{t('today')}</Text>
-            </Pressable>
+              {content}
+            </ScrollView>
+          ) : (
+            content
           )}
         </View>
-        {items.map((item) => {
-          const lifted = isStrength(item);
-          const color = lifted ? c.fat : c.accent;
-          const start = isToday && item.kind === 'routine' && !item.done;
-          const label = start
-            ? `${t('startScheduledWorkout')} · ${item.title}`
-            : [
-                lifted ? strength : running,
-                item.title,
-                item.detail,
-                item.done && t('scheduledDoneBadge'),
-              ]
-                .filter(Boolean)
-                .join(', ');
-          return (
-            <Pressable
-              key={item.kind + item.id}
-              testID={
-                start
-                  ? 'training-start-scheduled'
-                  : item.kind === 'plan'
-                    ? `training-week-run-${item.id}`
-                    : `training-week-${item.kind}-${item.id}`
-              }
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy }}
-              accessibilityLabel={label}
-              disabled={busy}
-              onPress={() => open(item)}
-              style={({ pressed }) => [
-                s.item,
-                { opacity: busy ? 0.55 : pressed ? 0.7 : 1 },
-              ]}
-            >
-              <View style={[s.icon, { backgroundColor: color + '1A' }]}>
-                <Icon
-                  name={lifted ? 'dumbbell' : 'runner'}
-                  color={color}
-                  size={20}
-                />
-              </View>
-              <View style={s.info}>
-                <Text style={[s.name, { color: c.text }]} numberOfLines={2}>
-                  {item.title}
-                </Text>
-                <Text style={[s.meta, { color: c.muted }]} numberOfLines={2}>
-                  {item.detail}
-                </Text>
-              </View>
-              {start ? (
-                <View style={[s.start, { backgroundColor: c.primary }]}>
-                  <Icon name="play" filled size={13} color={c.onPrimary} />
-                  <Text style={[s.actionText, { color: c.onPrimary }]}>
-                    {tMineral(locale, 'mineral.train.start')}
-                  </Text>
-                </View>
-              ) : item.done ? (
-                <View
-                  testID={
-                    isToday && item.kind === 'routine'
-                      ? 'training-scheduled-done-badge'
-                      : undefined
-                  }
-                  style={s.done}
-                >
-                  <Icon name="check" size={16} color={c.success} />
-                  <Text style={[s.meta, { color: c.success }]}>
-                    {t('scheduledDoneBadge')}
-                  </Text>
-                </View>
-              ) : (
-                <Icon name="chevron-right" size={19} color={c.muted} />
-              )}
-            </Pressable>
-          );
-        })}
-        {failure ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('retry')}
-            style={s.retry}
-            onPress={() => {
-              void schedule.refetch();
-              void runs.refetch();
-            }}
-          >
-            <Text style={[s.meta, { color: c.danger }]}>
-              {fr ? 'Course indisponible' : 'Runs unavailable'} · {t('retry')}
-            </Text>
-          </Pressable>
-        ) : (
-          !items.length && (
-            <Text style={[s.empty, { color: c.muted }]}>
-              {schedule.isPending || runs.isPending
-                ? t('loading')
-                : fr
-                  ? 'Aucune séance prévue'
-                  : 'No sessions scheduled'}
-            </Text>
-          )
-        )}
       </View>
     </View>
   );
@@ -456,10 +491,9 @@ export function MixedWeek({
 
 const s = StyleSheet.create({
   card: {
-    borderRadius: 24,
     paddingHorizontal: 13,
     paddingTop: 6,
-    paddingBottom: 14,
+    paddingBottom: 6,
     gap: 8,
   },
   top: {
@@ -477,27 +511,27 @@ const s = StyleSheet.create({
   count: {
     fontSize: 12,
     fontWeight: '700',
-    borderRadius: 13,
+    borderRadius: radius.sm,
     overflow: 'hidden',
     paddingVertical: 4,
     paddingHorizontal: 8,
     marginLeft: 8,
   },
   space: { flex: 1 },
-  week: { flexDirection: 'row', marginHorizontal: -3 },
+  week: { gap: 2, flexDirection: 'row', marginHorizontal: -3 },
   day: {
     flex: 1,
     minWidth: 0,
-    gap: 4,
+    gap: 2,
     paddingVertical: 7,
     alignItems: 'center',
-    borderRadius: 18,
+    borderRadius: radius.md,
   },
   weekday: { fontSize: 12, fontWeight: '600' },
   disc: {
     width: 31,
     height: 31,
-    borderRadius: 16,
+    borderRadius: radius.sm,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
@@ -505,57 +539,44 @@ const s = StyleSheet.create({
   number: { fontSize: 15, fontWeight: '800' },
   dots: { flexDirection: 'row', gap: 4, height: 5 },
   dot: { width: 5, height: 5, borderRadius: 3 },
+  strengthMark: { width: 9, borderRadius: 2 },
   agenda: {
     paddingHorizontal: 3,
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 8,
-    gap: 3,
-  },
-  dateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-    minHeight: 28,
+    paddingTop: 6,
+    gap: 4,
   },
   dateTitle: {
-    fontSize: 15,
+    minHeight: 16,
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: '700',
     letterSpacing: -0.25,
-    flexShrink: 1,
   },
+  sessionList: { gap: 18 },
   item: {
+    height: '100%',
+    paddingBottom: 6,
     flexDirection: 'row',
-    gap: 10,
+    gap: 7,
     alignItems: 'center',
-    paddingVertical: 7,
-    minHeight: 55,
   },
-  icon: {
-    width: 38,
-    height: 38,
-    borderRadius: 15,
+  name: {
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    lineHeight: 19,
+  },
+  detail: { fontSize: 12, fontWeight: '500', lineHeight: 16 },
+  meta: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
+  start: {
+    width: 30,
+    height: 30,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: radius.sm,
   },
-  info: { flex: 1, minWidth: 0, gap: 3 },
-  name: { fontSize: 16, fontWeight: '700', letterSpacing: -0.3 },
-  meta: { fontSize: 13, fontWeight: '600' },
-  start: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    minHeight: 38,
-    borderRadius: 20,
-  },
-  done: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  retry: { minHeight: 44, justifyContent: 'center' },
-  empty: { fontSize: 14, paddingBottom: 6 },
-  actionText: {
-    fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: -0.2,
-    flexShrink: 1,
-  },
+  done: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  retry: { height: '100%', paddingBottom: 6, justifyContent: 'center' },
+  empty: { fontSize: 14, lineHeight: 20, marginTop: 8 },
 });

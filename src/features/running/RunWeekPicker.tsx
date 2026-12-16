@@ -5,6 +5,8 @@ import { Icon } from '../../components/Icon';
 import { Sheet } from '../../components/mobile';
 import { Button } from '../../components/ui';
 import { tMineral } from '../../i18n/mineralCopy';
+import { iconTile } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { displayDay } from '../history/dates';
 import { weekdayForDate } from '../programs/week';
@@ -102,7 +104,7 @@ export function RunWeekPicker({
     >
       <ScrollView style={s.scroll} showsVerticalScrollIndicator={false}>
         <View style={s.header}>
-          <View style={[s.badge, { backgroundColor: c.soft }]}>
+          <View style={iconTile(c, 44)}>
             <Icon name="runner" size={23} color={c.accent} />
           </View>
           <View style={s.copy}>
@@ -232,13 +234,6 @@ export function RunWeekPicker({
 const s = StyleSheet.create({
   scroll: { flexShrink: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  badge: {
-    width: 44,
-    height: 44,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   copy: { flex: 1, minWidth: 0, gap: 2 },
   title: { fontWeight: '700', fontSize: 17, letterSpacing: -0.4 },
   detail: { fontSize: 13, lineHeight: 18, fontWeight: '500', flexShrink: 1 },
@@ -255,7 +250,7 @@ const s = StyleSheet.create({
     minWidth: 52,
     minHeight: 33,
     padding: 5,
-    borderRadius: 12,
+    borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },

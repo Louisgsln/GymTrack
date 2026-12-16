@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useKeepAwake } from 'expo-keep-awake';
 import { AppText } from '../../components/AppText';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type { Locale } from './runPlan';
 import { allowLockedRun, canRunLocked, type GpsMode } from './runLocation';
@@ -147,7 +148,7 @@ export function RunGps({ locale, mode, good, onEnable }: Props) {
 const s = StyleSheet.create({
   hit: { minHeight: 44, justifyContent: 'center' },
   badge: {
-    borderRadius: 18,
+    borderRadius: radius.sm,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,

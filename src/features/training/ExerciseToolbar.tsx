@@ -10,6 +10,8 @@ import { Icon } from '../../components/Icon';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
 import { fontFace } from '../../theme/typography';
+import { inset } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { machineBrands } from '../../data/machineModels';
 import type { ExerciseFilters } from './exerciseSearch';
@@ -93,7 +95,9 @@ export function ExerciseToolbar({
   return (
     <View style={s.toolbar}>
       <View style={s.row}>
-        <View style={[s.search, { backgroundColor: c.background }]}>
+        <View
+          style={[s.search, inset(c), { borderColor: c.edge, borderWidth: 1 }]}
+        >
           <Icon name="search" color={c.muted} size={20} />
           <TextInput
             testID="exercise-search"
@@ -177,7 +181,7 @@ export function ExerciseToolbar({
         ))}
       </ScrollView>
       {!!brand && (
-        <View style={[s.brands, { backgroundColor: c.background }]}>
+        <View style={[s.brands, inset(c)]}>
           {machineBrands.map((name) => {
             const selected = brand === name;
             return (
@@ -275,7 +279,6 @@ const s = StyleSheet.create({
     gap: 9,
     paddingLeft: 14,
     paddingRight: 8,
-    borderRadius: 17,
   },
   input: {
     fontFamily: fontFace(500),
@@ -294,13 +297,13 @@ const s = StyleSheet.create({
   filters: {
     height: 48,
     width: 48,
-    borderRadius: 17,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  brands: { flexDirection: 'row', borderRadius: 16, padding: 3, marginTop: -4 },
+  brands: { flexDirection: 'row', padding: 3, marginTop: -4 },
   brand: {
-    borderRadius: 13,
+    borderRadius: radius.sm,
     minHeight: 40,
     alignItems: 'center',
     justifyContent: 'center',
@@ -310,9 +313,9 @@ const s = StyleSheet.create({
   brandLabel: { fontSize: 12, fontWeight: '700', textAlign: 'center' },
   chips: { gap: 7, paddingVertical: 2 },
   chip: {
-    borderRadius: 22,
+    borderRadius: radius.sm,
     paddingHorizontal: 13,
-    minHeight: 37,
+    minHeight: 40,
     justifyContent: 'center',
   },
   chipLabel: { fontSize: 13, fontWeight: '700' },

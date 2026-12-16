@@ -378,6 +378,41 @@ describe('TodayDashboard UI (§12)', () => {
     expect(root!.root.findAllByProps({ source: logo })).toHaveLength(0);
   });
 
+  it.each([
+    { state: 'empty', dailyAggregate: undefined, protein: '0 / 170 g' },
+    {
+      state: 'populated',
+      dailyAggregate: SAMPLE_AGGREGATE,
+      protein: '130 / 170 g',
+    },
+  ])(
+    'opens the diary once from the entire $state nutrition card',
+    async ({ dailyAggregate, protein }) => {
+      const onOpenDiary = vi.fn();
+      const summary = buildTodayDashboardSummary({
+        diaryDate: '2026-09-15',
+        computedGoal: SAMPLE_GOAL,
+        dailyAggregate,
+      });
+      await mount(
+        <TodayDashboard
+          summary={summary}
+          locale="en"
+          onOpenDiary={onOpenDiary}
+        />,
+      );
+      const card = root!.root.findByProps({ testID: 'today-nutrition-card' });
+      expect(renderedText(card)).toContain(protein);
+      if (!dailyAggregate) {
+        expect(renderedText(card)).toContain(
+          todayEn['today.nutrition.emptyState'],
+        );
+      }
+      await act(async () => card.props.onPress());
+      expect(onOpenDiary).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('renders populated dashboard, dispatches quick water taps, navigation callbacks, and opens QuickActionSheet', async () => {
     const summary = buildTodayDashboardSummary({
       diaryDate: '2026-09-15',
@@ -460,6 +495,7 @@ describe('TodayDashboard UI (§12)', () => {
     expect(findButton('Goals & Analytics')).toBeUndefined();
     await tap(todayEn['today.nutrition.logFood']);
     expect(callbacks.onLogFood).toHaveBeenCalledTimes(1);
+    expect(callbacks.onOpenDiary).toHaveBeenCalledTimes(1);
     expect(findButton(todayEn['today.nutrition.logFood'])).toBeUndefined();
 
     await tap(todayEn['today.activity.logActivity']);

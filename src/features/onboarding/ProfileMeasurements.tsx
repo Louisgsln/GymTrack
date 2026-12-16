@@ -11,6 +11,7 @@ import { Icon } from '../../components/Icon';
 import { tOnboarding, type OnboardingMessageKey } from '../../i18n/onboarding';
 import type { IconName } from '../../theme/icons';
 import { fontFace } from '../../theme/typography';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { profileBiologicalSexValues } from '../../types/authSync';
 import {
@@ -81,12 +82,12 @@ function MeasureField({
           !tile && !dateFormat && s.inline,
           {
             backgroundColor: focused ? c.surface : c.raised,
-            borderColor: error ? c.danger : focused ? c.accent : 'transparent',
+            borderColor: error ? c.danger : focused ? c.accent : c.edge,
           },
         ]}
       >
         <View style={s.labelRow}>
-          <Icon name={icon} size={18} color={c.accent} />
+          <Icon name={icon} size={20} color={c.accent} />
           <Text style={[s.label, { color: c.text }]}>{title}</Text>
         </View>
         <View style={[s.valueRow, !tile && !dateFormat && s.grow]}>
@@ -258,7 +259,7 @@ const s = StyleSheet.create({
   field: { gap: 4, minWidth: 0 },
   tile: { flexGrow: 1, flexBasis: 0 },
   box: {
-    borderRadius: 19,
+    borderRadius: radius.md,
     paddingHorizontal: 13,
     paddingTop: 12,
     paddingBottom: 5,
@@ -292,7 +293,7 @@ const s = StyleSheet.create({
   weight: { fontSize: 26, fontFamily: fontFace(800) },
   right: { textAlign: 'right' },
   unit: { fontSize: 15, fontWeight: '600' },
-  age: { borderRadius: 14, paddingVertical: 4, paddingHorizontal: 10 },
+  age: { borderRadius: radius.sm, paddingVertical: 4, paddingHorizontal: 10 },
   ageText: { fontSize: 13, fontWeight: '700' },
   titleRow: {
     flexDirection: 'row',

@@ -4,6 +4,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
+import { inset, panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type { Locale } from './runPlan';
 import {
@@ -147,7 +149,12 @@ function RunPaceTile({
 }) {
   const c = useTheme();
   return (
-    <View style={[s.tile, { backgroundColor: backgroundColor ?? c.surface }]}>
+    <View
+      style={[
+        s.tile,
+        backgroundColor ? { ...inset(c), backgroundColor } : panel(c),
+      ]}
+    >
       <Text style={[s.caption, { color: c.muted }]}>{label}</Text>
       <Text
         style={[s.pace, { color: c.text }]}
@@ -326,7 +333,8 @@ export function RunLive(props: LiveProps) {
           style={({ pressed }) => [
             s.card,
             s.stack,
-            { backgroundColor: c.surface, opacity: pressed ? 0.75 : 1 },
+            panel(c),
+            { opacity: pressed ? 0.75 : 1 },
           ]}
         >
           <View style={s.row}>
@@ -363,7 +371,7 @@ export function RunLive(props: LiveProps) {
         </Pressable>
       )}
       {(expanded || complete) && !!splits.length && (
-        <View style={[s.card, { backgroundColor: c.surface }]}>
+        <View style={[s.card, panel(c)]}>
           <RunSplits splits={splits} unit={unit} locale={locale} />
         </View>
       )}
@@ -391,13 +399,13 @@ const s = StyleSheet.create({
   summaryValue: {
     fontSize: 30,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: '#E8FBFF',
     letterSpacing: -1,
     includeFontPadding: false,
   },
   unit: { fontSize: 17, fontWeight: '600' },
   hero: {
-    borderRadius: 24,
+    borderRadius: radius.lg,
     paddingVertical: 14,
     paddingHorizontal: 10,
     overflow: 'hidden',
@@ -405,26 +413,25 @@ const s = StyleSheet.create({
     gap: 2,
   },
   whiteLabel: {
-    color: '#FFFFFF',
+    color: '#E8FBFF',
     fontSize: 14,
     fontWeight: '600',
     flexShrink: 1,
   },
   distance: {
-    color: '#FFFFFF',
+    color: '#E8FBFF',
     fontSize: 62,
     fontWeight: '800',
     letterSpacing: -3,
     includeFontPadding: false,
   },
   elapsed: {
-    color: '#FFFFFF',
+    color: '#E8FBFF',
     fontSize: 22,
     fontWeight: '700',
     letterSpacing: -0.6,
   },
   tile: {
-    borderRadius: 20,
     alignItems: 'center',
     flex: 1,
     paddingVertical: 12,
@@ -444,7 +451,7 @@ const s = StyleSheet.create({
     letterSpacing: -1.3,
     includeFontPadding: false,
   },
-  card: { borderRadius: 20, paddingHorizontal: 16, paddingVertical: 14 },
+  card: { paddingHorizontal: 16, paddingVertical: 14 },
   lap: { fontSize: 16, fontWeight: '700', flexShrink: 1 },
   bold: { fontWeight: '700' },
   bar: { height: 7, borderRadius: 7, overflow: 'hidden' },

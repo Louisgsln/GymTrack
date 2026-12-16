@@ -22,6 +22,8 @@ import { useAppSession, useServices } from '../../src/providers/AppProvider';
 import { ACCOUNT_DELETION_CONFIRMATION_PHRASE } from '../../src/services/gdpr';
 import { usePreferences } from '../../src/store/preferences';
 import { radius } from '../../src/theme/radius';
+import { palettes } from '../../src/theme/colors';
+import { panel, iconTile } from '../../src/theme/surfaces';
 import { useTheme } from '../../src/theme/useTheme';
 import { useTranslation } from '../../src/i18n/useTranslation';
 import { GarminRow } from '../../src/features/integrations/GarminRow';
@@ -207,13 +209,14 @@ export default function Profile() {
         onPress={() => prefs('training')}
         style={({ pressed }) => [
           styles.training,
-          { opacity: pressed ? 0.8 : 1, backgroundColor: '#0D293C' },
+          panel(palettes.dark),
+          { opacity: pressed ? 0.8 : 1 },
         ]}
       >
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <RidgeBackdrop />
         </View>
-        <View style={styles.trophy}>
+        <View style={iconTile(palettes.dark, 44)}>
           <Icon
             name={
               interest === 'running'
@@ -222,8 +225,8 @@ export default function Profile() {
                   ? 'dumbbell'
                   : 'calendar-days'
             }
-            size={23}
-            color="#E8FBFF"
+            size={22}
+            color={palettes.dark.accent}
           />
         </View>
         <View style={styles.sportText}>
@@ -302,7 +305,7 @@ export default function Profile() {
                 minHeight: 48,
                 paddingHorizontal: 14,
                 paddingVertical: 10,
-                borderRadius: 14,
+                borderRadius: radius.md,
                 borderWidth: 1,
                 borderColor: deleteConfirmed ? c.danger : c.border,
                 backgroundColor: c.surface,
@@ -371,9 +374,14 @@ export default function Profile() {
           <Group>
             {session?.email && (
               <View
-                style={[styles.accountEmail, { backgroundColor: c.raised }]}
+                style={[
+                  styles.accountEmail,
+                  { backgroundColor: c.raised, borderBottomColor: c.edge },
+                ]}
               >
-                <Icon name="mail" color={c.accent} size={19} />
+                <View style={iconTile(c)}>
+                  <Icon name="mail" color={c.accent} size={20} />
+                </View>
                 <AppText
                   selectable
                   style={[styles.emailText, { color: c.text }]}
@@ -403,13 +411,13 @@ export default function Profile() {
               />
             )}
             <MenuRow
-              icon="arrow-left"
+              icon="log-out"
               label={tMineral(locale, 'mineral.profile.signOut')}
               disabled={busy}
               onPress={() => void leave(false)}
             />
             <MenuRow
-              icon="x"
+              icon="trash"
               destructive
               label={removeLabel}
               disabled={busy}
@@ -441,7 +449,6 @@ const styles = StyleSheet.create({
   },
   email: { fontSize: 14, fontWeight: '500', textAlign: 'center' },
   training: {
-    borderRadius: 24,
     minHeight: 78,
     paddingHorizontal: 16,
     paddingVertical: 16,
@@ -449,14 +456,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     overflow: 'hidden',
-  },
-  trophy: {
-    width: 42,
-    height: 42,
-    borderRadius: 15,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   sportText: { flex: 1, gap: 3 },
   trainingTitle: { fontSize: 17, fontWeight: '700', letterSpacing: -0.35 },
@@ -473,8 +472,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 14,
-    borderRadius: radius.md,
-    marginBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   emailText: { flex: 1, fontWeight: '600', fontSize: 15 },
 });

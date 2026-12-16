@@ -3,6 +3,7 @@ import { SvgXml } from 'react-native-svg';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { useTranslation } from '../../i18n/useTranslation';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { formatWorkoutTime } from '../training/calculations';
 import type { workoutSummary } from '../training/summary';
@@ -111,7 +112,7 @@ const s = StyleSheet.create({
   band: {
     backgroundColor: '#061A2A',
     overflow: 'hidden',
-    borderRadius: 18,
+    borderRadius: radius.lg,
     flexDirection: 'row',
     paddingVertical: 15,
     paddingHorizontal: 5,

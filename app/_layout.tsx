@@ -2,6 +2,7 @@ import '../src/features/running/runLocation';
 import { useCallback, useEffect, useState } from 'react';
 import { Appearance, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
+import { LaunchOverlay } from '../src/features/launch/LaunchOverlay';
 import { CompanionSync } from '../src/features/platform/CompanionSync';
 import { StepAutoSync } from '../src/features/integrations/GarminAutoSync';
 import { Stack } from 'expo-router';
@@ -94,24 +95,28 @@ function Navigation() {
 export default function RootLayout() {
   const [loaded, error] = useFonts(fontAssets);
   const [appReady, setAppReady] = useState(false);
+  const [launchReady, setLaunchReady] = useState(false);
   const c = useTheme();
   const fontsReady = loaded || Boolean(error);
+  const canReveal = launchReady || (fontsReady && appReady);
   const handleAppReady = useCallback(() => {
     setAppReady(true);
   }, []);
   useEffect(() => {
-    if (fontsReady && appReady) {
+    if (canReveal) {
       void SplashScreen.hideAsync().catch(() => {});
     }
-  }, [fontsReady, appReady]);
-  if (!fontsReady) {
-    return <View style={{ flex: 1, backgroundColor: c.background }} />;
-  }
+  }, [canReveal]);
   return (
-    <SafeAreaProvider>
-      <AppProvider onReady={handleAppReady}>
-        <Navigation />
-      </AppProvider>
+    <SafeAreaProvider style={{ backgroundColor: c.background }}>
+      {fontsReady ? (
+        <AppProvider onReady={handleAppReady}>
+          <Navigation />
+        </AppProvider>
+      ) : (
+        <View style={{ flex: 1, backgroundColor: c.background }} />
+      )}
+      <LaunchOverlay ready={appReady} onLayout={() => setLaunchReady(true)} />
     </SafeAreaProvider>
   );
 }

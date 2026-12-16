@@ -142,11 +142,11 @@ export const nutritionCoreFr = {
   'nutrition.search.loadMore': 'Charger plus',
   'nutrition.search.editCustomFood': 'Modifier',
 
-  'nutrition.diary.prevDay': 'Jour précédent',
+  'nutrition.diary.prevWeek': 'Semaine précédente',
   'nutrition.diary.tools': 'Outils du journal',
   'nutrition.diary.today': 'Aujourd’hui',
   'nutrition.diary.returnToday': 'Revenir à aujourd’hui',
-  'nutrition.diary.nextDay': 'Jour suivant',
+  'nutrition.diary.nextWeek': 'Semaine suivante',
   'nutrition.diary.entriesCount': '{count} entrées',
   'nutrition.diary.entriesCount.one': '{count} entrée',
   'nutrition.diary.partialTotals':
@@ -168,7 +168,8 @@ export const nutritionCoreFr = {
   'nutrition.diary.saveOrder': 'Enregistrer l’ordre',
   'nutrition.diary.foodCount': '{count} aliments',
   'nutrition.diary.foodCount.one': '{count} aliment',
-  'nutrition.diary.deleteSlot': 'Supprimer le repas',
+  'nutrition.diary.deleteSlotForDay': 'Supprimer pour ce jour',
+  'nutrition.diary.deleteSlotFromDay': 'Supprimer dès ce jour',
   'nutrition.diary.releaseToDelete': 'Relâcher pour supprimer',
   'nutrition.diary.unassigned': 'Aliments sans repas',
   'nutrition.diary.newSlotLabel': 'Nom du repas',
@@ -180,7 +181,6 @@ export const nutritionCoreFr = {
   'nutrition.diary.slotSameAsYesterday': 'Comme hier',
   'nutrition.diary.copyYesterdayInline': 'Copier hier',
   'nutrition.diary.copiedFromDate': 'Repas du {date} copié.',
-  'nutrition.diary.noMealToCopy': 'Aucun repas à copier.',
   'nutrition.diary.activityBudget':
     'Base {base} + Activité {activity} = {total} kcal',
   'nutrition.diary.netCarbsBadge': 'Glucides nets ({region})',
@@ -398,11 +398,11 @@ export const nutritionCoreEn: Record<NutritionCoreKey, string> = {
   'nutrition.search.loadMore': 'Load more',
   'nutrition.search.editCustomFood': 'Edit',
 
-  'nutrition.diary.prevDay': 'Previous day',
+  'nutrition.diary.prevWeek': 'Previous week',
   'nutrition.diary.tools': 'Journal tools',
   'nutrition.diary.today': 'Today',
   'nutrition.diary.returnToday': 'Return to today',
-  'nutrition.diary.nextDay': 'Next day',
+  'nutrition.diary.nextWeek': 'Next week',
   'nutrition.diary.entriesCount': '{count} entries',
   'nutrition.diary.entriesCount.one': '{count} entry',
   'nutrition.diary.partialTotals':
@@ -424,7 +424,8 @@ export const nutritionCoreEn: Record<NutritionCoreKey, string> = {
   'nutrition.diary.saveOrder': 'Save order',
   'nutrition.diary.foodCount': '{count} foods',
   'nutrition.diary.foodCount.one': '{count} food',
-  'nutrition.diary.deleteSlot': 'Delete meal',
+  'nutrition.diary.deleteSlotForDay': 'Remove for this day only',
+  'nutrition.diary.deleteSlotFromDay': 'Remove from this day on',
   'nutrition.diary.releaseToDelete': 'Release to delete',
   'nutrition.diary.unassigned': 'Unassigned foods',
   'nutrition.diary.newSlotLabel': 'Meal name',
@@ -436,7 +437,6 @@ export const nutritionCoreEn: Record<NutritionCoreKey, string> = {
   'nutrition.diary.slotSameAsYesterday': 'Same as yesterday',
   'nutrition.diary.copyYesterdayInline': 'Copy yesterday',
   'nutrition.diary.copiedFromDate': 'Meal copied from {date}.',
-  'nutrition.diary.noMealToCopy': 'No previous meal to copy.',
   'nutrition.diary.activityBudget':
     'Base {base} + Activity {activity} = {total} kcal',
   'nutrition.diary.netCarbsBadge': 'Net carbs ({region})',

@@ -526,7 +526,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    borderRadius: 14,
+    borderRadius: radius.md,
     justifyContent: 'center',
   },
   actionBtnText: {

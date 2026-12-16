@@ -1,5 +1,6 @@
 import { TodayWorkoutHero, type TodayRunning } from './TodayWorkoutHero';
 import { NutritionSummary } from '../../components/NutritionSummary';
+import { BrandPhoto } from '../../components/BrandArt';
 import { Icon } from '../../components/Icon';
 import { SkeletonDashboard } from '../../components/Skeleton';
 import { CircleAction, Group, MenuRow, Sheet } from '../../components/mobile';
@@ -19,6 +20,7 @@ import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { palettes } from '../../theme/colors';
 import { useTheme } from '../../theme/useTheme';
+import { panel } from '../../theme/surfaces';
 import {
   activeHomeCardOrder,
   type ActiveHomeCardId,
@@ -365,49 +367,66 @@ export function TodayDashboard({
         />
       </Group>
     ) : (
-      <Card>
-        <NutritionSummary
-          locale={locale}
-          {...nutrition}
-          heading={
-            <View style={styles.nutritionHeading}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={tToday(locale, 'today.nutrition.openDiary')}
-                onPress={() => onOpenDiary?.()}
-                style={({ pressed }) => [
-                  styles.openDiary,
-                  { opacity: pressed ? 0.65 : 1 },
-                ]}
-              >
-                <Text style={[styles.nutritionTitle, { color: c.text }]}>
-                  {tToday(locale, 'today.nutrition.title')}
-                </Text>
-                <Icon name="chevron-right" color={c.muted} size={18} />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={tMineral(
-                  locale,
-                  'mineral.today.nutritionOptions',
-                )}
-                onPress={() => setFoodTools(true)}
-                style={({ pressed }) => [
-                  styles.nutritionOptions,
-                  { backgroundColor: pressed ? c.soft : 'transparent' },
-                ]}
-              >
-                <Icon name="ellipsis" color={c.muted} size={20} />
-              </Pressable>
-            </View>
-          }
-        />
-        {nutrition.entryCount === 0 ? (
-          <Text style={[styles.captionText, { color: c.muted }]}>
-            {tToday(locale, 'today.nutrition.emptyState')}
-          </Text>
-        ) : null}
-      </Card>
+      // Extend the touch area while keeping the title and options independently
+      // accessible, along with the individual nutrition values.
+      <Pressable
+        testID="today-nutrition-card"
+        accessible={false}
+        focusable={false}
+        disabled={!onOpenDiary}
+        onPress={onOpenDiary}
+        style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
+      >
+        <Card>
+          <NutritionSummary
+            locale={locale}
+            {...nutrition}
+            emptyArtwork={<BrandPhoto scene="nutrition" width={76} />}
+            heading={
+              <View style={styles.nutritionHeading}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tToday(
+                    locale,
+                    'today.nutrition.openDiary',
+                  )}
+                  onPress={onOpenDiary}
+                  disabled={!onOpenDiary}
+                  style={({ pressed }) => [
+                    styles.openDiary,
+                    { opacity: pressed ? 0.65 : 1 },
+                  ]}
+                >
+                  <Icon name="utensils" color={c.accent} size={22} />
+                  <Text style={[styles.nutritionTitle, { color: c.text }]}>
+                    {tToday(locale, 'today.nutrition.title')}
+                  </Text>
+                  <Icon name="chevron-right" color={c.muted} size={18} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tMineral(
+                    locale,
+                    'mineral.today.nutritionOptions',
+                  )}
+                  onPress={() => setFoodTools(true)}
+                  style={({ pressed }) => [
+                    styles.nutritionOptions,
+                    { backgroundColor: pressed ? c.soft : 'transparent' },
+                  ]}
+                >
+                  <Icon name="ellipsis" color={c.muted} size={20} />
+                </Pressable>
+              </View>
+            }
+          />
+          {nutrition.entryCount === 0 ? (
+            <Text style={[styles.captionText, { color: c.muted }]}>
+              {tToday(locale, 'today.nutrition.emptyState')}
+            </Text>
+          ) : null}
+        </Card>
+      </Pressable>
     );
 
   const waterTotal = formatTodayNumber(water.totalMl);
@@ -421,7 +440,7 @@ export function TodayDashboard({
       : tToday(locale, 'today.hydration.totalOnly', { total: '' });
 
   const hydrationCard = (
-    <View style={[styles.tile, { backgroundColor: c.surface }]}>
+    <View style={[styles.tile, panel(c)]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={tToday(locale, 'today.hydration.title')}
@@ -434,7 +453,7 @@ export function TodayDashboard({
         ]}
       >
         <View style={styles.tileHeading}>
-          <Icon name="droplets" color={c.accent} size={18} />
+          <Icon name="droplets" color={c.accent} size={20} />
           <Text style={[styles.tileLabel, { color: c.text }]}>
             {tToday(locale, 'today.hydration.title')}
           </Text>
@@ -493,10 +512,10 @@ export function TodayDashboard({
   const hasSteps = activity.steps > 0 || !!stepSource;
   const hasActivity = hasSteps || activity.activityCount > 0;
   const activityCard = (
-    <View style={[styles.tile, { backgroundColor: c.surface }]}>
+    <View style={[styles.tile, panel(c)]}>
       <View style={styles.tileSummary}>
         <View style={styles.tileHeading}>
-          <Icon name="footprints" color={c.accent} size={18} />
+          <Icon name="footprints" color={c.accent} size={20} />
           <Text style={[styles.tileLabel, { color: c.text }]}>
             {tToday(locale, 'today.activity.title')}
           </Text>
@@ -918,7 +937,7 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radius.pill,
+    borderRadius: radius.sm,
   },
   offlineBanner: {
     borderRadius: radius.sm,
@@ -942,9 +961,8 @@ const styles = StyleSheet.create({
   },
   tile: {
     flexGrow: 1,
-    padding: 15,
+    padding: 13,
     gap: 10,
-    borderRadius: radius.lg,
   },
   tileHeading: {
     flexDirection: 'row',
@@ -977,7 +995,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radius.pill,
+    borderRadius: radius.sm,
     padding: 4,
   },
   waterLabel: {
@@ -991,7 +1009,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: radius.pill,
+    borderRadius: radius.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

@@ -4,6 +4,8 @@ import { SvgXml } from 'react-native-svg';
 import { AppText as Text } from '../../components/AppText';
 import { Icon, IconButton } from '../../components/Icon';
 import { tProgress } from '../../i18n/progress';
+import { radius } from '../../theme/radius';
+import { panel, iconTile } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import type {
   MeasurementEntry,
@@ -26,6 +28,7 @@ export {
 } from './measurementSeries';
 
 export interface BodyMetricsViewProps {
+  isFocused?: boolean;
   locale: 'fr' | 'en';
   weightUnit: 'kg' | 'lb';
   measurementSystem?: 'metric' | 'imperial';
@@ -94,7 +97,7 @@ function WeightHero({
       : undefined;
   const add = tProgress(locale, 'progress.body.weightAdd');
   return (
-    <View style={[s.hero, { backgroundColor: c.surface }]}>
+    <View style={[s.hero, panel(c)]}>
       <View pointerEvents="none" style={s.glow}>
         <SvgXml xml={light} accessible={false} width="100%" height="100%" />
       </View>
@@ -187,11 +190,11 @@ function MeasurementIcon({ type }: { type: MeasurementType }) {
   const c = useTheme();
   const highlight = type.isDefault ? region[type.key] : undefined;
   return (
-    <View style={[s.region, { backgroundColor: c.soft }]}>
+    <View style={iconTile(c, 44)}>
       {highlight ? (
         <SvgXml
-          width={32}
-          height={38}
+          width={30}
+          height={36}
           accessible={false}
           xml={`<svg viewBox="0 0 40 48" xmlns="http://www.w3.org/2000/svg">
   <g stroke="${c.muted}" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" fill="none">
@@ -212,6 +215,7 @@ function MeasurementIcon({ type }: { type: MeasurementType }) {
 }
 
 function Measurements({
+  isFocused = true,
   locale,
   measurementTypes,
   measurementEntries,
@@ -222,6 +226,7 @@ function Measurements({
   open,
 }: Pick<
   BodyMetricsViewProps,
+  | 'isFocused'
   | 'locale'
   | 'measurementTypes'
   | 'measurementEntries'
@@ -232,6 +237,7 @@ function Measurements({
 > & { open: (editor: Editor) => void }) {
   const c = useTheme();
   const [expanded, setExpanded] = useState<string | null>(null);
+  if (!isFocused && expanded !== null) setExpanded(null);
   const active = useMemo(
     () =>
       measurementTypes
@@ -252,7 +258,7 @@ function Measurements({
   }, [measurementEntries]);
   const create = tProgress(locale, 'progress.body.newMeasurement');
   return (
-    <View style={[s.list, { backgroundColor: c.surface }]}>
+    <View style={[s.list, panel(c)]}>
       <View style={s.listTitle}>
         <Text accessibilityRole="header" style={[s.heading, { color: c.text }]}>
           {tProgress(locale, 'progress.body.myMeasurements')}
@@ -412,10 +418,7 @@ export function BodyMetricsView(props: BodyMetricsViewProps) {
       : undefined;
   return (
     <View style={s.stack}>
-      <View
-        style={[s.tabs, { backgroundColor: c.soft }]}
-        accessibilityRole="tablist"
-      >
+      <View style={[panel(c), s.tabs]} accessibilityRole="tablist">
         {(['weight', 'measurements'] as const).map((key) => {
           const title = tProgress(
             locale,
@@ -424,7 +427,7 @@ export function BodyMetricsView(props: BodyMetricsViewProps) {
               : 'progress.body.measurementsTab',
           );
           const selected = key === tab;
-          const color = selected ? c.accent : c.muted;
+          const color = selected ? c.onPrimary : c.muted;
           return (
             <Pressable
               key={key}
@@ -435,7 +438,7 @@ export function BodyMetricsView(props: BodyMetricsViewProps) {
               onPress={() => setTab(key)}
               style={({ pressed }) => [
                 s.tab,
-                selected && [s.chosen, { backgroundColor: c.surface }],
+                selected && { backgroundColor: c.primary },
                 { opacity: pressed ? 0.6 : 1 },
               ]}
             >
@@ -506,25 +509,24 @@ export function BodyMetricsView(props: BodyMetricsViewProps) {
 
 const s = StyleSheet.create({
   stack: { gap: 14 },
-  tabs: { flexDirection: 'row', borderRadius: 18, padding: 4 },
+  tabs: { flexDirection: 'row', borderRadius: radius.md, padding: 4 },
   tab: {
     flex: 1,
     minHeight: 44,
-    borderRadius: 15,
+    borderRadius: radius.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 6,
     gap: 6,
   },
-  chosen: { boxShadow: '0px 2px 6px rgba(6,26,42,0.08)' },
   tabLabel: {
     fontSize: 14,
     fontWeight: '700',
     letterSpacing: -0.35,
     flexShrink: 1,
   },
-  hero: { borderRadius: 24, overflow: 'hidden', padding: 18, gap: 14 },
+  hero: { overflow: 'hidden', padding: 16, gap: 14 },
   glow: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 },
   summary: {
     flexDirection: 'row',
@@ -560,7 +562,7 @@ const s = StyleSheet.create({
   },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   add: {
-    borderRadius: 18,
+    borderRadius: radius.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -585,7 +587,6 @@ const s = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: 6,
-    borderRadius: 24,
   },
   heading: { flex: 1, fontSize: 18, fontWeight: '800', letterSpacing: -0.55 },
   listTitle: {
@@ -608,13 +609,6 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: 9,
     paddingVertical: 10,
-  },
-  region: {
-    borderRadius: 14,
-    width: 40,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   grow: { flex: 1, minWidth: 0 },
   itemLabel: { fontSize: 15, fontWeight: '700', letterSpacing: -0.4 },

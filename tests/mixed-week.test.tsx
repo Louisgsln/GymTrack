@@ -24,7 +24,9 @@ vi.mock('expo-router', () => ({ router: { navigate } }));
 vi.mock('react-native', () => ({
   Text: 'Text',
   View: 'View',
+  ScrollView: 'ScrollView',
   Pressable: 'Pressable',
+  useWindowDimensions: () => ({ width: 343, fontScale: 1 }),
   StyleSheet: { create: (value: unknown) => value, hairlineWidth: 1 },
   useColorScheme: () => 'light',
 }));
@@ -124,11 +126,45 @@ it('navigates between weeks and back to today without add buttons on empty days'
   expect(
     control('training-week-day-2026-09-06').props.accessibilityState.selected,
   ).toBe(true);
-  await press('training-week-today');
+  const agenda = () => renderedText(control('training-week-agenda'));
+  expect(agenda()).toContain('Dimanche 6');
+  expect(agenda()).not.toContain('Aujourd’hui');
+  await press('training-week-day-' + today);
+  expect(agenda()).toContain('Aujourd’hui');
   expect(
     control('training-week-day-' + today).props.accessibilityState.selected,
   ).toBe(true);
   expect(navigate).not.toHaveBeenCalled();
+});
+
+it('keeps the rest-day height for one session or a scrollable day of strength and running', async () => {
+  const routine = await scheduleStrength();
+  const title =
+    'Sortie longue avec accélération progressive en fin de parcours';
+  const run = await scheduleRun(title);
+  await mount();
+  const sessions = () => control('training-week-sessions');
+  await press('training-week-day-2026-09-06');
+  const restHeight = sessions().props.style.height;
+  expect(restHeight).toBeGreaterThanOrEqual(44);
+  expect(renderedText(sessions())).toContain('Aucune séance prévue');
+
+  await press('training-week-day-' + today);
+  expect(sessions().props.style.height).toBe(restHeight);
+  expect(sessions().findByProps({ horizontal: true })).toBeDefined();
+  const planned = control('training-week-run-' + run.id);
+  expect(planned.props.accessibilityLabel).toContain(title);
+  const labels = planned.findAll((node) => String(node.type) === 'Text');
+  expect(labels).toHaveLength(2);
+  for (const label of labels) expect(label.props.numberOfLines).toBe(1);
+
+  await press('training-week-next');
+  expect(sessions().props.style.height).toBe(restHeight);
+  expect(renderedText(control('training-week-agenda'))).not.toContain(
+    'Aujourd’hui',
+  );
+  expect(sessions().findAllByProps({ horizontal: true })).toHaveLength(0);
+  expect(renderedText(sessions())).toContain(routine.name);
 });
 
 it('offers the scheduled workout and each planned run separately on the same day offline', async () => {

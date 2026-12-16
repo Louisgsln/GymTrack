@@ -3,12 +3,15 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderedText } from './helpers/renderedText';
 import { palettes } from '../src/theme/colors';
+import { dockLayout, tabTransitionMs } from '../src/components/NavigationDock';
 import {
   Field,
   INPUT_BORDER_DARK,
   INPUT_BORDER_LIGHT,
+  Page,
+  PageBottomInsetContext,
 } from '../src/components/ui';
-import { Sheet } from '../src/components/mobile';
+import { Group, Sheet } from '../src/components/mobile';
 import {
   SkeletonCard,
   SkeletonDashboard,
@@ -38,6 +41,7 @@ const mockState = vi.hoisted(() => ({
   height: 812,
   fontScale: 1,
   pathname: '/',
+  reducedMotion: false,
   searchParams: {} as Record<string, string | undefined>,
   cloudConfigured: false,
   activeWorkout: null as {
@@ -70,6 +74,7 @@ vi.mock('react-native', () => ({
   Pressable: 'Pressable',
   KeyboardAvoidingView: 'KeyboardAvoidingView',
   Platform: { OS: 'ios' },
+  Easing: { out: (easing: unknown) => easing, cubic: (t: number) => t ** 3 },
   StyleSheet: {
     create: (v: unknown) => v,
     hairlineWidth: 1,
@@ -105,10 +110,21 @@ vi.mock('react-native-svg', () => ({
   SvgXml: 'SvgXml',
 }));
 vi.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
+vi.mock('expo-router/react-navigation', () => ({
+  PlatformPressable: 'PlatformPressable',
+}));
+vi.mock('react-native-reanimated', () => ({
+  default: { View: 'AnimatedView' },
+  useReducedMotion: () => mockState.reducedMotion,
+  Easing: { out: vi.fn(), cubic: vi.fn() },
+  useDerivedValue: (get: () => number) => ({ get }),
+  useAnimatedStyle: (compute: () => unknown) => compute(),
+  withTiming: (value: number) => value,
+}));
 
 vi.mock('expo-router', () => {
-  const TabsComponent = ({ children }: { children?: React.ReactNode }) =>
-    React.createElement('Tabs', null, children);
+  const TabsComponent = (props: Record<string, unknown>) =>
+    React.createElement('Tabs', props);
   const Screen = (props: Record<string, unknown>) =>
     React.createElement('TabsScreen', props);
   const Tabs = Object.assign(TabsComponent, { Screen });
@@ -255,6 +271,7 @@ beforeEach(() => {
   mockState.height = 812;
   mockState.fontScale = 1;
   mockState.pathname = '/';
+  mockState.reducedMotion = false;
   mockState.searchParams = {};
   mockState.cloudConfigured = false;
   mockState.activeWorkout = null;
@@ -432,6 +449,43 @@ describe('Skeleton components (Minéral)', () => {
 });
 
 describe('Haptics preference & PreferencesScreen', () => {
+  it.each(['light', 'dark'] as const)(
+    'keeps one continuous %s outline around the language choices, with only an inner divider',
+    async (theme) => {
+      usePreferences.setState({ theme });
+      await mount(<PreferencesScreen />);
+      const language = root!.root.find(
+        (node) =>
+          String(node.type) === 'Pressable' &&
+          node.props.testID === 'preference-locale',
+      );
+      await act(async () => language.props.onPress());
+      const sheet = root!.root.findByProps({ testID: 'sheet-surface' });
+      const group = sheet.findByType(Group);
+      const frame = group.find((node) => String(node.type) === 'View');
+      const style = flattenStyle(frame.props.style);
+      expect(style).toMatchObject({
+        borderColor: palettes[theme].edge,
+        borderWidth: 1,
+        overflow: 'hidden',
+      });
+      expect(
+        Object.keys(style).filter((key) =>
+          /^border(Top|Bottom|Left|Right)(Width|Color)$/.test(key),
+        ),
+      ).toEqual([]);
+      const rows = group.findAll((node) => String(node.type) === 'Pressable');
+      expect(rows.map((row) => row.props.accessibilityLabel)).toEqual([
+        'Français',
+        'English',
+      ]);
+      expect(
+        flattenStyle(rows[0]!.props.style).borderBottomWidth,
+      ).toBeGreaterThan(0);
+      expect(flattenStyle(rows[1]!.props.style).borderBottomWidth).toBe(0);
+    },
+  );
+
   it('omits the plate calculator and safely handles links to the retired screen', async () => {
     mockState.searchParams = { section: 'tools' };
     await mount(<PreferencesScreen />);
@@ -489,6 +543,145 @@ describe('Haptics preference & PreferencesScreen', () => {
 });
 
 describe('Tab Bar 375 px & Floating Active Workout Banner', () => {
+  it('floats the capsule over the content and moves pages in sync with the selected tab', async () => {
+    await mount(<TabNavigation />);
+    const options = root!.root.find((n) => String(n.type) === 'Tabs').props
+      .screenOptions;
+    expect(options.tabBarBackground).toBeTypeOf('function');
+    expect(options.tabBarStyle).toMatchObject({
+      position: 'absolute',
+      backgroundColor: 'transparent',
+      borderTopWidth: 0,
+      elevation: 0,
+      shadowOpacity: 0,
+    });
+    expect(options.animation).toBe('shift');
+    expect(options.transitionSpec.config.duration).toBe(tabTransitionMs);
+    const progress = { interpolate: (config: unknown) => config };
+    const { sceneStyle } = options.sceneStyleInterpolator({
+      current: { progress },
+    });
+    expect(sceneStyle.opacity.outputRange).toEqual([0, 1, 0]);
+    const [left, right] = sceneStyle.transform[0].translateX.outputRange;
+    expect(left).toBeLessThan(0);
+    expect(right).toBe(-left);
+    await mount(options.tabBarBackground());
+    const capsule = root!.root.find((n) => String(n.type) === 'View');
+    expect(flattenStyle(capsule.props.style)).toMatchObject({
+      backgroundColor: palettes.light.navigation,
+      height: 60,
+      borderRadius: 999,
+    });
+  });
+
+  it('allows the last row to scroll clear of the overlay without adding space to a nested sheet', async () => {
+    const { bar } = dockLayout(375, 34, 5, true);
+    await mount(
+      <PageBottomInsetContext.Provider value={bar.height}>
+        <Page>
+          <Page />
+        </Page>
+      </PageBottomInsetContext.Provider>,
+    );
+    const [page, sheet] = root!.root.findAll(
+      (node) => String(node.type) === 'ScrollView',
+    );
+    expect(page!.props.scrollIndicatorInsets.bottom).toBe(bar.height);
+    expect(
+      flattenStyle(page!.props.contentContainerStyle).paddingBottom,
+    ).toBeGreaterThan(bar.height);
+    expect(sheet!.props.scrollIndicatorInsets).toBeUndefined();
+    expect(
+      flattenStyle(sheet!.props.contentContainerStyle).paddingBottom,
+    ).toBeLessThan(bar.height);
+  });
+
+  it('does not animate the page when reduced motion is enabled', async () => {
+    mockState.reducedMotion = true;
+    await mount(<TabNavigation />);
+    const options = root!.root.find((n) => String(n.type) === 'Tabs').props
+      .screenOptions;
+    expect(options.animation).toBe('none');
+    expect(options.transitionSpec).toBeUndefined();
+    expect(options.sceneStyleInterpolator).toBeUndefined();
+  });
+
+  it.each([320, 343, 375, 390, 393, 430, 768])(
+    'keeps one expanded tab and four reachable icons inside the dock at %i px',
+    (width) => {
+      const { item, extra, bar } = dockLayout(
+        width,
+        34,
+        5,
+        isCompactTabBar(width),
+      );
+      expect(item).toBeGreaterThanOrEqual(44);
+      expect(item + extra).toBeGreaterThanOrEqual(100);
+      expect(5 * item + extra + 2 * bar.paddingHorizontal).toBeCloseTo(
+        bar.width,
+      );
+      expect(bar.width).toBeLessThan(width);
+      expect(bar.start).toBe(bar.end);
+      expect(bar.start + bar.width + bar.end).toBeCloseTo(width);
+      expect(bar.paddingBottom).toBeGreaterThanOrEqual(34);
+      expect(
+        bar.height - bar.paddingTop - bar.paddingBottom,
+      ).toBeGreaterThanOrEqual(44);
+    },
+  );
+
+  it('passes through all five tab names, links and press handlers while only expanding the selected tab', async () => {
+    await mount(<TabNavigation />);
+    const screens = root!.root.findAll((n) => String(n.type) === 'TabsScreen');
+    expect(screens.map((n) => n.props.options.tabBarButtonTestID)).toEqual([
+      'tab-index',
+      'tab-diary',
+      'tab-train',
+      'tab-progress',
+      'tab-profile',
+    ]);
+    const onPress = vi.fn();
+    const onLongPress = vi.fn();
+    const buttons = screens.map(({ props: { name, options } }, index) =>
+      options.tabBarButton({
+        testID: options.tabBarButtonTestID,
+        'aria-label': options.tabBarAccessibilityLabel,
+        'aria-selected': index === 2,
+        href: '/' + name,
+        onPress,
+        onLongPress,
+      }),
+    );
+    await mount(
+      <>
+        {buttons.map((node, i) => (
+          <React.Fragment key={i}>{node}</React.Fragment>
+        ))}
+      </>,
+    );
+    const controls = root!.root.findAll(
+      (n) => String(n.type) === 'PlatformPressable',
+    );
+    expect(controls.map((n) => n.props['aria-label'])).toEqual([
+      'Aujourd’hui',
+      'Journal',
+      'Séance',
+      'Progrès',
+      'Profil',
+    ]);
+    const { item, extra } = dockLayout(375, 34, 5, true);
+    for (const [i, control] of controls.entries()) {
+      expect(control.parent!.props.style.width).toBeCloseTo(
+        i === 2 ? item + extra : item,
+      );
+    }
+    expect(controls[2]!.props.href).toBe('/train');
+    controls[2]!.props.onLongPress();
+    controls[4]!.props.onPress();
+    expect(onLongPress).toHaveBeenCalledOnce();
+    expect(onPress).toHaveBeenCalledOnce();
+  });
+
   it('uses compact Accueil label up to 390 px and shows floating resume banner off the train tab', async () => {
     expect(isCompactTabBar(375, 1)).toBe(true);
     expect(isCompactTabBar(390, 1)).toBe(true);

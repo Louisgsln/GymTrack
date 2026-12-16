@@ -4,6 +4,8 @@ import { AppText as Text } from '../../components/AppText';
 import { Icon, IconButton } from '../../components/Icon';
 import { Sheet } from '../../components/mobile';
 import { Button, Field, Label } from '../../components/ui';
+import { inset } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { fontFace } from '../../theme/typography';
 import { MonthCalendar } from '../history/HistoryCalendar';
@@ -90,7 +92,7 @@ function TimeInput({
       {(['minutes', 'seconds'] as const).map((field) => {
         const suffix = field === 'minutes' ? 'min' : 's';
         return (
-          <View style={[s.inputBox, { backgroundColor: c.raised }]} key={field}>
+          <View style={[s.inputBox, inset(c)]} key={field}>
             <TextInput
               testID={'run-' + label + '-' + field}
               accessibilityLabel={label + ' (' + suffix + ')'}
@@ -127,7 +129,7 @@ function Counter({
   return (
     <View style={s.row}>
       <Text style={[s.label, { color: c.text }]}>{label}</Text>
-      <View style={[s.row, { backgroundColor: c.raised, borderRadius: 14 }]}>
+      <View style={[s.row, inset(c)]}>
         <IconButton
           name="minus"
           size={17}
@@ -334,7 +336,7 @@ export function RunEditor({
                 set(inputValues(item, unit, locale));
                 setLibrary(false);
               }}
-              style={[s.box, { backgroundColor: c.raised }]}
+              style={[s.box, inset(c)]}
             >
               <Text style={[s.label, { color: c.text }]}>{item.title}</Text>
               <Text style={[s.small, { color: c.muted }]}>
@@ -392,7 +394,7 @@ export function RunEditor({
                     accessibilityRole="button"
                     accessibilityState={{ expanded: recurring }}
                     onPress={() => setRecurring(!recurring)}
-                    style={[s.date, { backgroundColor: c.raised }]}
+                    style={[s.date, inset(c)]}
                   >
                     <Icon name="refresh-cw" color={c.accent} size={15} />
                     <Text
@@ -487,7 +489,7 @@ export function RunEditor({
             value={values.title}
             onChangeText={(title) => patch({ title })}
           />
-          <View style={[s.segment, { backgroundColor: c.raised }]}>
+          <View style={[s.segment, inset(c)]}>
             {(['duration', 'distance'] as const).map((mode) => (
               <Pressable
                 key={mode}
@@ -533,9 +535,7 @@ export function RunEditor({
               <Text style={[s.label, { color: c.text }]}>
                 {interval ? (fr ? 'Par répétition' : 'Per repeat') : 'Distance'}
               </Text>
-              <View
-                style={[s.inputBox, { backgroundColor: c.raised, width: 125 }]}
-              >
+              <View style={[s.inputBox, inset(c), { width: 125 }]}>
                 <TextInput
                   testID="run-target-distance"
                   accessibilityLabel={'Distance (' + unit + ')'}
@@ -642,7 +642,6 @@ const s = StyleSheet.create({
     gap: 2,
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 13,
     minHeight: 46,
     paddingRight: 9,
   },
@@ -659,9 +658,9 @@ const s = StyleSheet.create({
   kind: {
     flexGrow: 1,
     flexBasis: '46%',
-    minHeight: 42,
+    minHeight: 44,
     paddingHorizontal: 6,
-    borderRadius: 14,
+    borderRadius: radius.md,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -674,7 +673,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 45,
     paddingHorizontal: 8,
-    borderRadius: 15,
+    borderRadius: radius.md,
   },
   dateText: {
     flexShrink: 1,
@@ -682,14 +681,14 @@ const s = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.25,
   },
-  segment: { flexDirection: 'row', padding: 3, borderRadius: 15 },
+  segment: { flexDirection: 'row', padding: 3 },
   choice: {
     flex: 1,
     minHeight: 40,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 12,
+    borderRadius: radius.sm,
   },
-  box: { borderRadius: 16, padding: 16, gap: 4 },
+  box: { borderRadius: radius.md, padding: 16, gap: 4 },
   summary: { fontSize: 14, fontWeight: '600', textAlign: 'center' },
 });

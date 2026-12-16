@@ -5,6 +5,7 @@ import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { PlannerArt } from '../routines/PlannerArt';
 
@@ -137,7 +138,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 28,
+    borderRadius: radius.md,
     gap: 10,
   },
   actionText: {

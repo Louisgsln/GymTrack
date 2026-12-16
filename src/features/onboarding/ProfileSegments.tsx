@@ -1,5 +1,7 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
+import { radius } from '../../theme/radius';
+import { inset } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 
 export function ProfileSegments<T extends string>({
@@ -21,13 +23,7 @@ export function ProfileSegments<T extends string>({
 }) {
   const c = useTheme();
   return (
-    <View
-      style={[
-        s.segmented,
-        { backgroundColor: c.raised },
-        vertical && s.vertical,
-      ]}
-    >
+    <View style={[s.segmented, inset(c), vertical && s.vertical]}>
       {options.map((option) => {
         const selected = value === option;
         const title = label?.(option) ?? option;
@@ -64,12 +60,12 @@ export function ProfileSegments<T extends string>({
 }
 
 const s = StyleSheet.create({
-  segmented: { flexDirection: 'row', borderRadius: 18, padding: 4 },
+  segmented: { flexDirection: 'row', padding: 4 },
   vertical: { flexDirection: 'column' },
   compact: { minHeight: 40 },
   equal: { flexBasis: 0 },
   option: {
-    borderRadius: 15,
+    borderRadius: radius.sm,
     minHeight: 44,
     padding: 7,
     flexGrow: 1,

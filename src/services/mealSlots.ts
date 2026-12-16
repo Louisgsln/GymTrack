@@ -1,13 +1,16 @@
 import { z } from 'zod';
 import type { Database, SqlConnection } from '../database/connection';
+import { localDiaryDate } from '../features/nutrition/calculations';
 import { EntityRepository } from '../repositories/entities';
 import {
   defaultMealSlotKeys,
   type DefaultMealSlotKey,
+  type DiaryEntry,
   type MealSlot,
 } from '../types/nutrition';
 import { DomainError } from '../utils/errors';
 import { sha256Hex } from '../utils/sha256';
+import { queryEntriesForDate } from './diaryEntries';
 
 const slotLabelSchema = z.string().trim().min(1).max(100);
 const slotKeySchema = z.string().trim().min(1).max(80);
@@ -73,6 +76,24 @@ export function matchLegacyMealSlot(
         a.createdAt.localeCompare(b.createdAt) ||
         a.id.localeCompare(b.id),
     )[0];
+}
+
+/** Only the empty meal headings recur. A dated food, even one copied later,
+ * stays under its own heading without restarting the daily recurrence. */
+export function mealSlotsForDate(
+  slots: readonly MealSlot[],
+  diaryDate: string,
+  entries: readonly DiaryEntry[],
+): MealSlot[] {
+  const occupied = new Set(entries.map((entry) => entry.mealSlotId));
+  return slots.filter((slot) => {
+    if (occupied.has(slot.id)) return true;
+    if (slot.isDefault) return !slot.hiddenDates?.includes(diaryDate);
+    return (
+      (!slot.visibleFrom || diaryDate >= slot.visibleFrom) &&
+      (!slot.hiddenFrom || diaryDate < slot.hiddenFrom)
+    );
+  });
 }
 
 function sortMealSlots(slots: readonly MealSlot[]): MealSlot[] {
@@ -150,7 +171,7 @@ export function deterministicDefaultMealSlotId(
 }
 
 export function mealSlotSeedReceiptKey(ownerId: string): string {
-  return `meal-slots-seeded:${ownerId}:v1`;
+  return `meal-slots-seeded:${ownerId}:v2`;
 }
 
 /**
@@ -190,7 +211,25 @@ export async function ensureDefaultMealSlots(
         const match = existing.find(
           (slot) => slot.key === key || slot.id === deterministicId,
         );
-        if (match) seededIds.push(match.id);
+        if (match) {
+          seededIds.push(match.id);
+        } else {
+          // Earlier journals deleted the default itself. Recover its original
+          // ID once, without restoring any foods. Only the deletion time is known.
+          const removed = allSlots.find((slot) => slot.id === deterministicId);
+          if (removed?.isDefault && removed.deletedAt && !removed.archived) {
+            await repo.save(
+              'meal_slots',
+              {
+                ...removed,
+                deletedAt: null,
+                hiddenDates: [localDiaryDate(new Date(removed.deletedAt))],
+              },
+              tx,
+            );
+            seededIds.push(removed.id);
+          }
+        }
         continue;
       }
       const position = existing.length === 0 ? index : nextPosition++;
@@ -238,15 +277,22 @@ export async function listMealSlots(
   return listLiveMealSlots(repo, repo.db, options.includeArchived ?? false);
 }
 
-/** Create an unlimited custom meal slot with a trimmed non-empty label, unique key, and appended position. */
+export interface CreateMealSlotInput {
+  label: string;
+  key?: string;
+  diaryDate?: string;
+}
+
+/** Custom meals created in the diary recur starting on the selected date. */
 export async function createMealSlot(
   db: Database,
   repo: EntityRepository,
   ownerId: string,
-  input: { label: string; key?: string },
+  input: CreateMealSlotInput,
 ): Promise<MealSlot> {
   assertOwner(repo, ownerId);
   const label = slotLabelSchema.parse(input.label);
+  if (input.diaryDate !== undefined) z.iso.date().parse(input.diaryDate);
   const explicitKey =
     input.key !== undefined ? slotKeySchema.parse(input.key) : undefined;
 
@@ -274,6 +320,7 @@ export async function createMealSlot(
         label,
         position,
         isDefault: false,
+        ...(input.diaryDate && { visibleFrom: input.diaryDate }),
         archived: false,
         deletedAt: null,
       },
@@ -305,15 +352,17 @@ export async function renameMealSlot(
   });
 }
 
-/** Atomically reorder meal slots according to a valid permutation of active slot IDs. */
+/** Reorder the visible headings without shifting a meal hidden on this date. */
 export async function reorderMealSlots(
   db: Database,
   repo: EntityRepository,
   ownerId: string,
   orderedSlotIds: string[],
+  diaryDate?: string,
 ): Promise<MealSlot[]> {
   assertOwner(repo, ownerId);
   z.array(z.uuid()).parse(orderedSlotIds);
+  if (diaryDate !== undefined) z.iso.date().parse(diaryDate);
 
   if (new Set(orderedSlotIds).size !== orderedSlotIds.length) {
     throw new DomainError('MEAL_SLOT_DUPLICATE');
@@ -330,21 +379,29 @@ export async function reorderMealSlots(
     }
 
     const visibleLive = allLive.filter((slot) => !slot.archived);
-    const isAllLivePermutation = orderedSlotIds.length === allLive.length;
-    const isVisiblePermutation =
-      orderedSlotIds.length === visibleLive.length &&
-      visibleLive.every((slot) => orderedSlotIds.includes(slot.id));
-
-    if (!isAllLivePermutation && !isVisiblePermutation) {
+    const includeArchived =
+      diaryDate === undefined && orderedSlotIds.length === allLive.length;
+    const visible = diaryDate
+      ? mealSlotsForDate(
+          visibleLive,
+          diaryDate,
+          await queryEntriesForDate(repo, diaryDate, tx),
+        )
+      : includeArchived
+        ? allLive
+        : visibleLive;
+    const visibleIds = new Set(visible.map((slot) => slot.id));
+    if (
+      orderedSlotIds.length !== visibleIds.size ||
+      orderedSlotIds.some((id) => !visibleIds.has(id))
+    ) {
       throw new DomainError('CONFLICT');
     }
 
-    const finalOrder = isAllLivePermutation
-      ? orderedSlotIds
-      : [
-          ...orderedSlotIds,
-          ...allLive.filter((slot) => slot.archived).map((slot) => slot.id),
-        ];
+    let next = 0;
+    const finalOrder = allLive.map((slot) =>
+      visibleIds.has(slot.id) ? orderedSlotIds[next++]! : slot.id,
+    );
 
     for (const [position, slotId] of finalOrder.entries()) {
       const slot = liveById.get(slotId);
@@ -354,7 +411,8 @@ export async function reorderMealSlots(
       }
     }
 
-    return listLiveMealSlots(repo, tx, isAllLivePermutation);
+    const updated = await listLiveMealSlots(repo, tx, includeArchived);
+    return updated.filter((slot) => visibleIds.has(slot.id));
   });
 }
 
@@ -385,7 +443,8 @@ export interface MealContents {
   entryIds: readonly string[];
 }
 
-/** Remove the slot and, when provided, the confirmed entries for one day atomically. */
+/** With a diary date remove only the confirmed foods and adjust recurrence.
+ * The undated management operation still retires a slot globally. */
 export async function deleteMealSlot(
   repo: EntityRepository,
   ownerId: string,
@@ -417,12 +476,36 @@ export async function deleteMealSlot(
           throw new DomainError('CONFLICT');
         let currentSlotId = entry.mealSlotId;
         if (!currentSlotId) {
-          activeSlots ??= await listLiveMealSlots(repo, tx, false);
+          activeSlots ??= mealSlotsForDate(
+            await listLiveMealSlots(repo, tx, false),
+            contents.diaryDate,
+            await queryEntriesForDate(repo, contents.diaryDate, tx),
+          );
           currentSlotId = matchLegacyMealSlot(activeSlots, entry.meal)?.id;
         }
         if (currentSlotId !== slotId) throw new DomainError('CONFLICT');
         await repo.save('food_diary_entries', { ...entry, deletedAt }, tx);
       }
+      const { diaryDate } = contents;
+      if (slot.isDefault) {
+        const hidden = slot.hiddenDates ?? [];
+        if (hidden.includes(diaryDate)) return slot;
+        return repo.save(
+          'meal_slots',
+          {
+            ...slot,
+            hiddenDates: [...hidden, diaryDate].sort(),
+          },
+          tx,
+        );
+      }
+      // A one-off food outside the recurring interval must not move its bounds.
+      if (
+        (slot.visibleFrom && diaryDate < slot.visibleFrom) ||
+        (slot.hiddenFrom && diaryDate >= slot.hiddenFrom)
+      )
+        return slot;
+      return repo.save('meal_slots', { ...slot, hiddenFrom: diaryDate }, tx);
     }
     return repo.save(
       'meal_slots',

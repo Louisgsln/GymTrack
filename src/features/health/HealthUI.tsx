@@ -11,6 +11,8 @@ import { Icon } from '../../components/Icon';
 import type { IconName } from '../../theme/icons';
 import { fontFace } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
+import { iconTile, panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { tHealthActivity } from '../../i18n/healthActivity';
 
 export function HealthInput({
@@ -70,7 +72,7 @@ export function LogSection({
 }) {
   const c = useTheme();
   return (
-    <View style={[s.log, { backgroundColor: c.surface }]}>
+    <View style={[panel(c), s.log]}>
       <View style={[s.row, { paddingBottom: 8 }]}>
         <Text style={[s.title, { color: c.text }]}>
           {tHealthActivity(locale, 'healthActivity.common.log')}
@@ -109,7 +111,7 @@ export function LogEntry({
   const c = useTheme();
   return (
     <View style={[s.entry, { borderColor: c.border }]}>
-      <View style={[s.glyph, { backgroundColor: c.soft }]}>
+      <View style={iconTile(c, 34)}>
         <Icon name={icon} color={c.accent} size={19} />
       </View>
       <View style={s.meta}>
@@ -166,7 +168,7 @@ export const healthStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 50,
-    borderRadius: 16,
+    borderRadius: radius.md,
     borderWidth: 1,
     paddingHorizontal: 14,
     gap: 5,
@@ -180,7 +182,6 @@ export const healthStyles = StyleSheet.create({
     fontSize: 16,
   },
   log: {
-    borderRadius: 25,
     paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 6,
@@ -202,13 +203,6 @@ export const healthStyles = StyleSheet.create({
     minHeight: 58,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  glyph: {
-    height: 34,
-    width: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   meta: { flex: 1, gap: 2 },
   name: { fontSize: 15, fontWeight: '700' },
   sub: { fontSize: 12, fontWeight: '500' },
@@ -218,7 +212,7 @@ export const healthStyles = StyleSheet.create({
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 22,
+    borderRadius: radius.md,
     marginRight: -9,
     marginLeft: -6,
   },

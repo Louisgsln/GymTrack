@@ -5,6 +5,8 @@ import { Icon } from '../../components/Icon';
 import { Sheet } from '../../components/mobile';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
+import { inset } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type { Exercise } from '../../types/entities';
 import anatomy from '../statistics/anatomy.json';
@@ -42,7 +44,8 @@ function InsightTile({
         onPress={() => setOpen(true)}
         style={({ pressed }) => [
           s.tile,
-          { backgroundColor: c.raised, opacity: pressed ? 0.7 : 1 },
+          inset(c),
+          { opacity: pressed ? 0.7 : 1 },
         ]}
       >
         <View style={s.text}>
@@ -149,7 +152,6 @@ const s = StyleSheet.create({
     flexGrow: 1,
     flexBasis: 116,
     alignItems: 'center',
-    borderRadius: 16,
     minHeight: 78,
     paddingLeft: 12,
     paddingRight: 8,
@@ -183,6 +185,6 @@ const s = StyleSheet.create({
     fontWeight: '600',
     paddingVertical: 7,
     paddingHorizontal: 11,
-    borderRadius: 12,
+    borderRadius: radius.sm,
   },
 });

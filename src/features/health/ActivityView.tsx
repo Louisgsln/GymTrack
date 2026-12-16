@@ -20,6 +20,8 @@ import {
 } from '../../i18n/healthActivity';
 import type { LogActivityInput } from '../../services/activity';
 import { useTheme } from '../../theme/useTheme';
+import { iconTile } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { activityTypes, type ActivityType } from '../../types/healthProgress';
 import {
   estimateCardioCalories,
@@ -31,6 +33,7 @@ import {
 } from './activity';
 
 export interface ActivityViewProps {
+  isFocused?: boolean;
   summary: DayActivitySummary;
   defaultWeightKg?: number;
   locale?: 'fr' | 'en';
@@ -110,6 +113,7 @@ function parseNonNegativeInt(raw: string): number | null {
 }
 
 export function ActivityView({
+  isFocused,
   summary,
   defaultWeightKg,
   locale = 'fr',
@@ -304,14 +308,13 @@ export function ActivityView({
               disabled={busy}
               onPress={() => onChangeDate(shiftIsoDate(activeDate, -1))}
               style={({ pressed }) => [
-                styles.dateNavBtn,
+                iconTile(c, 44),
                 {
-                  backgroundColor: c.soft,
                   opacity: pressed || busy ? 0.65 : 1,
                 },
               ]}
             >
-              <Text style={[styles.dateNavArrow, { color: c.accent }]}>‹</Text>
+              <Icon name="arrow-left" color={c.accent} size={20} />
             </Pressable>
             <Pressable
               testID="activity-date-label"
@@ -344,19 +347,19 @@ export function ActivityView({
                 if (canGoNext) onChangeDate(shiftIsoDate(activeDate, 1));
               }}
               style={({ pressed }) => [
-                styles.dateNavBtn,
+                iconTile(c, 44),
                 {
-                  backgroundColor: c.soft,
                   opacity: !canGoNext ? 0.35 : pressed || busy ? 0.65 : 1,
                 },
               ]}
             >
-              <Text style={[styles.dateNavArrow, { color: c.accent }]}>›</Text>
+              <Icon name="arrow-right" color={c.accent} size={20} />
             </Pressable>
           </View>
         </Card>
       ) : null}
       <ActivitySummary
+        isFocused={isFocused}
         locale={locale}
         summary={summary}
         onAddSteps={openSteps}
@@ -645,7 +648,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 17,
+    borderRadius: radius.md,
     minHeight: 77,
     paddingVertical: 9,
     paddingHorizontal: 1,
@@ -658,21 +661,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   hint: { fontSize: 13, lineHeight: 19, fontWeight: '500' },
-  estimate: { gap: 5, paddingHorizontal: 16, borderRadius: 16, minHeight: 50 },
+  estimate: {
+    gap: 5,
+    paddingHorizontal: 16,
+    borderRadius: radius.md,
+    minHeight: 50,
+  },
   dateBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
-  dateNavBtn: {
-    minWidth: 44,
-    minHeight: 44,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dateNavArrow: { fontSize: 22, fontWeight: '700', lineHeight: 24 },
   dateCenter: {
     flex: 1,
     alignItems: 'center',

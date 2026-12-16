@@ -250,6 +250,7 @@ export function HistoryScreen({
       </Sheet>
       {view === 'PROGRESS' && (
         <ConnectedProgressView
+          isFocused={isFocused}
           initialTab={tab}
           onSelectTab={selectTab}
           onOpenWorkoutStats={() => selectView('WORKOUT')}
@@ -264,6 +265,7 @@ export function HistoryScreen({
       )}
       {strength && (view !== 'PROGRESS' || bodyDetail) && (
         <StrengthContent
+          isFocused={isFocused}
           view={view}
           onPageChange={() =>
             scroll.current?.scrollTo({ y: 0, animated: false })
@@ -297,9 +299,11 @@ function RunHistoryPreview({
 }
 
 function StrengthContent({
+  isFocused,
   view,
   onPageChange,
 }: {
+  isFocused: boolean;
   view: HistoryView;
   onPageChange(): void;
 }) {
@@ -336,7 +340,11 @@ function StrengthContent({
             }}
           />
         ) : (
-          <HistoryBrowser data={data} onPageChange={onPageChange} />
+          <HistoryBrowser
+            data={data}
+            isFocused={isFocused}
+            onPageChange={onPageChange}
+          />
         )
       ) : (
         !isError && <Label>{t('loading')}</Label>

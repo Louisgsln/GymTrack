@@ -13,6 +13,7 @@ import {
   subscribeGarminConnection,
 } from '../../services/garminSync';
 import type { PhoneStepSync } from '../../services/phoneStepSync';
+import { inset } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import { localDiaryDate } from '../nutrition/calculations';
 
@@ -91,7 +92,7 @@ export function PhoneStepsRow({
     <>
       <MenuRow
         testID="profile-phone-steps"
-        icon="activity"
+        icon="footprints"
         label={provider}
         detail={detail}
         onPress={() => {
@@ -113,8 +114,8 @@ export function PhoneStepsRow({
           ) : (
             <>
               {connected && (
-                <View style={[s.summary, { backgroundColor: c.raised }]}>
-                  <Icon name="footprints" color={c.accent} size={24} />
+                <View style={[s.summary, inset(c)]}>
+                  <Icon name="footprints" color={c.accent} size={22} />
                   <View style={s.grow}>
                     {reading && (
                       <Text style={[s.heading, { color: c.text }]}>
@@ -182,7 +183,7 @@ export function PhoneStepsRow({
             </>
           )}
           {shouldShowGarminGuide && (
-            <View style={[s.instructions, { backgroundColor: c.raised }]}>
+            <View style={[s.instructions, inset(c)]}>
               <Text style={[s.heading, { color: c.text }]}>
                 {t('integrations.phone.garmin')}
               </Text>
@@ -231,13 +232,12 @@ const s = StyleSheet.create({
   body: { gap: 14, paddingTop: 4 },
   heading: { fontSize: 16, fontWeight: '700' },
   copy: { fontSize: 14, lineHeight: 21 },
-  instructions: { gap: 10, padding: 16, borderRadius: 18 },
+  instructions: { gap: 10, padding: 16 },
   summary: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     padding: 16,
-    borderRadius: 18,
   },
   grow: { flex: 1, gap: 4 },
 });

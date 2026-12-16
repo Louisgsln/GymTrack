@@ -1,12 +1,21 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon, IconButton } from '../../components/Icon';
 import { localDay } from './dates';
 import { exerciseDisplayName } from '../training/exerciseSearch';
-import { Button, Card, Field, Label, Row } from '../../components/ui';
+import {
+  Button,
+  Card,
+  Field,
+  Label,
+  Row,
+  styles as uiStyles,
+} from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
+import { inset } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { useServices } from '../../providers/AppProvider';
 import { useAction } from '../../hooks/useAction';
@@ -142,11 +151,15 @@ export function HistoryWorkout({
   workout,
   data,
   expanded,
+  embedded = false,
+  isFocused = true,
   onToggle,
 }: {
   workout: Workout;
   data: HistoryData;
   expanded: boolean;
+  embedded?: boolean;
+  isFocused?: boolean;
   onToggle(): void;
 }) {
   const t = useTranslation();
@@ -161,6 +174,9 @@ export function HistoryWorkout({
   } = useAction(EDIT_MUTATION_KEYS);
   const [panel, setPanel] = useState<'share' | 'actions' | null>(null);
   const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (!isFocused && expanded && !editing && !panel) onToggle();
+  }, [isFocused, expanded, editing, panel, onToggle]);
   const [titleDraft, setTitleDraft] = useState(workout.title);
   const [notesDraft, setNotesDraft] = useState(workout.notes);
   const [dateDraft, setDateDraft] = useState('');
@@ -456,8 +472,8 @@ export function HistoryWorkout({
     );
   };
 
-  return (
-    <Card>
+  const content = (
+    <>
       <Pressable
         testID={`history-workout-${workout.id}`}
         accessibilityRole="button"
@@ -580,10 +596,7 @@ export function HistoryWorkout({
           {editing ? (
             <View
               testID={`history-edit-form-${workout.id}`}
-              style={[
-                styles.editSection,
-                { backgroundColor: c.soft, borderColor: c.border },
-              ]}
+              style={[styles.editSection, inset(c)]}
             >
               <Label large>{t('editingWorkout')}</Label>
               <Field
@@ -657,10 +670,7 @@ export function HistoryWorkout({
                 return (
                   <View
                     key={item.id}
-                    style={[
-                      styles.exerciseBox,
-                      { backgroundColor: c.surface, borderColor: c.border },
-                    ]}
+                    style={[styles.exerciseBox, { backgroundColor: c.surface }]}
                   >
                     <Label>{`${labels[item.id] ? `${labels[item.id]} · ` : ''}${exercise ? exerciseDisplayName(exercise, locale) : t('error')}`}</Label>
                     {drafts.length === 0 && <Label muted>{t('noSets')}</Label>}
@@ -935,7 +945,12 @@ export function HistoryWorkout({
           )}
         </View>
       )}
-    </Card>
+    </>
+  );
+  return embedded ? (
+    <View style={uiStyles.card}>{content}</View>
+  ) : (
+    <Card>{content}</Card>
   );
 }
 const styles = StyleSheet.create({
@@ -950,7 +965,7 @@ const styles = StyleSheet.create({
   date: {
     minWidth: 49,
     minHeight: 54,
-    borderRadius: 16,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 6,
@@ -991,7 +1006,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    borderRadius: 23,
+    borderRadius: radius.md,
     paddingHorizontal: 7,
     paddingVertical: 8,
   },
@@ -1013,16 +1028,13 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   exerciseBox: {
-    borderRadius: 14,
+    borderRadius: radius.sm,
     padding: 12,
     gap: 6,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   editSection: {
-    borderRadius: 14,
     padding: 12,
     gap: 10,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   editRow: {
     flexDirection: 'row',

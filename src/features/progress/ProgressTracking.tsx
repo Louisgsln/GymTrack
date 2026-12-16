@@ -3,6 +3,7 @@ import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { Group, MenuRow } from '../../components/mobile';
 import { tProgress } from '../../i18n/progress';
+import { panel, inset } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import type { ProgressOverviewProps } from './ProgressOverview';
 
@@ -57,7 +58,7 @@ export function TrackingShortcuts({
     );
 
   return (
-    <View style={[s.card, { backgroundColor: c.surface }]}>
+    <View style={[s.card, panel(c)]}>
       <View style={s.header}>
         <AppText
           accessibilityRole="header"
@@ -87,10 +88,11 @@ export function TrackingShortcuts({
             onPress={onPress}
             style={({ pressed }) => [
               s.action,
-              pressed && { backgroundColor: c.raised },
+              inset(c),
+              pressed && { backgroundColor: c.selected },
             ]}
           >
-            <Icon name={icon} color={c.accent} size={25} />
+            <Icon name={icon} color={c.accent} size={22} />
             <AppText
               style={[s.label, { color: c.text }]}
               adjustsFontSizeToFit
@@ -145,7 +147,7 @@ export function TrackingOptions({
 }
 
 const s = StyleSheet.create({
-  card: { paddingTop: 8, paddingBottom: 11, borderRadius: 26, gap: 3 },
+  card: { paddingTop: 8, paddingBottom: 14, gap: 3 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -167,14 +169,13 @@ const s = StyleSheet.create({
     alignItems: 'center',
   },
   link: { fontSize: 15, fontWeight: '600', letterSpacing: -0.2 },
-  actions: { flexDirection: 'row', paddingHorizontal: 6 },
+  actions: { flexDirection: 'row', paddingHorizontal: 14, gap: 8 },
   action: {
     flex: 1,
     minHeight: 68,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 18,
-    gap: 9,
+    gap: 8,
     paddingVertical: 8,
   },
   label: {

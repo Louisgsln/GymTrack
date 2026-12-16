@@ -18,6 +18,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -28,6 +29,7 @@ import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
+import { iconTile, panel } from '../../theme/surfaces';
 import type {
   CanonicalFoodItem,
   DiaryEntry,
@@ -50,6 +52,7 @@ import {
 import { QuickAdd, type QuickAddSubmitInput } from './QuickAdd';
 
 export interface DiaryViewProps {
+  isFocused?: boolean;
   onOpenFoodPage?: () => void;
   headerAction?: ReactNode;
   title?: string;
@@ -88,6 +91,8 @@ export interface DiaryViewProps {
 
   // Date navigation
   onChangeDate: (nextDate: string) => void;
+  onPrepareDate?: (nextDate: string) => void;
+  dayFallback?: ReactNode;
 
   // Meal slot callbacks
   onCreateMealSlot?: (label: string) => Promise<void> | void;
@@ -172,6 +177,7 @@ function sumEntryNutrients(entries: DiaryEntry[]): Nutrients {
 }
 
 export function DiaryView({
+  isFocused = true,
   title,
   headerAction,
   initialAction,
@@ -206,6 +212,8 @@ export function DiaryView({
   searchExpanding,
   onExpandSearch,
   onChangeDate: changeDate,
+  onPrepareDate,
+  dayFallback,
   onCreateMealSlot,
   onReorderMealSlots,
   onDeleteMealSlot,
@@ -236,20 +244,7 @@ export function DiaryView({
   const resolvedToday = todayDate ?? localDiaryDate(new Date());
 
   const [bulkMode, setBulkMode] = useState(false);
-  const [selectedState, setSelectedState] = useState<{
-    date: string;
-    ids: string[];
-  }>({ date, ids: [] });
-  const selectedIds = useMemo(
-    () => (selectedState.date === date ? selectedState.ids : []),
-    [selectedState, date],
-  );
-  const setSelectedIds = (updater: string[] | ((prev: string[]) => string[])) =>
-    setSelectedState((prev) => {
-      const current = prev.date === date ? prev.ids : [];
-      const next = typeof updater === 'function' ? updater(current) : updater;
-      return { date, ids: next };
-    });
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkPanel, setBulkPanel] = useState<'NONE' | 'MOVE' | 'COPY'>('NONE');
   const [bulkTargetDate, setBulkTargetDate] = useState(date);
   const [bulkTargetSlotId, setBulkTargetSlotId] = useState<string>('');
@@ -259,8 +254,10 @@ export function DiaryView({
 
   const [copyingSlotId, setCopyingSlotId] = useState<string | null>(null);
   const [copySlotTargetDate, setCopySlotTargetDate] = useState(date);
+  const pendingCopies = useRef(new Set<string>());
   const [copyNotice, setCopyNotice] = useState<{
     mealKey: string;
+    kind: 'copied' | 'error';
     message: string;
   } | null>(null);
   useEffect(() => {
@@ -309,10 +306,35 @@ export function DiaryView({
   const [entryMenu, setEntryMenu] = useState<string | null>(null);
   const [mealMenu, setMealMenu] = useState<string | null>(null);
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
-  const [collapsedMeals, setCollapsedMeals] = useState<ReadonlySet<string>>(
+  const [expandedMeals, setExpandedMeals] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
   const [busy, setBusy] = useState(false);
+
+  // The next day can have different meals, even when both days are cached.
+  const [selectionDate, setSelectionDate] = useState(date);
+  if (selectionDate !== date) {
+    setSelectionDate(date);
+    setSelectedIds([]);
+    setBulkMode(false);
+    setBulkPanel('NONE');
+    setBulkTargetSlotId('');
+    setCopyingSlotId(null);
+    setCopyNotice(null);
+    setMovingEntryId(null);
+    setEntryMenu(null);
+    setMealMenu(null);
+    setSavingMealSlotId(null);
+    setOrderingMeals(false);
+  }
+
+  const visibleDate = isFocused && subView === 'DIARY' ? date : null;
+  const [previousVisibleDate, setPreviousVisibleDate] = useState(visibleDate);
+  if (previousVisibleDate !== visibleDate) {
+    setPreviousVisibleDate(visibleDate);
+    setExpandedMeals(new Set());
+    setRevealedKey(null);
+  }
 
   const activeSlots = useMemo(
     () =>
@@ -334,6 +356,8 @@ export function DiaryView({
     () => dailyTotals ?? sumEntryNutrients(activeEntries),
     [dailyTotals, activeEntries],
   );
+  // An empty diary has zero intake. A logged food may have missing nutrients.
+  const emptyDayValue = activeEntries.length === 0 ? 0 : undefined;
 
   const displayedCarbs = useMemo(
     () =>
@@ -402,26 +426,38 @@ export function DiaryView({
     }
   };
 
-  const copyPreviousMeal = (slot: MealSlot) => {
-    if (!onCopyFromYesterday) return;
+  // Copying is local to one meal. Do not toggle the screen-wide busy flag:
+  // it also disables navigation and unmounts every swipeable row.
+  const copyPreviousMeal = async (slot: MealSlot) => {
+    const mealKey = date + ':' + slot.id;
+    if (!onCopyFromYesterday || busy || pendingCopies.current.has(mealKey))
+      return;
+    pendingCopies.current.add(mealKey);
     setRevealedKey(null);
     setMealMenu(null);
-    void runAction(async () => {
+    try {
       const sourceDate = await onCopyFromYesterday(slot.id);
-      if (sourceDate === undefined) return;
+      if (!sourceDate) return;
       setCopyNotice({
-        mealKey: date + ':' + slot.id,
-        message: sourceDate
-          ? t('nutrition.diary.copiedFromDate', {
-              date:
-                parseIsoDate(sourceDate)?.toLocaleDateString(locale, {
-                  day: 'numeric',
-                  month: 'short',
-                }) ?? sourceDate,
-            })
-          : t('nutrition.diary.noMealToCopy'),
+        mealKey,
+        kind: 'copied',
+        message: t('nutrition.diary.copiedFromDate', {
+          date:
+            parseIsoDate(sourceDate)?.toLocaleDateString(locale, {
+              day: 'numeric',
+              month: 'short',
+            }) ?? sourceDate,
+        }),
       });
-    });
+    } catch {
+      setCopyNotice({
+        mealKey,
+        kind: 'error',
+        message: t('nutrition.errorGeneric'),
+      });
+    } finally {
+      pendingCopies.current.delete(mealKey);
+    }
   };
 
   const createMealSlot = () => {
@@ -442,7 +478,7 @@ export function DiaryView({
   };
 
   const toggleMeal = (key: string) => {
-    setCollapsedMeals((current) => {
+    setExpandedMeals((current) => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -543,6 +579,7 @@ export function DiaryView({
     return (
       <FoodDetails
         food={selectedFood}
+        isFocused={isFocused}
         diaryDate={date}
         mealSlots={activeSlots}
         initialMealSlotId={activeSlot?.id}
@@ -636,6 +673,8 @@ export function DiaryView({
   }
 
   const selectedDate = parseIsoDate(date);
+  const previousWeekDate = shiftDiaryDate(date, -7);
+  const nextWeekDate = shiftDiaryDate(date, 7);
   const yesterday = shiftDiaryDate(resolvedToday, -1);
   const tomorrow = shiftDiaryDate(resolvedToday, 1);
   const dayLabel =
@@ -687,8 +726,8 @@ export function DiaryView({
         ?.slot
     : null;
 
-  return (
-    <View style={styles.container}>
+  const calendar = (
+    <>
       <View style={styles.dateHeader}>
         <Text
           testID="diary-screen"
@@ -697,18 +736,17 @@ export function DiaryView({
         >
           {diaryTitle}
         </Text>
+        {headerAction}
+      </View>
+      <View style={[panel(c), styles.calendar]}>
         <View style={styles.dateControls}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('nutrition.diary.prevDay')}
+          <IconButton
+            name="arrow-left"
+            label={t('nutrition.diary.prevWeek')}
             disabled={busy}
-            onPress={() => onChangeDate(shiftDiaryDate(date, -1))}
-            style={styles.iconTarget}
-          >
-            <View style={{ transform: [{ rotate: '180deg' }] }}>
-              <Icon name="chevron-right" size={17} color={c.muted} />
-            </View>
-          </Pressable>
+            onPressIn={() => onPrepareDate?.(previousWeekDate)}
+            onPress={() => onChangeDate(previousWeekDate)}
+          />
           <Pressable
             testID="diary-selected-date"
             accessibilityRole="button"
@@ -720,6 +758,7 @@ export function DiaryView({
                 : undefined
             }
             disabled={busy}
+            onPressIn={() => onPrepareDate?.(resolvedToday)}
             onPress={() => onChangeDate(resolvedToday)}
             style={styles.dateButton}
           >
@@ -744,93 +783,112 @@ export function DiaryView({
               {dateLabel}
             </Text>
           </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('nutrition.diary.nextDay')}
+          <IconButton
+            name="arrow-right"
+            label={t('nutrition.diary.nextWeek')}
             disabled={busy}
-            onPress={() => onChangeDate(shiftDiaryDate(date, 1))}
-            style={styles.iconTarget}
-          >
-            <Icon name="chevron-right" size={17} color={c.muted} />
-          </Pressable>
-          {headerAction}
+            onPressIn={() => onPrepareDate?.(nextWeekDate)}
+            onPress={() => onChangeDate(nextWeekDate)}
+          />
         </View>
-      </View>
-      <View style={{ flexDirection: 'row', gap: 4 }}>
-        {weekDates.map((day) => {
-          const isSelected = day === date;
-          const hasEntries = loggedDateSet.has(day);
-          const shortDay = Number(day.slice(8, 10));
-          return (
-            <Pressable
-              key={day}
-              accessibilityRole="button"
-              accessibilityLabel={
-                hasEntries
-                  ? `${day} · ${t('nutrition.diary.dayHasEntries')}`
-                  : day
-              }
-              accessibilityState={{ selected: isSelected }}
-              onPress={() => onChangeDate(day)}
-              style={[
-                styles.dayPill,
-                isSelected && { backgroundColor: c.accent },
-                !isSelected &&
-                  day === resolvedToday && {
-                    borderWidth: 1,
-                    borderColor: c.accent,
-                  },
-              ]}
-            >
-              <Text
-                style={{
-                  fontWeight: '600',
-                  fontSize: 12,
-                  color: isSelected ? c.accentText : c.muted,
-                }}
-              >
-                {parseIsoDate(day)?.toLocaleDateString(locale, {
-                  weekday: 'narrow',
-                })}
-              </Text>
-              <Text
+        <View style={{ flexDirection: 'row', gap: 3 }}>
+          {weekDates.map((day) => {
+            const isSelected = day === date;
+            const hasEntries = loggedDateSet.has(day);
+            const shortDay = Number(day.slice(8, 10));
+            return (
+              <Pressable
+                key={day}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  hasEntries
+                    ? `${day} · ${t('nutrition.diary.dayHasEntries')}`
+                    : day
+                }
+                accessibilityState={{ selected: isSelected }}
+                onPressIn={() => onPrepareDate?.(day)}
+                onPress={() => onChangeDate(day)}
                 style={[
-                  styles.dayPillText,
-                  { color: isSelected ? c.accentText : c.text },
+                  styles.dayPill,
+                  isSelected && { backgroundColor: c.accent },
+                  !isSelected &&
+                    day === resolvedToday && {
+                      borderWidth: 1,
+                      borderColor: c.accent,
+                    },
                 ]}
               >
-                {shortDay}
-              </Text>
-              {hasEntries && (
-                <View
-                  accessible={false}
+                <Text
+                  style={{
+                    fontWeight: '600',
+                    fontSize: 12,
+                    color: isSelected ? c.accentText : c.muted,
+                  }}
+                >
+                  {parseIsoDate(day)?.toLocaleDateString(locale, {
+                    weekday: 'narrow',
+                  })}
+                </Text>
+                <Text
                   style={[
-                    styles.dayDot,
-                    { backgroundColor: isSelected ? c.accentText : c.accent },
+                    styles.dayPillText,
+                    { color: isSelected ? c.accentText : c.text },
                   ]}
-                />
-              )}
-            </Pressable>
-          );
-        })}
+                >
+                  {shortDay}
+                </Text>
+                {hasEntries && (
+                  <View
+                    accessible={false}
+                    style={[
+                      styles.dayDot,
+                      { backgroundColor: isSelected ? c.accentText : c.accent },
+                    ]}
+                  />
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
-
+    </>
+  );
+  if (dayFallback) {
+    return (
+      <View style={styles.container}>
+        {calendar}
+        {dayFallback}
+      </View>
+    );
+  }
+  return (
+    <View style={styles.container}>
+      {calendar}
       <Card>
         <NutritionSummary
+          variant="diary"
           locale={locale}
           heading={
-            <Text
-              accessibilityRole="header"
-              style={{ color: c.accent, fontWeight: '800', fontSize: 13 }}
-            >
-              {locale === 'fr' ? 'Énergie du jour' : 'Daily energy'}
-            </Text>
+            <View style={styles.energyHeading}>
+              <Icon name="zap" color={c.accent} size={16} filled />
+              <Text
+                accessibilityRole="header"
+                style={{
+                  color: c.text,
+                  fontWeight: '800',
+                  fontSize: 15,
+                  flexShrink: 1,
+                }}
+              >
+                {locale === 'fr' ? 'Énergie du jour' : 'Daily energy'}
+              </Text>
+            </View>
           }
-          caloriesConsumed={computedTotals.energy_kcal?.value}
+          caloriesConsumed={computedTotals.energy_kcal?.value ?? emptyDayValue}
           caloriesGoal={calorieGoal}
-          proteinG={computedTotals.protein?.value}
-          carbsG={displayedCarbs.value}
-          fatG={computedTotals.fat?.value}
+          proteinG={computedTotals.protein?.value ?? emptyDayValue}
+          carbsG={displayedCarbs.value ?? emptyDayValue}
+          fatG={computedTotals.fat?.value ?? emptyDayValue}
           proteinGoalG={proteinGoalG}
           carbsGoalG={carbsGoalG}
           fatGoalG={fatGoalG}
@@ -923,10 +981,7 @@ export function DiaryView({
         </View>
       )}
 
-      <View
-        testID="diary-meals"
-        style={[styles.meals, { backgroundColor: c.surface }]}
-      >
+      <View testID="diary-meals" style={[panel(c), styles.meals]}>
         <View style={styles.mealsHeader}>
           <Text
             accessibilityRole="header"
@@ -1110,12 +1165,27 @@ export function DiaryView({
           const id = slot?.id ?? 'unassigned';
           const name = slot?.label ?? t('nutrition.diary.unassigned');
           const mealKey = date + ':' + id;
+          const notice = copyNotice?.mealKey === mealKey ? copyNotice : null;
+          const copied = notice?.kind === 'copied';
           const hasEntries = slotEntries.length > 0;
           const showCopy =
             slot && !hasEntries && onCopyFromYesterday && !bulkMode;
-          const expanded = hasEntries && !collapsedMeals.has(mealKey);
+          const energyLabel = showCopy
+            ? undefined
+            : kcal === undefined
+              ? t('nutrition.dash')
+              : `${Math.round(kcal)} kcal`;
+          const mealValue = copied
+            ? [notice.message, energyLabel].filter(Boolean).join(' ')
+            : energyLabel;
+          const expanded = hasEntries && expandedMeals.has(mealKey);
           const optionsLabel = 'Options · ' + name;
           const canDelete = slot && onDeleteMealSlot && !busy && !bulkMode;
+          const deleteLabel = t(
+            slot?.isDefault
+              ? 'nutrition.diary.deleteSlotForDay'
+              : 'nutrition.diary.deleteSlotFromDay',
+          );
           const canOpenEntry =
             onEditEntry ||
             onDeleteEntry ||
@@ -1130,7 +1200,7 @@ export function DiaryView({
                     ? [
                         {
                           name: 'delete',
-                          label: t('nutrition.diary.deleteSlot'),
+                          label: deleteLabel,
                         },
                       ]
                     : undefined
@@ -1143,16 +1213,8 @@ export function DiaryView({
                   expanded: hasEntries ? expanded : undefined,
                   disabled: busy,
                 }}
-                accessibilityValue={
-                  showCopy
-                    ? undefined
-                    : {
-                        text:
-                          kcal === undefined
-                            ? t('nutrition.dash')
-                            : `${Math.round(kcal)} kcal`,
-                      }
-                }
+                accessibilityLiveRegion={copied ? 'polite' : undefined}
+                accessibilityValue={mealValue ? { text: mealValue } : undefined}
                 testID={
                   hasEntries || !slot
                     ? 'meal-toggle-' + id
@@ -1170,8 +1232,8 @@ export function DiaryView({
                 ]}
               >
                 <Icon
-                  name={mealIcon(slot?.key ?? '')}
-                  size={21}
+                  name={copied ? 'check' : mealIcon(slot?.key ?? '')}
+                  size={22}
                   color={c.accent}
                 />
                 <View style={styles.mealInfo}>
@@ -1228,7 +1290,7 @@ export function DiaryView({
                   accessibilityLabel={`${t('nutrition.diary.copyYesterdayInline')} · ${slot.label}`}
                   accessibilityState={{ disabled: busy }}
                   disabled={busy}
-                  onPress={() => copyPreviousMeal(slot)}
+                  onPress={() => void copyPreviousMeal(slot)}
                   style={({ pressed }) => [
                     styles.copyTarget,
                     { opacity: busy ? 0.45 : pressed ? 0.6 : 1 },
@@ -1257,7 +1319,7 @@ export function DiaryView({
                     { opacity: busy ? 0.45 : pressed ? 0.65 : 1 },
                   ]}
                 >
-                  <View style={[styles.mealAdd, { backgroundColor: c.soft }]}>
+                  <View style={iconTile(c, 34)}>
                     <Icon name="plus" color={c.accent} size={19} />
                   </View>
                 </Pressable>
@@ -1281,6 +1343,7 @@ export function DiaryView({
                 <SwipeableDiaryRow
                   kind="meal"
                   id={id}
+                  deleteLabel={deleteLabel}
                   revealedKey={revealedKey}
                   onReveal={setRevealedKey}
                   onDelete={() => deleteMeal(slot, slotEntries)}
@@ -1293,12 +1356,12 @@ export function DiaryView({
               ) : (
                 header
               )}
-              {copyNotice?.mealKey === mealKey && (
+              {notice?.kind === 'error' && (
                 <Text
                   accessibilityLiveRegion="polite"
                   style={[styles.copyNote, { color: c.muted }]}
                 >
-                  {copyNotice.message}
+                  {notice.message}
                 </Text>
               )}
               {expanded && (
@@ -1406,7 +1469,7 @@ export function DiaryView({
                         icon="copy"
                         label={t('nutrition.diary.slotSameAsYesterday')}
                         accessibilityLabel={`${t('nutrition.diary.slotSameAsYesterday')} · ${slot.label}`}
-                        onPress={() => copyPreviousMeal(slot)}
+                        onPress={() => void copyPreviousMeal(slot)}
                       />
                     )}
                     {onCopyMeal && slotEntries.length > 0 && (
@@ -1437,7 +1500,7 @@ export function DiaryView({
                       <MenuRow
                         icon="trash"
                         destructive
-                        label={t('nutrition.diary.deleteSlot')}
+                        label={deleteLabel}
                         onPress={() => deleteMeal(slot, slotEntries)}
                       />
                     )}
@@ -1691,27 +1754,31 @@ const styles = StyleSheet.create({
     fontSize: 34,
     letterSpacing: -1.6,
   },
+  calendar: { padding: 7, gap: 5 },
   dateControls: {
     flexDirection: 'row',
     alignItems: 'center',
-    maxWidth: '100%',
-    marginLeft: 'auto',
+    justifyContent: 'space-between',
   },
   dateButton: {
     minHeight: 44,
-    minWidth: 104,
-    gap: 1,
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 8,
+    rowGap: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    flexShrink: 1,
+    alignContent: 'center',
   },
   dayPill: {
     flex: 1,
     minWidth: 0,
-    minHeight: 58,
+    minHeight: 56,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 18,
+    borderRadius: radius.md,
     gap: 4,
     paddingVertical: 6,
   },
@@ -1727,8 +1794,7 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   meals: {
-    borderRadius: radius.lg,
-    paddingHorizontal: 18,
+    paddingHorizontal: 14,
     paddingTop: 9,
     paddingBottom: 8,
   },
@@ -1824,13 +1890,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  mealAdd: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   copyTarget: {
     minHeight: 48,
     maxWidth: '43%',
@@ -1858,6 +1917,7 @@ const styles = StyleSheet.create({
     marginLeft: 29,
     marginBottom: spacing.sm,
   },
+  energyHeading: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   summaryMetaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',

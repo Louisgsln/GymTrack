@@ -1,4 +1,7 @@
 import {
+  Children,
+  createContext,
+  useContext,
   useMemo,
   useState,
   type PropsWithChildren,
@@ -11,6 +14,7 @@ import { AppText } from './AppText';
 import { Icon } from './Icon';
 import type { IconName } from '../theme/icons';
 import { useTheme } from '../theme/useTheme';
+import { iconTile, panel, selectedSurface } from '../theme/surfaces';
 import { radius } from '../theme/radius';
 import { usePreferences } from '../store/preferences';
 import { tMineral } from '../i18n/mineralCopy';
@@ -87,28 +91,38 @@ export function CircleAction({
       accessibilityState={{ disabled, selected }}
       onPress={onPress}
       style={({ pressed }) => [
-        s.circle,
+        iconTile(c, 44),
         {
-          backgroundColor: primary ? c.primary : c.soft,
+          ...(selected && selectedSurface(c)),
+          ...(primary && {
+            backgroundColor: c.primary,
+            borderColor: c.primary,
+          }),
           opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
         },
       ]}
     >
-      <Icon name={icon} color={primary ? c.onPrimary : c.accent} size={20} />
+      <Icon name={icon} color={primary ? c.onPrimary : c.accent} size={21} />
     </Pressable>
   );
 }
+const LastInGroup = createContext(false);
+
 export function Group({ children }: PropsWithChildren) {
   const c = useTheme();
+  const rows = Children.toArray(children);
   return (
     <View
       style={{
-        backgroundColor: c.surface,
-        borderRadius: radius.lg,
+        ...panel(c),
         overflow: 'hidden',
       }}
     >
-      {children}
+      {Children.map(rows, (row, index) => (
+        <LastInGroup.Provider value={index === rows.length - 1}>
+          {row}
+        </LastInGroup.Provider>
+      ))}
     </View>
   );
 }
@@ -136,6 +150,7 @@ export function MenuRow({
   disabled?: boolean;
 }) {
   const c = useTheme();
+  const last = useContext(LastInGroup);
   return (
     <Pressable
       accessibilityRole="button"
@@ -147,17 +162,18 @@ export function MenuRow({
       style={({ pressed }) => [
         s.row,
         {
-          backgroundColor: pressed ? c.raised : c.surface,
-          borderColor: c.border,
+          backgroundColor: pressed ? c.soft : selected ? c.selected : c.surface,
+          borderBottomColor: c.border,
+          borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth,
           opacity: disabled ? 0.45 : 1,
         },
       ]}
     >
       {icon && (
-        <View style={[s.token, { backgroundColor: c.soft }]}>
+        <View style={iconTile(c, 36)}>
           <Icon
             name={icon}
-            size={19}
+            size={20}
             color={destructive ? c.danger : c.accent}
           />
         </View>
@@ -296,7 +312,7 @@ export function Sheet({
           style={[
             s.sheet,
             fixedBody === true && { height: '88%' },
-            { backgroundColor: c.surface, borderColor: c.border },
+            { backgroundColor: c.surface },
             dragOffset > 0 && { transform: [{ translateY: dragOffset }] },
           ]}
         >
@@ -306,7 +322,7 @@ export function Sheet({
                 testID="sheet-grabber"
                 accessible={false}
                 importantForAccessibility="no"
-                style={[s.grabber, { backgroundColor: c.border }]}
+                style={[s.grabber, { backgroundColor: c.muted }]}
               />
             </View>
             <View
@@ -367,28 +383,13 @@ const s = StyleSheet.create({
     justifyContent: 'space-between',
   },
   grow: { flex: 1, minWidth: 0 },
-  circle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    minHeight: 56,
+    minHeight: 58,
     paddingHorizontal: 15,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  token: {
-    width: 33,
-    height: 33,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingVertical: 11,
   },
   shade: {
     flex: 1,
@@ -401,9 +402,8 @@ const s = StyleSheet.create({
     maxWidth: 650,
     maxHeight: '88%',
     paddingHorizontal: 20,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopLeftRadius: radius.lg + 4,
+    borderTopRightRadius: radius.lg + 4,
   },
   grabberRow: {
     alignItems: 'center',
@@ -413,6 +413,7 @@ const s = StyleSheet.create({
   grabber: {
     width: 34,
     height: 4,
+    opacity: 0.48,
     borderRadius: 2,
   },
   sheetHead: {
@@ -424,8 +425,8 @@ const s = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   sheetBody: {
-    gap: 10,
-    paddingTop: 12,
+    gap: 12,
+    paddingTop: 14,
     paddingBottom: 16,
   },
 });

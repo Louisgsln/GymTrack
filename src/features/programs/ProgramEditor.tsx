@@ -7,7 +7,7 @@ import {
 } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { WeeklyPlan } from './WeeklyPlan';
 import { PlanningHeader } from '../routines/PlanningHeader';
 import { CircleAction, MenuRow, Sheet } from '../../components/mobile';
@@ -22,6 +22,8 @@ import { useTraining } from '../../hooks/useTraining';
 import { useAction } from '../../hooks/useAction';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useTheme } from '../../theme/useTheme';
+import { radius } from '../../theme/radius';
+import { inset } from '../../theme/surfaces';
 export function ProgramEditor({
   id,
   onClose,
@@ -29,6 +31,7 @@ export function ProgramEditor({
   id: string;
   onClose(): void;
 }) {
+  const isFocused = useIsFocused();
   const t = useTranslation();
   const c = useTheme();
   const { programs, data, isError, refetch } = useProgram(id);
@@ -286,7 +289,7 @@ export function ProgramEditor({
               return (
                 <View
                   testID="program-rotation-next"
-                  style={[styles.rotationBox, { backgroundColor: c.soft }]}
+                  style={[inset(c), styles.rotationBox]}
                 >
                   <Label muted>
                     {`${t('programNextInRotation')} · ${nextIdx + 1}/${total}`}
@@ -340,7 +343,11 @@ export function ProgramEditor({
         </View>
       </Card>
       {data.entries.length > 0 && schedule.mode === 'WEEKLY' && (
-        <WeeklyPlan programId={id} disabled={pending || error || !valid} />
+        <WeeklyPlan
+          programId={id}
+          isFocused={isFocused}
+          disabled={pending || error || !valid}
+        />
       )}
       {training?.active && (
         <Card>
@@ -528,14 +535,14 @@ const styles = StyleSheet.create({
   },
   segmented: {
     flexDirection: 'row',
-    borderRadius: 14,
+    borderRadius: radius.md,
     padding: 4,
     gap: 4,
   },
   segment: {
     flex: 1,
     minHeight: 44,
-    borderRadius: 10,
+    borderRadius: radius.sm,
     justifyContent: 'center',
     paddingHorizontal: 10,
   },
@@ -543,13 +550,12 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     minHeight: 44,
     paddingHorizontal: 14,
-    borderRadius: 999,
+    borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
     justifyContent: 'center',
     alignItems: 'center',
   },
   rotationBox: {
-    borderRadius: 14,
     padding: 12,
     gap: 8,
   },

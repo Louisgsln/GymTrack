@@ -19,6 +19,7 @@ import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
+import { panel } from '../../theme/surfaces';
 import {
   defaultMealSlotKeys,
   type CanonicalFoodItem,
@@ -42,6 +43,7 @@ export interface FoodDetailsLogInput {
 
 export interface FoodDetailsProps {
   food: CanonicalFoodItem;
+  isFocused?: boolean;
   diaryDate: string;
   mealSlots?: MealSlot[];
   initialMealSlotId?: string;
@@ -118,6 +120,7 @@ function formatMicroLabel(key: string, locale: 'fr' | 'en'): string {
 
 export function FoodDetails({
   food,
+  isFocused = true,
   diaryDate,
   mealSlots,
   initialMealSlotId,
@@ -194,6 +197,10 @@ export function FoodDetails({
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const [microsExpanded, setMicrosExpanded] = useState(false);
+  if (!isFocused) {
+    if (mealExpanded) setMealExpanded(false);
+    if (microsExpanded) setMicrosExpanded(false);
+  }
 
   const customMode = selectedServingId === CUSTOM_SERVING_ID;
   const selectedServing = customMode
@@ -473,7 +480,7 @@ export function FoodDetails({
       <View
         testID="food-nutrition-summary"
         accessibilityLiveRegion="polite"
-        style={[styles.summary, { backgroundColor: c.surface }]}
+        style={[panel(c), styles.summary]}
       >
         <View style={styles.energyLine}>
           <Text style={[styles.energy, { color: c.text }]}>
@@ -518,7 +525,7 @@ export function FoodDetails({
         </View>
       </View>
 
-      <View style={[styles.card, { backgroundColor: c.surface }]}>
+      <View style={panel(c)}>
         <FoodPortionEditor
           locale={locale}
           servings={food.servings}
@@ -633,7 +640,7 @@ export function FoodDetails({
         <Text style={[styles.logLabel, { color: c.onPrimary }]}>{action}</Text>
       </Pressable>
 
-      <View style={[styles.card, { backgroundColor: c.surface }]}>
+      <View style={panel(c)}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={microsLabel}
@@ -704,7 +711,7 @@ const styles = StyleSheet.create({
     minHeight: 38,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 16,
+    borderRadius: radius.sm,
   },
   editPillLabel: { fontSize: 13, fontWeight: '700' },
   name: {
@@ -714,9 +721,7 @@ const styles = StyleSheet.create({
     lineHeight: 30,
   },
   subtitle: { fontWeight: '500', fontSize: 14 },
-  card: { borderRadius: radius.lg },
   summary: {
-    borderRadius: radius.lg,
     paddingHorizontal: 18,
     paddingVertical: 16,
     gap: 12,
@@ -738,7 +743,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    borderRadius: 18,
+    borderRadius: radius.sm,
     paddingHorizontal: 12,
     paddingVertical: 7,
     flexShrink: 1,
@@ -780,12 +785,12 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 16,
+    borderRadius: radius.sm,
     minHeight: 44,
   },
   log: {
     minHeight: 52,
-    borderRadius: 28,
+    borderRadius: radius.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

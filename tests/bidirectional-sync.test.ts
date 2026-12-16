@@ -1306,6 +1306,61 @@ describe('Bidirectional Sync Engine (§163–§165)', () => {
     }
   });
 
+  it('syncs one-day default meal removals and custom meal start and end dates between devices', async () => {
+    const owner = randomUUID();
+    const server = new ReferenceSyncServer();
+    const phone = await setup(':memory:', owner);
+    const tablet = await setup(':memory:', owner);
+    const sync = async (device: typeof phone) => {
+      const result = await syncBidirectional(device.db, owner, server, {
+        now: () => device.clock.value,
+      });
+      expect(result.unresolvedConflictCount).toBe(0);
+    };
+    try {
+      const [breakfast] =
+        await phone.nutritionCore.ensureDefaultMealSlots('fr');
+      await sync(phone);
+      await sync(tablet);
+      const diaryDate = '2026-12-16';
+      const extra = await phone.nutritionCore.createMealSlot({
+        label: 'Goûter',
+        diaryDate,
+      });
+      await phone.nutritionCore.deleteMealSlot(breakfast!.id, {
+        diaryDate,
+        entryIds: [],
+      });
+      await sync(phone);
+      await sync(tablet);
+      const firstDay = await tablet.nutritionCore.getDayDiary(diaryDate);
+      expect(firstDay.entriesBySlot[extra.id]).toEqual([]);
+      expect(firstDay.entriesBySlot[breakfast!.id]).toBeUndefined();
+      await tablet.nutritionCore.deleteMealSlot(extra.id, {
+        diaryDate: '2026-12-17',
+        entryIds: [],
+      });
+      await sync(tablet);
+      await sync(phone);
+      for (const { nutritionCore } of [phone, tablet]) {
+        expect(
+          (await nutritionCore.getDayDiary('2026-12-15')).entriesBySlot[
+            extra.id
+          ],
+        ).toBeUndefined();
+        expect(
+          (await nutritionCore.getDayDiary(diaryDate)).entriesBySlot[extra.id],
+        ).toEqual([]);
+        const next = await nutritionCore.getDayDiary('2026-12-17');
+        expect(next.entriesBySlot[breakfast!.id]).toEqual([]);
+        expect(next.entriesBySlot[extra.id]).toBeUndefined();
+      }
+    } finally {
+      phone.close();
+      tablet.close();
+    }
+  });
+
   it('converges 2 devices on the same ownerId to exact catalog, meal slots, and measurement types with 0 duplicates (P0-05)', async () => {
     const ownerId = randomUUID();
     const server = new ReferenceSyncServer();

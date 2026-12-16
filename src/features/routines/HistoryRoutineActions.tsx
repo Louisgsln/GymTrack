@@ -9,6 +9,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
 import { useTraining } from '../../hooks/useTraining';
 import { useAction } from '../../hooks/useAction';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type { Workout } from '../../types/entities';
 
@@ -197,7 +198,7 @@ const styles = StyleSheet.create({
   },
   dangerTrigger: {
     minHeight: 48,
-    borderRadius: 26,
+    borderRadius: radius.md,
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -211,14 +212,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   confirmBox: {
-    borderRadius: 12,
+    borderRadius: radius.sm,
     borderWidth: 1,
     padding: 12,
     gap: 8,
   },
   confirmDeleteButton: {
     minHeight: 48,
-    borderRadius: 26,
+    borderRadius: radius.md,
     paddingHorizontal: 16,
     paddingVertical: 12,
     justifyContent: 'center',

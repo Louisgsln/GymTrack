@@ -21,6 +21,7 @@ import {
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
+import { panel, inset } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import type {
   FoodGroupInsight,
@@ -263,7 +264,7 @@ export function ProgressOverview({
   return (
     <View style={styles.container}>
       <View
-        style={[styles.periods, { backgroundColor: theme.surface }]}
+        style={[panel(theme), styles.periods]}
         accessibilityState={{ busy: updating }}
       >
         {OVERVIEW_PERIODS.map((option) => {
@@ -331,7 +332,7 @@ export function ProgressOverview({
       {showStrength && (
         <View
           testID="progress-training-shortcuts"
-          style={[styles.trainingCard, { backgroundColor: theme.surface }]}
+          style={[styles.trainingCard, panel(theme)]}
         >
           <Text
             accessibilityRole="header"
@@ -350,8 +351,8 @@ export function ProgressOverview({
               }}
               style={({ pressed }) => [
                 styles.trainingTile,
+                inset(theme),
                 {
-                  backgroundColor: theme.soft,
                   opacity: pressed ? 0.72 : 1,
                 },
               ]}
@@ -359,7 +360,7 @@ export function ProgressOverview({
               <Icon
                 name="chart-no-axes-column-increasing"
                 color={theme.accent}
-                size={24}
+                size={22}
               />
               <Text style={[styles.trainingTileText, { color: theme.text }]}>
                 {fr ? 'Force & Volume' : 'Strength & Volume'}
@@ -375,13 +376,13 @@ export function ProgressOverview({
               }}
               style={({ pressed }) => [
                 styles.trainingTile,
+                inset(theme),
                 {
-                  backgroundColor: theme.soft,
                   opacity: pressed ? 0.72 : 1,
                 },
               ]}
             >
-              <Icon name="dumbbell" color={theme.accent} size={24} />
+              <Icon name="dumbbell" color={theme.accent} size={22} />
               <Text style={[styles.trainingTileText, { color: theme.text }]}>
                 {fr ? 'Carte musculaire' : 'Muscle map'}
               </Text>
@@ -813,10 +814,15 @@ export function ProgressOverview({
 
 const styles = StyleSheet.create({
   container: { width: '100%', gap: 16 },
-  periods: { flexDirection: 'row', borderRadius: 27, padding: 4, gap: 3 },
+  periods: {
+    flexDirection: 'row',
+    borderRadius: radius.md,
+    padding: 4,
+    gap: 3,
+  },
   period: {
     flex: 1,
-    borderRadius: 24,
+    borderRadius: radius.sm,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
@@ -862,7 +868,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    borderRadius: radius.pill,
+    borderRadius: radius.sm,
     borderWidth: 1,
     justifyContent: 'center',
   },
@@ -871,7 +877,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   trainingCard: {
-    borderRadius: 26,
     paddingHorizontal: 14,
     paddingVertical: 14,
     gap: 10,
@@ -889,7 +894,6 @@ const styles = StyleSheet.create({
   trainingTile: {
     flex: 1,
     minHeight: 74,
-    borderRadius: 18,
     paddingHorizontal: 12,
     paddingVertical: 12,
     alignItems: 'center',

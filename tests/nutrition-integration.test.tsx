@@ -85,6 +85,9 @@ const findButton = (label: string) =>
 const findField = (label: string) =>
   nodes('TextInput').find((n) => n.props.accessibilityLabel === label);
 
+const selectedDate = () =>
+  root!.root.findByProps({ testID: 'diary-selected-date' });
+
 async function flush(turns = 6) {
   for (let i = 0; i < turns; i++) {
     await act(async () => {
@@ -111,6 +114,15 @@ async function tap(label: string) {
     await btn!.props.onPress();
   });
   await flush(3);
+}
+
+async function openMeal(label: string) {
+  await waitFor(
+    () => findButton(label)?.props.disabled === false,
+    `meal loaded: ${label}`,
+  );
+  expect(findButton(label)?.props.accessibilityState.expanded).toBe(false);
+  await tap(label);
 }
 
 async function typeText(label: string, value: string) {
@@ -151,6 +163,7 @@ async function mountSection(
     () => root!.root.findAllByProps({ testID: 'diary-screen' }).length > 0,
     `${initialSection} loaded`,
   );
+  return client;
 }
 
 describe('Nutrition Core end-to-end offline integration', () => {
@@ -331,7 +344,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
       expect(allText()).toContain('183 kcal');
       await tap(nutritionCoreFr['nutrition.details.log']);
       await waitFor(
-        () => Boolean(findButton(nutritionCoreFr['nutrition.diary.nextDay'])),
+        () => Boolean(findButton(nutritionCoreFr['nutrition.diary.nextWeek'])),
         'custom volume logged',
       );
       const day = await s.nutritionCore.getDayDiary('2026-09-05');
@@ -392,11 +405,208 @@ describe('Nutrition Core end-to-end offline integration', () => {
     }
   });
 
+  it('switches days in the current week with one read and no loading gap', async () => {
+    const s = await setup();
+    try {
+      const core = s.nutritionCore;
+      await core.ensureDefaultMealSlots('fr');
+      const snack = await core.createMealSlot({
+        label: 'Goûter',
+        diaryDate: '2026-09-03',
+      });
+      await core.deleteMealSlot(snack.id, {
+        diaryDate: '2026-09-04',
+        entryIds: [],
+      });
+      const read = vi.spyOn(core, 'getDiaryWeek');
+      const readGoals = vi.spyOn(s.nutritionAdvanced, 'resolveDiaryWeekGoals');
+      await mountSection(s, 'DIARY');
+      const calendar = selectedDate();
+      for (const date of ['2026-09-02', '2026-09-03']) {
+        const day = findButton(date)!;
+        await act(async () => day.props.onPressIn());
+        expect(day.props.accessibilityState.selected).toBe(false);
+        await act(async () => day.props.onPress());
+        expect(selectedDate()).toBe(calendar);
+        expect(findButton(date)?.props.accessibilityState.selected).toBe(true);
+        expect(findButton('Ajouter un repas')).toBeDefined();
+        expect(allText().includes(snack.label)).toBe(date === '2026-09-03');
+      }
+      expect(read).toHaveBeenCalledExactlyOnceWith('2026-08-31');
+      expect(readGoals).toHaveBeenCalledOnce();
+    } finally {
+      s.close();
+    }
+  });
+
+  it('keeps the calendar usable when week reads finish out of order', async () => {
+    const s = await setup();
+    try {
+      const core = s.nutritionCore;
+      await core.ensureDefaultMealSlots('fr');
+      const firstWeek = '2026-08-24';
+      const lastWeek = '2026-09-07';
+      const snack = await core.createMealSlot({
+        label: 'Goûter',
+        diaryDate: lastWeek,
+      });
+      const load = core.getDiaryWeek;
+      type Week = Awaited<ReturnType<typeof load>>;
+      const first = Promise.withResolvers<Week>();
+      const last = Promise.withResolvers<Week>();
+      const read = vi.spyOn(core, 'getDiaryWeek').mockImplementation((week) => {
+        if (week === firstWeek) return first.promise;
+        if (week === lastWeek) return last.promise;
+        return load(week);
+      });
+      const previous = nutritionCoreFr['nutrition.diary.prevWeek'];
+      const next = nutritionCoreFr['nutrition.diary.nextWeek'];
+      await mountSection(s, 'DIARY');
+      const calendar = selectedDate();
+      await tap('2026-08-31');
+      // Touch starts an uncached read without changing the day until release.
+      await act(async () => findButton(previous)!.props.onPressIn());
+      expect(read).toHaveBeenCalledWith(firstWeek);
+      expect(findButton('2026-08-31')?.props.accessibilityState.selected).toBe(
+        true,
+      );
+      expect(findButton('Ajouter un repas')).toBeDefined();
+      await tap(previous);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(findButton(firstWeek)?.props.accessibilityState.selected).toBe(
+        true,
+      );
+      expect(selectedDate()).toBe(calendar);
+      expect(findButton('Ajouter un repas')).toBeUndefined();
+
+      // Cross back through the cached week, then select another without prefetch.
+      await tap(next);
+      expect(findButton('2026-08-31')?.props.accessibilityState.selected).toBe(
+        true,
+      );
+      await tap('2026-09-06');
+      await tap(next);
+      expect(read.mock.calls.map(([week]) => week)).toEqual([
+        '2026-08-31',
+        firstWeek,
+        lastWeek,
+      ]);
+      expect(selectedDate()).toBe(calendar);
+      expect(findButton('2026-09-13')?.props.accessibilityState.selected).toBe(
+        true,
+      );
+      expect(findButton('Ajouter un repas')).toBeUndefined();
+
+      await act(async () => last.resolve(await load(lastWeek)));
+      await waitFor(
+        () => allText().includes(snack.label),
+        'last selected meals',
+      );
+      await act(async () => first.resolve(await load(firstWeek)));
+      await flush();
+      expect(selectedDate()).toBe(calendar);
+      expect(findButton('2026-09-13')?.props.accessibilityState.selected).toBe(
+        true,
+      );
+      expect(allText()).toContain(snack.label);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('retries a failed week without replacing the calendar or losing the selected date', async () => {
+    const s = await setup();
+    try {
+      const core = s.nutritionCore;
+      await core.ensureDefaultMealSlots('fr');
+      const date = '2026-09-12';
+      const client = await mountSection(s, 'DIARY');
+      client.setQueryDefaults(['nutrition', 'day'], { retry: false });
+      const calendar = selectedDate();
+      const read = vi
+        .spyOn(core, 'getDiaryWeek')
+        .mockRejectedValueOnce(new Error('Read failed'));
+      await tap(nutritionCoreFr['nutrition.diary.nextWeek']);
+      await waitFor(() => !!findButton(fr.retry), 'retry day');
+      expect(selectedDate()).toBe(calendar);
+      expect(findButton(date)?.props.accessibilityState.selected).toBe(true);
+      await tap(fr.retry);
+      await waitFor(
+        () => !findButton(fr.retry) && !!findButton('Ajouter un repas'),
+        'retried day',
+      );
+      expect(
+        read.mock.calls.filter(([week]) => week === '2026-09-07'),
+      ).toHaveLength(2);
+      expect(selectedDate()).toBe(calendar);
+      expect(findButton(date)?.props.accessibilityState.selected).toBe(true);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('brings default meals back tomorrow and keeps custom meals only between adding and removing them', async () => {
+    const s = await setup();
+    try {
+      const [breakfast] = await s.nutritionCore.ensureDefaultMealSlots('fr');
+      const custom = 'Après séance';
+      const hasMeal = (label: string) =>
+        Boolean(
+          findButton(
+            `${nutritionCoreFr['nutrition.diary.slotAddFood']} · ${label}`,
+          ),
+        );
+      const checkDay = async (
+        date: string,
+        defaultVisible: boolean,
+        customVisible: boolean,
+      ) => {
+        await waitFor(
+          () =>
+            findButton(date)?.props.accessibilityState.selected &&
+            hasMeal(breakfast!.label) === defaultVisible &&
+            hasMeal(custom) === customVisible,
+          `${date} breakfast: ${defaultVisible}, custom: ${customVisible}`,
+        );
+      };
+
+      await mountSection(s, 'DIARY');
+      await tap('2026-09-04');
+      await checkDay('2026-09-04', true, false);
+      await tap(`Options · ${breakfast!.label}`);
+      await tap('Supprimer pour ce jour');
+      await checkDay('2026-09-04', false, false);
+      await tap('Ajouter un repas');
+      await typeText(nutritionCoreFr['nutrition.diary.newSlotLabel'], custom);
+      await tap(nutritionCoreFr['nutrition.diary.createSlot']);
+      await checkDay('2026-09-04', false, true);
+      await tap('2026-09-03');
+      await checkDay('2026-09-03', true, false);
+      await tap('2026-09-04');
+      await checkDay('2026-09-04', false, true);
+      await tap('2026-09-05');
+      await checkDay('2026-09-05', true, true);
+      await tap(`Options · ${custom}`);
+      await tap('Supprimer dès ce jour');
+      await checkDay('2026-09-05', true, false);
+      await tap('2026-09-06');
+      await checkDay('2026-09-06', true, false);
+      await tap('2026-09-04');
+      await checkDay('2026-09-04', false, true);
+    } finally {
+      s.close();
+    }
+  });
+
   it('saves an accessible meal move and refreshes the diary across dates', async () => {
     const s = await setup();
     try {
       const [first, second, ...rest] =
         await s.nutritionCore.ensureDefaultMealSlots('fr');
+      const fromTomorrow = await s.nutritionCore.createMealSlot({
+        label: 'Goûter',
+        diaryDate: '2026-09-06',
+      });
       const order = () =>
         nodes('View')
           .filter((node) => node.props.testID?.startsWith('diary-meal-'))
@@ -419,12 +629,18 @@ describe('Nutrition Core end-to-end offline integration', () => {
         'saved order on current day',
       );
       expect(order()).toEqual(expected);
-      await tap(nutritionCoreFr['nutrition.diary.prevDay']);
+      await tap('2026-09-04');
       await waitFor(
         () => order().length === expected.length,
         'previous day loaded',
       );
       expect(order()).toEqual(expected);
+      await tap('2026-09-06');
+      await waitFor(
+        () => order().includes(fromTomorrow.id),
+        'future meal loaded',
+      );
+      expect(order()).toEqual([...expected, fromTomorrow.id]);
     } finally {
       s.close();
     }
@@ -475,7 +691,11 @@ describe('Nutrition Core end-to-end offline integration', () => {
       const before = await s.nutritionCore.getDayDiary(diaryDate);
       expect(before.dayTotals.calories).toBe(459);
       await mountSection(s, 'DIARY');
-      await tap(nutritionCoreFr['nutrition.diary.prevDay']);
+      await tap(
+        `${diaryDate} · ${nutritionCoreFr['nutrition.diary.dayHasEntries']}`,
+      );
+      await openMeal(breakfast!.label);
+      await openMeal(others[0]!.label);
       await waitFor(() => allText().includes('Avocat'), 'previous day loaded');
       const meal = root!.root.findByProps({
         testID: 'meal-toggle-' + breakfast!.id,
@@ -534,22 +754,59 @@ describe('Nutrition Core end-to-end offline integration', () => {
       root = undefined;
       s.close();
       s = await setup(dbPath, ownerId);
-      expect(await s.nutritionCore.ensureDefaultMealSlots('fr')).toEqual(
-        others,
-      );
+      const defaults = await s.nutritionCore.ensureDefaultMealSlots('fr');
+      expect(defaults.map((slot) => slot.id)).toEqual([
+        breakfast!.id,
+        ...others.map((slot) => slot.id),
+      ]);
       expect(await s.nutritionCore.getDayDiary(diaryDate)).toEqual(after);
       const todayAfter = await s.nutritionCore.getDayDiary(today);
-      expect(todayAfter.unassignedEntries).toEqual([todayFood]);
+      expect(todayAfter.unassignedEntries).toEqual([]);
+      expect(todayAfter.entriesBySlot[breakfast!.id]).toEqual([todayFood]);
       expect(todayAfter.dayTotals).toEqual(todayBefore.dayTotals);
       await mountSection(s, 'DIARY');
-      expect(
-        root!.root.findAllByProps({ testID: 'diary-meal-' + breakfast!.id }),
-      ).toHaveLength(0);
-      expect(allText()).toContain('Aliments sans repas');
+      expect(allText()).not.toContain('Aliments sans repas');
+      await openMeal(breakfast!.label);
       expect(allText()).toContain(todayFood.name);
     } finally {
       s.close();
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('only copies yesterday, silently skipping older meals without refreshing the week', async () => {
+    const s = await setup();
+    try {
+      const core = s.nutritionCore;
+      const [, lunch] = await core.ensureDefaultMealSlots('fr');
+      await core.quickAddNutrition({
+        diaryDate: '2026-09-03',
+        mealSlotId: lunch!.id,
+        label: 'Poulet grillé',
+        calories: 165,
+        protein: 31,
+        carbs: 0,
+        fat: 3.6,
+      });
+      await mountSection(s, 'DIARY');
+      const readWeek = vi.spyOn(core, 'getDiaryWeek');
+      const before = allText();
+      await tap('Copier hier · Déjeuner');
+      expect((await core.getDayDiary('2026-09-05')).dayTotals.entryCount).toBe(
+        0,
+      );
+      expect(allText()).toBe(before);
+      expect(readWeek).not.toHaveBeenCalled();
+
+      await tap('2026-09-04');
+      await tap('Copier hier · Déjeuner');
+      await openMeal('Déjeuner');
+      expect(allText()).toContain('Poulet grillé');
+      expect((await core.getDayDiary('2026-09-04')).dayTotals.entryCount).toBe(
+        1,
+      );
+    } finally {
+      s.close();
     }
   });
 
@@ -606,15 +863,16 @@ describe('Nutrition Core end-to-end offline integration', () => {
       await flush(3);
       await tap(nutritionCoreFr['nutrition.details.log']);
 
+      await openMeal('Petit-déjeuner');
       await waitFor(
         () =>
-          Boolean(findButton(nutritionCoreFr['nutrition.diary.nextDay'])) &&
+          Boolean(findButton(nutritionCoreFr['nutrition.diary.nextWeek'])) &&
           allText().toLowerCase().includes('blanc de poulet'),
         'logged chicken breast visible in 2026-09-05 diary',
       );
 
       // 4. Switch to next day (2026-09-06) and copy yesterday's Petit-déjeuner
-      await tap(nutritionCoreFr['nutrition.diary.nextDay']);
+      await tap('2026-09-06');
       await waitFor(
         () =>
           findButton('2026-09-06')?.props.accessibilityState?.selected === true,
@@ -627,6 +885,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
         `${nutritionCoreFr['nutrition.diary.slotSameAsYesterday']} · Petit-déjeuner`,
       );
 
+      await openMeal('Petit-déjeuner');
       await waitFor(
         () => allText().toLowerCase().includes('blanc de poulet'),
         'copied entry visible on 2026-09-06',
@@ -653,6 +912,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
         'created custom food opened in details',
       );
       await tap(nutritionCoreFr['nutrition.details.log']);
+      await openMeal('Petit-déjeuner');
       await waitFor(
         () => allText().includes('Yaourt grec maison'),
         'custom food logged on 2026-09-06',
@@ -686,6 +946,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
         );
       });
 
+      await openMeal('Petit-déjeuner');
       await waitFor(
         () =>
           allText().includes('Yaourt grec maison') &&
@@ -956,6 +1217,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
       });
 
       await mountSection(s, 'DIARY');
+      await openMeal(breakfast.label);
       await waitFor(
         () => allText().includes('Poulet grillé'),
         'seeded entry visible',
@@ -1081,7 +1343,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
         await quickLogBtn!.props.onPress();
       });
       await waitFor(
-        () => Boolean(findButton(nutritionCoreFr['nutrition.diary.nextDay'])),
+        () => Boolean(findButton(nutritionCoreFr['nutrition.diary.nextWeek'])),
         'diary visible after tapping +',
       );
 
@@ -1284,6 +1546,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
       ).toBeCloseTo(122, 2);
 
       await mountSection(s, 'DIARY');
+      await openMeal(breakfast!.label);
       await waitFor(
         () => allText().includes('Lait entier'),
         'milk entry visible in diary',

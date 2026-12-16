@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { CircleAction, Sheet } from '../../components/mobile';
+import { iconTile, inset, panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type { ActivityEntry } from '../../types/healthProgress';
 import { formatActivitySource } from '../health/ActivitySummary';
@@ -162,7 +164,7 @@ export function RunHistory({
     ? runs.find((run) => run.id === selectedId)
     : null;
   const addLabel = fr ? 'Ajouter une sortie' : 'Add a run';
-  const card = [s.card, { backgroundColor: c.surface }];
+  const card = [s.card, panel(c)];
   const title = [s.title, { color: c.text }];
   const muted = [s.small, { color: c.muted }];
   const distance = (entry: ActivityEntry) =>
@@ -322,8 +324,8 @@ export function RunHistory({
                   { borderColor: c.border, opacity: pressed ? 0.65 : 1 },
                 ]}
               >
-                <View style={[s.icon, { backgroundColor: c.soft }]}>
-                  <Icon name="runner" size={20} color={c.accent} />
+                <View style={iconTile(c)}>
+                  <Icon name="runner" size={22} color={c.accent} />
                 </View>
                 <View style={s.flex}>
                   <Text style={[s.label, { color: c.text }]} numberOfLines={1}>
@@ -466,9 +468,7 @@ export function RunHistoryDetail({
         </Text>
       )}
       {!!entry.note?.trim() && (
-        <Text
-          style={[s.note, { backgroundColor: c.background, color: c.text }]}
-        >
+        <Text style={[s.note, inset(c), { color: c.text }]}>
           {entry.note.trim()}
         </Text>
       )}
@@ -534,7 +534,7 @@ export function RunHistoryDetail({
 
 const s = StyleSheet.create({
   root: { gap: 14 },
-  card: { padding: 18, gap: 14, borderRadius: 24 },
+  card: { padding: 16, gap: 14 },
   empty: { alignItems: 'center', paddingVertical: 28 },
   art: { width: 150, height: 94 },
   center: { textAlign: 'center' },
@@ -543,7 +543,7 @@ const s = StyleSheet.create({
   badge: {
     fontSize: 13,
     fontWeight: '700',
-    borderRadius: 13,
+    borderRadius: radius.sm,
     paddingHorizontal: 9,
     paddingVertical: 4,
     overflow: 'hidden',
@@ -567,21 +567,14 @@ const s = StyleSheet.create({
   record: { minHeight: 44 },
   entry: { paddingVertical: 12 },
   divider: { borderTopWidth: StyleSheet.hairlineWidth },
-  icon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   trailing: { alignItems: 'flex-end', gap: 4 },
   details: { gap: 4 },
-  note: { fontSize: 15, lineHeight: 21, borderRadius: 16, padding: 14 },
+  note: { fontSize: 15, lineHeight: 21, padding: 14 },
   action: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 24,
+    borderRadius: radius.md,
     paddingHorizontal: 16,
     minHeight: 46,
     gap: 7,

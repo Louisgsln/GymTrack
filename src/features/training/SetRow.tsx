@@ -1,5 +1,6 @@
 import { Icon } from '../../components/Icon';
 import { Pressable, View } from 'react-native';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { fromKg } from './calculations';
 import { createContext, memo, useRef, useState } from 'react';
@@ -265,11 +266,14 @@ export const SetRow = memo(function SetRow({
                   minWidth: 30,
                   minHeight: 30,
                   paddingHorizontal: 3,
-                  borderRadius: 15,
+                  borderRadius: radius.sm,
                   justifyContent: 'center',
                   alignItems: 'center',
-                  backgroundColor:
-                    expanded || !set.completedAt ? c.soft : 'transparent',
+                  backgroundColor: expanded
+                    ? c.selected
+                    : !set.completedAt
+                      ? c.soft
+                      : 'transparent',
                 }}
               >
                 <AppText
@@ -302,7 +306,7 @@ export const SetRow = memo(function SetRow({
               minHeight: 44,
               alignItems: 'center',
               justifyContent: 'center',
-              borderRadius: 20,
+              borderRadius: radius.md,
               backgroundColor: set.completedAt ? c.accent : 'transparent',
               opacity: pending || !valid ? 0.45 : pressed ? 0.7 : 1,
             })}
@@ -347,7 +351,7 @@ export const SetRow = memo(function SetRow({
                 style={{
                   width: 32,
                   height: 32,
-                  borderRadius: 16,
+                  borderRadius: radius.sm,
                   borderWidth: 1.5,
                   borderColor: c.muted,
                 }}

@@ -5,6 +5,7 @@ import { Alert, StyleSheet, View, Pressable } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { useTheme } from '../../theme/useTheme';
+import { panel } from '../../theme/surfaces';
 import { usePreferences, useTrainingInterest } from '../../store/preferences';
 import { tMineral } from '../../i18n/mineralCopy';
 import { PlannerArt } from '../routines/PlannerArt';
@@ -207,10 +208,7 @@ function ProgramLibrary({
                   )
                 : t('emptyProgram');
           return (
-            <View
-              style={[styles.program, { backgroundColor: c.surface }]}
-              key={program.id}
-            >
+            <View style={[panel(c), styles.program]} key={program.id}>
               <Pressable
                 accessibilityRole="button"
                 disabled={pending}
@@ -357,7 +355,6 @@ const styles = StyleSheet.create({
   },
   hint: { fontSize: 14, lineHeight: 20, textAlign: 'center', marginBottom: 8 },
   program: {
-    borderRadius: 23,
     paddingRight: 12,
     gap: 9,
     flexDirection: 'row',

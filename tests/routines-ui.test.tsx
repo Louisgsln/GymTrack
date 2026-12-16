@@ -568,7 +568,9 @@ vi.mock('../src/providers/AppProvider', () => ({
   useServices: () => services,
 }));
 let params: { weekday?: string; sport?: string } = {};
+let isFocused = true;
 vi.mock('expo-router', () => ({
+  useIsFocused: () => isFocused,
   useLocalSearchParams: () => params,
   router: { navigate: native.navigate, canGoBack: () => false },
 }));
@@ -619,6 +621,7 @@ beforeEach(async () => {
   native.alert.mockReset();
   native.bounds.clear();
   params = {};
+  isFocused = true;
 });
 afterEach(async () => {
   if (root) await act(async () => root.unmount());
@@ -1398,6 +1401,22 @@ it('assigns, replaces and clears a weekday from the program list and the editor 
   await press('program-choice-' + legs.id);
   expect(renderedText(control('program-day-7'))).toContain('Jambes');
   await tap(fr.openProgram + ' · Force');
+  const expanded = () =>
+    control('program-week-toggle').props.accessibilityState.expanded;
+  expect(expanded()).toBe(false);
+  await press('program-week-toggle');
+  expect(expanded()).toBe(true);
+  for (const focused of [false, true]) {
+    isFocused = focused;
+    await act(async () =>
+      root.update(
+        <QueryClientProvider client={client}>
+          <ProgramsPage />
+        </QueryClientProvider>,
+      ),
+    );
+  }
+  expect(expanded()).toBe(false);
   await press('program-week-toggle');
   await press('program-day-7');
   await press('program-choice-' + push.id);

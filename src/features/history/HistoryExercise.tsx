@@ -4,6 +4,7 @@ import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
+import { inset } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import type { WorkoutExercise, WorkoutSet } from '../../types/entities';
 import { ExerciseDetails } from '../training/ExerciseDetails';
@@ -53,7 +54,7 @@ export function HistoryExercise({
       {!completed.length ? (
         <AppText style={[s.detail, { color: c.muted }]}>{t('noSets')}</AppText>
       ) : (
-        <View style={[s.sets, { backgroundColor: c.raised }]}>
+        <View style={[s.sets, inset(c)]}>
           {completed.map((set, index) => {
             const values = exercise
               ? formatSetDetails(set, exercise.trackingType, locale, unit)
@@ -124,7 +125,7 @@ const s = StyleSheet.create({
     letterSpacing: -0.35,
     lineHeight: 22,
   },
-  sets: { borderRadius: 13, paddingHorizontal: 13 },
+  sets: { paddingHorizontal: 13 },
   set: {
     minHeight: 44,
     paddingVertical: 9,

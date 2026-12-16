@@ -24,7 +24,10 @@ vi.mock('../src/providers/AppProvider', () => ({
 vi.mock('../src/features/media/MediaViewer', () => ({
   MediaViewer: () => null,
 }));
-vi.mock('expo-router', () => ({ router: { navigate: vi.fn() } }));
+vi.mock('expo-router', () => ({
+  router: { navigate: vi.fn() },
+  useIsFocused: () => true,
+}));
 vi.mock('react-native', () => ({
   Platform: { OS: 'android' },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
@@ -38,6 +41,7 @@ vi.mock('react-native', () => ({
   Modal: 'Modal',
   StyleSheet: { create: (v: unknown) => v },
   useColorScheme: () => 'dark',
+  useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }),
   Alert: { alert: vi.fn() },
 }));
 vi.mock('react-native-safe-area-context', () => ({

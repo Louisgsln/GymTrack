@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { canonicalFoodInput, setup } from './helpers/database';
+import { localDiaryDate } from '../src/features/nutrition/calculations';
 import {
   buildFoodKey,
   computeEntryFromCanonicalFood,
@@ -358,6 +359,146 @@ describe('meal slots (§39)', () => {
     }
   });
 
+  it('restores a previously deleted default once with its original ID, leaving deleted custom meals alone', async () => {
+    const s = await setup();
+    try {
+      const core = s.nutritionCore;
+      const breakfast = (await core.ensureDefaultMealSlots('fr'))[0]!;
+      const custom = await core.createMealSlot({ label: 'Goûter' });
+      const removed = await core.deleteMealSlot(breakfast.id);
+      await core.deleteMealSlot(custom.id);
+      await s.db.run('UPDATE local_settings SET key = ? WHERE key = ?', [
+        'meal-slots-seeded:' + s.ownerId + ':v1',
+        mealSlotSeedReceiptKey(s.ownerId),
+      ]);
+      const day = localDiaryDate(new Date(removed.deletedAt!));
+      const restored = await core.ensureDefaultMealSlots('fr');
+      expect(restored).toHaveLength(4);
+      expect(await core.ensureDefaultMealSlots('fr')).toEqual(restored);
+      expect(
+        (await core.getDayDiary(day)).slots.map((slot) => slot.id),
+      ).not.toContain(breakfast.id);
+      const next = await core.getDayDiary(shiftDiaryDate(day, 1));
+      expect(next.entriesBySlot[breakfast.id]).toEqual([]);
+      expect(next.slots.map((slot) => slot.id)).not.toContain(custom.id);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('hides defaults only on selected dates and keeps custom meals from their start through the day before removal', async () => {
+    const ownerId = randomUUID();
+    const path = join(tmpdir(), 'cime-meal-dates-' + ownerId + '.sqlite');
+    let session = await setup(path, ownerId);
+    try {
+      const core = session.nutritionCore;
+      const breakfast = (await core.ensureDefaultMealSlots('fr'))[0]!;
+      const extra = await core.createMealSlot({
+        label: 'Goûter',
+        diaryDate: '2026-12-30',
+      });
+      const previous = await core.quickLogFood({
+        diaryDate: '2026-12-30',
+        mealSlotId: extra.id,
+        food: canonicalFoodInput(),
+        servings: 1,
+      });
+      const removed = await core.quickLogFood({
+        diaryDate: '2027-01-01',
+        mealSlotId: extra.id,
+        food: canonicalFoodInput(),
+        servings: 1,
+      });
+      await core.deleteMealSlot(extra.id, {
+        diaryDate: '2027-01-01',
+        entryIds: [removed.id],
+      });
+      for (const diaryDate of ['2026-12-30', '2027-01-01', '2026-12-30']) {
+        await core.deleteMealSlot(breakfast.id, { diaryDate, entryIds: [] });
+      }
+      session.close();
+      session = await setup(path, ownerId);
+      await session.nutritionCore.ensureDefaultMealSlots('fr');
+      const diary = session.nutritionCore.getDayDiary;
+      const ids = async (date: string) =>
+        (await diary(date)).slots.map((slot) => slot.id);
+      expect(await ids('2026-12-29')).not.toContain(extra.id);
+      expect(await ids('2026-12-29')).toContain(breakfast.id);
+      expect(await ids('2026-12-30')).not.toContain(breakfast.id);
+      expect((await diary('2026-12-30')).entriesBySlot[extra.id]).toEqual([
+        previous,
+      ]);
+      expect((await diary('2026-12-31')).entriesBySlot[breakfast.id]).toEqual(
+        [],
+      );
+      expect((await diary('2026-12-31')).entriesBySlot[extra.id]).toEqual([]);
+      expect(await ids('2027-01-01')).not.toContain(extra.id);
+      expect(await ids('2027-01-01')).not.toContain(breakfast.id);
+      expect((await diary('2027-01-01')).dayTotals.entryCount).toBe(0);
+      expect(await ids('2027-01-02')).toContain(breakfast.id);
+      expect(await ids('2027-01-02')).not.toContain(extra.id);
+      const again = await session.nutritionCore.createMealSlot({
+        label: 'Goûter',
+        diaryDate: '2027-01-03',
+      });
+      expect(await ids('2027-01-02')).not.toContain(again.id);
+      expect(await ids('2027-01-04')).toContain(again.id);
+      expect(await ids('2027-01-04')).not.toContain(extra.id);
+    } finally {
+      session.close();
+      rmSync(path, { force: true });
+    }
+  });
+
+  it('reorders only visible meals and preserves foods entered in advance without repeating them', async () => {
+    const { nutritionCore: core, close } = await setup();
+    try {
+      const [a, b, c, d] = (await core.ensureDefaultMealSlots('fr')).map(
+        (slot) => slot.id,
+      );
+      const date = '2026-12-16';
+      const tomorrow = shiftDiaryDate(date, 1);
+      const custom = await core.createMealSlot({
+        label: 'Goûter',
+        diaryDate: date,
+      });
+      const planned = await core.quickLogFood({
+        diaryDate: tomorrow,
+        mealSlotId: custom.id,
+        food: canonicalFoodInput(),
+        servings: 1,
+      });
+      await core.deleteMealSlot(b!, { diaryDate: date, entryIds: [] });
+      await core.deleteMealSlot(custom.id, { diaryDate: date, entryIds: [] });
+      const order = [d!, a!, c!];
+      await expect(core.reorderMealSlots([d!, a!, b!], date)).rejects.toThrow(
+        new DomainError('CONFLICT'),
+      );
+      expect(
+        (await core.reorderMealSlots(order, date)).map((slot) => slot.id),
+      ).toEqual(order);
+      expect(
+        (await core.getDayDiary(date)).slots.map((slot) => slot.id),
+      ).toEqual(order);
+      const next = await core.getDayDiary(tomorrow);
+      expect(next.slots.map((slot) => slot.id)).toEqual([
+        d,
+        b,
+        a,
+        c,
+        custom.id,
+      ]);
+      expect(next.entriesBySlot[custom.id]).toEqual([planned]);
+      expect(
+        (await core.getDayDiary(shiftDiaryDate(date, 2))).slots.map(
+          (slot) => slot.id,
+        ),
+      ).toEqual([d, b, a, c]);
+    } finally {
+      close();
+    }
+  });
+
   it('keeps older name-only foods on the original meal when a namesake moves above it', async () => {
     const { nutritionCore: core, close } = await setup();
     try {
@@ -434,10 +575,13 @@ describe('meal slots (§39)', () => {
       expect(after.unassignedEntries).toEqual([]);
       expect(after.dayTotals.entryCount).toBe(1);
       expect(after.entriesBySlot[lunch!.id]).toEqual([otherMeal]);
-      expect(
-        (await s.nutritionCore.getDayDiary(otherDay.diaryDate))
-          .unassignedEntries,
-      ).toEqual([otherDay]);
+      expect(after.slots.map((slot) => slot.id)).not.toContain(breakfast!.id);
+      const previous = await s.nutritionCore.getDayDiary(otherDay.diaryDate);
+      expect(previous.entriesBySlot[breakfast!.id]).toEqual([otherDay]);
+      const next = await s.nutritionCore.getDayDiary(
+        shiftDiaryDate(diaryDate, 1),
+      );
+      expect(next.entriesBySlot[breakfast!.id]).toEqual([]);
     } finally {
       s.close();
     }

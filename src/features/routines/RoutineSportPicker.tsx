@@ -4,6 +4,7 @@ import { AppText } from '../../components/AppText';
 import { Sheet } from '../../components/mobile';
 import { BrandPhoto } from '../../components/BrandArt';
 import { usePreferences } from '../../store/preferences';
+import { inset } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import type { RoutineSport } from './RoutineSportsPager';
 
@@ -49,14 +50,18 @@ export function RoutineSportPicker({
               onPress={() => choose(sport)}
               style={({ pressed }) => [
                 s.choice,
+                inset(c),
                 {
-                  backgroundColor: c.soft,
                   opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
                 },
               ]}
             >
               <View style={s.art}>
-                <BrandPhoto scene={running ? 'run' : 'strength'} width={86} />
+                <BrandPhoto
+                  scene={running ? 'run' : 'strength'}
+                  width="100%"
+                  style={s.photo}
+                />
               </View>
               <AppText
                 numberOfLines={1}
@@ -78,17 +83,23 @@ const s = StyleSheet.create({
   choice: {
     flex: 1,
     alignItems: 'center',
-    borderRadius: 22,
-    paddingHorizontal: 8,
-    paddingTop: 6,
+    overflow: 'hidden',
     paddingBottom: 16,
     gap: 5,
   },
   art: {
     width: '100%',
-    height: 90,
+    aspectRatio: 1.65,
+    overflow: 'hidden',
+    marginBottom: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  label: { fontWeight: '700', fontSize: 17, letterSpacing: -0.4 },
+  photo: { borderRadius: 0, height: '130%', aspectRatio: undefined },
+  label: {
+    paddingHorizontal: 6,
+    fontWeight: '700',
+    fontSize: 17,
+    letterSpacing: -0.4,
+  },
 });

@@ -18,6 +18,8 @@ import { useTraining } from '../../hooks/useTraining';
 import { useAction } from '../../hooks/useAction';
 import { useServices } from '../../providers/AppProvider';
 import { useTranslation } from '../../i18n/useTranslation';
+import { panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { useScheduleOverview } from '../../hooks/usePrograms';
 import { ElapsedClock } from '../training/ElapsedClock';
@@ -211,7 +213,8 @@ export function RoutineLibrary({
           onPress={() => router.navigate('/train')}
           style={({ pressed }) => [
             styles.resume,
-            { backgroundColor: pressed ? c.raised : c.surface },
+            panel(c),
+            pressed && { backgroundColor: c.raised },
           ]}
         >
           <View style={[styles.indicator, { backgroundColor: c.success }]} />
@@ -572,7 +575,6 @@ const styles = StyleSheet.create({
     paddingLeft: 17,
     paddingRight: 12,
     paddingVertical: 11,
-    borderRadius: 22,
   },
   indicator: { width: 8, height: 8, borderRadius: 4 },
   resumeTitle: { flex: 1, gap: 2 },
@@ -591,7 +593,7 @@ const styles = StyleSheet.create({
     gap: 6,
     minHeight: 44,
     paddingHorizontal: 13,
-    borderRadius: 25,
+    borderRadius: radius.md,
     maxWidth: '52%',
   },
   resumeText: { flexShrink: 1, fontSize: 14, fontWeight: '700' },
@@ -604,7 +606,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 999,
+    borderRadius: radius.md,
     justifyContent: 'center',
     alignItems: 'center',
   },

@@ -17,6 +17,7 @@ import { useServices } from '../src/providers/AppProvider';
 import { usePreferences } from '../src/store/preferences';
 import { tMineral } from '../src/i18n/mineralCopy';
 import { useTranslation } from '../src/i18n/useTranslation';
+import { radius } from '../src/theme/radius';
 import { ThemeOverride, useTheme } from '../src/theme/useTheme';
 import { BrandWordmark } from '../src/components/WorkoutHero';
 import { BrandPhoto } from '../src/components/BrandArt';
@@ -115,7 +116,7 @@ function WelcomeContent() {
           style={{
             height: photoHeight,
             aspectRatio: undefined,
-            borderRadius: 26,
+            borderRadius: radius.lg,
           }}
         />
         <View style={{ gap: compact ? 6 : 10 }}>
@@ -234,7 +235,7 @@ const s = StyleSheet.create({
   localeSwitcher: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 999,
+    borderRadius: radius.sm,
     borderWidth: 1,
     padding: 2,
     gap: 2,
@@ -242,13 +243,13 @@ const s = StyleSheet.create({
   localeButton: {
     minWidth: 44,
     minHeight: 44,
-    borderRadius: 999,
+    borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 10,
   },
   action: {
-    borderRadius: 28,
+    borderRadius: radius.md,
     borderWidth: 1,
     minHeight: 54,
     flexDirection: 'row',

@@ -21,6 +21,7 @@ import { usePreferences } from '../../src/store/preferences';
 import { tMineral, type MineralCopyKey } from '../../src/i18n/mineralCopy';
 import { useTranslation } from '../../src/i18n/useTranslation';
 import { useTheme } from '../../src/theme/useTheme';
+import { radius } from '../../src/theme/radius';
 import { createDeviceAuthTransport } from '../../src/providers/deviceAuth';
 import { createExpoSecureSessionStore } from '../../src/providers/supabaseAuth';
 import {
@@ -531,7 +532,7 @@ const styles = StyleSheet.create({
   circle: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: radius.md,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -560,7 +561,7 @@ const styles = StyleSheet.create({
   form: {
     gap: 18,
     padding: 20,
-    borderRadius: 28,
+    borderRadius: radius.lg,
     borderWidth: 1,
     boxShadow: '0 9px 28px rgba(6, 26, 42, 0.075)',
   },
@@ -570,7 +571,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 18,
     justifyContent: 'center',
-    borderRadius: 18,
+    borderRadius: radius.md,
   },
   addressText: { fontSize: 15, fontWeight: '700', flexShrink: 1 },
   help: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 2 },

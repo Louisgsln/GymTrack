@@ -71,16 +71,13 @@ export function createAppConfig(
     plugins: [
       'expo-router',
       'expo-font',
+      // Match the ribbon's first frame so it only appears as it unfolds.
       [
         'expo-splash-screen',
         {
           backgroundColor: '#061A2A',
-          image: './assets/images/cime-mark.png',
-          imageWidth: 184,
-          dark: {
-            backgroundColor: '#061A2A',
-            image: './assets/images/cime-mark.png',
-          },
+          // Keep the iOS storyboard's image constraints attached to a valid view.
+          ios: { image: './assets/launch/transparent.png', imageWidth: 1 },
         },
       ],
       '@bacons/apple-targets',
@@ -140,6 +137,10 @@ export function createAppConfig(
       './plugins/with-android-release',
     ],
     ios: {
+      icon: {
+        light: './assets/images/cime-icon.png',
+        dark: './assets/images/cime-icon-night.png',
+      },
       ...(appleTeamId ? { appleTeamId } : {}),
       infoPlist: {
         NSHealthShareUsageDescription:

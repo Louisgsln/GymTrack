@@ -4,6 +4,7 @@ import { AppText } from '../../components/AppText';
 import { Button, Field, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { matchesTaxonomy, taxonomyValue, type TaxonomyEntry } from './taxonomy';
 
@@ -95,7 +96,7 @@ export function TaxonomyPicker({
 }
 const styles = StyleSheet.create({
   panel: {
-    borderRadius: 14,
+    borderRadius: radius.md,
     padding: 12,
     gap: 10,
     borderWidth: StyleSheet.hairlineWidth,
@@ -104,7 +105,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 12,
+    borderRadius: radius.sm,
     borderWidth: StyleSheet.hairlineWidth,
     justifyContent: 'center',
   },

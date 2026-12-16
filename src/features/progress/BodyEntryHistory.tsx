@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon, IconButton } from '../../components/Icon';
 import { tProgress } from '../../i18n/progress';
+import { radius } from '../../theme/radius';
+import { panel } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import type { MeasurementEntry, WeightEntry } from '../../types/healthProgress';
 import { shiftDiaryDate } from '../nutrition/diaryOperations';
@@ -86,9 +88,7 @@ export function BodyEntryHistory({
     weight ? 'progress.body.olderWeights' : 'progress.body.olderMeasurements',
   );
   return (
-    <View
-      style={weight ? [s.card, { backgroundColor: c.surface }] : s.embedded}
-    >
+    <View style={weight ? [s.card, panel(c)] : s.embedded}>
       <View style={s.heading}>
         <Text accessibilityRole="header" style={[s.title, { color: c.text }]}>
           {locale === 'fr' ? 'Historique' : 'History'}
@@ -246,7 +246,7 @@ export function BodyEntryHistory({
 }
 
 const s = StyleSheet.create({
-  card: { borderRadius: 24, padding: 16 },
+  card: { padding: 16 },
   embedded: { paddingTop: 10, paddingBottom: 6 },
   heading: {
     flexDirection: 'row',
@@ -267,7 +267,7 @@ const s = StyleSheet.create({
     lineHeight: 24,
     textAlign: 'center',
     paddingHorizontal: 6,
-    borderRadius: 12,
+    borderRadius: radius.sm,
     overflow: 'hidden',
     includeFontPadding: false,
   },
@@ -293,7 +293,7 @@ const s = StyleSheet.create({
     minHeight: 44,
     flexGrow: 1,
     flexBasis: 105,
-    borderRadius: 22,
+    borderRadius: radius.md,
     justifyContent: 'center',
     paddingHorizontal: 10,
     paddingVertical: 7,

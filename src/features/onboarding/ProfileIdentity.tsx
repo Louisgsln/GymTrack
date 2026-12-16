@@ -11,6 +11,7 @@ import { Icon } from '../../components/Icon';
 import { tOnboarding, type OnboardingMessageKey } from '../../i18n/onboarding';
 import type { IconName } from '../../theme/icons';
 import { fontFace } from '../../theme/typography';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import {
   bodyMeasurementUnitValues,
@@ -68,13 +69,13 @@ function IdentityField({
           s.field,
           {
             backgroundColor: focused ? c.surface : c.raised,
-            borderColor: error ? c.danger : focused ? c.accent : 'transparent',
+            borderColor: error ? c.danger : focused ? c.accent : c.edge,
           },
         ]}
       >
         <Icon
           name={username ? 'at' : 'circle-user-round'}
-          size={23}
+          size={22}
           color={c.accent}
         />
         <View style={s.value}>
@@ -133,7 +134,7 @@ function UnitRow<T extends string>({
   return (
     <View style={[s.unitRow, stacked && s.stacked]}>
       <View style={s.unitTitle}>
-        <Icon name={icon} color={c.accent} size={19} />
+        <Icon name={icon} color={c.accent} size={20} />
         <Text style={[s.unitLabel, { color: c.text }]}>{title}</Text>
       </View>
       <View style={!stacked && s.unitSwitch}>
@@ -261,7 +262,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderWidth: 1.5,
-    borderRadius: 19,
+    borderRadius: radius.md,
   },
   value: { flex: 1, minWidth: 0 },
   label: { fontSize: 13, fontWeight: '500' },

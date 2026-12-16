@@ -3,6 +3,7 @@ import { measurementLabel } from './body';
 import { ScrollView, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Label, Row } from '../../components/ui';
+import { TabLoadingCards } from '../../components/Skeleton';
 import { useTranslation } from '../../i18n/useTranslation';
 import { reportError } from '../../utils/errors';
 import { useServices } from '../../providers/AppProvider';
@@ -57,6 +58,7 @@ export type ProgressSubTab =
   | 'MEDICATION';
 
 export interface BoundProgressViewProps {
+  isFocused?: boolean;
   onSelectTab?: (tab: ProgressSubTab) => void;
   onOpenWorkoutStats?: () => void;
   onOpenMuscleStats?: () => void;
@@ -116,6 +118,7 @@ export function ConnectedProgressView({
 }
 
 export function BoundProgressView({
+  isFocused,
   referenceDate,
   initialTab = 'OVERVIEW',
   onSelectTab,
@@ -702,7 +705,7 @@ export function BoundProgressView({
 
       {subTab === 'OVERVIEW' &&
         (overviewQuery.isPending && !overviewQuery.data ? (
-          <Label>{t('loading')}</Label>
+          <TabLoadingCards label={t('loading')} />
         ) : !overviewQuery.data ? (
           <Label>{t('error')}</Label>
         ) : (
@@ -745,6 +748,7 @@ export function BoundProgressView({
           <Label>{t('error')}</Label>
         ) : (
           <BodyMetricsView
+            isFocused={isFocused}
             locale={locale}
             weightUnit={weightUnit}
             referenceDate={todayDate}
@@ -790,6 +794,7 @@ export function BoundProgressView({
           <Label>{t('error')}</Label>
         ) : (
           <ActivityView
+            isFocused={isFocused}
             summary={activityQuery.data}
             defaultWeightKg={latestWeightKg ?? undefined}
             locale={locale}

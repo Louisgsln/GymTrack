@@ -7,6 +7,7 @@ import {
   View,
   type LayoutChangeEvent,
 } from 'react-native';
+import { Icon } from '../../components/Icon';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Label, Row } from '../../components/ui';
 import {
@@ -156,11 +157,12 @@ export function PhotoComparisonView({
             style={[
               styles.privacyBadge,
               {
-                backgroundColor: theme.raised,
-                borderColor: theme.border,
+                backgroundColor: theme.iconSurface,
+                borderColor: theme.iconEdge,
               },
             ]}
           >
+            <Icon name="lock" size={14} color={theme.accent} />
             <Text style={[styles.privacyBadgeText, { color: theme.accent }]}>
               {tProgressPhotos(locale, 'progressPhotos.privacyBadge')}
             </Text>
@@ -335,14 +337,7 @@ export function PhotoComparisonView({
                   },
                 ]}
               >
-                <Text
-                  style={[
-                    styles.sliderHandleGlyph,
-                    { color: theme.accentText },
-                  ]}
-                >
-                  ↔
-                </Text>
+                <Icon name="grip-lines" color={theme.accentText} size={18} />
               </View>
             </View>
           </View>
@@ -444,12 +439,17 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   privacyBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 1,
     borderRadius: radius.sm,
     borderWidth: 1,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
   },
   privacyBadgeText: {
+    flexShrink: 1,
     fontSize: typography.caption,
     fontWeight: '700',
   },
@@ -522,14 +522,11 @@ const styles = StyleSheet.create({
   sliderHandle: {
     width: 32,
     height: 32,
-    borderRadius: 16,
+    borderRadius: radius.sm,
+    transform: [{ rotate: '90deg' }],
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  sliderHandleGlyph: {
-    fontSize: typography.caption,
-    fontWeight: '700',
   },
   sliderMetaRow: {
     flexDirection: 'row',

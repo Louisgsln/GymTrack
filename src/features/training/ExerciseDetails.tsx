@@ -13,6 +13,8 @@ import cues from '../../data/exerciseCuesFr.json';
 import { CircleAction } from '../../components/mobile';
 import { Button, Label, Page } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
+import { inset, panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type {
   Exercise,
@@ -268,7 +270,7 @@ export function ExerciseDetails({
         {!inline && closeAction}
       </View>
       {trainingData && (
-        <View style={[styles.tabs, { backgroundColor: c.surface }]}>
+        <View style={[styles.tabs, panel(c)]}>
           {(
             [
               ['info', t('exerciseTabInfo')],
@@ -323,7 +325,7 @@ export function ExerciseDetails({
               onPress={onAdd}
             />
           )}
-          <View style={[styles.infoBox, { backgroundColor: c.soft }]}>
+          <View style={[styles.infoBox, inset(c)]}>
             <AppText style={[styles.heading, { color: c.text }]}>
               {t('exerciseTabInfo')}
             </AppText>
@@ -335,7 +337,7 @@ export function ExerciseDetails({
       ) : (
         <View testID="exercise-details-history" style={styles.historyWrap}>
           {bestRecords.length > 0 && (
-            <View style={[styles.infoBox, { backgroundColor: c.soft }]}>
+            <View style={[styles.infoBox, inset(c)]}>
               <View style={styles.sectionHeader}>
                 <Icon name="trophy" size={17} color={c.accent} />
                 <AppText style={[styles.heading, { color: c.text }]}>
@@ -359,7 +361,7 @@ export function ExerciseDetails({
               </View>
             </View>
           )}
-          <View style={[styles.infoBox, { backgroundColor: c.soft }]}>
+          <View style={[styles.infoBox, inset(c)]}>
             <AppText style={[styles.heading, { color: c.text }]}>
               {t('exerciseHistoryRecent')}
             </AppText>
@@ -423,20 +425,18 @@ const styles = StyleSheet.create({
   info: { fontSize: 14, fontWeight: '500', marginTop: 4 },
   steps: { fontSize: 14, lineHeight: 21, fontWeight: '500' },
   infoBox: {
-    borderRadius: 19,
     padding: 16,
     gap: 6,
   },
   tabs: {
     flexDirection: 'row',
-    borderRadius: 22,
     padding: 4,
     gap: 4,
   },
   tab: {
     flex: 1,
     minHeight: 44,
-    borderRadius: 18,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 10,
@@ -460,7 +460,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   recordPill: {
-    borderRadius: 14,
+    borderRadius: radius.sm,
     paddingHorizontal: 12,
     paddingVertical: 8,
     gap: 2,

@@ -6,6 +6,8 @@ import { CircleAction, Sheet } from '../../components/mobile';
 import { Button, Label, Page } from '../../components/ui';
 import { weekdayForDate } from '../programs/week';
 import { useServices } from '../../providers/AppProvider';
+import { panel as panelStyle } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { usePreferences } from '../../store/preferences';
 import { useRunHistory, useRunRecord, useRunSessions } from './useRuns';
@@ -215,10 +217,7 @@ function RunningWorkspace({
           />
         ) : null}
       </PlanningHeader>
-      <View
-        accessibilityRole="tablist"
-        style={[s.tabs, { backgroundColor: c.soft }]}
-      >
+      <View accessibilityRole="tablist" style={[s.tabs, panelStyle(c)]}>
         {(['plan', 'library', 'history'] as const).map((key) => (
           <Pressable
             testID={'running-' + key}
@@ -229,14 +228,14 @@ function RunningWorkspace({
             onPress={() => setTab(key)}
             style={({ pressed }) => [
               s.tab,
-              tab === key && { backgroundColor: c.surface },
+              tab === key && { backgroundColor: c.primary },
               { opacity: pressed ? 0.65 : 1 },
             ]}
           >
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
-              style={[s.label, { color: tab === key ? c.accent : c.muted }]}
+              style={[s.label, { color: tab === key ? c.onPrimary : c.muted }]}
             >
               {tabs[key]}
             </Text>
@@ -437,11 +436,11 @@ function RunningWorkspace({
   );
 }
 const s = StyleSheet.create({
-  tabs: { flexDirection: 'row', borderRadius: 18, padding: 4, gap: 2 },
+  tabs: { flexDirection: 'row', padding: 4, gap: 3 },
   tab: {
     flex: 1,
-    borderRadius: 14,
-    minHeight: 42,
+    borderRadius: radius.md,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,

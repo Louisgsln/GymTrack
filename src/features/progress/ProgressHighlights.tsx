@@ -2,6 +2,8 @@ import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { tProgress } from '../../i18n/progress';
+import { radius } from '../../theme/radius';
+import { panel } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import { weightForDisplay } from './body';
 import type { ProgressOverviewReport } from './overview';
@@ -78,7 +80,7 @@ export function ProgressHighlights({
     metrics.some((m) => m.value !== undefined);
   if (!hasSummary && !visibleStreaks.length) return null;
   return (
-    <View style={[s.card, { backgroundColor: c.surface }]}>
+    <View style={[s.card, panel(c)]}>
       {hasSummary && (
         <View
           style={[
@@ -104,7 +106,7 @@ export function ProgressHighlights({
           </View>
           {workouts > 0 && (
             <View style={s.row}>
-              <Icon name="dumbbell" size={18} color={c.accent} />
+              <Icon name="dumbbell" size={20} color={c.accent} />
               <Text style={[s.label, { color: c.text }]}>
                 {workouts} {fr ? 'séance' : 'workout'}
                 {workouts > 1 ? 's' : ''}
@@ -120,7 +122,7 @@ export function ProgressHighlights({
               value !== undefined && (
                 <View key={icon} style={{ gap: 8 }}>
                   <View style={s.row}>
-                    <Icon name={icon} size={18} color={color} />
+                    <Icon name={icon} size={20} color={color} />
                     <Text style={[s.label, { color: c.text }]}>{label}</Text>
                     <Text style={[s.value, { color: c.text }]}>
                       {number(value, metricUnit === 'g' ? 1 : 0)}{' '}
@@ -160,7 +162,7 @@ export function ProgressHighlights({
               ),
           )}
           <View style={s.row} accessible>
-            <Icon name="footprints" size={18} color={c.success} />
+            <Icon name="footprints" size={20} color={c.success} />
             <Text style={[s.label, { color: c.text }]}>
               {fr ? 'Pas' : 'Steps'}
             </Text>
@@ -217,7 +219,7 @@ export function ProgressHighlights({
                 accessible
                 accessibilityLabel={`${label}, ${current}, ${atBest ? record : `${record} ${best}`}`}
               >
-                <Icon name={icon} size={18} color={c.accent} />
+                <Icon name={icon} size={20} color={c.accent} />
                 <View style={s.streakName}>
                   <Text style={[s.streakTitle, { color: c.text }]}>
                     {label}
@@ -262,7 +264,7 @@ export function ProgressHighlights({
 }
 
 const s = StyleSheet.create({
-  card: { borderRadius: 26, paddingHorizontal: 17 },
+  card: { paddingHorizontal: 16 },
   summary: { paddingTop: 17, gap: 17 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { fontSize: 19, letterSpacing: -0.55, fontWeight: '700' },
@@ -288,7 +290,7 @@ const s = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 16,
+    borderRadius: radius.sm,
   },
   recordText: { fontSize: 12, fontWeight: '700' },
 });

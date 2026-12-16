@@ -32,6 +32,7 @@ import { usePreferences } from '../../store/preferences';
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
+import { panel } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import {
   activityLevelValues,
@@ -1443,7 +1444,7 @@ export function OnboardingFlow({
   if (profileMode) {
     return (
       <>
-        <View style={[styles.interests, { backgroundColor: c.surface }]}>
+        <View style={[styles.interests, panel(c)]}>
           <TrainingInterestPicker
             locale={(reviewSnapshot ?? draft).locale}
             value={draft.trainingInterest}
@@ -1514,12 +1515,7 @@ export function OnboardingFlow({
         )}
         subtitle={tOnboarding(activeLocale, STEP_SUBTITLE_KEYS[stepDef.id])}
       />
-      <View
-        style={[
-          styles.form,
-          { backgroundColor: c.surface + 'E8', borderColor: c.surface },
-        ]}
-      >
+      <View style={[styles.form, panel(c)]}>
         {renderFields()}
         {/* Step 5: REVIEW & ENERGY PREVIEW */}
         {step === 5 && (
@@ -1985,14 +1981,11 @@ export function OnboardingFlow({
 }
 
 const styles = StyleSheet.create({
-  interests: { gap: 8, padding: 16, borderRadius: radius.lg },
+  interests: { gap: 8, padding: 16 },
   form: {
     gap: 12,
     paddingHorizontal: 13,
     paddingVertical: 15,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    boxShadow: '0 6px 22px rgba(6, 26, 42, 0.06)',
   },
   notice: {
     flexDirection: 'row',

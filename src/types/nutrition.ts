@@ -350,15 +350,30 @@ export const userFoodSchema = z.object({
 export type UserFood = z.infer<typeof userFoodSchema>;
 
 /** Syncable meal slot entity (table `meal_slots`). Unlimited custom slots supported. */
-export const mealSlotSchema = z.object({
-  ...nutritionBase,
-  key: z.string().trim().min(1).max(80),
-  label: z.string().trim().min(1).max(100),
-  position: z.number().int().nonnegative(),
-  isDefault: z.boolean(),
-  archived: z.boolean().optional(),
-  deletedAt: z.iso.datetime().nullable().optional(),
-});
+export const mealSlotSchema = z
+  .object({
+    ...nutritionBase,
+    key: z.string().trim().min(1).max(80),
+    label: z.string().trim().min(1).max(100),
+    position: z.number().int().nonnegative(),
+    isDefault: z.boolean(),
+    // Diary calendar dates, independent of the device clock and time zone.
+    hiddenDates: z.array(z.iso.date()).optional(),
+    visibleFrom: z.iso.date().optional(),
+    hiddenFrom: z.iso.date().optional(),
+    archived: z.boolean().optional(),
+    deletedAt: z.iso.datetime().nullable().optional(),
+  })
+  .refine(
+    (slot) =>
+      !slot.visibleFrom ||
+      !slot.hiddenFrom ||
+      slot.visibleFrom <= slot.hiddenFrom,
+    {
+      path: ['hiddenFrom'],
+      message: 'Meal end cannot precede its start',
+    },
+  );
 export type MealSlot = z.infer<typeof mealSlotSchema>;
 
 /** Syncable private daily or per-meal note (table `food_notes`). Never auto-sent to AI. */

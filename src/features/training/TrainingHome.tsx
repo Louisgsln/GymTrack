@@ -4,12 +4,13 @@ import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
-import { BrandPhoto, RidgeBackdrop } from '../../components/BrandArt';
 import { SectionTitle } from '../../components/mobile';
 import { tMineral } from '../../i18n/mineralCopy';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
 import { usePreferences, useTrainingInterest } from '../../store/preferences';
+import { panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type { Workout } from '../../types/entities';
 import { localDiaryDate } from '../nutrition/calculations';
@@ -58,10 +59,7 @@ function TrainingWeek({ history }: { history: readonly Workout[] }) {
         : 'mineral.train.many',
     );
   return (
-    <View
-      style={[s.week, { backgroundColor: c.surface }]}
-      testID="training-week"
-    >
+    <View style={[s.week, panel(c)]} testID="training-week">
       <View style={s.weekHeader}>
         <Text style={[s.weekTitle, { color: c.text }]}>
           {tMineral(locale, 'mineral.train.week')}
@@ -181,64 +179,27 @@ export function TrainingHome({
 
   return (
     <>
-      {mixed ? (
+      {mixed && (
+        <MixedWeek
+          today={resolvedToday}
+          history={history}
+          week={week}
+          busy={busy}
+          onStartScheduled={startScheduledToday}
+        />
+      )}
+      <SportShortcuts
+        locale={locale}
+        busy={busy}
+        onStart={onStart}
+        onRunning={mixed ? () => router.navigate('/running') : undefined}
+      />
+      {!mixed && (
         <>
-          <MixedWeek
-            today={resolvedToday}
-            history={history}
-            week={week}
-            busy={busy}
-            onStartScheduled={startScheduledToday}
-          />
-          <SportShortcuts
-            locale={locale}
-            busy={busy}
-            onStart={onStart}
-            onRunning={() => router.navigate('/running')}
-          />
-        </>
-      ) : (
-        <>
-          <View style={s.hero}>
-            <View style={StyleSheet.absoluteFill} pointerEvents="none">
-              <RidgeBackdrop />
-            </View>
-            <View style={s.copy}>
-              <Text
-                accessibilityRole="header"
-                style={s.title}
-                adjustsFontSizeToFit
-                numberOfLines={2}
-              >
-                {tMineral(locale, 'mineral.train.openWorkout').replace(
-                  ' ',
-                  '\n',
-                )}
-              </Text>
-              <Pressable
-                testID="workout-start"
-                disabled={busy}
-                accessibilityRole="button"
-                accessibilityLabel={t('start')}
-                accessibilityState={{ busy, disabled: busy }}
-                onPress={onStart}
-                style={({ pressed }) => [
-                  s.play,
-                  { opacity: busy ? 0.62 : pressed ? 0.82 : 1 },
-                ]}
-              >
-                <Icon name="play" color="#061A2A" size={18} />
-                <Text adjustsFontSizeToFit numberOfLines={1} style={s.playText}>
-                  {tMineral(locale, 'mineral.train.start')}
-                </Text>
-              </Pressable>
-            </View>
-            <BrandPhoto scene="strength" width="51%" maxWidth={204} />
-          </View>
           {scheduled && (
             <View
               testID="training-today-scheduled"
-              style={[s.scheduledCard, { backgroundColor: c.surface }]}
+              style={[s.scheduledCard, panel(c)]}
             >
               <View style={s.scheduledTop}>
                 <View style={s.scheduledInfo}>
@@ -252,10 +213,10 @@ export function TrainingHome({
                 {scheduledDoneToday ? (
                   <View
                     testID="training-scheduled-done-badge"
-                    style={[s.doneBadge, { backgroundColor: c.soft }]}
+                    style={[s.doneBadge, { backgroundColor: c.success + '18' }]}
                   >
-                    <Icon name="check" color={c.accent} size={15} />
-                    <Text style={[s.doneBadgeText, { color: c.accent }]}>
+                    <Icon name="check" color={c.success} size={16} />
+                    <Text style={[s.doneBadgeText, { color: c.success }]}>
                       {t('scheduledDoneBadge')}
                     </Text>
                   </View>
@@ -305,53 +266,8 @@ export function TrainingHome({
 }
 
 const s = StyleSheet.create({
-  hero: {
-    position: 'relative',
-    overflow: 'hidden',
-    borderRadius: 26,
-    backgroundColor: '#0D293C',
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 193,
-    paddingVertical: 8,
-    paddingRight: 9,
-    justifyContent: 'space-between',
-  },
-  copy: {
-    paddingLeft: 19,
-    paddingVertical: 10,
-    flex: 1,
-    gap: 19,
-    alignItems: 'flex-start',
-  },
-  title: {
-    fontSize: 34,
-    lineHeight: 37,
-    fontWeight: '800',
-    color: '#ffffff',
-    letterSpacing: -1.45,
-    maxWidth: '100%',
-  },
-  play: {
-    minHeight: 46,
-    flexDirection: 'row',
-    gap: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#70E8FF',
-    borderRadius: 24,
-    paddingHorizontal: 13,
-    minWidth: 122,
-  },
-  playText: {
-    color: '#061A2A',
-    fontSize: 15,
-    fontWeight: '800',
-    flexShrink: 1,
-  },
   links: { gap: 10 },
   week: {
-    borderRadius: 23,
     paddingTop: 15,
     paddingHorizontal: 12,
     paddingBottom: 9,
@@ -365,7 +281,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 6,
   },
   weekTitle: {
-    fontSize: 16,
+    fontSize: 19,
     fontWeight: '700',
     letterSpacing: -0.35,
     flexShrink: 1,
@@ -377,14 +293,13 @@ const s = StyleSheet.create({
   date: {
     width: 32,
     minHeight: 32,
-    borderRadius: 17,
+    borderRadius: radius.sm,
     justifyContent: 'center',
     alignItems: 'center',
   },
   dayNumber: { fontSize: 15, fontWeight: '700' },
   dot: { width: 4, height: 4, borderRadius: 2 },
   scheduledCard: {
-    borderRadius: 23,
     paddingHorizontal: 16,
     paddingVertical: 14,
   },
@@ -410,7 +325,7 @@ const s = StyleSheet.create({
   },
   scheduledStartBtn: {
     minHeight: 44,
-    borderRadius: 18,
+    borderRadius: radius.md,
     paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
@@ -423,7 +338,7 @@ const s = StyleSheet.create({
   },
   doneBadge: {
     minHeight: 36,
-    borderRadius: 16,
+    borderRadius: radius.sm,
     paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',

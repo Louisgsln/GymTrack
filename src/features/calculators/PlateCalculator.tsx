@@ -9,6 +9,8 @@ import { useServices } from '../../providers/AppProvider';
 import { usePreferences } from '../../store/preferences';
 import { fontFace } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
+import { inset } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { reportError } from '../../utils/errors';
 import { fromKg, toKg } from '../training/calculations';
 import {
@@ -392,7 +394,7 @@ export function PlateCalculator({
         )}
       </View>
 
-      <View style={[s.segmented, { backgroundColor: c.surface }]}>
+      <View style={[s.segmented, inset(c)]}>
         {(['kg', 'lb'] as const).map((option) => {
           const active = unit === option;
           return (
@@ -759,14 +761,13 @@ const s = StyleSheet.create({
   },
   segmented: {
     flexDirection: 'row',
-    borderRadius: 24,
     padding: 4,
     gap: 4,
   },
   segment: {
     flex: 1,
     minHeight: 44,
-    borderRadius: 20,
+    borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -781,7 +782,7 @@ const s = StyleSheet.create({
   presetChip: {
     flex: 1,
     minHeight: 44,
-    borderRadius: 16,
+    borderRadius: radius.md,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -798,7 +799,7 @@ const s = StyleSheet.create({
   stepChip: {
     flex: 1,
     minHeight: 44,
-    borderRadius: 14,
+    borderRadius: radius.md,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -835,14 +836,14 @@ const s = StyleSheet.create({
   statusBadge: {
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 14,
+    borderRadius: radius.md,
   },
   statusBadgeText: {
     fontSize: 12,
     fontWeight: '700',
   },
   diagramBox: {
-    borderRadius: 18,
+    borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
     paddingVertical: 10,
     paddingHorizontal: 12,
@@ -863,7 +864,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    borderRadius: 14,
+    borderRadius: radius.md,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 6,

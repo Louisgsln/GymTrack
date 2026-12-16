@@ -5,6 +5,8 @@ import { Icon } from '../../components/Icon';
 import { Sheet } from '../../components/mobile';
 import { useTranslation } from '../../i18n/useTranslation';
 import { fontFace } from '../../theme/typography';
+import { inset } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { restTime } from './RestTimerControls';
 
@@ -95,7 +97,7 @@ function RestEditor({
     >
       {custom ? (
         <View style={s.editor}>
-          <View style={[s.seconds, { backgroundColor: c.raised }]}>
+          <View style={[s.seconds, inset(c)]}>
             <TextInput
               ref={input}
               autoFocus
@@ -229,7 +231,7 @@ const s = StyleSheet.create({
     gap: 6,
     paddingVertical: 7,
     paddingHorizontal: 11,
-    borderRadius: 18,
+    borderRadius: radius.sm,
   },
   duration: {
     fontSize: 15,
@@ -244,7 +246,7 @@ const s = StyleSheet.create({
     flexGrow: 1,
     minHeight: 46,
     padding: 7,
-    borderRadius: 15,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -256,7 +258,7 @@ const s = StyleSheet.create({
   confirm: {
     width: 52,
     height: 52,
-    borderRadius: 17,
+    borderRadius: radius.md,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -266,7 +268,6 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 52,
-    borderRadius: 17,
     gap: 9,
   },
   input: {

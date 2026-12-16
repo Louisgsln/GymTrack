@@ -23,6 +23,7 @@ type Props = PropsWithChildren<{
   revealedKey: string | null;
   onReveal: (id: string | null) => void;
   onDelete: () => void;
+  deleteLabel?: string;
   locale: 'fr' | 'en';
   title: string;
   icon?: IconName;
@@ -97,6 +98,7 @@ export function SwipeableDiaryRow({
   revealedKey,
   onReveal,
   onDelete,
+  deleteLabel,
   locale,
   title,
   icon,
@@ -179,7 +181,7 @@ export function SwipeableDiaryRow({
       <Pressable
         testID={kind + '-delete-' + id}
         accessibilityRole="button"
-        accessibilityLabel={label + ' · ' + title}
+        accessibilityLabel={(deleteLabel ?? label) + ' · ' + title}
         accessibilityElementsHidden={!open}
         importantForAccessibility={open ? 'yes' : 'no-hide-descendants'}
         disabled={!open || dragging}

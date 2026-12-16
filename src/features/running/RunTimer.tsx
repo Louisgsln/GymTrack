@@ -11,7 +11,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText as Text } from '../../components/AppText';
+import { RidgeBackdrop } from '../../components/BrandArt';
 import { Icon, IconButton } from '../../components/Icon';
+import { panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { triggerHaptic } from '../../utils/haptics';
 import type { RunPlan } from './runPlan';
@@ -268,18 +271,21 @@ export function RunTimer({
             signal={good}
           />
         ) : (
-          <View style={[s.hero, { backgroundColor: c.primary }]}>
+          <View style={s.hero}>
+            <View style={StyleSheet.absoluteFill} pointerEvents="none">
+              <RidgeBackdrop />
+            </View>
             <View style={s.row}>
               <Icon
                 name={complete ? 'check' : running ? 'timer' : 'pause'}
                 size={19}
-                color={c.onPrimary}
+                color="#70E8FF"
               />
-              <Text style={[s.label, { color: c.onPrimary }]}>{status}</Text>
+              <Text style={[s.label, { color: '#E8FBFF' }]}>{status}</Text>
             </View>
             <Text
               testID="run-timer-elapsed"
-              style={[s.elapsed, { color: c.onPrimary }]}
+              style={[s.elapsed, { color: '#E8FBFF' }]}
               numberOfLines={1}
               adjustsFontSizeToFit
             >
@@ -287,8 +293,8 @@ export function RunTimer({
             </Text>
             {plan?.pace && phase ? (
               <View style={s.row}>
-                <Icon name="target" color={c.onPrimary} size={17} />
-                <Text style={[s.label, { color: c.onPrimary }]}>
+                <Icon name="pace" color="#70E8FF" size={17} />
+                <Text style={[s.label, { color: '#E8FBFF' }]}>
                   {fr ? 'Allure cible' : 'Target pace'} ·{' '}
                   {formatPace(plan.pace, unit)} /{unit}
                 </Text>
@@ -308,7 +314,7 @@ export function RunTimer({
           </Text>
         )}
         {phase && (
-          <View style={[s.phase, { backgroundColor: c.surface }]}>
+          <View style={[s.phase, panel(c)]}>
             <View style={s.row}>
               <Text
                 accessibilityLiveRegion="polite"
@@ -461,7 +467,14 @@ const s = StyleSheet.create({
   content: { paddingTop: 8, paddingBottom: 16, gap: 14 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { flex: 1, fontSize: 23, letterSpacing: -0.75, fontWeight: '800' },
-  hero: { borderRadius: 28, padding: 20, alignItems: 'center', gap: 5 },
+  hero: {
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    backgroundColor: '#0D293C',
+    padding: 20,
+    alignItems: 'center',
+    gap: 5,
+  },
   elapsed: {
     width: '100%',
     textAlign: 'center',
@@ -469,7 +482,7 @@ const s = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -3,
   },
-  phase: { borderRadius: 24, padding: 18, gap: 12 },
+  phase: { padding: 16, gap: 12 },
   phaseTitle: { flex: 1, fontSize: 20, letterSpacing: -0.6, fontWeight: '700' },
   goal: { fontSize: 34, letterSpacing: -1, fontWeight: '800', flexShrink: 1 },
   track: { height: 7, borderRadius: 4, overflow: 'hidden' },
@@ -488,14 +501,14 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     minHeight: 48,
-    borderRadius: 24,
+    borderRadius: radius.md,
     padding: 10,
   },
   actions: { paddingTop: 8, paddingBottom: 14, flexDirection: 'row', gap: 10 },
   action: {
     flex: 1,
     minHeight: 58,
-    borderRadius: 30,
+    borderRadius: radius.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

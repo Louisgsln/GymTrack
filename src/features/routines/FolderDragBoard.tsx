@@ -6,9 +6,11 @@ import {
   type ReactNode,
 } from 'react';
 import { StyleSheet, View, type GestureResponderEvent } from 'react-native';
+import { Icon } from '../../components/Icon';
 import { AppText } from '../../components/AppText';
 import { Label } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { dropTarget, type DropRect, type FolderRow } from './folderDrag';
 export function FolderDragBoard({
@@ -147,23 +149,29 @@ export function FolderDragBoard({
                   style={[
                     styles.handle,
                     {
-                      backgroundColor: dragging ? theme.accent : theme.raised,
-                      borderColor: dragging ? theme.accent : theme.border,
+                      backgroundColor: dragging
+                        ? theme.accent
+                        : theme.iconSurface,
+                      borderColor: dragging ? theme.accent : theme.iconEdge,
                       transform: dragging
                         ? [{ translateX: visual.dx }, { translateY: visual.dy }]
                         : [],
                     },
                   ]}
                 >
-                  <AppText
-                    style={{
-                      color: dragging ? theme.accentText : theme.muted,
-                      fontSize: 13,
-                      fontWeight: '600',
-                    }}
-                  >
-                    {dragging ? t('draggingItem') : '⋮⋮'}
-                  </AppText>
+                  {dragging ? (
+                    <AppText
+                      style={{
+                        color: theme.accentText,
+                        fontSize: 13,
+                        fontWeight: '600',
+                      }}
+                    >
+                      {t('draggingItem')}
+                    </AppText>
+                  ) : (
+                    <Icon name="grip-lines" size={20} color={theme.accent} />
+                  )}
                 </View>
               )}
             </View>
@@ -178,7 +186,7 @@ const styles = StyleSheet.create({
   board: { gap: 8 },
   rowCard: {
     padding: 12,
-    borderRadius: 14,
+    borderRadius: radius.md,
     gap: 8,
   },
   rowHeader: {
@@ -192,7 +200,7 @@ const styles = StyleSheet.create({
     minWidth: 44,
     minHeight: 44,
     paddingHorizontal: 12,
-    borderRadius: 12,
+    borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',

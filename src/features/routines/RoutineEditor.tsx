@@ -21,6 +21,8 @@ import { useRoutine } from '../../hooks/useRoutines';
 import { useTraining } from '../../hooks/useTraining';
 import { useAction } from '../../hooks/useAction';
 import { useTranslation } from '../../i18n/useTranslation';
+import { panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { RoutineExerciseEditor } from './RoutineExerciseEditor';
 import { ExercisePicker } from '../training/ExercisePicker';
@@ -192,7 +194,7 @@ export function RoutineEditor({
           }}
         />
       )}
-      <View style={[styles.identity, { backgroundColor: c.surface }]}>
+      <View style={[styles.identity, panel(c)]}>
         <AppText style={[styles.fieldLabel, { color: c.accent }]}>
           {t('routineName')}
         </AppText>
@@ -255,7 +257,7 @@ export function RoutineEditor({
         </AppText>
       </View>
       {exerciseCount === 0 ? (
-        <View style={[styles.empty, { backgroundColor: c.surface }]}>
+        <View style={[styles.empty, panel(c)]}>
           <View pointerEvents="none" style={styles.glow}>
             <SvgXml xml={glow} width="100%" height="100%" accessible={false} />
           </View>
@@ -413,7 +415,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingTop: 17,
     paddingBottom: 7,
-    borderRadius: 24,
   },
   fieldLabel: { fontSize: 13, fontWeight: '700' },
   name: {
@@ -448,7 +449,6 @@ const styles = StyleSheet.create({
   statusLabel: { fontSize: 13, fontWeight: '500', flexShrink: 1 },
   empty: {
     overflow: 'hidden',
-    borderRadius: 24,
     paddingHorizontal: 18,
     paddingTop: 16,
     paddingBottom: 18,
@@ -482,7 +482,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    borderRadius: 17,
+    borderRadius: radius.sm,
     paddingVertical: 7,
     paddingHorizontal: 12,
   },

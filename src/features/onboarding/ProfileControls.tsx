@@ -13,6 +13,8 @@ import { Icon } from '../../components/Icon';
 import { BrandPhoto } from '../../components/BrandArt';
 import { tOnboarding } from '../../i18n/onboarding';
 import type { IconName } from '../../theme/icons';
+import { radius } from '../../theme/radius';
+import { iconTile, inset, selectedSurface } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import type { FitnessGoal, UserProfile } from '../../types/authSync';
 import {
@@ -166,21 +168,20 @@ export function Choice({
       style={({ pressed }) => [
         s.choice,
         {
-          backgroundColor: filled ? c.primary : c.raised + '99',
-          borderColor: filled ? c.primary : c.border,
+          backgroundColor: filled ? c.primary : c.raised,
+          borderColor: filled ? c.primary : c.edge,
           opacity: disabled ? 0.5 : pressed ? 0.72 : 1,
         },
         multiple && s.multiChoice,
         goal && s.goal,
-        goal && selected && { backgroundColor: c.soft, borderColor: c.accent },
+        goal && selected && selectedSurface(c),
         segmented && s.segmented,
-        segmented &&
-          selected && [s.switchActive, { backgroundColor: c.surface }],
+        segmented && selected && { backgroundColor: c.primary },
       ]}
     >
       {goal && (
         <View style={s.symbolRow}>
-          <Icon name={goalSymbols[goal]} color={c.accent} size={21} />
+          <Icon name={goalSymbols[goal]} color={c.accent} size={22} />
           {selected && (
             <View style={[s.check, { backgroundColor: c.primary }]}>
               <Icon name="check" color={c.onPrimary} size={14} />
@@ -200,7 +201,7 @@ export function Choice({
           s.choiceText,
           goal && s.goalText,
           { color: foreground, fontWeight: goal || segmented ? '700' : '600' },
-          segmented && { color: selected ? c.accent : c.muted },
+          segmented && { color: selected ? c.onPrimary : c.muted },
         ]}
       >
         {label}
@@ -218,10 +219,10 @@ export function Setting({
   return (
     <View style={s.setting}>
       <View style={s.settingTitle}>
-        <Icon name={icon} color={c.accent} size={18} />
+        <Icon name={icon} color={c.accent} size={20} />
         <Text style={[s.label, { color: c.text }]}>{title}</Text>
       </View>
-      <View style={[s.switch, { backgroundColor: c.soft }]}>{children}</View>
+      <View style={[s.switch, inset(c)]}>{children}</View>
     </View>
   );
 }
@@ -255,7 +256,7 @@ export function ReviewGroup({
           { opacity: disabled ? 0.45 : pressed ? 0.65 : 1 },
         ]}
       >
-        <Icon name={symbols[index]} size={19} color={c.accent} />
+        <Icon name={symbols[index]} size={20} color={c.accent} />
         <Text style={[s.reviewTitle, { color: c.text }]}>{title}</Text>
         <Text style={[s.edit, { color: c.accent }]}>{edit}</Text>
       </Pressable>
@@ -352,15 +353,9 @@ export function SessionCounter({
           { opacity: off ? 0.44 : pressed ? 0.68 : 1 },
         ]}
       >
-        <View
-          style={[
-            s.countDisc,
-            standalone && s.largeDisc,
-            { backgroundColor: standalone ? c.surface : c.soft },
-          ]}
-        >
+        <View style={iconTile(c, standalone ? 48 : 36)}>
           <Icon
-            size={standalone ? 23 : 18}
+            size={standalone ? 22 : 18}
             color={c.accent}
             name={delta < 0 ? 'minus' : 'plus'}
           />
@@ -369,12 +364,7 @@ export function SessionCounter({
     );
   };
   return (
-    <View
-      style={[
-        s.counter,
-        standalone && [s.fullCounter, { backgroundColor: c.raised }],
-      ]}
-    >
+    <View style={[s.counter, standalone && [s.fullCounter, inset(c)]]}>
       {button(-1)}
       {standalone && (
         <TextInput
@@ -425,7 +415,7 @@ const s = StyleSheet.create({
     minWidth: 44,
     maxWidth: '100%',
     borderWidth: 1,
-    borderRadius: 24,
+    borderRadius: radius.md,
     minHeight: 44,
     paddingHorizontal: 11,
     paddingVertical: 8,
@@ -441,13 +431,12 @@ const s = StyleSheet.create({
     flexShrink: 1,
     textAlign: 'center',
   },
-  multiChoice: { paddingHorizontal: 10, gap: 4, borderRadius: 14 },
+  multiChoice: { paddingHorizontal: 10, gap: 4 },
   goal: {
     flexDirection: 'column',
     alignItems: 'flex-start',
     justifyContent: 'flex-start',
     gap: 7,
-    borderRadius: 16,
     flexBasis: '46%',
     flexGrow: 1,
     paddingVertical: 10,
@@ -471,12 +460,9 @@ const s = StyleSheet.create({
     paddingHorizontal: 9,
     minWidth: 48,
     flexGrow: 1,
-    borderRadius: 14,
+    borderRadius: radius.sm,
     backgroundColor: 'transparent',
     borderColor: 'transparent',
-  },
-  switchActive: {
-    boxShadow: '0 2px 6px rgba(6, 26, 42, 0.12)',
   },
   setting: {
     flexDirection: 'row',
@@ -501,7 +487,6 @@ const s = StyleSheet.create({
   switch: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 17,
     flexWrap: 'wrap',
     padding: 3,
     minWidth: '47%',
@@ -539,7 +524,7 @@ const s = StyleSheet.create({
     flexBasis: '56%',
   },
   counter: { flexDirection: 'row', alignItems: 'center' },
-  fullCounter: { padding: 10, borderRadius: 19, gap: 6 },
+  fullCounter: { padding: 10, gap: 6 },
   sessionValue: {
     flex: 1,
     minHeight: 50,
@@ -548,17 +533,10 @@ const s = StyleSheet.create({
     fontFamily: fontFace(800),
     textAlign: 'center',
   },
-  largeDisc: { height: 48, width: 48, borderRadius: 24 },
+  largeDisc: { height: 48, width: 48 },
   countButton: {
     height: 44,
     width: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  countDisc: {
-    height: 36,
-    width: 36,
-    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },

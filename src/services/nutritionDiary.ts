@@ -24,6 +24,7 @@ import {
   cloneNutrients,
   computeEntryFromCanonicalFood,
   enumerateDateRange,
+  getWeekDates,
   projectFrequentFoods,
   projectRecentFoods,
   scaleNutrients,
@@ -32,7 +33,8 @@ import {
   type NutrientSummaryTotals,
   type ProjectedFoodHistoryItem,
 } from '../features/nutrition/diaryOperations';
-import { listMealSlots } from './mealSlots';
+import { compareDiaryEntries, queryEntriesForDate } from './diaryEntries';
+import { listMealSlots, mealSlotsForDate } from './mealSlots';
 
 const noteContentSchema = z.string().max(2000);
 const mealNameSchema = z.string().trim().min(1).max(100);
@@ -150,25 +152,6 @@ async function loadEntriesByIds(
   return entries;
 }
 
-async function queryEntriesForDate(
-  repo: EntityRepository,
-  diaryDate: string,
-  tx: SqlConnection,
-): Promise<DiaryEntry[]> {
-  const rows = await tx.all<{ payload: string }>(
-    'SELECT payload FROM food_diary_entries WHERE owner_id = ? AND diary_date = ? ORDER BY rowid',
-    [repo.ownerId, diaryDate],
-  );
-  return rows
-    .map((row) => diaryEntrySchema.parse(JSON.parse(row.payload)))
-    .filter((entry) => !entry.deletedAt)
-    .sort(
-      (a, b) =>
-        a.loggedAt.localeCompare(b.loggedAt) ||
-        a.createdAt.localeCompare(b.createdAt),
-    );
-}
-
 async function queryEntriesInDateRange(
   repo: EntityRepository,
   startDate: string,
@@ -274,13 +257,16 @@ function dedupeSelection(entryIds: readonly string[]): string[] {
 // Diary Queries (§40-§41)
 // ---------------------------------------------------------------------------
 
-export interface DayDiaryView {
+export interface DiaryMeals {
   diaryDate: string;
   slots: MealSlot[];
   entriesBySlot: Record<string, DiaryEntry[]>;
   unassignedEntries: DiaryEntry[];
   dayTotals: NutrientSummaryTotals;
   slotTotals: Record<string, NutrientSummaryTotals>;
+}
+
+export interface DayDiaryView extends DiaryMeals {
   notes: FoodNote[];
   prefs: NutritionPrefs;
 }
@@ -295,13 +281,22 @@ export async function getDayDiary(
   assertOwner(repo, ownerId);
   assertValidDiaryDate(diaryDate);
 
-  const [slots, entries, notes, prefs] = await Promise.all([
+  const [allSlots, entries, notes, prefs] = await Promise.all([
     listMealSlots(repo, ownerId, { includeArchived: false }),
     queryEntriesForDate(repo, diaryDate, repo.db),
     queryNotesForDate(repo, diaryDate, repo.db),
     getNutritionPrefs(db, ownerId),
   ]);
 
+  return { ...groupDayMeals(diaryDate, allSlots, entries), notes, prefs };
+}
+
+function groupDayMeals(
+  diaryDate: string,
+  allSlots: MealSlot[],
+  entries: DiaryEntry[],
+): DiaryMeals {
+  const slots = mealSlotsForDate(allSlots, diaryDate, entries);
   const entriesBySlot: Record<string, DiaryEntry[]> = {};
   const visibleSlotIds = new Set<string>();
   for (const slot of slots) {
@@ -327,9 +322,45 @@ export async function getDayDiary(
     unassignedEntries,
     dayTotals,
     slotTotals,
-    notes,
-    prefs,
   };
+}
+
+/** Fetch the visible week with two reads. The calendar dots, totals and meals
+ * all come from the same entries, including dated changes to meal visibility. */
+export async function getDiaryWeek(
+  repo: EntityRepository,
+  ownerId: string,
+  anchorDate: string,
+): Promise<Record<string, DiaryMeals>> {
+  assertOwner(repo, ownerId);
+  const dates = getWeekDates(anchorDate);
+  const [slots, byDate] = await Promise.all([
+    listMealSlots(repo, ownerId),
+    entriesByDiaryDate(repo, dates),
+  ]);
+  const week: Record<string, DiaryMeals> = {};
+  for (const date of dates) {
+    const entries = byDate.get(date) ?? [];
+    entries.sort(compareDiaryEntries);
+    week[date] = groupDayMeals(date, slots, entries);
+  }
+  return week;
+}
+
+async function entriesByDiaryDate(repo: EntityRepository, dates: string[]) {
+  const entries = await queryEntriesInDateRange(
+    repo,
+    dates[0]!,
+    dates[dates.length - 1]!,
+    repo.db,
+  );
+  const byDate = new Map<string, DiaryEntry[]>();
+  for (const entry of entries) {
+    const day = byDate.get(entry.diaryDate);
+    if (day) day.push(entry);
+    else byDate.set(entry.diaryDate, [entry]);
+  }
+  return byDate;
 }
 
 export interface CalendarDaySummary {
@@ -357,20 +388,7 @@ export async function getDateRangeCalendarSummary(
 ): Promise<CalendarDaySummary[]> {
   assertOwner(repo, ownerId);
   const dates = enumerateDateRange(startDate, endDate, maxDays);
-  const entries = await queryEntriesInDateRange(
-    repo,
-    startDate,
-    endDate,
-    repo.db,
-  );
-
-  const entriesByDate = new Map<string, DiaryEntry[]>();
-  for (const date of dates) {
-    entriesByDate.set(date, []);
-  }
-  for (const entry of entries) {
-    entriesByDate.get(entry.diaryDate)?.push(entry);
-  }
+  const entriesByDate = await entriesByDiaryDate(repo, dates);
 
   return dates.map((diaryDate) => {
     const dayEntries = entriesByDate.get(diaryDate) ?? [];

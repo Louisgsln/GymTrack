@@ -4,8 +4,8 @@ import { Icon } from '../../components/Icon';
 import { useTranslation } from '../../i18n/useTranslation';
 import { tMineral } from '../../i18n/mineralCopy';
 import { usePreferences } from '../../store/preferences';
+import { iconTile, panel } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
-import { PlannerArt } from './PlannerArt';
 
 export function PlanningLink({
   program = false,
@@ -30,10 +30,17 @@ export function PlanningLink({
       onPress={onPress}
       style={({ pressed }) => [
         s.link,
-        { backgroundColor: pressed ? c.raised : c.surface },
+        panel(c),
+        pressed && { backgroundColor: c.raised },
       ]}
     >
-      <PlannerArt size={56} program={program} />
+      <View style={iconTile(c, 44)}>
+        <Icon
+          name={program ? 'calendar-days' : 'layers'}
+          color={c.accent}
+          size={22}
+        />
+      </View>
       <View style={s.text}>
         <Text style={[s.title, { color: c.text }]}>{title}</Text>
         <Text style={[s.hint, { color: c.muted }]}>{hint}</Text>
@@ -46,13 +53,11 @@ const s = StyleSheet.create({
   link: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingLeft: 10,
-    paddingRight: 17,
-    paddingVertical: 13,
-    gap: 11,
-    borderRadius: 23,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    gap: 12,
   },
   text: { flex: 1, gap: 4 },
-  title: { fontSize: 18, fontWeight: '700', letterSpacing: -0.42 },
+  title: { fontSize: 17, fontWeight: '700', letterSpacing: -0.4 },
   hint: { fontSize: 13, fontWeight: '500', lineHeight: 18 },
 });

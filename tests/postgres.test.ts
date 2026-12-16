@@ -1039,6 +1039,18 @@ it('syncs Wave 1 nutrition core entities (meal_slots, user_foods, food_notes, fo
   try {
     const slots = await s.nutritionCore.ensureDefaultMealSlots('fr');
     const breakfast = slots[0]!;
+    const snack = await s.nutritionCore.createMealSlot({
+      label: 'Goûter',
+      diaryDate: '2026-09-04',
+    });
+    await s.nutritionCore.deleteMealSlot(snack.id, {
+      diaryDate: '2026-09-07',
+      entryIds: [],
+    });
+    await s.nutritionCore.deleteMealSlot(breakfast.id, {
+      diaryDate: '2026-09-06',
+      entryIds: [],
+    });
     const customFood = await s.nutritionCore.createUserFood({
       name: 'Skyr maison',
       brand: 'Ferme locale',
@@ -1115,7 +1127,22 @@ it('syncs Wave 1 nutrition core entities (meal_slots, user_foods, food_notes, fo
     ]);
     expect(
       (await pg.query('select id from public.meal_slots')).rows,
-    ).toHaveLength(4);
+    ).toHaveLength(5);
+    const mealDates = await pg.query<{ id: string; payload: unknown }>(
+      'select id, payload from public.meal_slots where id in ($1, $2)',
+      [breakfast.id, snack.id],
+    );
+    expect(
+      mealDates.rows.find((row) => row.id === breakfast.id)?.payload,
+    ).toMatchObject({
+      hiddenDates: ['2026-09-06'],
+    });
+    expect(
+      mealDates.rows.find((row) => row.id === snack.id)?.payload,
+    ).toMatchObject({
+      visibleFrom: '2026-09-04',
+      hiddenFrom: '2026-09-07',
+    });
     expect(
       (
         await pg.query('select id from public.user_foods where id=$1', [

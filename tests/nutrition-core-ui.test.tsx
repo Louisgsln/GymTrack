@@ -1,5 +1,6 @@
 import { renderedText } from './helpers/renderedText';
 import React from 'react';
+import { Image } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fr as baseFr, en as baseEn } from '../src/i18n/messages';
@@ -14,6 +15,8 @@ import { FoodDetails } from '../src/features/nutrition/FoodDetails';
 import { FoodCreator } from '../src/features/nutrition/FoodCreator';
 import { FoodSearch } from '../src/features/nutrition/FoodSearch';
 import { DiaryView } from '../src/features/nutrition/DiaryView';
+import { NutritionSummary } from '../src/components/NutritionSummary';
+import { Icon } from '../src/components/Icon';
 import { CircleAction } from '../src/components/mobile';
 import type {
   CanonicalFoodItem,
@@ -431,6 +434,40 @@ describe('FoodDetails UI', () => {
     ).toBeUndefined();
     await tap('0,5×');
     expect(nutritionSummary()).toContain('190 kcal');
+  });
+
+  it('closes meal and nutrient details when leaving the page without resetting portions', async () => {
+    const details = (isFocused: boolean) => (
+      <FoodDetails
+        isFocused={isFocused}
+        food={SAMPLE_FOOD}
+        diaryDate="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        onLog={vi.fn()}
+      />
+    );
+    const showMicros = tNutrition('fr', 'nutrition.details.microsToggleShow', {
+      count: 11,
+    });
+    await mount(details(true));
+    await tap('1,5×');
+    await tap('Choisir le repas');
+    await tap(showMicros);
+    expect(
+      findButton('Choisir le repas')?.props.accessibilityState.expanded,
+    ).toBe(true);
+    expect(
+      findButton(nutritionCoreFr['nutrition.details.microsToggleHide']),
+    ).toBeDefined();
+    await act(async () => root!.update(details(false)));
+    await act(async () => root!.update(details(true)));
+    expect(
+      findButton('Choisir le repas')?.props.accessibilityState.expanded,
+    ).toBe(false);
+    expect(findButton(showMicros)?.props.accessibilityState.expanded).toBe(
+      false,
+    );
+    expect(nutritionSummary()).toContain('285 kcal');
   });
 
   it('steps by half a portion, leaves smaller typed amounts intact and logs the chosen meal', async () => {
@@ -1060,6 +1097,8 @@ describe('DiaryView UI', () => {
 
     expect(allText()).toContain('Mes repas');
     expect(allText()).not.toContain('Résumé du jour');
+    await tap('Petit-déjeuner');
+    await tap('Déjeuner');
     for (const slot of MEAL_SLOTS) {
       expect(
         nodes('Text').filter((n) => renderedText(n) === slot.label),
@@ -1110,6 +1149,10 @@ describe('DiaryView UI', () => {
       }
     };
 
+    checkMeals(false, false);
+    await tap('Petit-déjeuner');
+    checkMeals(true, false);
+    await tap('Déjeuner');
     checkMeals(true, true);
     await tap('Petit-déjeuner');
     checkMeals(false, true);
@@ -1129,10 +1172,46 @@ describe('DiaryView UI', () => {
     );
     expect(copyYesterday).toHaveBeenCalledWith(MEAL_SLOTS[1]!.id);
     checkMeals(false, false);
-    await tap('Petit-déjeuner');
-    checkMeals(true, false);
-    await tap('Déjeuner');
-    checkMeals(true, true);
+  });
+
+  it('folds meals on date, tab and food page changes without clearing the search', async () => {
+    const day = '2026-09-15';
+    const diary = (date: string, isFocused = true) => (
+      <DiaryView
+        date={date}
+        isFocused={isFocused}
+        mealSlots={MEAL_SLOTS}
+        entries={SAMPLE_ENTRIES}
+        onChangeDate={vi.fn()}
+      />
+    );
+    const breakfast = MEAL_SLOTS[0]!.label;
+    const isOpen = () =>
+      findButton(breakfast)?.props.accessibilityState.expanded;
+    await mount(diary(day));
+    await tap(breakfast);
+    expect(isOpen()).toBe(true);
+    await act(async () => root!.update(diary('2026-09-16')));
+    expect(isOpen()).toBe(false);
+    await act(async () => root!.update(diary(day)));
+    expect(isOpen()).toBe(false);
+
+    await tap(breakfast);
+    await act(async () => root!.update(diary(day, false)));
+    await act(async () => root!.update(diary(day)));
+    expect(isOpen()).toBe(false);
+
+    await tap(breakfast);
+    await tap(
+      `${nutritionCoreFr['nutrition.diary.slotAddFood']} · ${breakfast}`,
+    );
+    const field = nutritionCoreFr['nutrition.search.placeholder'];
+    await typeText(field, 'avoine');
+    await act(async () => root!.update(diary(day, false)));
+    await act(async () => root!.update(diary(day)));
+    expect(findField(field)?.props.value).toBe('avoine');
+    await tap(nutritionCoreFr['nutrition.close']);
+    expect(isOpen()).toBe(false);
   });
 
   describe('meal order', () => {
@@ -1204,7 +1283,7 @@ describe('DiaryView UI', () => {
       expect(order()).toEqual([]);
       expect(
         findButton(breakfast.label)?.props.accessibilityState.expanded,
-      ).toBe(false);
+      ).toBe(true);
       expect(allText()).toContain('438 kcal');
     });
 
@@ -1322,7 +1401,8 @@ describe('DiaryView UI', () => {
       const action = nodes('Modal')[0]!.find(
         (node) =>
           String(node.type) === 'Pressable' &&
-          renderedText(node) === nutritionCoreFr['nutrition.diary.deleteSlot'],
+          renderedText(node) ===
+            nutritionCoreFr['nutrition.diary.deleteSlotForDay'],
       );
       expect(action.props.disabled).not.toBe(true);
       expect(onDeleteMealSlot).not.toHaveBeenCalled();
@@ -1333,6 +1413,7 @@ describe('DiaryView UI', () => {
     });
 
     it('shares a single revealed action between meals and foods and deletes only the tapped food', async () => {
+      await tap(breakfast.label);
       await swipe(breakfast, -75);
       await swipe(oats, -75);
       expect(deleteButton(breakfast)).toBeUndefined();
@@ -1351,6 +1432,7 @@ describe('DiaryView UI', () => {
     });
 
     it('deletes a food only on release of a sustained left swipe', async () => {
+      await tap(breakfast.label);
       const aborted = await drag(almonds, -265);
       await aborted.move(-75);
       await aborted.release();
@@ -1364,6 +1446,7 @@ describe('DiaryView UI', () => {
     });
 
     it('disables food swipes during bulk selection and restores them on exit', async () => {
+      await tap(breakfast.label);
       await longPressEntry(oats);
       expect(
         root!.root.findAllByProps({ testID: `food-swipe-${almonds.id}` }),
@@ -1377,6 +1460,7 @@ describe('DiaryView UI', () => {
     });
 
     it('ignores small and vertical movements and reveals at most one action', async () => {
+      await tap(breakfast.label);
       const capture = responder(breakfast).onMoveShouldSetPanResponderCapture;
       expect(capture({}, gesture(-3))).toBe(false);
       expect(capture({}, gesture(-20, 75))).toBe(false);
@@ -1402,6 +1486,10 @@ describe('DiaryView UI', () => {
 
     it('deletes the meal and its foods immediately when the revealed button is tapped', async () => {
       await swipe(breakfast, -75);
+      expect(deleteButton(breakfast)!.props.accessibilityLabel).toBe(
+        `Supprimer pour ce jour · ${breakfast.label}`,
+      );
+      expect(renderedText(deleteButton(breakfast)!)).toBe('Supprimer');
       expect(onDeleteMealSlot).not.toHaveBeenCalled();
       await act(async () => {
         deleteButton(breakfast)!.props.onPress();
@@ -1442,9 +1530,10 @@ describe('DiaryView UI', () => {
 
     it('supports direct deletion through the accessibility action', async () => {
       const title = findButton(breakfast.label)!;
-      expect(title.props.accessibilityActions).toContainEqual(
-        expect.objectContaining({ name: 'delete' }),
-      );
+      expect(title.props.accessibilityActions).toContainEqual({
+        name: 'delete',
+        label: 'Supprimer pour ce jour',
+      });
       await act(async () => {
         title.props.onAccessibilityAction({
           nativeEvent: { actionName: 'delete' },
@@ -1452,6 +1541,37 @@ describe('DiaryView UI', () => {
       });
       expectBreakfastDeleted();
     });
+  });
+
+  it('distinguishes removing one day from removing a custom meal going forward in English', async () => {
+    const breakfast = MEAL_SLOTS[0]!;
+    const custom = {
+      ...MEAL_SLOTS[1]!,
+      label: 'After training',
+      isDefault: false,
+    };
+    const onDelete = vi.fn();
+    await mount(
+      <DiaryView
+        locale="en"
+        date="2026-09-15"
+        mealSlots={[breakfast, custom]}
+        entries={[]}
+        onChangeDate={vi.fn()}
+        onDeleteMealSlot={onDelete}
+      />,
+    );
+    expect(
+      findButton(`Options · ${breakfast.label}`)?.props.accessibilityActions,
+    ).toContainEqual({ name: 'delete', label: 'Remove for this day only' });
+    const options = `Options · ${custom.label}`;
+    expect(findButton(options)?.props.accessibilityActions).toContainEqual({
+      name: 'delete',
+      label: 'Remove from this day on',
+    });
+    await tap(options);
+    await tap('Remove from this day on');
+    expect(onDelete).toHaveBeenCalledWith(custom.id, []);
   });
 
   it('keeps logged foods and their energy visible after the last meal was removed', async () => {
@@ -1468,6 +1588,7 @@ describe('DiaryView UI', () => {
 
     expect(allText()).toContain('Aliments sans repas');
     expect(allText()).toContain('438 kcal');
+    await tap('Aliments sans repas');
     for (const food of SAMPLE_ENTRIES) {
       expect(allText()).toContain(food.name);
     }
@@ -1492,6 +1613,7 @@ describe('DiaryView UI', () => {
     expect(findButton('Options · Dîner')?.props.accessibilityValue.text).toBe(
       '—',
     );
+    await tap('Aliments sans repas');
     await tap(`Options · ${food.name}`);
     const move = nutritionCoreFr['nutrition.diary.entryMove'];
     await tap(move);
@@ -1513,6 +1635,7 @@ describe('DiaryView UI', () => {
       />,
     );
 
+    await tap('Déjeuner');
     await tap(`Options · ${SAMPLE_ENTRIES[1]!.name}`);
     await tap(nutritionCoreFr['nutrition.diary.entryMove']);
     await tap(
@@ -1522,6 +1645,7 @@ describe('DiaryView UI', () => {
       SAMPLE_ENTRIES[1]!.id,
       MEAL_SLOTS[2]!.id,
     );
+    await tap('Petit-déjeuner');
     await tap(`Options · ${SAMPLE_ENTRIES[0]!.name}`);
     await tap(nutritionCoreFr['nutrition.diary.entryDelete']);
     expect(onDeleteEntry).toHaveBeenCalledWith(SAMPLE_ENTRIES[0]!.id);
@@ -1568,6 +1692,75 @@ describe('DiaryView UI', () => {
     expect(nodes('Modal').some((m) => m.props.visible === true)).toBe(true);
   });
 
+  it('starts empty days at zero with the full energy budget available', async () => {
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={[]}
+        calorieGoal={1750}
+        proteinGoalG={150}
+        carbsGoalG={270}
+        fatGoalG={80}
+        onChangeDate={vi.fn()}
+      />,
+    );
+    const summary = root!.root.findByType(NutritionSummary);
+    const text = renderedText(summary).replace(/\s/g, '');
+    expect(text).toContain('0/1750kcal');
+    expect(text).toContain('1750kcalrestantes');
+    expect(text).toContain('0%');
+    expect(text).toContain('0/150g');
+    expect(text).toContain('0/270g');
+    expect(text).toContain('0/80g');
+    expect(text).not.toContain('—');
+    expect(summary.findAllByType(Image)).toHaveLength(0);
+    expect(allText()).not.toContain(
+      nutritionCoreFr['nutrition.diary.partialTotals'],
+    );
+  });
+
+  it('shows zero intake without inventing a target on empty days', async () => {
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={[]}
+        onChangeDate={vi.fn()}
+      />,
+    );
+    const text = renderedText(root!.root.findByType(NutritionSummary));
+    expect(text).toContain('0 kcal');
+    expect(text.match(/0 g/g)).toHaveLength(3);
+    expect(text).not.toMatch(/[—%]/);
+  });
+
+  it.each([
+    { missing: 'goal', entries: SAMPLE_ENTRIES, calorieGoal: undefined },
+    {
+      missing: 'calories',
+      entries: [{ ...SAMPLE_ENTRIES[0]!, nutrients: {} }],
+      calorieGoal: 1750,
+    },
+  ])(
+    'shows no photo in daily energy when the $missing value is missing',
+    async ({ entries, calorieGoal }) => {
+      await mount(
+        <DiaryView
+          date="2026-09-15"
+          mealSlots={MEAL_SLOTS}
+          entries={entries}
+          calorieGoal={calorieGoal}
+          onChangeDate={vi.fn()}
+        />,
+      );
+      const summary = root!.root.findByType(NutritionSummary);
+      expect(renderedText(summary)).toContain('Énergie du jour');
+      expect(summary.findAllByType(Image)).toHaveLength(0);
+      expect(renderedText(summary)).not.toContain('%');
+    },
+  );
+
   it('keeps missing energy and macros unknown and reports partial data', async () => {
     await mount(
       <DiaryView
@@ -1595,6 +1788,7 @@ describe('DiaryView UI', () => {
     expect(allText()).toContain('0 / 150 g');
     expect(allText()).toContain('— / 270 g');
     expect(allText()).not.toContain('0 %');
+    await tap('Petit-déjeuner');
     const row = root!.root.findByProps({
       testID: `diary-entry-${SAMPLE_ENTRIES[0]!.id}`,
     });
@@ -1680,6 +1874,33 @@ describe('DiaryView UI', () => {
     },
   );
 
+  it.each([
+    ['fr', 'Semaine précédente', '2026-12-25'],
+    ['en', 'Next week', '2027-01-08'],
+  ] as const)(
+    'prepares and opens the same weekday with %s week navigation',
+    async (locale, label, expected) => {
+      const prepare = vi.fn();
+      const change = vi.fn();
+      await mount(
+        <DiaryView
+          date="2027-01-01"
+          todayDate="2027-01-04"
+          locale={locale}
+          mealSlots={MEAL_SLOTS}
+          entries={[]}
+          onPrepareDate={prepare}
+          onChangeDate={change}
+        />,
+      );
+      await act(async () => findButton(label)!.props.onPressIn());
+      expect(prepare).toHaveBeenCalledExactlyOnceWith(expected);
+      expect(change).not.toHaveBeenCalled();
+      await tap(label);
+      expect(change).toHaveBeenCalledExactlyOnceWith(expected);
+    },
+  );
+
   it('handles date navigation, copying and bulk actions without private notes or day options', async () => {
     const onChangeDate = vi.fn();
     const onCopyFromYesterday = vi.fn();
@@ -1705,6 +1926,8 @@ describe('DiaryView UI', () => {
       />,
     );
 
+    await tap('Petit-déjeuner');
+    await tap('Déjeuner');
     expect(allText()).toContain(SAMPLE_ENTRIES[0]!.name);
     expect(allText()).toContain(SAMPLE_ENTRIES[1]!.name);
     expect(allText()).toContain('1 × 1 bol (50 g)');
@@ -1714,13 +1937,14 @@ describe('DiaryView UI', () => {
     expect(findButton('Note privée du jour')).toBeUndefined();
     expect(findButton('Outils du journal')).toBeUndefined();
 
-    // Date navigation: prev, next, today
-    await tap(nutritionCoreFr['nutrition.diary.prevDay']);
-    expect(onChangeDate).toHaveBeenCalledWith('2026-09-14');
-    await tap(nutritionCoreFr['nutrition.diary.nextDay']);
-    expect(onChangeDate).toHaveBeenCalledWith('2026-09-16');
+    await tap(nutritionCoreFr['nutrition.diary.prevWeek']);
+    expect(onChangeDate).toHaveBeenLastCalledWith('2026-09-08');
+    await tap(nutritionCoreFr['nutrition.diary.nextWeek']);
+    expect(onChangeDate).toHaveBeenLastCalledWith('2026-09-22');
+    await tap('2026-09-14');
+    expect(onChangeDate).toHaveBeenLastCalledWith('2026-09-14');
     await tap(nutritionCoreFr['nutrition.diary.quickDateYesterday']);
-    expect(onChangeDate).toHaveBeenCalledWith('2026-09-16');
+    expect(onChangeDate).toHaveBeenLastCalledWith('2026-09-16');
 
     // Copy from yesterday (§63)
     await tap(`Options · ${MEAL_SLOTS[0]!.label}`);
@@ -1800,6 +2024,8 @@ describe('DiaryView UI', () => {
       />,
     );
 
+    await tap('Petit-déjeuner');
+    await tap('Déjeuner');
     expect(allText()).not.toMatch(/08:15|12:45/);
     expect(findButton('Day options')).toBeUndefined();
     expect(allText()).toContain('150 g');
@@ -1869,6 +2095,7 @@ describe('DiaryView UI', () => {
     expect(allText()).toContain('Mon petit-déj protéiné');
 
     // Bulk copy to chosen target slot (Dîner)
+    await tap('Petit-déjeuner');
     await longPressEntry(SAMPLE_ENTRIES[0]!);
     await tap(nutritionCoreFr['nutrition.diary.bulkCopy']);
     await tap(
@@ -1997,8 +2224,8 @@ describe('DiaryView UI', () => {
     expect(allText()).toContain('Mes repas');
   });
 
-  it('shows a compact, meal-specific copy action on empty meals and names the actual source date', async () => {
-    const onCopyFromYesterday = vi.fn().mockResolvedValue('2026-09-12');
+  it('confirms the copy in the meal icon and announces its source date without adding a row', async () => {
+    const onCopyFromYesterday = vi.fn().mockResolvedValue('2026-09-14');
     await mount(
       <DiaryView
         date="2026-09-15"
@@ -2032,30 +2259,110 @@ describe('DiaryView UI', () => {
     const dinner = root!.root.findByProps({
       testID: `diary-meal-${MEAL_SLOTS[2]!.id}`,
     });
-    expect(renderedText(dinner)).toContain('Repas du 12 sept. copié.');
+    const header = findButton('Options · Dîner')!;
+    expect(header.findByType(Icon).props.name).toBe('check');
+    expect(header.props.accessibilityValue.text).toBe(
+      'Repas du 14 sept. copié.',
+    );
+    expect(renderedText(dinner)).not.toContain('Repas du 14 sept. copié.');
   });
 
-  it('shows temporary feedback on the selected row when there is no previous meal', async () => {
-    vi.useFakeTimers();
+  it('keeps diary controls mounted and enabled while copying, ignores double taps and stays silent when yesterday was empty', async () => {
+    const pending = Promise.withResolvers<string | null>();
+    const onCopyFromYesterday = vi.fn(() => pending.promise);
+    await mount(
+      <DiaryView
+        date="2026-09-15"
+        todayDate="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={[]}
+        onChangeDate={vi.fn()}
+        onCreateMealSlot={vi.fn()}
+        onDeleteMealSlot={vi.fn()}
+        onCopyFromYesterday={onCopyFromYesterday}
+      />,
+    );
+    const before = allText();
+    const controls = [
+      nutritionCoreFr['nutrition.diary.prevWeek'],
+      nutritionCoreFr['nutrition.diary.nextWeek'],
+      'Copier hier · Dîner',
+      `${nutritionCoreFr['nutrition.diary.slotAddFood']} · Dîner`,
+      nutritionCoreFr['nutrition.diary.addSlot'],
+    ].map((label) => ({ label, button: findButton(label) }));
+    const copy = findButton('Copier hier · Déjeuner')!;
+    await act(async () => {
+      copy.props.onPress();
+      copy.props.onPress();
+    });
+    expect(onCopyFromYesterday).toHaveBeenCalledExactlyOnceWith(
+      MEAL_SLOTS[1]!.id,
+    );
+    for (const { label, button } of controls) {
+      expect(button, label).toBeDefined();
+      expect(findButton(label), label).toBe(button);
+      expect(button!.props.disabled, label).not.toBe(true);
+    }
+
+    await act(async () => {
+      pending.resolve(null);
+    });
+    expect(allText()).toBe(before);
+    expect(
+      nodes('View').some((n) => n.props.accessibilityRole === 'alert'),
+    ).toBe(false);
+    expect(findButton('Copier hier · Déjeuner')?.props.disabled).toBe(false);
+  });
+
+  it('still reports a failed copy on the affected meal', async () => {
     await mount(
       <DiaryView
         date="2026-09-15"
         mealSlots={MEAL_SLOTS}
         entries={[]}
         onChangeDate={vi.fn()}
-        onCopyFromYesterday={vi.fn().mockResolvedValue(null)}
+        onCopyFromYesterday={vi
+          .fn()
+          .mockRejectedValue(new Error('Failed to copy'))}
       />,
     );
-    await tap('Copier hier · Déjeuner');
-    const lunch = root!.root.findByProps({
-      testID: `diary-meal-${MEAL_SLOTS[1]!.id}`,
+    await tap('Copier hier · Dîner');
+    const dinner = root!.root.findByProps({
+      testID: `diary-meal-${MEAL_SLOTS[2]!.id}`,
     });
-    expect(renderedText(lunch)).toContain('Aucun repas à copier.');
+    expect(renderedText(dinner)).toContain(
+      nutritionCoreFr['nutrition.errorGeneric'],
+    );
+    expect(findButton('Copier hier · Dîner')?.props.disabled).toBe(false);
+  });
+
+  it('does not show copy feedback on a different day selected before completion', async () => {
+    const pending = Promise.withResolvers<string | null>();
+    const diary = (date: string) => (
+      <DiaryView
+        date={date}
+        todayDate="2026-09-15"
+        mealSlots={MEAL_SLOTS}
+        entries={[]}
+        onChangeDate={vi.fn()}
+        onCopyFromYesterday={() => pending.promise}
+      />
+    );
+    await mount(diary('2026-09-15'));
     await act(async () => {
-      vi.advanceTimersByTime(4000);
+      findButton('Copier hier · Déjeuner')!.props.onPress();
     });
-    expect(allText()).not.toContain('Aucun repas à copier.');
-    expect(findButton('Copier hier · Déjeuner')?.props.disabled).toBe(false);
+    await act(async () => {
+      root!.update(diary('2026-09-16'));
+    });
+    const before = allText();
+    await act(async () => {
+      pending.resolve('2026-09-14');
+    });
+    expect(allText()).toBe(before);
+    expect(
+      findButton('Options · Déjeuner')?.props.accessibilityValue,
+    ).toBeUndefined();
   });
 
   it('P1-11: displays Base + Activité budget breakdown and applies computeDisplayedCarbs in NET_CARBS mode', async () => {

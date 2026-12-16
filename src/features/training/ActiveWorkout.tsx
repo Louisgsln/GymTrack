@@ -12,6 +12,8 @@ import { useServices } from '../../providers/AppProvider';
 import { WorkoutFields } from './WorkoutFields';
 import { WorkoutOptions, WorkoutEndActions } from './WorkoutOptions';
 import { Button, Card, Label } from '../../components/ui';
+import { iconTile } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useAction, type ActionQueryKeys } from '../../hooks/useAction';
@@ -581,7 +583,7 @@ export function ActiveWorkout({
                 justifyContent: 'center',
                 flexDirection: 'row',
                 gap: 7,
-                borderRadius: 28,
+                borderRadius: radius.md,
                 backgroundColor: c.soft,
                 minHeight: 48,
                 opacity: pending ? 0.45 : pressed ? 0.7 : 1,
@@ -609,10 +611,8 @@ export function ActiveWorkout({
             gap: 16,
           }}
         >
-          <View
-            style={{ padding: 18, borderRadius: 40, backgroundColor: c.soft }}
-          >
-            <Icon name="dumbbell" size={36} color={c.accent} />
+          <View style={iconTile(c, 64)}>
+            <Icon name="dumbbell" size={32} color={c.accent} />
           </View>
           <AppText
             style={{

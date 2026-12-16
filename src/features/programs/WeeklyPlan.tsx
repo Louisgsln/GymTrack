@@ -12,6 +12,8 @@ import { tMineral } from '../../i18n/mineralCopy';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
 import { useTheme } from '../../theme/useTheme';
+import { panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useDiaryDates } from '../nutrition/useDiaryDates';
 import { getWeekDates } from '../nutrition/diaryOperations';
 import { weekdayForDate, type WeeklyEntry } from './week';
@@ -83,11 +85,13 @@ function PlanChoice({
 export function WeeklyPlan({
   initialDay,
   programId,
+  isFocused = true,
   library,
   disabled = false,
 }: {
   initialDay?: number;
   programId?: string;
+  isFocused?: boolean;
   library?: { programs: Program[]; routines: Routine[] };
   disabled?: boolean;
 }) {
@@ -97,6 +101,7 @@ export function WeeklyPlan({
   const { resolvedToday } = useDiaryDates();
   const { data, programs, isError, refetch } = useProgramWeek();
   const [open, setOpen] = useState(!programId);
+  if (programId && !isFocused && open) setOpen(false);
   const [day, setDay] = useState<number | null>(initialDay ?? null);
   const [unlinked, setUnlinked] = useState<Routine | null>(null);
   const client = useQueryClient();
@@ -189,7 +194,7 @@ export function WeeklyPlan({
     </>
   );
   return (
-    <View style={[s.card, { backgroundColor: c.surface }]}>
+    <View style={[panel(c), s.card]}>
       {programId ? (
         <Pressable
           testID="program-week-toggle"
@@ -434,7 +439,7 @@ export function WeeklyPlan({
 }
 
 const s = StyleSheet.create({
-  card: { borderRadius: 24, paddingHorizontal: 17, paddingVertical: 9 },
+  card: { paddingHorizontal: 16, paddingVertical: 9 },
   heading: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -454,7 +459,7 @@ const s = StyleSheet.create({
     gap: 6,
     minHeight: 44,
     paddingHorizontal: 14,
-    borderRadius: 999,
+    borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
   },
   shiftText: {
@@ -487,7 +492,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 10,
     paddingHorizontal: 12,
-    borderRadius: 16,
+    borderRadius: radius.md,
     gap: 12,
   },
   choiceName: { fontSize: 16, fontWeight: '700', flex: 1 },

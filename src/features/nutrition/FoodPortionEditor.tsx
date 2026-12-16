@@ -5,6 +5,7 @@ import { Icon } from '../../components/Icon';
 import { tNutrition, type NutritionCoreKey } from '../../i18n/nutritionCore';
 import { fontFace } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
+import { radius } from '../../theme/radius';
 import type { FoodServingOption } from '../../types/nutrition';
 
 const fractions = [0.5, 1, 1.5, 2];
@@ -241,7 +242,7 @@ const s = StyleSheet.create({
     flexShrink: 1,
     padding: 3,
     gap: 2,
-    borderRadius: 17,
+    borderRadius: radius.md,
   },
   choice: {
     borderWidth: 1,
@@ -263,7 +264,7 @@ const s = StyleSheet.create({
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 17,
+    borderRadius: radius.md,
     borderWidth: 1,
   },
   stepButton: {
@@ -288,7 +289,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 14,
     gap: 6,
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: radius.md,
   },
   presets: { flexDirection: 'row', gap: 8 },
   presetTouch: { flex: 1, minHeight: 44, justifyContent: 'center' },

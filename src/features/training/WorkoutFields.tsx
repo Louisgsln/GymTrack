@@ -10,6 +10,8 @@ import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { useTranslation } from '../../i18n/useTranslation';
 import { fontFace } from '../../theme/typography';
+import { iconTile } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 
 export function WorkoutFields({
@@ -48,7 +50,7 @@ export function WorkoutName({
     <>
       <View style={[s.row, inSheet && s.nameRow]}>
         {inSheet && (
-          <View style={[s.workoutIcon, { backgroundColor: c.soft }]}>
+          <View style={iconTile(c, 44)}>
             <Icon name="dumbbell" size={22} color={c.accent} />
           </View>
         )}
@@ -158,13 +160,6 @@ export function WorkoutNotes({
 const s = StyleSheet.create({
   sheetFields: { gap: 12, paddingTop: 2 },
   nameRow: { gap: 12, paddingRight: 6 },
-  workoutIcon: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 15,
-  },
   sheetTitle: {
     flex: 1,
     minWidth: 0,
@@ -176,7 +171,7 @@ const s = StyleSheet.create({
     alignItems: 'flex-start',
     paddingHorizontal: 13,
     paddingVertical: 2,
-    borderRadius: 16,
+    borderRadius: radius.md,
     borderWidth: 1,
   },
   heroTitle: {

@@ -214,7 +214,13 @@ describe('§207–§209 & §212 E2E Nutrition — Manual, Barcode Lookup, Unknow
 
       await waitFor(
         () =>
-          Boolean(findButton(nutritionCoreFr['nutrition.diary.nextDay'])) &&
+          findButton('Déjeuner')?.props.accessibilityState.expanded === false,
+        'lunch collapsed after logging',
+      );
+      await tap('Déjeuner');
+      await waitFor(
+        () =>
+          Boolean(findButton(nutritionCoreFr['nutrition.diary.nextWeek'])) &&
           allText().toLowerCase().includes('blanc de poulet'),
         'chicken breast logged in Déjeuner diary',
       );

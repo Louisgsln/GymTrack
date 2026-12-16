@@ -18,6 +18,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { palettes } from '../theme/colors';
 import { useTheme } from '../theme/useTheme';
+import { panel, selectedSurface } from '../theme/surfaces';
 import { spacing } from '../theme/spacing';
 import { radius } from '../theme/radius';
 import { AppText as Text } from './AppText';
@@ -38,6 +39,7 @@ export function inputBorderColor(
 }
 
 const PageInsetContext = createContext(true);
+export const PageBottomInsetContext = createContext(0);
 
 export function PageInsetProvider({
   insetTop,
@@ -64,6 +66,7 @@ export function Page({
 }>) {
   const c = useTheme();
   const inheritedInsetTop = useContext(PageInsetContext);
+  const bottomOverlay = useContext(PageBottomInsetContext);
   const includeTop = insetTop ?? inheritedInsetTop;
   return (
     <SafeAreaView
@@ -75,9 +78,19 @@ export function Page({
         ref={scrollRef}
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.page}
+        scrollIndicatorInsets={
+          bottomOverlay ? { bottom: bottomOverlay } : undefined
+        }
+        contentContainerStyle={
+          bottomOverlay
+            ? [styles.page, { paddingBottom: bottomOverlay + spacing.sm }]
+            : styles.page
+        }
       >
-        {children}
+        {/* Nested pages such as modal sheets do not sit under the dock. */}
+        <PageBottomInsetContext.Provider value={0}>
+          {children}
+        </PageBottomInsetContext.Provider>
       </ScrollView>
       {footer}
     </SafeAreaView>
@@ -123,16 +136,7 @@ export function Label({
 }
 export function Card({ children }: PropsWithChildren) {
   const c = useTheme();
-  return (
-    <View
-      style={[
-        styles.card,
-        { backgroundColor: c.surface, borderColor: c.border },
-      ]}
-    >
-      {children}
-    </View>
-  );
+  return <View style={[styles.card, panel(c)]}>{children}</View>;
 }
 export function Button({
   title,
@@ -161,7 +165,10 @@ export function Button({
       style={({ pressed }) => [
         styles.button,
         {
-          backgroundColor: selected ? c.soft : secondary ? c.raised : c.primary,
+          backgroundColor: secondary ? c.iconSurface : c.primary,
+          borderColor: secondary ? c.iconEdge : c.primary,
+          borderWidth: 1,
+          ...(selected && selectedSurface(c)),
           opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
         },
       ]}
@@ -207,7 +214,7 @@ export function Field({
           styles.input,
           {
             color: c.text,
-            backgroundColor: c.surface,
+            backgroundColor: focused ? c.surface : c.raised,
             fontFamily: fontFace(
               '500',
               ['decimal-pad', 'number-pad', 'numeric'].includes(
@@ -235,14 +242,14 @@ export const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   card: {
-    borderRadius: radius.lg,
     padding: 16,
     gap: 10,
   },
   button: {
     minHeight: 48,
-    padding: spacing.md,
-    borderRadius: 26,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 11,
+    borderRadius: radius.md,
     justifyContent: 'center',
   },
   input: {

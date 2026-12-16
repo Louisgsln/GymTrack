@@ -9,6 +9,7 @@ import {
 import type { IconName } from '../theme/icons';
 import { fontFace } from '../theme/typography';
 import { useTheme } from '../theme/useTheme';
+import { radius } from '../theme/radius';
 import { AppText } from './AppText';
 import { Icon } from './Icon';
 import { inputBorderColor } from './ui';
@@ -41,7 +42,7 @@ export function EntryInput({
         style={[
           s.fieldBody,
           {
-            backgroundColor: c.surface,
+            backgroundColor: focused ? c.surface : c.raised,
             borderColor: inputBorderColor(c, focused),
           },
           focused && s.focused,
@@ -121,7 +122,7 @@ const s = StyleSheet.create({
     gap: 10,
     paddingLeft: 14,
     paddingRight: 6,
-    borderRadius: 17,
+    borderRadius: radius.md,
     borderWidth: 1,
     minHeight: 52,
   },
@@ -137,7 +138,7 @@ const s = StyleSheet.create({
   },
   action: {
     minHeight: 54,
-    borderRadius: 30,
+    borderRadius: radius.md,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',

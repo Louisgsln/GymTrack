@@ -5,6 +5,8 @@ import { Icon } from '../../components/Icon';
 import { CircleAction } from '../../components/mobile';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
+import { iconTile, panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import {
   exerciseDisplayName,
@@ -57,9 +59,11 @@ function monthTitle(day: string, locale: 'fr' | 'en') {
 
 export function HistoryBrowser({
   data,
+  isFocused,
   onPageChange,
 }: {
   data: HistoryData;
+  isFocused?: boolean;
   onPageChange(): void;
 }) {
   const t = useTranslation();
@@ -152,7 +156,7 @@ export function HistoryBrowser({
   return (
     <>
       <View style={s.controls}>
-        <View style={[s.segmented, { backgroundColor: c.surface }]}>
+        <View style={[s.segmented, panel(c)]}>
           {modes.map(([mode, key, icon]) => {
             const active = mode === view;
             const color = active ? c.onPrimary : c.muted;
@@ -195,9 +199,9 @@ export function HistoryBrowser({
           accessibilityState={{ expanded: showPeriods, selected: !!range }}
           onPress={() => setShowPeriods(true)}
           style={({ pressed }) => [
-            s.filter,
+            iconTile(c, 54),
+            range && { backgroundColor: c.primary, borderColor: c.primary },
             {
-              backgroundColor: range ? c.primary : c.surface,
               opacity: pressed ? 0.7 : 1,
             },
           ]}
@@ -224,7 +228,7 @@ export function HistoryBrowser({
             { backgroundColor: c.surface, borderColor: c.border },
           ]}
         >
-          <Icon name="search" color={c.muted} size={18} />
+          <Icon name="search" color={c.muted} size={20} />
           <TextInput
             testID="history-search-input"
             accessibilityLabel={t('historySearchPlaceholder')}
@@ -259,7 +263,7 @@ export function HistoryBrowser({
         </View>
       )}
       {range && (
-        <View style={[s.period, { backgroundColor: c.surface }]}>
+        <View style={[s.period, panel(c)]}>
           {movable && (
             <CircleAction
               icon="arrow-left"
@@ -374,7 +378,7 @@ export function HistoryBrowser({
         </View>
       )}
       {day && (
-        <View style={[s.period, { backgroundColor: c.surface }]}>
+        <View style={[s.period, panel(c)]}>
           <AppText style={[s.caption, { flex: 1, color: c.accent }]}>
             {displayDay(day, locale, { dateStyle: 'full' })}
           </AppText>
@@ -433,6 +437,7 @@ export function HistoryBrowser({
                 <HistoryWorkout
                   workout={workout}
                   data={data}
+                  isFocused={isFocused}
                   expanded={selected === workout.id}
                   onToggle={() =>
                     setSelected(selected === workout.id ? null : workout.id)
@@ -479,7 +484,6 @@ const s = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     padding: 4,
-    borderRadius: 26,
     gap: 3,
   },
   segment: {
@@ -489,22 +493,14 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     gap: 7,
     minHeight: 44,
-    borderRadius: 22,
+    borderRadius: radius.md,
     paddingHorizontal: 5,
   },
   mode: { flexShrink: 1, fontSize: 15, fontWeight: '700', letterSpacing: -0.3 },
-  filter: {
-    height: 52,
-    width: 52,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 26,
-  },
   period: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    borderRadius: 28,
     padding: 4,
   },
   center: { flex: 1, minHeight: 44, justifyContent: 'center' },
@@ -551,7 +547,7 @@ const s = StyleSheet.create({
   scopeChip: {
     flex: 1,
     minHeight: 44,
-    borderRadius: 20,
+    borderRadius: radius.md,
     paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
@@ -565,8 +561,8 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     minHeight: 48,
-    borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.md,
+    borderWidth: 1,
     paddingLeft: 14,
     paddingRight: 6,
   },

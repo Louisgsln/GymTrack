@@ -7,6 +7,8 @@ import {
   type HealthActivityKey,
 } from '../../i18n/healthActivity';
 import { useTheme } from '../../theme/useTheme';
+import { radius } from '../../theme/radius';
+import { panel } from '../../theme/surfaces';
 import type { DayActivitySummary } from './activity';
 import { healthStyles as h } from './HealthUI';
 import type { ActivitySource } from '../../types/nutritionAdvanced';
@@ -46,11 +48,13 @@ export function formatActivitySource(
 }
 
 export function ActivitySummary({
+  isFocused = true,
   summary,
   locale,
   onAddSteps,
   disabled,
 }: {
+  isFocused?: boolean;
   summary: DayActivitySummary;
   locale: 'fr' | 'en';
   onAddSteps: () => void;
@@ -62,6 +66,7 @@ export function ActivitySummary({
     params?: Record<string, string | number>,
   ) => tHealthActivity(locale, key, params);
   const [expanded, setExpanded] = useState(false);
+  if (!isFocused && expanded) setExpanded(false);
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
   const mode =
     summary.exerciseCalorieMode === 'PERCENTAGE'
@@ -86,7 +91,7 @@ export function ActivitySummary({
     },
   ] as const;
   return (
-    <View style={[s.hero, { backgroundColor: c.surface }]}>
+    <View style={[panel(c), s.hero]}>
       <View style={[h.row, s.overview]}>
         <View style={s.total}>
           <View style={h.row}>
@@ -245,7 +250,7 @@ export function ActivitySummary({
 }
 
 const s = StyleSheet.create({
-  hero: { paddingHorizontal: 16, borderRadius: 25 },
+  hero: { paddingHorizontal: 16 },
   overview: { paddingVertical: 16 },
   total: { gap: 4, flex: 1, minWidth: 142 },
   shoe: { width: '46%', height: 116, maxWidth: 176, flexShrink: 1 },
@@ -257,7 +262,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'flex-start',
     justifyContent: 'center',
-    borderRadius: 20,
+    borderRadius: radius.md,
   },
   addText: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
   metrics: {

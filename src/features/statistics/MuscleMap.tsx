@@ -5,6 +5,8 @@ import { AppText } from '../../components/AppText';
 import { Label } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useTheme } from '../../theme/useTheme';
+import { inset } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { fontFace } from '../../theme/typography';
 import { muscles as muscleTaxonomy, taxonomyLabel } from '../training/taxonomy';
 import figures from './anatomy.json';
@@ -105,7 +107,7 @@ export function MuscleMap({
   ];
 
   return (
-    <View style={[styles.container, { backgroundColor: c.soft }]}>
+    <View style={[inset(c), styles.container]}>
       <View style={styles.figuresRow}>
         {(['front', 'back'] as const).map((face) => (
           <View key={face} style={styles.figureColumn}>
@@ -260,7 +262,6 @@ export function MuscleMap({
 
 const styles = StyleSheet.create({
   container: {
-    borderRadius: 16,
     paddingVertical: 14,
     paddingHorizontal: 12,
     gap: 12,
@@ -294,7 +295,7 @@ const styles = StyleSheet.create({
   tabPill: {
     minHeight: 44,
     paddingHorizontal: 12,
-    borderRadius: 999,
+    borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
@@ -302,7 +303,7 @@ const styles = StyleSheet.create({
   clearButton: {
     minWidth: 44,
     minHeight: 44,
-    borderRadius: 22,
+    borderRadius: radius.md,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -316,7 +317,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 999,
+    borderRadius: radius.md,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

@@ -1,6 +1,7 @@
 import { EmptyArtwork } from '../../components/EmptyArtwork';
 import React, { useMemo, useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Icon } from '../../components/Icon';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import {
@@ -364,11 +365,12 @@ export function ProgressPhotosView({
             style={[
               styles.privacyBadge,
               {
-                backgroundColor: theme.raised,
-                borderColor: theme.border,
+                backgroundColor: theme.iconSurface,
+                borderColor: theme.iconEdge,
               },
             ]}
           >
+            <Icon name="lock" size={14} color={theme.accent} />
             <Text style={[styles.privacyBadgeText, { color: theme.accent }]}>
               {tProgressPhotos(locale, 'progressPhotos.privacyBadge')}
             </Text>
@@ -771,11 +773,12 @@ export function ProgressPhotosView({
                   style={[
                     styles.privacyBadge,
                     {
-                      backgroundColor: theme.raised,
-                      borderColor: theme.border,
+                      backgroundColor: theme.iconSurface,
+                      borderColor: theme.iconEdge,
                     },
                   ]}
                 >
+                  <Icon name="lock" size={14} color={theme.accent} />
                   <Text
                     style={[styles.privacyBadgeText, { color: theme.accent }]}
                   >
@@ -985,12 +988,17 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   privacyBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 1,
     borderRadius: radius.sm,
     borderWidth: 1,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
   },
   privacyBadgeText: {
+    flexShrink: 1,
     fontSize: typography.caption,
     fontWeight: '700',
   },
@@ -1000,12 +1008,12 @@ const styles = StyleSheet.create({
   thumbnail: {
     width: '100%',
     height: 220,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
   },
   thumbnailWrapper: {
     position: 'relative',
     width: '100%',
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     overflow: 'hidden',
   },
   discreetOverlay: {
@@ -1026,7 +1034,7 @@ const styles = StyleSheet.create({
   missingThumbnail: {
     width: '100%',
     height: 120,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.md,
@@ -1037,7 +1045,7 @@ const styles = StyleSheet.create({
   },
   deleteConfirmBox: {
     borderWidth: 1,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     padding: spacing.md,
     gap: spacing.sm,
   },
@@ -1045,7 +1053,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    borderRadius: 14,
+    borderRadius: radius.md,
     justifyContent: 'center',
   },
   actionBtnText: {

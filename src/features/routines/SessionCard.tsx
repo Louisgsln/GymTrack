@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon, IconButton } from '../../components/Icon';
 import { useTranslation } from '../../i18n/useTranslation';
+import { iconTile, panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 
 export type SessionCardProps = {
@@ -54,7 +56,7 @@ export function SessionCard({
   const empty = action.icon === 'plus';
   const disabled = pending || !!action.disabled;
   return (
-    <View testID={cardId} style={[s.card, { backgroundColor: c.surface }]}>
+    <View testID={cardId} style={[s.card, panel(c)]}>
       <Pressable
         testID={buttons?.edit}
         accessibilityLabel={t('editRoutine')}
@@ -78,8 +80,8 @@ export function SessionCard({
         ) : (
           <View
             style={[
-              s.placeholder,
-              { backgroundColor: c.soft, width: size * 1.14, height: size },
+              iconTile(c, size),
+              { width: size * 1.14, borderRadius: radius.md },
             ]}
           >
             {artwork(size)}
@@ -166,7 +168,6 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingRight: 13,
-    borderRadius: 22,
   },
   open: {
     flex: 1,
@@ -196,15 +197,10 @@ const s = StyleSheet.create({
     maxWidth: '100%',
   },
   value: { flexShrink: 1, fontSize: 13, fontWeight: '700', lineHeight: 17 },
-  placeholder: {
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   action: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: radius.md,
     justifyContent: 'center',
     alignItems: 'center',
   },

@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { tOnboarding } from '../../i18n/onboarding';
+import { inset, selectedSurface } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import {
   trainingInterestSchema,
@@ -36,7 +37,7 @@ export function TrainingInterestPicker({
         {trainingInterestSchema.options.map((option) => {
           const checked = option === value;
           const label = tOnboarding(locale, `onboarding.interest.${option}`);
-          const color = checked ? c.onPrimary : c.accent;
+          const color = c.accent;
           return (
             <Pressable
               key={option}
@@ -52,7 +53,10 @@ export function TrainingInterestPicker({
                 s.choice,
                 stacked ? s.wide : s.tile,
                 {
-                  backgroundColor: checked ? c.primary : c.raised,
+                  ...inset(c),
+                  borderWidth: 1,
+                  borderColor: c.edge,
+                  ...(checked && selectedSurface(c)),
                   opacity: disabled ? 0.66 : pressed ? 0.78 : 1,
                 },
               ]}
@@ -69,7 +73,7 @@ export function TrainingInterestPicker({
                 style={[
                   s.label,
                   stacked && s.wideLabel,
-                  { color: checked ? c.onPrimary : c.text },
+                  { color: checked ? c.accent : c.text },
                 ]}
                 numberOfLines={stacked ? undefined : 1}
                 adjustsFontSizeToFit={!stacked}
@@ -95,7 +99,7 @@ const s = StyleSheet.create({
   title: { fontSize: 17, fontWeight: '700', letterSpacing: -0.5 },
   choices: { gap: 7 },
   row: { flexDirection: 'row' },
-  choice: { alignItems: 'center', borderRadius: 16, paddingVertical: 11 },
+  choice: { alignItems: 'center', paddingVertical: 12 },
   tile: {
     flex: 1,
     minWidth: 0,
@@ -106,5 +110,5 @@ const s = StyleSheet.create({
   wide: { flexDirection: 'row', minHeight: 48, paddingHorizontal: 14, gap: 12 },
   label: { fontSize: 13, letterSpacing: -0.35, fontWeight: '700' },
   wideLabel: { flex: 1, fontSize: 15 },
-  tick: { position: 'absolute', right: 7, top: 6 },
+  tick: { position: 'absolute', right: 4, top: 4 },
 });

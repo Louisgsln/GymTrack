@@ -17,6 +17,7 @@ import {
   readProfileAvatar,
   removeProfileAvatar,
 } from '../../services/profileAvatar';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 
 interface Props {
@@ -103,10 +104,10 @@ function AvatarEditor({ db, ownerId, name, locale }: Props) {
         onPress={() => (source ? setMenu('open') : change('pick'))}
         style={({ pressed }) => [
           s.ring,
-          { borderColor: c.accent, opacity: pressed ? 0.76 : 1 },
+          { borderColor: c.iconEdge, opacity: pressed ? 0.76 : 1 },
         ]}
       >
-        <View style={[s.face, { backgroundColor: c.soft }]}>
+        <View style={[s.face, { backgroundColor: c.iconSurface }]}>
           {display ? (
             <Image
               testID="profile-avatar-image"
@@ -133,7 +134,7 @@ function AvatarEditor({ db, ownerId, name, locale }: Props) {
           {busy ? (
             <ActivityIndicator color={c.onPrimary} size="small" />
           ) : (
-            <Icon name="camera" size={19} color={c.onPrimary} />
+            <Icon name="camera" size={20} color={c.onPrimary} />
           )}
         </View>
       </Pressable>
@@ -205,7 +206,7 @@ const s = StyleSheet.create({
     right: -4,
     width: 38,
     height: 38,
-    borderRadius: 19,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 3,

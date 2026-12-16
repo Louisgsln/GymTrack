@@ -9,6 +9,10 @@ describe('App Store & Google Play / Wear OS store compliance configuration', () 
   it('displays Cime across the app, watches and widgets while keeping the existing installation identity', () => {
     expect(appConfig.name).toBe('Cime');
     expect(appConfig.icon).toBe('./assets/images/cime-icon.png');
+    expect(appConfig.ios?.icon).toEqual({
+      light: appConfig.icon,
+      dark: './assets/images/cime-icon-night.png',
+    });
     expect(appConfig.android?.adaptiveIcon).toMatchObject({
       foregroundImage: './assets/images/cime-foreground.png',
       backgroundImage: './assets/images/cime-background.png',
@@ -16,10 +20,10 @@ describe('App Store & Google Play / Wear OS store compliance configuration', () 
     });
     expect(appConfig.plugins).toContainEqual([
       'expo-splash-screen',
-      expect.objectContaining({
-        image: './assets/images/cime-mark.png',
+      {
         backgroundColor: '#061A2A',
-      }),
+        ios: { image: './assets/launch/transparent.png', imageWidth: 1 },
+      },
     ]);
     expect(appConfig.ios?.bundleIdentifier).toBe('app.gymtrack.mobile');
     expect(appConfig.android?.package).toBe('app.gymtrack.mobile');

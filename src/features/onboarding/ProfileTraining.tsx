@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { tOnboarding } from '../../i18n/onboarding';
+import { inset, selectedSurface } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import {
   liftingExperienceValues,
@@ -42,7 +43,10 @@ export function ProfileExperience({
             style={({ pressed }) => [
               s.row,
               {
-                backgroundColor: selected ? c.primary : c.raised,
+                ...inset(c),
+                borderWidth: 1,
+                borderColor: c.edge,
+                ...(selected && selectedSurface(c)),
                 opacity: disabled ? 0.55 : pressed ? 0.75 : 1,
               },
             ]}
@@ -55,7 +59,7 @@ export function ProfileExperience({
                     s.bar,
                     {
                       height,
-                      backgroundColor: selected ? c.onPrimary : c.accent,
+                      backgroundColor: c.accent,
                       opacity: bar <= index ? 1 : selected ? 0.36 : 0.19,
                     },
                   ]}
@@ -63,20 +67,14 @@ export function ProfileExperience({
               ))}
             </View>
             <View style={s.copy}>
-              <Text
-                style={[s.label, { color: selected ? c.onPrimary : c.text }]}
-              >
+              <Text style={[s.label, { color: selected ? c.accent : c.text }]}>
                 {label}
               </Text>
-              <Text
-                style={[s.hint, { color: selected ? c.onPrimary : c.muted }]}
-              >
-                {hint}
-              </Text>
+              <Text style={[s.hint, { color: c.muted }]}>{hint}</Text>
             </View>
             {selected && (
-              <View style={[s.check, { backgroundColor: c.onPrimary }]}>
-                <Icon name="check" color={c.primary} size={15} />
+              <View style={[s.check, { backgroundColor: c.primary }]}>
+                <Icon name="check" color={c.onPrimary} size={15} />
               </View>
             )}
           </Pressable>
@@ -96,7 +94,6 @@ const s = StyleSheet.create({
     minHeight: 65,
     paddingHorizontal: 16,
     paddingVertical: 11,
-    borderRadius: 18,
   },
   bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 3 },
   bar: { width: 5, borderRadius: 3 },

@@ -4,6 +4,7 @@ import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { Sheet } from '../../components/mobile';
 import { Button, Field } from '../../components/ui';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { MonthCalendar } from '../history/HistoryCalendar';
 import { displayDay } from '../history/dates';
@@ -411,7 +412,7 @@ const s = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 16,
+    borderRadius: radius.md,
   },
   day: { fontSize: 15, fontWeight: '600' },
   flipped: { transform: [{ rotate: '180deg' }] },
@@ -420,7 +421,7 @@ const s = StyleSheet.create({
     minHeight: 54,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 16,
+    borderRadius: radius.md,
   },
   value: { fontSize: 20, fontWeight: '800', letterSpacing: -0.5 },
 });

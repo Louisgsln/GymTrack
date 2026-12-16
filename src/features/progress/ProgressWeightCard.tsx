@@ -5,6 +5,8 @@ import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { BrandPhoto } from '../../components/BrandArt';
 import { tToday } from '../../i18n/today';
+import { radius } from '../../theme/radius';
+import { panel, iconTile } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import { QuickWeightSheet } from '../today/QuickWeightSheet';
 import { weightForDisplay } from './body';
@@ -90,10 +92,7 @@ export function ProgressWeightCard({
         ? 'Aucune pesée sur la période'
         : 'No weigh-ins this period';
   return (
-    <View
-      style={[s.card, { backgroundColor: c.surface }]}
-      testID="progress-weight-card"
-    >
+    <View style={[s.card, panel(c)]} testID="progress-weight-card">
       <View pointerEvents="none" style={s.glow}>
         <SvgXml xml={light} width="100%" height="100%" accessible={false} />
       </View>
@@ -105,7 +104,9 @@ export function ProgressWeightCard({
           onPress={onOpen}
           style={({ pressed }) => [s.link, { opacity: pressed ? 0.65 : 1 }]}
         >
-          <Icon name="scale" color={c.accent} size={20} />
+          <View style={iconTile(c)}>
+            <Icon name="scale" color={c.accent} size={22} />
+          </View>
           <Text style={[s.label, { color: c.text }]}>{title}</Text>
           {onOpen && <Icon name="chevron-right" color={c.muted} size={16} />}
         </Pressable>
@@ -300,9 +301,8 @@ export function ProgressWeightCard({
 
 const s = StyleSheet.create({
   card: {
-    borderRadius: 26,
     overflow: 'hidden',
-    paddingHorizontal: 17,
+    paddingHorizontal: 16,
     paddingTop: 14,
     paddingBottom: 18,
     gap: 10,
@@ -316,7 +316,7 @@ const s = StyleSheet.create({
   },
   link: {
     flexDirection: 'row',
-    gap: 7,
+    gap: 10,
     minHeight: 44,
     alignItems: 'center',
     flexShrink: 1,
@@ -332,9 +332,9 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    borderRadius: 25,
+    borderRadius: radius.md,
     minHeight: 44,
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
     paddingVertical: 8,
   },
   actionText: {
@@ -369,7 +369,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    borderRadius: 18,
+    borderRadius: radius.sm,
     paddingVertical: 5,
     paddingHorizontal: 10,
   },

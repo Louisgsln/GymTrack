@@ -6,6 +6,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import type { WorkoutReview } from '../../services/workoutSummary';
 import { usePreferences } from '../../store/preferences';
 import { fontFace } from '../../theme/typography';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { fromKg } from './calculations';
 
@@ -136,7 +137,7 @@ const s = StyleSheet.create({
   amount: {
     paddingLeft: 9,
     paddingRight: 4,
-    borderRadius: 15,
+    borderRadius: radius.md,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',

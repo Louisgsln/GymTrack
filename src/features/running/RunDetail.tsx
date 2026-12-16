@@ -4,6 +4,8 @@ import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { Sheet, MenuRow } from '../../components/mobile';
 import { Button } from '../../components/ui';
+import { inset } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type { ActivityEntry } from '../../types/healthProgress';
 import { displayDay } from '../history/dates';
@@ -84,7 +86,7 @@ function RunSteps({
       value: timeLabel(item.cooldown, locale),
     });
   return (
-    <View style={[s.steps, { backgroundColor: c.background }]}>
+    <View style={[s.steps, inset(c)]}>
       {steps.map(({ label, value, hint }, index) => (
         <View key={label} style={s.step}>
           <View style={s.track}>
@@ -324,9 +326,7 @@ export function RunDetail({
           ) : (
             completed && (
               <View style={s.row}>
-                <View
-                  style={[s.grow, s.metric, { backgroundColor: c.background }]}
-                >
+                <View style={[s.grow, s.metric, inset(c)]}>
                   <Text style={[s.small, { color: c.muted }]}>
                     {fr ? 'Prévu' : 'Planned'}
                   </Text>
@@ -462,14 +462,14 @@ const s = StyleSheet.create({
   },
   small: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
   note: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
-  steps: { paddingHorizontal: 15, paddingVertical: 6, borderRadius: 18 },
+  steps: { paddingHorizontal: 15, paddingVertical: 6 },
   step: { flexDirection: 'row', gap: 12 },
   stepText: { paddingVertical: 10 },
   target: { maxWidth: '60%', textAlign: 'right' },
   track: { width: 10, alignItems: 'center' },
   line: { position: 'absolute', top: 20, bottom: -20, width: 2 },
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 16 },
-  metric: { alignSelf: 'stretch', padding: 12, borderRadius: 16 },
+  metric: { alignSelf: 'stretch', padding: 12, borderRadius: radius.md },
   option: { minHeight: 44 },
   box: {
     width: 22,
@@ -481,7 +481,7 @@ const s = StyleSheet.create({
   },
   action: {
     minHeight: 48,
-    borderRadius: 26,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',

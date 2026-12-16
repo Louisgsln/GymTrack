@@ -4,6 +4,8 @@ import { AppText as Text } from '../../components/AppText';
 import { Icon, IconButton } from '../../components/Icon';
 import { Sheet } from '../../components/mobile';
 import { Button } from '../../components/ui';
+import { iconTile, panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type { ActivityEntry } from '../../types/healthProgress';
 import { MonthCalendar } from '../history/HistoryCalendar';
@@ -28,27 +30,21 @@ import type { RunUnit } from './runStats';
 
 export function RunBadge({ kind }: { kind: RunKind }) {
   const c = useTheme();
-  const color = {
-    easy: c.accent,
-    tempo: c.carbs,
-    long: c.success,
-    interval: c.fat,
-  }[kind];
   return (
-    <View style={[s.badge, { backgroundColor: color + '1A' }]}>
+    <View style={iconTile(c)}>
       <Icon
         name={
           (
             {
               easy: 'runner',
               interval: 'zap',
-              long: 'footprints',
-              tempo: 'timer',
+              long: 'timer',
+              tempo: 'pace',
             } as const
           )[kind]
         }
-        color={color}
-        size={21}
+        color={c.accent}
+        size={22}
       />
     </View>
   );
@@ -223,12 +219,16 @@ export function RunPlanner({
   const suggested = current ? today : anchor;
   return (
     <>
-      <View style={[s.hero, { backgroundColor: c.surface }]}>
+      <View style={[s.hero, panel(c)]}>
         <View style={s.illustration} pointerEvents="none">
           <BrandPhoto
             scene="run"
             width="100%"
-            style={{ height: '100%', aspectRatio: undefined }}
+            style={{
+              height: '100%',
+              borderRadius: radius.md,
+              aspectRatio: undefined,
+            }}
           />
         </View>
         <View style={s.intro}>
@@ -292,7 +292,7 @@ export function RunPlanner({
           </Pressable>
         </View>
       </View>
-      <View style={[s.card, { backgroundColor: c.surface }]}>
+      <View style={[s.card, panel(c)]}>
         <View style={s.headingRow}>
           <Text
             accessibilityRole="header"
@@ -433,7 +433,7 @@ export function RunPlanner({
                     )}
                     {sameDay && (
                       <View style={s.strength}>
-                        <Icon name="dumbbell" size={13} color={c.fat} />
+                        <Icon name="dumbbell" size={13} color={c.azure} />
                         <Text
                           numberOfLines={1}
                           style={[s.meta, { color: c.muted, flexShrink: 1 }]}
@@ -525,7 +525,7 @@ export function RunLibrary({
     fr = locale === 'fr';
   return (
     <>
-      <View style={[s.card, { backgroundColor: c.surface }]}>
+      <View style={[s.card, panel(c)]}>
         <Text style={[s.heading, { color: c.text, marginBottom: 12 }]}>
           {fr ? 'Mes séances' : 'My sessions'}
         </Text>
@@ -561,7 +561,7 @@ export function RunLibrary({
           onPress={onCreate}
         />
       </View>
-      <View style={[s.card, { backgroundColor: c.surface }]}>
+      <View style={[s.card, panel(c)]}>
         <Text style={[s.heading, { color: c.text, marginBottom: 12 }]}>
           {fr ? 'Modèles de course' : 'Run templates'}
         </Text>
@@ -584,7 +584,6 @@ export function RunLibrary({
 }
 const s = StyleSheet.create({
   hero: {
-    borderRadius: 26,
     overflow: 'hidden',
     paddingHorizontal: 18,
     paddingVertical: 19,
@@ -612,7 +611,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     minHeight: 44,
-    borderRadius: 22,
+    borderRadius: radius.md,
     paddingHorizontal: 15,
     marginTop: 5,
   },
@@ -622,7 +621,7 @@ const s = StyleSheet.create({
     letterSpacing: -0.3,
     flexShrink: 1,
   },
-  card: { borderRadius: 24, padding: 16 },
+  card: { padding: 16 },
   headingRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -663,7 +662,7 @@ const s = StyleSheet.create({
   dayBadge: {
     width: 58,
     minHeight: 34,
-    borderRadius: 12,
+    borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 4,
@@ -679,7 +678,7 @@ const s = StyleSheet.create({
     textAlign: 'center',
     paddingHorizontal: 10,
     paddingVertical: 9,
-    borderRadius: 14,
+    borderRadius: radius.sm,
   },
   hint: {
     fontSize: 13,
@@ -700,13 +699,6 @@ const s = StyleSheet.create({
     gap: 11,
     flex: 1,
     paddingVertical: 15,
-  },
-  badge: {
-    width: 40,
-    height: 42,
-    borderRadius: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   grow: { flex: 1, gap: 3 },
   name: { fontSize: 16, fontWeight: '700', letterSpacing: -0.4 },

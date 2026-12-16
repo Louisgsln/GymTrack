@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { BrandPhoto, RidgeBackdrop } from '../../components/BrandArt';
+import { panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { Card, Label } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -47,7 +49,7 @@ export function WorkoutSummaryMetrics({
     const { completedSets, unfinishedSets, exercises } = summary;
     return (
       <View
-        style={[s.card, { backgroundColor: c.surface }]}
+        style={[s.card, panel(c)]}
         onLayout={({ nativeEvent }) =>
           setNarrow(nativeEvent.layout.width < 300)
         }
@@ -283,7 +285,7 @@ export function WorkoutSummaryMetrics({
 }
 
 const s = StyleSheet.create({
-  card: { borderRadius: 24, overflow: 'hidden' },
+  card: { overflow: 'hidden' },
   hero: {
     backgroundColor: '#0D293C',
     flexDirection: 'row',
@@ -301,7 +303,7 @@ const s = StyleSheet.create({
     letterSpacing: -1.6,
     lineHeight: 46,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: '#E8FBFF',
   },
   details: { paddingHorizontal: 15, paddingVertical: 10, gap: 8 },
   stats: { flexDirection: 'row' },
@@ -321,7 +323,7 @@ const s = StyleSheet.create({
     fontWeight: '600',
     paddingVertical: 4,
     paddingHorizontal: 9,
-    borderRadius: 12,
+    borderRadius: radius.sm,
     overflow: 'hidden',
   },
   unfinishedBox: {
@@ -336,7 +338,7 @@ const s = StyleSheet.create({
   },
   unfinishedActionBtn: {
     minHeight: 44,
-    borderRadius: 14,
+    borderRadius: radius.md,
     paddingHorizontal: 12,
     paddingVertical: 8,
     alignItems: 'center',

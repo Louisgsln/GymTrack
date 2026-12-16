@@ -7,6 +7,8 @@ import { Button, Field } from '../../components/ui';
 import { tProgress } from '../../i18n/progress';
 import { tToday } from '../../i18n/today';
 import { fontFace } from '../../theme/typography';
+import { radius } from '../../theme/radius';
+import { inset } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import {
   measurementEntrySchema,
@@ -354,7 +356,7 @@ function CustomTypeSheet({
         <AppText style={[s.label, { color: c.muted }]}>
           {tProgress(locale, 'progress.body.customTypeUnit')}
         </AppText>
-        <View style={[s.units, { backgroundColor: c.background }]}>
+        <View style={[s.units, inset(c)]}>
           {measurementUnits.map((option) => {
             const selected = unit === option;
             const title = tProgress(locale, `progress.body.unit.${option}`);
@@ -373,15 +375,15 @@ function CustomTypeSheet({
                   s.option,
                   {
                     backgroundColor: selected
-                      ? c.soft
+                      ? c.primary
                       : pressed
-                        ? c.raised
+                        ? c.soft
                         : 'transparent',
                   },
                 ]}
               >
                 <AppText
-                  style={[s.label, { color: selected ? c.accent : c.muted }]}
+                  style={[s.label, { color: selected ? c.onPrimary : c.muted }]}
                 >
                   {title}
                 </AppText>
@@ -413,15 +415,15 @@ const s = StyleSheet.create({
   flipped: { transform: [{ rotate: '180deg' }] },
   label: { fontSize: 15, fontWeight: '700' },
   unitSelector: { gap: 8 },
-  units: { flexDirection: 'row', padding: 4, gap: 2, borderRadius: 16 },
+  units: { flexDirection: 'row', padding: 4, gap: 2 },
   option: {
     flex: 1,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 12,
+    borderRadius: radius.sm,
   },
-  field: { borderRadius: 18, borderWidth: 1, justifyContent: 'center' },
+  field: { borderRadius: radius.md, borderWidth: 1, justifyContent: 'center' },
   input: {
     fontSize: 32,
     fontFamily: fontFace('800'),

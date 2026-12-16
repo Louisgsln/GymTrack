@@ -8,6 +8,8 @@ import { tMineral } from '../../i18n/mineralCopy';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
 import type { IconName } from '../../theme/icons';
+import { panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { PlannerArt } from './PlannerArt';
 
@@ -55,7 +57,7 @@ export function RoutineAction({
         },
       ]}
     >
-      {icon && <Icon name={icon} color={color} size={19} />}
+      {icon && <Icon name={icon} color={color} size={20} />}
       <Text style={[s.actionTitle, { color }]}>{title ?? label}</Text>
     </Pressable>
   );
@@ -142,7 +144,7 @@ export function EmptyRoutineLibrary({
         inFolder ? 'mineral.train.emptyFolderCopy' : 'mineral.train.emptyCopy',
       );
   return (
-    <View style={[s.empty, { backgroundColor: c.surface }]}>
+    <View style={[s.empty, panel(c)]}>
       <View style={s.glow} pointerEvents="none">
         <SvgXml xml={glow} width="100%" height="100%" accessible={false} />
       </View>
@@ -172,7 +174,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 10,
     paddingVertical: 10,
-    borderRadius: 25,
+    borderRadius: radius.md,
   },
   actionTitle: {
     fontSize: 15,
@@ -181,7 +183,6 @@ const s = StyleSheet.create({
     textAlign: 'center',
   },
   empty: {
-    borderRadius: 26,
     overflow: 'hidden',
     paddingHorizontal: 19,
     paddingTop: 20,

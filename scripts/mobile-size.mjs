@@ -18,6 +18,9 @@ const exercises = JSON.parse(
 const measureOnly = process.argv.includes('--report-only');
 const hermes = Buffer.from('c61fbc03c103191f', 'hex');
 const maxBytes = 90_000_000;
+const launchClip = readFileSync(
+  new URL('../assets/launch/cime.mp4', import.meta.url),
+);
 
 for (const platform of ['ios', 'android']) {
   const { bundle, assets } = fileMetadata[platform];
@@ -34,12 +37,19 @@ for (const platform of ['ios', 'android']) {
   };
   const unique = new Map(assets.map((asset) => [asset.path, asset.ext]));
   let videoCount = 0;
+  let launchBytes = 0;
   for (const [file, ext] of unique) {
-    const size = statSync(resolve(dir, file.replaceAll('\\', '/'))).size;
+    const assetPath = resolve(dir, file.replaceAll('\\', '/'));
+    const size = statSync(assetPath).size;
     if (!size) throw Error(`Empty asset: ${file}`);
     if (ext === 'mp4') {
       totals.videos += size;
-      videoCount++;
+      if (
+        size === launchClip.length &&
+        readFileSync(assetPath).equals(launchClip)
+      )
+        launchBytes = size;
+      else videoCount++;
     } else if (['jpg', 'jpeg', 'webp', 'png'].includes(ext)) {
       totals.images += size;
     } else if (['otf', 'ttf'].includes(ext)) {
@@ -52,9 +62,11 @@ for (const platform of ['ios', 'android']) {
   console.log(platform, {
     ...totals,
     videoCount,
+    launchBytes,
     total,
     hermesDeflate: deflateRawSync(bytes, { level: 9 }).length,
   });
+  if (!launchBytes) throw Error(`${platform} is missing the launch animation`);
   if (videoCount !== exercises.length) {
     throw Error(
       `${platform} has ${videoCount} unique MP4 files for ${exercises.length} exercises`,

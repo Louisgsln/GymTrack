@@ -9,6 +9,7 @@ import {
   type IntegrationsMessageKey,
 } from '../../i18n/integrations';
 import type { GarminSync } from '../../services/garminSync';
+import { inset } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import { localDiaryDate } from '../nutrition/calculations';
 
@@ -92,7 +93,7 @@ export function GarminRow({
     <>
       <MenuRow
         testID="profile-garmin"
-        icon="footprints"
+        icon="watch"
         label={t(connected ? 'connected' : 'connect')}
         detail={busy ? t('busy') : error ? t('retry') : updated}
         onPress={() => {
@@ -156,8 +157,8 @@ export function GarminRow({
             </>
           ) : (
             <>
-              <View style={[s.status, { backgroundColor: c.raised }]}>
-                <Icon name="footprints" color={c.accent} size={25} />
+              <View style={[s.status, inset(c)]}>
+                <Icon name="footprints" color={c.accent} size={22} />
                 <View style={s.detail}>
                   <Text
                     style={{ fontWeight: '700', fontSize: 16, color: c.text }}
@@ -213,7 +214,6 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    borderRadius: 18,
     padding: 16,
   },
   detail: { gap: 3, flex: 1 },

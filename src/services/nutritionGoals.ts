@@ -419,92 +419,118 @@ export async function resolveDailyNutritionGoal(
   diaryDate: string,
   options: ResolveDailyNutritionGoalOptions = {},
 ): Promise<ComputedDailyGoal | null> {
-  assertOwner(repo, ownerId);
-  getDayOfWeekFromDate(diaryDate);
-
-  const activeGoal = await getActiveNutritionGoal(repo, ownerId);
-  if (!activeGoal) return null;
-
-  const overrides = await listLiveOverrides(repo, repo.db);
-  const override =
-    overrides.find((item) => item.diaryDate === diaryDate) ?? null;
-
-  const workouts = await repo.list('workouts');
-  const workoutsOnDate = workouts.filter(
-    (workout) =>
-      (workout.status === 'ACTIVE' || workout.status === 'FINISHED') &&
-      localDiaryDate(new Date(workout.startedAt)) === diaryDate,
+  const { byDate } = await resolveDiaryWeekGoals(
+    repo,
+    ownerId,
+    [diaryDate],
+    options,
   );
-  const hasWorkoutOnDate = workoutsOnDate.length > 0;
-  let hasPlannedProgramWorkout = options.hasPlannedProgramWorkout;
-  if (
-    hasPlannedProgramWorkout === undefined &&
-    !hasWorkoutOnDate &&
-    (!override || override.dayType === 'AUTO') &&
-    diaryDate >= localDiaryDate(new Date(repo.runtime.now()))
-  ) {
-    const weekday = weekdayForDate(diaryDate);
-    const week = await new ProgramService(repo).week();
-    hasPlannedProgramWorkout = week.some((row) =>
-      row.weekdays.includes(weekday),
-    );
+  return byDate[diaryDate] ?? null;
+}
+
+/** Read the shared sources only once, whether the diary requests one day or a week. */
+export async function resolveDiaryWeekGoals(
+  repo: EntityRepository,
+  ownerId: string,
+  dates: readonly string[],
+  options: ResolveDailyNutritionGoalOptions = {},
+): Promise<{
+  activeGoal: NutritionGoal | null;
+  byDate: Record<string, ComputedDailyGoal | null>;
+}> {
+  assertOwner(repo, ownerId);
+  const days = new Set(dates);
+  const byDate: Record<string, ComputedDailyGoal | null> = {};
+  for (const day of days) {
+    getDayOfWeekFromDate(day);
+    byDate[day] = null;
+  }
+  const activeGoal = await getActiveNutritionGoal(repo, ownerId);
+  if (!activeGoal || !days.size) return { activeGoal, byDate };
+
+  const [overrides, workouts, activities] = await Promise.all([
+    listLiveOverrides(repo, repo.db),
+    repo.list('workouts'),
+    options.exerciseEntries === undefined ? repo.list('activity_entries') : [],
+  ]);
+  const workoutDays = new Set<string>();
+  const entries: ExerciseCalorieEntry[] = [];
+  for (const workout of workouts) {
+    if (workout.status !== 'ACTIVE' && workout.status !== 'FINISHED') continue;
+    const diaryDate = localDiaryDate(new Date(workout.startedAt));
+    if (!days.has(diaryDate)) continue;
+    workoutDays.add(diaryDate);
+    const calories = workout.caloriesKcal;
+    if (
+      options.exerciseEntries !== undefined ||
+      typeof calories !== 'number' ||
+      !Number.isFinite(calories) ||
+      calories <= 0
+    )
+      continue;
+    entries.push({
+      id: workout.id,
+      source: 'WORKOUT_LOG',
+      externalEventId: workout.id,
+      diaryDate,
+      calories,
+      startedAt: workout.startedAt,
+      ...(workout.finishedAt ? { endedAt: workout.finishedAt } : {}),
+      label: workout.title,
+    });
+  }
+  for (const activity of activities) {
+    const calories = activity.caloriesEstimated;
+    if (
+      activity.deletedAt ||
+      !days.has(activity.diaryDate) ||
+      typeof calories !== 'number' ||
+      !Number.isFinite(calories) ||
+      calories <= 0
+    )
+      continue;
+    entries.push({
+      id: activity.id,
+      source: activity.source,
+      ...(activity.externalEventId
+        ? { externalEventId: activity.externalEventId }
+        : {}),
+      diaryDate: activity.diaryDate,
+      calories,
+      ...(activity.startedAt ? { startedAt: activity.startedAt } : {}),
+      ...(activity.endedAt ? { endedAt: activity.endedAt } : {}),
+      label: activity.label,
+    });
   }
 
-  let exerciseEntries: readonly ExerciseCalorieEntry[];
-  if (options.exerciseEntries !== undefined) {
-    exerciseEntries = options.exerciseEntries;
-  } else {
-    const workoutEntries: ExerciseCalorieEntry[] = workoutsOnDate
-      .filter(
-        (workout) =>
-          typeof workout.caloriesKcal === 'number' &&
-          Number.isFinite(workout.caloriesKcal) &&
-          workout.caloriesKcal > 0,
-      )
-      .map((workout) => ({
-        id: workout.id,
-        source: 'WORKOUT_LOG' as const,
-        externalEventId: workout.id,
-        diaryDate,
-        calories: workout.caloriesKcal!,
-        startedAt: workout.startedAt,
-        ...(workout.finishedAt ? { endedAt: workout.finishedAt } : {}),
-        label: workout.title,
-      }));
-
-    const activities = await repo.list('activity_entries');
-    const activityEntries: ExerciseCalorieEntry[] = activities
-      .filter(
-        (activity) =>
-          !activity.deletedAt &&
-          activity.diaryDate === diaryDate &&
-          typeof activity.caloriesEstimated === 'number' &&
-          Number.isFinite(activity.caloriesEstimated) &&
-          activity.caloriesEstimated > 0,
-      )
-      .map((activity) => ({
-        id: activity.id,
-        source: activity.source,
-        ...(activity.externalEventId
-          ? { externalEventId: activity.externalEventId }
-          : {}),
-        diaryDate: activity.diaryDate,
-        calories: activity.caloriesEstimated,
-        ...(activity.startedAt ? { startedAt: activity.startedAt } : {}),
-        ...(activity.endedAt ? { endedAt: activity.endedAt } : {}),
-        label: activity.label,
-      }));
-
-    exerciseEntries = [...workoutEntries, ...activityEntries];
+  const today = localDiaryDate(new Date(repo.runtime.now()));
+  let week: Awaited<ReturnType<ProgramService['week']>> | undefined;
+  for (const diaryDate of days) {
+    const override =
+      overrides.find((item) => item.diaryDate === diaryDate) ?? null;
+    const hasWorkoutOnDate = workoutDays.has(diaryDate);
+    let hasPlannedProgramWorkout = options.hasPlannedProgramWorkout;
+    if (
+      hasPlannedProgramWorkout === undefined &&
+      !hasWorkoutOnDate &&
+      (!override || override.dayType === 'AUTO') &&
+      diaryDate >= today
+    ) {
+      week ??= await new ProgramService(repo).week();
+      const weekday = weekdayForDate(diaryDate);
+      hasPlannedProgramWorkout = week.some((row) =>
+        row.weekdays.includes(weekday),
+      );
+    }
+    byDate[diaryDate] = resolveDailyGoal({
+      goal: activeGoal,
+      diaryDate,
+      override,
+      hasWorkoutOnDate,
+      hasPlannedProgramWorkout,
+      exerciseEntries: options.exerciseEntries ?? entries,
+      activitySourcePriority: options.activitySourcePriority,
+    });
   }
-
-  return resolveDailyGoal({
-    goal: activeGoal,
-    diaryDate,
-    override,
-    hasWorkoutOnDate,
-    hasPlannedProgramWorkout,
-    exerciseEntries,
-    activitySourcePriority: options.activitySourcePriority,
-  });
+  return { activeGoal, byDate };
 }
