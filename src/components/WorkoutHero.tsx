@@ -2,7 +2,7 @@ import type { PropsWithChildren, ReactNode } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { DayArtwork } from './DayArtwork';
 import type { IconName } from '../theme/icons';
-import strength from '../../assets/images/cime-strength.jpg';
+import strength from '../../assets/images/cime-strength.webp';
 import darkLogo from '../../assets/images/cime-horizontal.png';
 import lightLogo from '../../assets/images/cime-horizontal-light.png';
 import { APP_NAME } from '../constants/brand';

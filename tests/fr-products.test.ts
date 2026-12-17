@@ -3,17 +3,16 @@ import data from '../src/data/off-fr.json';
 import { searchFrProducts } from '../src/features/nutrition/providers/frProducts';
 
 it('keeps the compact French catalogue aligned with all barcode keys', () => {
-  const keys = data.index.split('\n');
+  expect('index' in data).toBe(false);
   const rows = data.rowsAscii.split('\n');
   expect(rows).toHaveLength(data.count);
-  expect(keys).toHaveLength(rows.length);
   expect(data.count).toBeGreaterThanOrEqual(30_000);
   expect(data.rowsAscii).not.toMatch(/[^\x00-\x7f]/);
   expect(
     rows.every(
-      (row, i) =>
-        / \d{8,14}$/.test(keys[i]!) &&
-        decodeURIComponent(row).split('|').length === 12,
+      (row) =>
+        /^\d{8,14}\|/.test(row) &&
+        decodeURIComponent(row).split('|').length === 13,
     ),
   ).toBe(true);
 });

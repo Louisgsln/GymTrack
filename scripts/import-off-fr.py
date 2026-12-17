@@ -70,9 +70,9 @@ def records():
             if (numbers[5] or 0) > c + 1 or (numbers[6] or 0) > fat + 1:
                 continue
             ml = bool(re.search(r'\d\s*(?:[cmd]?l|litres?)\b', (qty + ' ' + portion).lower()))
-            # The barcode already ends the index key. Percent-escape just '%' and
-            # UTF-8 so Hermes keeps this large string in its single-byte pool.
-            raw = '|'.join([name, brand, 'ml' if ml else 'g', clean(allergens), *('' if n is None else format(n, '.5g') for n in numbers)])
+            # Prepend the barcode directly to the compact row so the normalized
+            # search index can be built lazily at runtime without shipping a duplicate copy.
+            raw = '|'.join([code, name, brand, 'ml' if ml else 'g', clean(allergens), *('' if n is None else format(n, '.5g') for n in numbers)])
             payload = re.sub(r'[^\x00-\x7f]+|%', lambda m: quote(m[0]), raw)
             yield int(scans), code, normalize(name), normalize(brand), payload
 
@@ -82,7 +82,7 @@ def main():
     rows, seen = [], set()
     for _, code, name, brand, payload in heapq.nlargest(COUNT * 3, records()):
         if (name, brand) not in seen:
-            rows.append((' ' + name + ' | ' + brand + ' ' + code, payload))
+            rows.append(payload)
             seen.add((name, brand))
         if len(rows) == COUNT:
             break
@@ -90,7 +90,7 @@ def main():
         raise RuntimeError('Unexpectedly small product set')
     export = dict(source='Open Food Facts contributors · ODbL 1.0',
                   date=datetime.fromtimestamp(SOURCE.stat().st_mtime, timezone.utc).date().isoformat(),
-                  count=len(rows), index='\n'.join(k for k, _ in rows), rowsAscii='\n'.join(p for _, p in rows))
+                  count=len(rows), rowsAscii='\n'.join(rows))
     OUTPUT.write_bytes((json.dumps(export, ensure_ascii=False, indent=2) + '\n').encode('utf8'))
     print(OUTPUT, len(rows), OUTPUT.stat().st_size, 'bytes')
 

@@ -8,10 +8,10 @@ import {
   type StyleProp,
 } from 'react-native';
 import { SvgXml } from 'react-native-svg';
-import lake from '../../assets/images/cime-lake.png';
-import strength from '../../assets/images/cime-strength.jpg';
-import run from '../../assets/images/cime-run.jpg';
-import nutrition from '../../assets/images/cime-nutrition.jpg';
+import lake from '../../assets/images/cime-lake.webp';
+import strength from '../../assets/images/cime-strength.webp';
+import run from '../../assets/images/cime-run.webp';
+import nutrition from '../../assets/images/cime-nutrition.webp';
 import { palettes } from '../theme/colors';
 import { useTheme } from '../theme/useTheme';
 

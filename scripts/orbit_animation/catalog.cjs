@@ -60,7 +60,7 @@ async function publish() {
   for (const row of rows) {
     if (studio.has(row.i)) continue;
     const id = String(row.i).padStart(3, '0');
-    const parts = { poster: '.jpg', thumbnail: '_thumb.jpg', video: '.mp4' };
+    const parts = { poster: '.webp', thumbnail: '_thumb.webp', video: '.mp4' };
     const fields = [];
     for (const [key, ext] of Object.entries(parts)) {
       const filename = 'assets/orbit-training/catalog/orbit_' + id + ext;
@@ -125,7 +125,7 @@ if (process.argv.includes('--machines')) {
         selected: selection.has(model.split(' · ')[0]),
       })),
       search: [name, ...definitions.get(name).aliases].join(' '),
-      thumb: media(base + '_thumb.jpg'),
+      thumb: media(base + '_thumb.webp'),
       movie: media(base + '.mp4'),
     };
   });

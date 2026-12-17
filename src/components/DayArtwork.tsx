@@ -1,9 +1,10 @@
+import { memo } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
-import lake from '../../assets/images/cime-lake.png';
+import lake from '../../assets/images/cime-lake.webp';
 
 // One shared mountain scene for rest days, strength sessions and runs.
-export function DayArtwork({ tint }: { tint: string }) {
+export const DayArtwork = memo(function DayArtwork({ tint }: { tint: string }) {
   return (
     <View
       pointerEvents="none"
@@ -37,7 +38,7 @@ export function DayArtwork({ tint }: { tint: string }) {
       />
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   scene: {

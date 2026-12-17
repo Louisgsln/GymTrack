@@ -173,10 +173,10 @@ vi.mock('../src/features/social/ConnectedSocialView', () => ({
 vi.mock('../src/features/platform/ConnectedEcosystemView', () => ({
   ConnectedEcosystemView: 'ConnectedEcosystemView',
 }));
-vi.mock('../assets/images/cime-lake.png', () => ({ default: 1 }));
-vi.mock('../assets/images/cime-strength.jpg', () => ({ default: 2 }));
-vi.mock('../assets/images/cime-run.jpg', () => ({ default: 3 }));
-vi.mock('../assets/images/cime-nutrition.jpg', () => ({ default: 4 }));
+vi.mock('../assets/images/cime-lake.webp', () => ({ default: 1 }));
+vi.mock('../assets/images/cime-strength.webp', () => ({ default: 2 }));
+vi.mock('../assets/images/cime-run.webp', () => ({ default: 3 }));
+vi.mock('../assets/images/cime-nutrition.webp', () => ({ default: 4 }));
 
 function sqliteExpoHandle(
   raw: DatabaseSync,

@@ -18,7 +18,6 @@ import {
   foodMatchScore,
   getCachedFoodTextIndex,
   indexFoodText,
-  inferFrenchHouseholdServings,
   type FoodTextIndex,
 } from './matching';
 import {
@@ -1294,14 +1293,9 @@ function getSearchIndex(): SearchEntry[] {
   );
   const additional: SearchEntry[] = [];
   for (const food of ciqualSearchEntries()) {
-    const index = indexFoodText({
-      ...food,
-      servings: inferFrenchHouseholdServings({
-        name: food.name,
-        category: food.category,
-        baseUnit: 'g',
-      }),
-    });
+    // Defer household serving inference to ciqualSeed() for returned results only,
+    // avoiding ~3,400 eager regex passes on the very first food search.
+    const index = indexFoodText(food);
     if (seen.has(index.name)) continue;
     seen.add(index.name);
     additional.push({ index, code: food.code });

@@ -3,7 +3,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import logo from '../assets/images/cime-horizontal.png';
-import lake from '../assets/images/cime-lake.png';
+import lake from '../assets/images/cime-lake.webp';
 import { en as baseEn, fr as baseFr } from '../src/i18n/messages';
 import { todayEn, todayFr, tToday } from '../src/i18n/today';
 import {
