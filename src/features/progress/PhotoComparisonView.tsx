@@ -29,6 +29,7 @@ export type PhotoComparisonMode = 'SIDE_BY_SIDE' | 'SLIDER';
 export interface PhotoComparisonViewProps {
   locale: 'fr' | 'en';
   weightUnit?: 'kg' | 'lb';
+  discreetMode?: boolean;
   photoA: ProgressPhotoItem;
   photoB: ProgressPhotoItem;
   initialMode?: PhotoComparisonMode;
@@ -70,6 +71,7 @@ function poseLabel(
 export function PhotoComparisonView({
   locale,
   weightUnit = 'kg',
+  discreetMode = false,
   photoA,
   photoB,
   initialMode = 'SIDE_BY_SIDE',
@@ -230,15 +232,43 @@ export function PhotoComparisonView({
                 {badge}
               </Text>
               {item.localUri ? (
-                <Image
-                  accessibilityLabel={`${badge} · ${item.photo.diaryDate}`}
-                  source={{ uri: item.localUri }}
-                  resizeMode="cover"
-                  style={[
-                    styles.sideBySideImage,
-                    { backgroundColor: theme.raised },
-                  ]}
-                />
+                <View style={styles.imageWrapper}>
+                  <Image
+                    testID={`photo-comparison-${key}-image`}
+                    accessibilityLabel={`${badge} · ${item.photo.diaryDate}`}
+                    source={{ uri: item.localUri }}
+                    blurRadius={discreetMode ? 24 : 0}
+                    resizeMode="cover"
+                    style={[
+                      styles.sideBySideImage,
+                      {
+                        backgroundColor: theme.raised,
+                        opacity: discreetMode ? 0.35 : 1,
+                      },
+                    ]}
+                  />
+                  {discreetMode ? (
+                    <View
+                      testID={`photo-comparison-blur-${key}`}
+                      pointerEvents="none"
+                      style={[
+                        styles.discreetOverlay,
+                        { backgroundColor: theme.raised },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.discreetOverlayText,
+                          { color: theme.text },
+                        ]}
+                      >
+                        {locale === 'fr'
+                          ? 'Mode discret actif · Photo floutée'
+                          : 'Discreet mode active · Photo blurred'}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
               ) : (
                 <View
                   style={[
@@ -279,10 +309,15 @@ export function PhotoComparisonView({
           >
             {afterItem.localUri ? (
               <Image
+                testID="photo-comparison-after-image"
                 accessibilityLabel={`${tProgressPhotos(locale, 'progressPhotos.compare.after')} · ${afterItem.photo.diaryDate}`}
                 source={{ uri: afterItem.localUri }}
+                blurRadius={discreetMode ? 24 : 0}
                 resizeMode="cover"
-                style={styles.sliderFullImage}
+                style={[
+                  styles.sliderFullImage,
+                  discreetMode ? { opacity: 0.35 } : null,
+                ]}
               />
             ) : (
               <View style={styles.sliderMissingLayer}>
@@ -301,10 +336,12 @@ export function PhotoComparisonView({
                   testID="photo-comparison-before-image"
                   accessibilityLabel={`${tProgressPhotos(locale, 'progressPhotos.compare.before')} · ${beforeItem.photo.diaryDate}`}
                   source={{ uri: beforeItem.localUri }}
+                  blurRadius={discreetMode ? 24 : 0}
                   resizeMode="cover"
                   style={[
                     styles.sliderFullImage,
                     stageWidth > 0 ? { width: stageWidth } : null,
+                    discreetMode ? { opacity: 0.35 } : null,
                   ]}
                 />
               ) : (
@@ -320,6 +357,25 @@ export function PhotoComparisonView({
                 </View>
               )}
             </View>
+
+            {discreetMode ? (
+              <View
+                testID="photo-comparison-slider-blur"
+                pointerEvents="none"
+                style={[
+                  styles.discreetOverlay,
+                  { backgroundColor: theme.raised },
+                ]}
+              >
+                <Text
+                  style={[styles.discreetOverlayText, { color: theme.text }]}
+                >
+                  {locale === 'fr'
+                    ? 'Mode discret actif · Photo floutée'
+                    : 'Discreet mode active · Photo blurred'}
+                </Text>
+              </View>
+            ) : null}
 
             <View
               pointerEvents="none"
@@ -476,6 +532,28 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 220,
     borderRadius: radius.sm,
+  },
+  imageWrapper: {
+    position: 'relative',
+    width: '100%',
+    borderRadius: radius.sm,
+    overflow: 'hidden',
+  },
+  discreetOverlay: {
+    position: 'absolute',
+    left: spacing.sm,
+    right: spacing.sm,
+    top: '40%',
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discreetOverlayText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   missingPlaceholder: {
     width: '100%',

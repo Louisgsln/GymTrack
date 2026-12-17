@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { AppText as Text } from '../../components/AppText';
@@ -29,7 +29,7 @@ const light = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 218" pre
   <ellipse cx="317" cy="0" rx="249" ry="206" fill="url(#wash)"/>
 </svg>`;
 
-export function ProgressWeightCard({
+export const ProgressWeightCard = memo(function ProgressWeightCard({
   overview,
   locale,
   unit,
@@ -43,8 +43,11 @@ export function ProgressWeightCard({
     period: number;
     date: string;
   } | null>(null);
-  const select = (date: string | null) =>
-    setSelection(date ? { period: overview.periodDays, date } : null);
+  const select = useCallback(
+    (date: string | null) =>
+      setSelection(date ? { period: overview.periodDays, date } : null),
+    [overview.periodDays],
+  );
   const selectedDate =
     selection?.period === overview.periodDays ? selection.date : null;
   const { weightTrend: trend, latestWeightKg } = overview;
@@ -297,7 +300,7 @@ export function ProgressWeightCard({
       )}
     </View>
   );
-}
+});
 
 const s = StyleSheet.create({
   card: {

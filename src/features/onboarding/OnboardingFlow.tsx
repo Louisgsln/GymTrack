@@ -460,8 +460,9 @@ export function OnboardingFlow({
     onStepChange?.(step);
   }, [step, onStepChange, profileMode]);
   const [draft, setDraft] = useState<WizardDraftState>(() => {
-    const initialWeightUnit =
-      initialProfile?.weightUnit ?? usePreferences.getState().weightUnit;
+    const initialWeightUnit = profileMode
+      ? usePreferences.getState().weightUnit
+      : (initialProfile?.weightUnit ?? usePreferences.getState().weightUnit);
     const initialMeasurementUnit = initialProfile?.measurementUnit ?? 'cm';
     return {
       trainingInterest: initialProfile?.trainingInterest ?? 'both',

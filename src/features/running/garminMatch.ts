@@ -7,7 +7,7 @@ import {
   type RunSchedule,
   type RunTemplate,
 } from './runPlan';
-import { garminWorkoutCode } from './garminWorkout';
+import { garminWorkoutCode } from './garminCode';
 import type { GarminRun } from './garminActivity';
 import type { GarminRunSummary } from '../../providers/garminPersonal';
 import { DomainError } from '../../utils/errors';

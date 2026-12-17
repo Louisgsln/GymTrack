@@ -122,7 +122,7 @@ export const progressFr = {
   'progress.digest.daysCompleted': 'Jours clôturés : {count}/7',
   'progress.digest.avgCalories': 'Calories moyennes : {kcal} kcal',
   'progress.digest.avgMacros': 'P {protein}g · G {carbs}g · L {fat}g',
-  'progress.digest.workouts': 'Séances : {count} ({volume} kg)',
+  'progress.digest.workouts': 'Séances : {count} ({volume} {unit})',
   'progress.digest.waterTotal': 'Eau totale : {ml} ml',
   'progress.digest.waterAvg': 'Moyenne eau : {ml} ml / j',
   'progress.digest.weightChange': 'Poids : {start} -> {end} ({delta})',
@@ -139,7 +139,7 @@ export const progressFr = {
   'progress.digest.highlight.HYDRATION_AVERAGE':
     'Moyenne d’hydratation : {value} ml / jour',
   'progress.digest.highlight.WEIGHT_CHANGE':
-    'Évolution du poids sur 7 jours : {value} kg',
+    'Évolution du poids sur 7 jours : {value} {unit}',
 
   // Neutral Food Group Insights (§109)
   'progress.foodGroups.title': 'Répartition par profil alimentaire',
@@ -324,7 +324,7 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.digest.daysCompleted': 'Days completed: {count}/7',
   'progress.digest.avgCalories': 'Average calories: {kcal} kcal',
   'progress.digest.avgMacros': 'P {protein}g · C {carbs}g · F {fat}g',
-  'progress.digest.workouts': 'Workouts: {count} ({volume} kg)',
+  'progress.digest.workouts': 'Workouts: {count} ({volume} {unit})',
   'progress.digest.waterTotal': 'Total water: {ml} ml',
   'progress.digest.waterAvg': 'Average water: {ml} ml / day',
   'progress.digest.weightChange': 'Weight: {start} -> {end} ({delta})',
@@ -338,7 +338,8 @@ export const progressEn: Record<ProgressKey, string> = {
   'progress.digest.highlight.DAYS_COMPLETED.one': '{value} day completed',
   'progress.digest.highlight.HYDRATION_AVERAGE':
     'Hydration average: {value} ml / day',
-  'progress.digest.highlight.WEIGHT_CHANGE': '7-day weight change: {value} kg',
+  'progress.digest.highlight.WEIGHT_CHANGE':
+    '7-day weight change: {value} {unit}',
 
   // Neutral Food Group Insights (§109)
   'progress.foodGroups.title': 'Food profile breakdown',

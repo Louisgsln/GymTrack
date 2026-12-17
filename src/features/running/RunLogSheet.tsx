@@ -112,10 +112,12 @@ export function RunLogSheet({
         ? 'Indiquez une durée entre 1 seconde et 24 heures.'
         : 'Enter a duration between 1 second and 24 hours.';
     }
-    if (!validDistance)
+    if (!validDistance) {
+      const maxDistance = `${formatDistance(500000, unit, locale, unit === 'mi' ? 1 : 0)} ${unit}`;
       return fr
-        ? 'Saisissez une distance positive de 500 km maximum ou laissez ce champ vide.'
-        : 'Enter a positive distance up to 500 km or leave it blank.';
+        ? `Saisissez une distance positive de ${maxDistance} maximum ou laissez ce champ vide.`
+        : `Enter a positive distance up to ${maxDistance} or leave it blank.`;
+    }
   }
   const invalid = validationMessage();
   const error =

@@ -10,7 +10,10 @@ import { reportError } from '../../utils/errors';
 import { useServices } from '../../providers/AppProvider';
 import { getUserProfile } from '../../services/onboarding';
 import { usePreferences, useTrainingInterest } from '../../store/preferences';
-import type { ProgressPhotoSource } from '../../services/progressPhotos';
+import type {
+  ProgressPhotoItem,
+  ProgressPhotoSource,
+} from '../../services/progressPhotos';
 import type { HealthProgressServices } from '../../services/healthProgress';
 import type { PlanningPhotosServices } from '../../services/planningPhotos';
 import type { AiSmartHealthServices } from '../../services/aiSmartHealth';
@@ -225,6 +228,10 @@ export function BoundProgressView({
         measurementTypes,
         measurementEntries,
         targetWeightKg: profile?.targetWeightKg,
+        measurementSystem:
+          profile?.measurementUnit === 'in'
+            ? ('imperial' as const)
+            : ('metric' as const),
       };
     },
   });
@@ -272,8 +279,38 @@ export function BoundProgressView({
   const photosQuery = useQuery({
     queryKey: ['progress-photos', planningPhotos?.ownerId ?? 'none'],
     enabled: subTab === 'PHOTOS' && Boolean(planningPhotos),
-    queryFn: async () =>
-      planningPhotos ? planningPhotos.progressPhotos.listProgressPhotos() : [],
+    queryFn: async () => {
+      if (!planningPhotos) {
+        return {
+          items: [] as ProgressPhotoItem[],
+          privacy: { discreetMode: false, lockEnabled: false },
+        };
+      }
+      const [items, privacyRow] = await Promise.all([
+        planningPhotos.progressPhotos.listProgressPhotos(),
+        healthProgress.repo.db
+          .first<{ value: string }>(
+            'SELECT value FROM local_settings WHERE key = ?',
+            [`progress-photos-privacy:${planningPhotos.ownerId}`],
+          )
+          .catch(() => null),
+      ]);
+      let discreetMode = false;
+      let lockEnabled = false;
+      if (privacyRow?.value) {
+        try {
+          const parsed = JSON.parse(privacyRow.value) as Partial<{
+            discreetMode: unknown;
+            lockEnabled: unknown;
+          }>;
+          discreetMode = parsed.discreetMode === true;
+          lockEnabled = parsed.lockEnabled === true;
+        } catch {
+          // Ignore malformed persisted privacy settings.
+        }
+      }
+      return { items, privacy: { discreetMode, lockEnabled } };
+    },
   });
 
   const medicationQuery = useQuery({
@@ -367,22 +404,54 @@ export function BoundProgressView({
     [aiSmartHealth, invalidateScope],
   );
 
-  const handleAddProgressPhoto = useCallback(
-    async (input: AddProgressPhotoFormPayload) => {
+  const handleUpdatePhotoPrivacy = useCallback(
+    async (next: { discreetMode: boolean; lockEnabled: boolean }) => {
       if (!planningPhotos) return;
-      await planningPhotos.progressPhotos.pickAndAddProgressPhoto(input);
+      const key = `progress-photos-privacy:${planningPhotos.ownerId}`;
+      queryClient.setQueryData(
+        ['progress-photos', planningPhotos.ownerId],
+        (
+          prev:
+            | {
+                items: ProgressPhotoItem[];
+                privacy: { discreetMode: boolean; lockEnabled: boolean };
+              }
+            | undefined,
+        ) => (prev ? { ...prev, privacy: next } : prev),
+      );
+      try {
+        await healthProgress.repo.db.transaction((tx) =>
+          tx.run(
+            'INSERT INTO local_settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+            [key, JSON.stringify(next)],
+          ),
+        );
+      } catch (error) {
+        reportError('progress.photoPrivacy', error);
+      }
+    },
+    [healthProgress.repo.db, planningPhotos, queryClient],
+  );
+
+  const handleAddProgressPhoto = useCallback(
+    async (input: AddProgressPhotoFormPayload): Promise<boolean> => {
+      if (!planningPhotos) return false;
+      const created =
+        await planningPhotos.progressPhotos.pickAndAddProgressPhoto(input);
+      if (!created) return false;
       await invalidateScope([['progress-photos'], ['today']]);
+      return true;
     },
     [invalidateScope, planningPhotos],
   );
 
   const handleCaptureProgressPhoto = useCallback(
-    async (input: AddProgressPhotoFormPayload) => {
-      if (!planningPhotos) return;
+    async (input: AddProgressPhotoFormPayload): Promise<boolean> => {
+      if (!planningPhotos) return false;
       const source = captureProgressPhoto
         ? await captureProgressPhoto()
         : await (await import('./photoNative')).pickProgressPhotoFromCamera();
-      if (!source) return;
+      if (!source) return false;
       await planningPhotos.progressPhotos.addProgressPhoto({
         diaryDate: input.diaryDate,
         pose: input.pose,
@@ -392,6 +461,7 @@ export function BoundProgressView({
         source,
       });
       await invalidateScope([['progress-photos'], ['today']]);
+      return true;
     },
     [captureProgressPhoto, invalidateScope, planningPhotos],
   );
@@ -737,6 +807,7 @@ export function BoundProgressView({
             isFocused={isFocused}
             locale={locale}
             weightUnit={weightUnit}
+            measurementSystem={bodyQuery.data.measurementSystem}
             referenceDate={todayDate}
             weightEntries={bodyQuery.data.weightEntries}
             targetWeightKg={bodyQuery.data.targetWeightKg}
@@ -823,7 +894,15 @@ export function BoundProgressView({
             weightUnit={weightUnit}
             defaultDate={todayDate}
             defaultWeightKg={latestWeightKg ?? undefined}
-            items={photosQuery.data ?? []}
+            initialDiscreetMode={
+              photosQuery.data?.privacy.discreetMode ?? false
+            }
+            initialPrivacyLocked={
+              photosQuery.data?.privacy.lockEnabled ?? false
+            }
+            initialLockEnabled={photosQuery.data?.privacy.lockEnabled ?? false}
+            onPrivacyPrefsChange={handleUpdatePhotoPrivacy}
+            items={photosQuery.data?.items ?? []}
             onAddPhoto={handleAddProgressPhoto}
             onCapturePhoto={handleCaptureProgressPhoto}
             onDeletePhoto={handleDeleteProgressPhoto}

@@ -12,6 +12,7 @@ import {
   type OptionalSideEffectLog,
   type SideEffectSymptom,
 } from '../../types/aiSmartHealth';
+import { isValidDiaryDate } from '../nutrition/diaryOperations';
 import { MedicalDisclaimerBanner } from './MedicalDisclaimerBanner';
 
 export interface SideEffectFormPayload {
@@ -34,7 +35,6 @@ export interface SideEffectViewProps {
   onDeleteSideEffect(logId: string): Promise<void> | void;
 }
 
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const HHMM_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const SEVERITY_LEVELS = [1, 2, 3, 4, 5] as const;
 
@@ -123,7 +123,7 @@ export function SideEffectView({
     setFormError(null);
 
     const trimmedDate = diaryDate.trim();
-    if (!ISO_DATE_PATTERN.test(trimmedDate)) {
+    if (!isValidDiaryDate(trimmedDate)) {
       setFormError(t('medication.sideEffects.invalidDate'));
       return;
     }

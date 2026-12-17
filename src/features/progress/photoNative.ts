@@ -288,6 +288,14 @@ export async function pickProgressPhotoFromCamera(
 
 export const expoProgressPhotoPicker: ProgressPhotoPicker = {
   async pick(): Promise<ProgressPhotoSource | null> {
+    let preferredAssetRepresentationMode:
+      ImagePicker.UIImagePickerPreferredAssetRepresentationMode | undefined;
+    try {
+      preferredAssetRepresentationMode =
+        ImagePicker.UIImagePickerPreferredAssetRepresentationMode?.Compatible;
+    } catch {
+      // Enum may be omitted from minimal test mocks of expo-image-picker.
+    }
     return mapPickerSelection(
       await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -295,6 +303,9 @@ export const expoProgressPhotoPicker: ProgressPhotoPicker = {
         allowsEditing: false,
         exif: false,
         base64: false,
+        ...(preferredAssetRepresentationMode
+          ? { preferredAssetRepresentationMode }
+          : {}),
       }),
     );
   },

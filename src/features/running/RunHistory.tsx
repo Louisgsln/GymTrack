@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
@@ -38,7 +38,7 @@ function paceLabel(pace: number | null, unit: RunUnit) {
   return pace === null ? '—' : `${formatPace(pace, unit)} /${unit}`;
 }
 
-function Metrics({
+const Metrics = memo(function Metrics({
   locale,
   unit,
   meters,
@@ -71,9 +71,9 @@ function Metrics({
       ))}
     </View>
   );
-}
+});
 
-function WeekChart({
+const WeekChart = memo(function WeekChart({
   weeks,
   unit,
   locale,
@@ -142,7 +142,67 @@ function WeekChart({
       </View>
     </View>
   );
-}
+});
+
+const RunHistoryRow = memo(function RunHistoryRow({
+  run,
+  todayYear,
+  showDivider,
+  locale,
+  unit,
+  onSelect,
+}: Display & {
+  run: ActivityEntry;
+  todayYear: string;
+  showDivider: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const c = useTheme();
+  const muted = [s.small, { color: c.muted }];
+  const date = displayDay(run.diaryDate, locale, {
+    day: 'numeric',
+    month: 'short',
+    ...(todayYear !== run.diaryDate.slice(0, 4) ? { year: 'numeric' } : {}),
+  });
+  const duration = formatDuration(run.durationMinutes * 60);
+  const pace = paceLabel(paceFor(run), unit);
+  const length = run.distanceMeters
+    ? `${formatDistance(run.distanceMeters, unit, locale)} ${unit}`
+    : '—';
+  return (
+    <Pressable
+      testID={`run-history-entry-${run.id}`}
+      accessibilityRole="button"
+      accessibilityLabel={[run.label, date, duration, length, pace].join(', ')}
+      onPress={() => onSelect(run.id)}
+      style={({ pressed }) => [
+        s.row,
+        s.entry,
+        showDivider && s.divider,
+        { borderColor: c.border, opacity: pressed ? 0.65 : 1 },
+      ]}
+    >
+      <View style={iconTile(c)}>
+        <Icon name="runner" size={22} color={c.accent} />
+      </View>
+      <View style={s.flex}>
+        <Text style={[s.label, { color: c.text }]} numberOfLines={1}>
+          {run.label}
+        </Text>
+        <Text style={muted}>
+          {date} · {duration}
+        </Text>
+      </View>
+      {!!run.distanceMeters && (
+        <View style={s.trailing}>
+          <Text style={[s.label, { color: c.text }]}>{length}</Text>
+          <Text style={muted}>{pace}</Text>
+        </View>
+      )}
+      <Icon name="chevron-right" size={16} color={c.muted} />
+    </Pressable>
+  );
+});
 
 export function RunHistory({
   entries,
@@ -293,58 +353,17 @@ export function RunHistory({
           </Text>
         </View>
         <View>
-          {runs.slice(0, limit).map((run, index) => {
-            const date = displayDay(run.diaryDate, locale, {
-              day: 'numeric',
-              month: 'short',
-              ...(today.slice(0, 4) !== run.diaryDate.slice(0, 4)
-                ? { year: 'numeric' }
-                : {}),
-            });
-            const duration = formatDuration(run.durationMinutes * 60);
-            const pace = paceLabel(paceFor(run), unit);
-            const length = distance(run);
-            return (
-              <Pressable
-                key={run.id}
-                testID={`run-history-entry-${run.id}`}
-                accessibilityRole="button"
-                accessibilityLabel={[
-                  run.label,
-                  date,
-                  duration,
-                  length,
-                  pace,
-                ].join(', ')}
-                onPress={() => setSelectedId(run.id)}
-                style={({ pressed }) => [
-                  s.row,
-                  s.entry,
-                  index > 0 && s.divider,
-                  { borderColor: c.border, opacity: pressed ? 0.65 : 1 },
-                ]}
-              >
-                <View style={iconTile(c)}>
-                  <Icon name="runner" size={22} color={c.accent} />
-                </View>
-                <View style={s.flex}>
-                  <Text style={[s.label, { color: c.text }]} numberOfLines={1}>
-                    {run.label}
-                  </Text>
-                  <Text style={muted}>
-                    {date} · {duration}
-                  </Text>
-                </View>
-                {!!run.distanceMeters && (
-                  <View style={s.trailing}>
-                    <Text style={[s.label, { color: c.text }]}>{length}</Text>
-                    <Text style={muted}>{pace}</Text>
-                  </View>
-                )}
-                <Icon name="chevron-right" size={16} color={c.muted} />
-              </Pressable>
-            );
-          })}
+          {runs.slice(0, limit).map((run, index) => (
+            <RunHistoryRow
+              key={run.id}
+              run={run}
+              todayYear={today.slice(0, 4)}
+              showDivider={index > 0}
+              locale={locale}
+              unit={unit}
+              onSelect={setSelectedId}
+            />
+          ))}
           {runs.length > limit && (
             <Pressable
               accessibilityRole="button"

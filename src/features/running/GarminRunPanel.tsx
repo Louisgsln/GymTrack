@@ -201,6 +201,7 @@ export function GarminRunPanel({ locale, unit, item, onBusy, onDone }: Props) {
           ['progress', ownerId, 'overview'],
           ['run-schedule', ownerId],
           ['today', ownerId],
+          ['nutrition'],
         ].map((queryKey) => client.invalidateQueries({ queryKey })),
       );
     });

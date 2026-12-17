@@ -171,6 +171,7 @@ function RunningWorkspace({
         ['progress', ownerId, 'overview'],
         scheduleKey,
         ['today', ownerId],
+        ['nutrition'],
       ].map((queryKey) => client.invalidateQueries({ queryKey })),
     );
   };

@@ -460,7 +460,11 @@ export function ProgressOverview({
                 <Text style={[styles.valueLine, { color: theme.text }]}>
                   {tProgress(locale, 'progress.digest.workouts', {
                     count: weeklyDigest.workoutsCompleted,
-                    volume: formatNum(weeklyDigest.totalVolumeKg, 0),
+                    volume: formatNum(
+                      weightForDisplay(weeklyDigest.totalVolumeKg, weightUnit),
+                      0,
+                    ),
+                    unit: weightUnit,
                   })}
                 </Text>
               )}
@@ -506,7 +510,15 @@ export function ProgressOverview({
                     {tProgress(
                       locale,
                       `progress.digest.highlight.${highlight.kind}` as ProgressKey,
-                      { value: formatNum(highlight.value, 1) },
+                      highlight.kind === 'WEIGHT_CHANGE'
+                        ? {
+                            value: formatNum(
+                              weightForDisplay(highlight.value, weightUnit),
+                              1,
+                            ),
+                            unit: weightUnit,
+                          }
+                        : { value: formatNum(highlight.value, 1) },
                     )}
                   </Text>
                 ))}

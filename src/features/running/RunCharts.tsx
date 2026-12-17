@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { Icon } from '../../components/Icon';
@@ -61,7 +61,7 @@ const grid = Array.from({ length: 15 }, (_, i) => {
   return 'M' + n + ' 0V160' + (n < 160 ? 'M0 ' + n + 'H320' : '');
 }).join(' ');
 
-export function RunRoute({ track, locale, unit }: Props) {
+export const RunRoute = memo(function RunRoute({ track, locale, unit }: Props) {
   const c = useTheme();
   const fr = locale === 'fr';
   const route = useMemo(() => project(track.points), [track.points]);
@@ -165,7 +165,7 @@ export function RunRoute({ track, locale, unit }: Props) {
       </View>
     </View>
   );
-}
+});
 
 const MAX_PACE_AXIS_SECONDS_PER_KM = 1800;
 
@@ -235,7 +235,7 @@ function pacePlot(track: RunTrack, seconds: number, target?: number) {
     : null;
 }
 
-export function RunPaceChart({
+export const RunPaceChart = memo(function RunPaceChart({
   track,
   locale,
   unit,
@@ -384,7 +384,7 @@ export function RunPaceChart({
       </View>
     </View>
   );
-}
+});
 
 const s = StyleSheet.create({
   chart: { gap: 12 },

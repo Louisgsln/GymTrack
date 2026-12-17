@@ -1,5 +1,6 @@
 import { EmptyArtwork } from '../../components/EmptyArtwork';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import * as ReactNative from 'react-native';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { Icon } from '../../components/Icon';
 import { AppText as Text } from '../../components/AppText';
@@ -17,6 +18,7 @@ import {
   progressPhotoPoses,
   type ProgressPhotoPose,
 } from '../../types/planningPhotos';
+import { isValidDiaryDate } from '../nutrition/diaryOperations';
 import { PhotoComparisonView } from './PhotoComparisonView';
 
 export type ProgressPhotoPoseFilter = 'ALL' | ProgressPhotoPose;
@@ -37,17 +39,25 @@ export interface ProgressPhotosViewProps {
   defaultWeightKg?: number;
   initialDiscreetMode?: boolean;
   initialPrivacyLocked?: boolean;
+  initialLockEnabled?: boolean;
+  onPrivacyPrefsChange?: (prefs: {
+    discreetMode: boolean;
+    lockEnabled: boolean;
+  }) => Promise<void> | void;
   items: readonly ProgressPhotoItem[];
   isSubmitting?: boolean;
   onAuthenticateUnlock?: () => Promise<boolean> | boolean;
-  onAddPhoto(input: AddProgressPhotoFormPayload): Promise<void> | void;
-  onCapturePhoto?(input: AddProgressPhotoFormPayload): Promise<void> | void;
+  onAddPhoto(
+    input: AddProgressPhotoFormPayload,
+  ): Promise<boolean | void> | boolean | void;
+  onCapturePhoto?(
+    input: AddProgressPhotoFormPayload,
+  ): Promise<boolean | void> | boolean | void;
   onDeletePhoto(photoId: string): Promise<void> | void;
 }
 
 const KG_TO_LB = 2.2046226218;
 const LB_TO_KG = 0.45359237;
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const POSE_FILTERS: readonly ProgressPhotoPoseFilter[] = [
   'ALL',
@@ -155,6 +165,8 @@ export function ProgressPhotosView({
   defaultWeightKg,
   initialDiscreetMode = false,
   initialPrivacyLocked = false,
+  initialLockEnabled,
+  onPrivacyPrefsChange,
   items,
   isSubmitting = false,
   onAuthenticateUnlock,
@@ -180,13 +192,39 @@ export function ProgressPhotosView({
   const [submittingLocal, setSubmittingLocal] = useState(false);
 
   const [discreetMode, setDiscreetMode] = useState(initialDiscreetMode);
-  const [privacyLocked, setPrivacyLocked] = useState(initialPrivacyLocked);
+  const [lockEnabled, setLockEnabled] = useState(
+    initialLockEnabled ?? initialPrivacyLocked,
+  );
+  const [privacyLocked, setPrivacyLocked] = useState(
+    initialPrivacyLocked || Boolean(initialLockEnabled),
+  );
   const [unlockError, setUnlockError] = useState<string | null>(null);
 
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [comparing, setComparing] = useState(false);
+
+  useEffect(() => {
+    if (!lockEnabled) return;
+    let sub: { remove?: () => void } | null = null;
+    try {
+      const appState = ReactNative.AppState;
+      if (typeof appState?.addEventListener === 'function') {
+        sub = appState.addEventListener('change', (nextState) => {
+          if (nextState !== 'active') {
+            setPrivacyLocked(true);
+            setComparing(false);
+          }
+        });
+      }
+    } catch {
+      // AppState may be omitted from minimal test mocks of react-native.
+    }
+    return () => {
+      sub?.remove?.();
+    };
+  }, [lockEnabled]);
 
   const activeWeightInput = weightInput ?? defaultWeightText;
 
@@ -228,7 +266,7 @@ export function ProgressPhotosView({
   const handleSubmitAdd = async (mode: 'GALLERY' | 'CAMERA' = 'GALLERY') => {
     setFormError(null);
     const trimmedDate = diaryDate.trim();
-    if (!ISO_DATE_PATTERN.test(trimmedDate)) {
+    if (!isValidDiaryDate(trimmedDate)) {
       setFormError(tProgressPhotos(locale, 'progressPhotos.add.invalidDate'));
       return;
     }
@@ -269,14 +307,18 @@ export function ProgressPhotosView({
 
     setSubmittingLocal(true);
     try {
+      let added: boolean | void;
       if (mode === 'CAMERA') {
         if (onCapturePhoto) {
-          await onCapturePhoto(payload);
+          added = await onCapturePhoto(payload);
         } else {
-          await onAddPhoto({ ...payload, captureMode: 'CAMERA' });
+          added = await onAddPhoto({ ...payload, captureMode: 'CAMERA' });
         }
       } else {
-        await onAddPhoto(payload);
+        added = await onAddPhoto(payload);
+      }
+      if (added === false) {
+        return;
       }
       setCustomPoseLabel('');
       setWeightInput(null);
@@ -308,7 +350,9 @@ export function ProgressPhotosView({
     setUnlockError(null);
     if (!privacyLocked) {
       setPrivacyLocked(true);
+      setLockEnabled(true);
       setComparing(false);
+      void onPrivacyPrefsChange?.({ discreetMode, lockEnabled: true });
       return;
     }
     try {
@@ -338,6 +382,7 @@ export function ProgressPhotosView({
       <PhotoComparisonView
         locale={locale}
         weightUnit={weightUnit}
+        discreetMode={discreetMode}
         photoA={validSelectedItems[0]!}
         photoB={validSelectedItems[1]!}
         onClose={() => setComparing(false)}
@@ -395,7 +440,16 @@ export function ProgressPhotosView({
                   : 'Discreet mode (blur)'
             }
             accessibilityState={{ selected: discreetMode }}
-            onPress={() => setDiscreetMode((prev) => !prev)}
+            onPress={() => {
+              setDiscreetMode((prev) => {
+                const next = !prev;
+                void onPrivacyPrefsChange?.({
+                  discreetMode: next,
+                  lockEnabled,
+                });
+                return next;
+              });
+            }}
             style={({ pressed }) => [
               styles.actionBtn,
               {

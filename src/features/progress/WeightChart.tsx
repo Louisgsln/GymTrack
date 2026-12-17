@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { memo, useId, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, {
   Circle,
@@ -53,7 +53,7 @@ interface ChartProps {
 
 const width = 320;
 const inset = 10;
-export function WeightChart({
+export const WeightChart = memo(function WeightChart({
   points,
   unit,
   locale,
@@ -251,7 +251,7 @@ export function WeightChart({
       )}
     </View>
   );
-}
+});
 const s = StyleSheet.create({
   container: { gap: 2 },
   plot: { width: '100%', aspectRatio: 320 / 104 },

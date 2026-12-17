@@ -22,6 +22,7 @@ import {
   type OptionalMedicationLog,
 } from '../../types/aiSmartHealth';
 import { daysOfWeek, type DayOfWeek } from '../../types/nutritionAdvanced';
+import { isValidDiaryDate } from '../nutrition/diaryOperations';
 import { MedicalDisclaimerBanner } from './MedicalDisclaimerBanner';
 
 export interface MedicationDoseFormPayload {
@@ -49,7 +50,6 @@ export interface MedicationTrackingViewProps {
   onDeleteDose(logId: string): Promise<void> | void;
 }
 
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const HHMM_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function parseDecimal(raw: string): number {
@@ -277,7 +277,7 @@ export function MedicationTrackingView({
     }
 
     const trimmedDate = diaryDate.trim();
-    if (!ISO_DATE_PATTERN.test(trimmedDate)) {
+    if (!isValidDiaryDate(trimmedDate)) {
       setDoseError(t('medication.dose.invalidDate'));
       return;
     }

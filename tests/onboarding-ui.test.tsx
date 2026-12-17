@@ -605,6 +605,7 @@ describe('OnboardingFlow UI (§11)', () => {
     });
 
     it('restores sex, birth date and imperial measurements after closing without saving', async () => {
+      usePreferences.setState({ weightUnit: 'lb' });
       const onSaveStep = vi.fn();
       await mount(
         <OnboardingFlow

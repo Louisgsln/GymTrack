@@ -6,7 +6,8 @@ import { SkeletonDashboard } from '../../components/Skeleton';
 import { CircleAction, Group, MenuRow, Sheet } from '../../components/mobile';
 import type { TrainingInterest } from '../../types/authSync';
 import type { ReactNode } from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import * as ReactNative from 'react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Card, Label } from '../../components/ui';
@@ -105,6 +106,42 @@ function clampPercent(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
+function round1(value: number): number {
+  const rounded = Math.round((value + Number.EPSILON) * 10) / 10;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+function computeLiveFasting(
+  fasting: TodayDashboardSummary['fasting'],
+  nowMs: number,
+): TodayDashboardSummary['fasting'] {
+  if (!fasting.active || !fasting.startedAt || !fasting.targetEndAt) {
+    return fasting;
+  }
+  const startMs = Date.parse(fasting.startedAt);
+  const targetEndMs = Date.parse(fasting.targetEndAt);
+  if (
+    !Number.isFinite(startMs) ||
+    !Number.isFinite(targetEndMs) ||
+    targetEndMs <= startMs
+  ) {
+    return fasting;
+  }
+  const targetMinutes = round1((targetEndMs - startMs) / 60_000);
+  const elapsedRawMinutes = Math.max(0, (nowMs - startMs) / 60_000);
+  const elapsedMinutes = round1(elapsedRawMinutes);
+  const remainingMinutes = round1(Math.max(0, targetMinutes - elapsedMinutes));
+  const percent = round1(
+    Math.min(100, Math.max(0, (elapsedRawMinutes / targetMinutes) * 100)),
+  );
+  return {
+    ...fasting,
+    elapsedMinutes,
+    remainingMinutes,
+    percent,
+  };
+}
+
 /**
  * Unified Today Dashboard (§12) with contextual `+` quick-action sheet (§9).
  * Purely prop-driven / callback-injected with zero fabricated metrics.
@@ -149,6 +186,44 @@ export function TodayDashboard({
   const [foodTools, setFoodTools] = useState(false);
   const [fastingSheetOpen, setFastingSheetOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+
+  const fastingActive = Boolean(
+    summary?.fasting.active &&
+    summary.fasting.startedAt &&
+    summary.fasting.targetEndAt,
+  );
+  const [fastingNowMs, setFastingNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    if (!fastingActive) return;
+    const interval = setInterval(() => {
+      setFastingNowMs(Date.now());
+    }, 30_000);
+    let sub: { remove?: () => void } | null = null;
+    try {
+      const appState = ReactNative.AppState;
+      if (typeof appState?.addEventListener === 'function') {
+        sub = appState.addEventListener('change', (nextState) => {
+          if (nextState === 'active') {
+            setFastingNowMs(Date.now());
+          }
+        });
+      }
+    } catch {
+      // AppState may be omitted from minimal test mocks of react-native.
+    }
+    return () => {
+      clearInterval(interval);
+      sub?.remove?.();
+    };
+  }, [fastingActive, summary?.fasting.startedAt, summary?.fasting.targetEndAt]);
+
+  const liveFasting = useMemo(
+    () =>
+      summary
+        ? computeLiveFasting(summary.fasting, fastingNowMs)
+        : { active: false },
+    [summary, fastingNowMs],
+  );
 
   const quickActions = useMemo(
     () => (summary ? buildContextualQuickActions(summary, interest) : []),
@@ -217,7 +292,8 @@ export function TodayDashboard({
     }
   };
 
-  const { nutrition, water, activity, fasting } = summary;
+  const { nutrition, water, activity } = summary;
+  const fasting = liveFasting;
 
   const waterFillPercent =
     water.percent !== undefined ? clampPercent(water.percent) : undefined;
