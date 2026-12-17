@@ -1,8 +1,14 @@
-import { memo, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
+import {
+  Pressable,
+  StyleSheet,
+  View,
+  type ListRenderItemInfo,
+} from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { CircleAction, Sheet } from '../../components/mobile';
+import { VirtualList } from '../../components/VirtualList';
 import { iconTile, inset, panel } from '../../theme/surfaces';
 import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
@@ -33,6 +39,7 @@ type Props = Display & {
 };
 
 const pageSize = 10;
+const runKeyExtractor = (run: ActivityEntry) => run.id;
 
 function paceLabel(pace: number | null, unit: RunUnit) {
   return pace === null ? '—' : `${formatPace(pace, unit)} /${unit}`;
@@ -220,6 +227,21 @@ export function RunHistory({
   );
   const [limit, setLimit] = useState(pageSize);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const todayYear = today.slice(0, 4);
+  const visibleRuns = useMemo(() => runs.slice(0, limit), [runs, limit]);
+  const renderRunItem = useCallback(
+    ({ item, index }: ListRenderItemInfo<ActivityEntry>) => (
+      <RunHistoryRow
+        run={item}
+        todayYear={todayYear}
+        showDivider={index > 0}
+        locale={locale}
+        unit={unit}
+        onSelect={setSelectedId}
+      />
+    ),
+    [locale, todayYear, unit],
+  );
   const selected = selectedId
     ? runs.find((run) => run.id === selectedId)
     : null;
@@ -352,33 +374,31 @@ export function RunHistory({
             {runs.length}
           </Text>
         </View>
-        <View>
-          {runs.slice(0, limit).map((run, index) => (
-            <RunHistoryRow
-              key={run.id}
-              run={run}
-              todayYear={today.slice(0, 4)}
-              showDivider={index > 0}
-              locale={locale}
-              unit={unit}
-              onSelect={setSelectedId}
-            />
-          ))}
-          {runs.length > limit && (
-            <Pressable
-              accessibilityRole="button"
-              testID="run-history-more"
-              accessibilityLabel={fr ? 'Voir plus' : 'Show more'}
-              onPress={() => setLimit((count) => count + pageSize)}
-              style={s.action}
-            >
-              <Text style={[s.label, { color: c.accent }]}>
-                {fr ? 'Voir plus' : 'Show more'}
-              </Text>
-              <Icon name="chevron-down" size={16} color={c.accent} />
-            </Pressable>
-          )}
-        </View>
+        <VirtualList
+          testID="run-history-list"
+          data={visibleRuns}
+          keyExtractor={runKeyExtractor}
+          renderItem={renderRunItem}
+          ListFooterComponent={
+            runs.length > limit ? (
+              <Pressable
+                accessibilityRole="button"
+                testID="run-history-more"
+                accessibilityLabel={fr ? 'Voir plus' : 'Show more'}
+                onPress={() => setLimit((count) => count + pageSize)}
+                style={s.action}
+              >
+                <Text style={[s.label, { color: c.accent }]}>
+                  {fr ? 'Voir plus' : 'Show more'}
+                </Text>
+                <Icon name="chevron-down" size={16} color={c.accent} />
+              </Pressable>
+            ) : null
+          }
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+        />
       </View>
 
       {selected && (

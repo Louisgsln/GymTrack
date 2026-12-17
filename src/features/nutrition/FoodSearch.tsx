@@ -13,11 +13,13 @@ import {
   StyleSheet,
   TextInput,
   View,
+  type ListRenderItemInfo,
 } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { CircleAction } from '../../components/mobile';
 import { Button, Label } from '../../components/ui';
+import { VirtualList } from '../../components/VirtualList';
 import { tBarcodeCamera } from '../../i18n/barcodeCamera';
 import { tNutrition, type NutritionCoreKey } from '../../i18n/nutritionCore';
 import { fontFace } from '../../theme/typography';
@@ -36,6 +38,8 @@ export type FoodSearchTab =
 
 export type FoodProviderBannerStatus =
   'ONLINE' | 'OFFLINE' | 'CONFIG_REQUIRED' | 'DEGRADED';
+
+const foodKeyExtractor = (food: CanonicalFoodItem) => food.id;
 
 export interface FoodSearchProps {
   mealName?: string;
@@ -284,6 +288,58 @@ export function FoodSearch({
       void handleQuickLog(food);
     },
     [handleQuickLog],
+  );
+
+  const renderFoodItem = useCallback(
+    ({ item: food, index }: ListRenderItemInfo<CanonicalFoodItem>) => {
+      const canEditCustom = Boolean(onEditFood && food.provider === 'CUSTOM');
+      return (
+        <View>
+          <FoodResult
+            locale={locale}
+            food={food}
+            divider={index > 0}
+            favorite={favoriteSet.has(food.id)}
+            busy={quickLogging}
+            onSelect={handleSelectFoodRow}
+            onFavorite={onToggleFavorite ? handleToggleFavoriteRow : undefined}
+            onAdd={onQuickLog ? handleAddFoodRow : undefined}
+          />
+          {canEditCustom && (
+            <View style={s.customEditRow}>
+              <Pressable
+                testID={`food-edit-${food.id}`}
+                accessibilityRole="button"
+                accessibilityLabel={`${tNutrition(locale, 'nutrition.search.editCustomFood')} · ${food.name}`}
+                onPress={() => onEditFood?.(food)}
+                style={({ pressed }) => [
+                  s.customEditButton,
+                  { backgroundColor: c.soft, opacity: pressed ? 0.7 : 1 },
+                ]}
+              >
+                <Icon name="pencil" size={14} color={c.accent} />
+                <Text style={[s.customEditLabel, { color: c.accent }]}>
+                  {tNutrition(locale, 'nutrition.search.editCustomFood')}
+                </Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+      );
+    },
+    [
+      c.accent,
+      c.soft,
+      favoriteSet,
+      handleAddFoodRow,
+      handleSelectFoodRow,
+      handleToggleFavoriteRow,
+      locale,
+      onEditFood,
+      onQuickLog,
+      onToggleFavorite,
+      quickLogging,
+    ],
   );
 
   const term = query.trim();
@@ -567,48 +623,19 @@ export function FoodSearch({
         </View>
       )}
       {showResults && (
-        <View style={[panel(c), s.list]}>
-          {displayedFoods.map((food, i) => {
-            const canEditCustom = Boolean(
-              onEditFood && food.provider === 'CUSTOM',
-            );
-            return (
-              <View key={food.id}>
-                <FoodResult
-                  locale={locale}
-                  food={food}
-                  divider={i > 0}
-                  favorite={favoriteSet.has(food.id)}
-                  busy={quickLogging}
-                  onSelect={handleSelectFoodRow}
-                  onFavorite={
-                    onToggleFavorite ? handleToggleFavoriteRow : undefined
-                  }
-                  onAdd={onQuickLog ? handleAddFoodRow : undefined}
-                />
-                {canEditCustom && (
-                  <View style={s.customEditRow}>
-                    <Pressable
-                      testID={`food-edit-${food.id}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${t('nutrition.search.editCustomFood')} · ${food.name}`}
-                      onPress={() => onEditFood?.(food)}
-                      style={({ pressed }) => [
-                        s.customEditButton,
-                        { backgroundColor: c.soft, opacity: pressed ? 0.7 : 1 },
-                      ]}
-                    >
-                      <Icon name="pencil" size={14} color={c.accent} />
-                      <Text style={[s.customEditLabel, { color: c.accent }]}>
-                        {t('nutrition.search.editCustomFood')}
-                      </Text>
-                    </Pressable>
-                  </View>
-                )}
-              </View>
-            );
-          })}
-        </View>
+        <VirtualList
+          testID="food-search-list"
+          style={[panel(c), s.list]}
+          data={displayedFoods}
+          keyExtractor={foodKeyExtractor}
+          renderItem={renderFoodItem}
+          extraData={favoriteSet}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        />
       )}
       {showFooterLoader && loader}
       {searching && !phase && hasMore && onLoadMore && (

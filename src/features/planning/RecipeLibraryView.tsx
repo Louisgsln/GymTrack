@@ -1,7 +1,8 @@
-import { useDeferredValue, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
+import { StyleSheet, View, type ListRenderItemInfo } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { VirtualList } from '../../components/VirtualList';
 import {
   localizeIngredientName,
   RECIPE_LIBRARY_ALLERGENS,
@@ -46,6 +47,13 @@ const BUDGET_OPTIONS: readonly ('ALL' | MealPlanBudgetLevel)[] = [
   'MEDIUM',
   'FLEXIBLE',
 ] as const;
+const PICKER_SLOTS = ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACKS'] as const;
+
+const recipeKeyExtractor = (recipe: RecipeLibraryItem) => recipe.id;
+
+function RecipeListSeparator() {
+  return <View style={styles.recipeSeparator} />;
+}
 
 export interface InsertRecipeInPlanSelection {
   recipe: RecipeLibraryItem;
@@ -104,6 +112,309 @@ function formatIngredientCategory(
     ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1)
     : category;
 }
+
+interface RecipePlanPickerBoxProps {
+  recipe: RecipeLibraryItem;
+  displayTitle: string;
+  locale: 'fr' | 'en';
+  activePlan: MealPlanDetails;
+  selectedDayId: string | null;
+  selectedSlotKey: string;
+  insertingToPlan: boolean;
+  onSelectDay: (dayId: string) => void;
+  onSelectSlot: (slotKey: string) => void;
+  onConfirm: (recipe: RecipeLibraryItem) => void;
+  onCancel: () => void;
+}
+
+function RecipePlanPickerBox({
+  recipe,
+  displayTitle,
+  locale,
+  activePlan,
+  selectedDayId,
+  selectedSlotKey,
+  insertingToPlan,
+  onSelectDay,
+  onSelectSlot,
+  onConfirm,
+  onCancel,
+}: RecipePlanPickerBoxProps) {
+  const c = useTheme();
+  const t = (key: MealPlannerKey, params?: Record<string, string | number>) =>
+    tMealPlanner(locale, key, params);
+  return (
+    <View
+      testID={`recipe-plan-picker-${recipe.id}`}
+      style={[
+        styles.detailsBox,
+        { backgroundColor: c.background, borderColor: c.accent },
+      ]}
+    >
+      <Label large>
+        {t('mealPlanner.library.pickSlotTitle', { title: displayTitle })}
+      </Label>
+      <Label muted>{t('mealPlanner.library.pickDayLabel')}</Label>
+      <Row>
+        {activePlan.days.map((dayEntry) => {
+          const isSelected = selectedDayId === dayEntry.day.id;
+          return (
+            <Button
+              key={dayEntry.day.id}
+              testID={`recipe-pick-day-${dayEntry.day.dayIndex}`}
+              title={`${t('mealPlanner.plan.dayLabel', {
+                day: dayEntry.day.dayIndex + 1,
+              })} · ${dayEntry.day.diaryDate}`}
+              secondary={!isSelected}
+              selected={isSelected}
+              disabled={insertingToPlan}
+              onPress={() => onSelectDay(dayEntry.day.id)}
+            />
+          );
+        })}
+      </Row>
+      <Label muted>{t('mealPlanner.library.pickSlotLabel')}</Label>
+      <Row>
+        {PICKER_SLOTS.map((slot) => {
+          const isSelected = selectedSlotKey === slot;
+          return (
+            <Button
+              key={slot}
+              testID={`recipe-pick-slot-${slot}`}
+              title={t(`mealPlanner.slot.${slot}` as MealPlannerKey)}
+              secondary={!isSelected}
+              selected={isSelected}
+              disabled={insertingToPlan}
+              onPress={() => onSelectSlot(slot)}
+            />
+          );
+        })}
+      </Row>
+      <Row>
+        <Button
+          testID="recipe-confirm-insert-in-plan"
+          title={t('mealPlanner.library.confirmInsertInPlan')}
+          disabled={insertingToPlan}
+          onPress={() => onConfirm(recipe)}
+        />
+        <Button
+          title={t('mealPlanner.library.cancelInsertInPlan')}
+          secondary
+          disabled={insertingToPlan}
+          onPress={onCancel}
+        />
+      </Row>
+    </View>
+  );
+}
+
+interface RecipeLibraryCardProps {
+  recipe: RecipeLibraryItem;
+  locale: 'fr' | 'en';
+  dash: string;
+  userAllergens?: string[];
+  isExpanded: boolean;
+  canUseInPlan: boolean;
+  showPlanPicker: boolean;
+  activePlan: MealPlanDetails | null;
+  selectedDayId: string | null;
+  selectedSlotKey: string;
+  insertingToPlan: boolean;
+  onToggleExpand: (recipe: RecipeLibraryItem, isExpanded: boolean) => void;
+  onOpenPlanPicker: (recipe: RecipeLibraryItem) => void;
+  onSelectDay: (dayId: string) => void;
+  onSelectSlot: (slotKey: string) => void;
+  onConfirmPlanInsert: (recipe: RecipeLibraryItem) => void;
+  onCancelPlanPicker: () => void;
+}
+
+const RecipeLibraryCard = memo(function RecipeLibraryCard({
+  recipe,
+  locale,
+  dash,
+  userAllergens,
+  isExpanded,
+  canUseInPlan,
+  showPlanPicker,
+  activePlan,
+  selectedDayId,
+  selectedSlotKey,
+  insertingToPlan,
+  onToggleExpand,
+  onOpenPlanPicker,
+  onSelectDay,
+  onSelectSlot,
+  onConfirmPlanInsert,
+  onCancelPlanPicker,
+}: RecipeLibraryCardProps) {
+  const c = useTheme();
+  const t = (key: MealPlannerKey, params?: Record<string, string | number>) =>
+    tMealPlanner(locale, key, params);
+
+  const title = locale === 'fr' ? recipe.titleFr : recipe.titleEn;
+  const description =
+    locale === 'fr' ? recipe.descriptionFr : recipe.descriptionEn;
+  const instructions =
+    locale === 'fr' ? recipe.instructionsFr : recipe.instructionsEn;
+  const perServing = nutrientsToNutrientValues(recipe.nutrientsPerServing);
+  const allergenEval = evaluateAllergenWarnings(
+    recipe.allergens,
+    userAllergens,
+    locale,
+  );
+  const allergenList =
+    recipe.allergens.length > 0
+      ? recipe.allergens
+          .map((a) => {
+            const key = `mealPlanner.allergen.${a}`;
+            return Object.prototype.hasOwnProperty.call(mealPlannerFr, key)
+              ? t(key as MealPlannerKey)
+              : a;
+          })
+          .join(', ')
+      : '';
+
+  return (
+    <Card>
+      <View style={styles.headerBlock}>
+        <Label large>{title}</Label>
+        <Label muted>{description}</Label>
+        <Label muted>
+          {t('mealPlanner.library.prepAndCook', {
+            prep: recipe.prepMinutes,
+            cook: recipe.cookMinutes,
+          })}{' '}
+          ·{' '}
+          {t('mealPlanner.library.servings', {
+            count: recipe.totalServings,
+          })}{' '}
+          · {t(`mealPlanner.budget.${recipe.budgetLevel}` as MealPlannerKey)}
+        </Label>
+        <Label muted>
+          {recipe.allergens.length === 0
+            ? t('mealPlanner.library.allergenFree')
+            : t('mealPlanner.library.allergensLabel', {
+                list: allergenList,
+              })}
+        </Label>
+      </View>
+
+      {allergenEval.hasWarning ? (
+        <View
+          testID={`recipe-allergen-warning-${recipe.id}`}
+          accessibilityRole="alert"
+          style={[
+            styles.allergenWarningBox,
+            { backgroundColor: c.raised, borderColor: c.danger },
+          ]}
+        >
+          <Text style={[styles.allergenWarningTitle, { color: c.danger }]}>
+            {tUiPolish(locale, 'uiPolish.allergen.warningTitle')}
+          </Text>
+          <Text style={[styles.detailLine, { color: c.text }]}>
+            {tUiPolish(locale, 'uiPolish.allergen.matchedLabel', {
+              list: allergenEval.matchedAllergens
+                .map((tag) => formatAllergenTag(tag, locale))
+                .join(', '),
+            })}
+          </Text>
+          <Text style={[styles.detailLine, { color: c.muted }]}>
+            {allergenEval.disclaimer}
+          </Text>
+        </View>
+      ) : null}
+
+      <View
+        style={[
+          styles.macroBox,
+          { backgroundColor: c.background, borderColor: c.border },
+        ]}
+      >
+        <Text style={[styles.macroTitle, { color: c.muted }]}>
+          {t('mealPlanner.library.perServing')}
+        </Text>
+        <Text style={[styles.macroPrimary, { color: c.text }]}>
+          {formatMetric(perServing.calories, dash)} {t('mealPlanner.kcal')}
+        </Text>
+        <Text style={[styles.macroSecondary, { color: c.muted }]}>
+          {t('mealPlanner.shortProtein')}{' '}
+          {formatMetric(perServing.proteinG, dash)}g ·{' '}
+          {t('mealPlanner.shortCarbs')} {formatMetric(perServing.carbsG, dash)}g
+          · {t('mealPlanner.shortFat')} {formatMetric(perServing.fatG, dash)}g
+          {perServing.fiberG !== undefined
+            ? ` · ${t('mealPlanner.shortFiber')} ${formatMetric(perServing.fiberG, dash)}g`
+            : ''}
+        </Text>
+      </View>
+
+      <Row>
+        <Button
+          title={`${
+            isExpanded
+              ? t('mealPlanner.library.hideDetails')
+              : t('mealPlanner.library.viewDetails')
+          } — ${title}`}
+          secondary
+          onPress={() => onToggleExpand(recipe, isExpanded)}
+        />
+        {canUseInPlan ? (
+          <Button
+            title={`${t('mealPlanner.library.useInPlan')} — ${title}`}
+            onPress={() => onOpenPlanPicker(recipe)}
+          />
+        ) : null}
+      </Row>
+
+      {showPlanPicker && activePlan && activePlan.days.length > 0 ? (
+        <RecipePlanPickerBox
+          recipe={recipe}
+          displayTitle={title}
+          locale={locale}
+          activePlan={activePlan}
+          selectedDayId={selectedDayId}
+          selectedSlotKey={selectedSlotKey}
+          insertingToPlan={insertingToPlan}
+          onSelectDay={onSelectDay}
+          onSelectSlot={onSelectSlot}
+          onConfirm={onConfirmPlanInsert}
+          onCancel={onCancelPlanPicker}
+        />
+      ) : null}
+
+      {isExpanded ? (
+        <View
+          style={[
+            styles.detailsBox,
+            { backgroundColor: c.background, borderColor: c.border },
+          ]}
+        >
+          <Label large>{t('mealPlanner.library.ingredientsTitle')}</Label>
+          {recipe.ingredients.map((ingredient, idx) => (
+            <Text
+              key={`${recipe.id}-ing-${idx}`}
+              style={[styles.detailLine, { color: c.text }]}
+            >
+              • {localizeIngredientName(ingredient.name, locale)}:{' '}
+              {ingredient.quantity}{' '}
+              {tGrocery(locale, `grocery.unit.${ingredient.unit}`)} (
+              {formatIngredientCategory(ingredient.category, locale)})
+            </Text>
+          ))}
+
+          <Label large>{t('mealPlanner.library.instructionsTitle')}</Label>
+          {instructions.map((step, idx) => (
+            <Text
+              key={`${recipe.id}-step-${idx}`}
+              style={[styles.detailLine, { color: c.muted }]}
+            >
+              {idx + 1}. {step}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+    </Card>
+  );
+});
 
 export function RecipeLibraryView({
   recipes,
@@ -166,53 +477,88 @@ export function RecipeLibraryView({
   const [insertingToPlan, setInsertingToPlan] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const openPlanPicker = (recipe: RecipeLibraryItem) => {
-    setActionError(null);
-    if (!onInsertRecipeInPlan) {
-      onUseInPlan?.(recipe);
-      return;
-    }
-    if (!activePlan || activePlan.days.length === 0) {
-      onUseInPlan?.(recipe);
-      return;
-    }
-    const defaultDay = activePlan.days[0]!;
-    const defaultSlot =
-      recipe.mealSlots[0] !== undefined
-        ? normalizeMealSlotKey(recipe.mealSlots[0])
-        : 'LUNCH';
-    setPickingRecipeId(recipe.id);
-    setSelectedDayId(defaultDay.day.id);
-    setSelectedSlotKey(defaultSlot);
-  };
+  const openPlanPicker = useCallback(
+    (recipe: RecipeLibraryItem) => {
+      setActionError(null);
+      if (!onInsertRecipeInPlan) {
+        onUseInPlan?.(recipe);
+        return;
+      }
+      if (!activePlan || activePlan.days.length === 0) {
+        onUseInPlan?.(recipe);
+        return;
+      }
+      const defaultDay = activePlan.days[0]!;
+      const defaultSlot =
+        recipe.mealSlots[0] !== undefined
+          ? normalizeMealSlotKey(recipe.mealSlots[0])
+          : 'LUNCH';
+      setPickingRecipeId(recipe.id);
+      setSelectedDayId(defaultDay.day.id);
+      setSelectedSlotKey(defaultSlot);
+    },
+    [activePlan, onInsertRecipeInPlan, onUseInPlan],
+  );
 
-  const confirmPlanInsert = async (recipe: RecipeLibraryItem) => {
-    if (!onInsertRecipeInPlan || !activePlan || insertingToPlan) return;
-    const resolvedDay =
-      activePlan.days.find((entry) => entry.day.id === selectedDayId) ??
-      activePlan.days[0];
-    if (!resolvedDay) return;
-    const matchingMeal = resolvedDay.meals.find(
-      (meal) =>
-        normalizeMealSlotKey(meal.slotKey) ===
-        normalizeMealSlotKey(selectedSlotKey),
-    );
-    setActionError(null);
-    setInsertingToPlan(true);
-    try {
-      await onInsertRecipeInPlan({
-        recipe,
-        dayId: resolvedDay.day.id,
-        slotKey: selectedSlotKey,
-        ...(matchingMeal ? { mealId: matchingMeal.id } : {}),
-      });
-      setPickingRecipeId(null);
-    } catch {
-      setActionError(t('mealPlanner.errorGeneric'));
-    } finally {
-      setInsertingToPlan(false);
-    }
-  };
+  const confirmPlanInsert = useCallback(
+    async (recipe: RecipeLibraryItem) => {
+      if (!onInsertRecipeInPlan || !activePlan || insertingToPlan) return;
+      const resolvedDay =
+        activePlan.days.find((entry) => entry.day.id === selectedDayId) ??
+        activePlan.days[0];
+      if (!resolvedDay) return;
+      const matchingMeal = resolvedDay.meals.find(
+        (meal) =>
+          normalizeMealSlotKey(meal.slotKey) ===
+          normalizeMealSlotKey(selectedSlotKey),
+      );
+      setActionError(null);
+      setInsertingToPlan(true);
+      try {
+        await onInsertRecipeInPlan({
+          recipe,
+          dayId: resolvedDay.day.id,
+          slotKey: selectedSlotKey,
+          ...(matchingMeal ? { mealId: matchingMeal.id } : {}),
+        });
+        setPickingRecipeId(null);
+      } catch {
+        setActionError(tMealPlanner(locale, 'mealPlanner.errorGeneric'));
+      } finally {
+        setInsertingToPlan(false);
+      }
+    },
+    [
+      activePlan,
+      insertingToPlan,
+      locale,
+      onInsertRecipeInPlan,
+      selectedDayId,
+      selectedSlotKey,
+    ],
+  );
+
+  const handleConfirmPlanInsert = useCallback(
+    (recipe: RecipeLibraryItem) => {
+      void confirmPlanInsert(recipe);
+    },
+    [confirmPlanInsert],
+  );
+
+  const handleCancelPlanPicker = useCallback(() => {
+    setPickingRecipeId(null);
+  }, []);
+
+  const handleToggleExpand = useCallback(
+    (recipe: RecipeLibraryItem, isExpanded: boolean) => {
+      const next = isExpanded ? null : recipe.id;
+      setExpandedId(next);
+      if (next && onSelectRecipe) {
+        onSelectRecipe(recipe);
+      }
+    },
+    [onSelectRecipe],
+  );
 
   const handleOnlineSearch = async () => {
     const trimmed = query.trim();
@@ -346,75 +692,72 @@ export function RecipeLibraryView({
     ) {
       return null;
     }
-    const pickerSlots = ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACKS'] as const;
     return (
-      <View
-        testID={`recipe-plan-picker-${recipe.id}`}
-        style={[
-          styles.detailsBox,
-          { backgroundColor: c.background, borderColor: c.accent },
-        ]}
-      >
-        <Label large>
-          {t('mealPlanner.library.pickSlotTitle', { title: displayTitle })}
-        </Label>
-        <Label muted>{t('mealPlanner.library.pickDayLabel')}</Label>
-        <Row>
-          {activePlan.days.map((dayEntry) => {
-            const isSelected = selectedDayId === dayEntry.day.id;
-            return (
-              <Button
-                key={dayEntry.day.id}
-                testID={`recipe-pick-day-${dayEntry.day.dayIndex}`}
-                title={`${t('mealPlanner.plan.dayLabel', {
-                  day: dayEntry.day.dayIndex + 1,
-                })} · ${dayEntry.day.diaryDate}`}
-                secondary={!isSelected}
-                selected={isSelected}
-                disabled={insertingToPlan}
-                onPress={() => setSelectedDayId(dayEntry.day.id)}
-              />
-            );
-          })}
-        </Row>
-        <Label muted>{t('mealPlanner.library.pickSlotLabel')}</Label>
-        <Row>
-          {pickerSlots.map((slot) => {
-            const isSelected = selectedSlotKey === slot;
-            return (
-              <Button
-                key={slot}
-                testID={`recipe-pick-slot-${slot}`}
-                title={t(`mealPlanner.slot.${slot}` as MealPlannerKey)}
-                secondary={!isSelected}
-                selected={isSelected}
-                disabled={insertingToPlan}
-                onPress={() => setSelectedSlotKey(slot)}
-              />
-            );
-          })}
-        </Row>
-        <Row>
-          <Button
-            testID="recipe-confirm-insert-in-plan"
-            title={t('mealPlanner.library.confirmInsertInPlan')}
-            disabled={insertingToPlan}
-            onPress={() => {
-              void confirmPlanInsert(recipe);
-            }}
-          />
-          <Button
-            title={t('mealPlanner.library.cancelInsertInPlan')}
-            secondary
-            disabled={insertingToPlan}
-            onPress={() => setPickingRecipeId(null)}
-          />
-        </Row>
-      </View>
+      <RecipePlanPickerBox
+        recipe={recipe}
+        displayTitle={displayTitle}
+        locale={locale}
+        activePlan={activePlan}
+        selectedDayId={selectedDayId}
+        selectedSlotKey={selectedSlotKey}
+        insertingToPlan={insertingToPlan}
+        onSelectDay={setSelectedDayId}
+        onSelectSlot={setSelectedSlotKey}
+        onConfirm={handleConfirmPlanInsert}
+        onCancel={handleCancelPlanPicker}
+      />
     );
   };
 
   const dash = t('mealPlanner.dash');
+  const canUseInPlan = Boolean(onInsertRecipeInPlan || onUseInPlan);
+
+  const renderRecipeItem = useCallback(
+    ({ item: recipe }: ListRenderItemInfo<RecipeLibraryItem>) => {
+      const isPicking =
+        pickingRecipeId === recipe.id &&
+        Boolean(onInsertRecipeInPlan) &&
+        Boolean(activePlan && activePlan.days.length > 0);
+      return (
+        <RecipeLibraryCard
+          recipe={recipe}
+          locale={locale}
+          dash={dash}
+          userAllergens={userAllergens}
+          isExpanded={expandedId === recipe.id}
+          canUseInPlan={canUseInPlan}
+          showPlanPicker={isPicking}
+          activePlan={isPicking ? activePlan : null}
+          selectedDayId={isPicking ? selectedDayId : null}
+          selectedSlotKey={isPicking ? selectedSlotKey : 'LUNCH'}
+          insertingToPlan={isPicking ? insertingToPlan : false}
+          onToggleExpand={handleToggleExpand}
+          onOpenPlanPicker={openPlanPicker}
+          onSelectDay={setSelectedDayId}
+          onSelectSlot={setSelectedSlotKey}
+          onConfirmPlanInsert={handleConfirmPlanInsert}
+          onCancelPlanPicker={handleCancelPlanPicker}
+        />
+      );
+    },
+    [
+      activePlan,
+      canUseInPlan,
+      dash,
+      expandedId,
+      handleCancelPlanPicker,
+      handleConfirmPlanInsert,
+      handleToggleExpand,
+      insertingToPlan,
+      locale,
+      onInsertRecipeInPlan,
+      openPlanPicker,
+      pickingRecipeId,
+      selectedDayId,
+      selectedSlotKey,
+      userAllergens,
+    ],
+  );
 
   return (
     <View style={styles.container}>
@@ -629,187 +972,22 @@ export function RecipeLibraryView({
         </View>
       ) : null}
 
-      {filteredRecipes.length === 0 ? (
-        <Card>
-          <Label muted>{t('mealPlanner.library.empty')}</Label>
-        </Card>
-      ) : (
-        filteredRecipes.map((recipe) => {
-          const title = locale === 'fr' ? recipe.titleFr : recipe.titleEn;
-          const description =
-            locale === 'fr' ? recipe.descriptionFr : recipe.descriptionEn;
-          const instructions =
-            locale === 'fr' ? recipe.instructionsFr : recipe.instructionsEn;
-          const perServing = nutrientsToNutrientValues(
-            recipe.nutrientsPerServing,
-          );
-          const isExpanded = expandedId === recipe.id;
-          const allergenEval = evaluateAllergenWarnings(
-            recipe.allergens,
-            userAllergens,
-            locale,
-          );
-          const allergenList =
-            recipe.allergens.length > 0
-              ? recipe.allergens
-                  .map((a) => {
-                    const key = `mealPlanner.allergen.${a}`;
-                    return Object.prototype.hasOwnProperty.call(
-                      mealPlannerFr,
-                      key,
-                    )
-                      ? t(key as MealPlannerKey)
-                      : a;
-                  })
-                  .join(', ')
-              : '';
-
-          return (
-            <Card key={recipe.id}>
-              <View style={styles.headerBlock}>
-                <Label large>{title}</Label>
-                <Label muted>{description}</Label>
-                <Label muted>
-                  {t('mealPlanner.library.prepAndCook', {
-                    prep: recipe.prepMinutes,
-                    cook: recipe.cookMinutes,
-                  })}{' '}
-                  ·{' '}
-                  {t('mealPlanner.library.servings', {
-                    count: recipe.totalServings,
-                  })}{' '}
-                  ·{' '}
-                  {t(
-                    `mealPlanner.budget.${recipe.budgetLevel}` as MealPlannerKey,
-                  )}
-                </Label>
-                <Label muted>
-                  {recipe.allergens.length === 0
-                    ? t('mealPlanner.library.allergenFree')
-                    : t('mealPlanner.library.allergensLabel', {
-                        list: allergenList,
-                      })}
-                </Label>
-              </View>
-
-              {allergenEval.hasWarning ? (
-                <View
-                  testID={`recipe-allergen-warning-${recipe.id}`}
-                  accessibilityRole="alert"
-                  style={[
-                    styles.allergenWarningBox,
-                    { backgroundColor: c.raised, borderColor: c.danger },
-                  ]}
-                >
-                  <Text
-                    style={[styles.allergenWarningTitle, { color: c.danger }]}
-                  >
-                    {tUiPolish(locale, 'uiPolish.allergen.warningTitle')}
-                  </Text>
-                  <Text style={[styles.detailLine, { color: c.text }]}>
-                    {tUiPolish(locale, 'uiPolish.allergen.matchedLabel', {
-                      list: allergenEval.matchedAllergens
-                        .map((tag) => formatAllergenTag(tag, locale))
-                        .join(', '),
-                    })}
-                  </Text>
-                  <Text style={[styles.detailLine, { color: c.muted }]}>
-                    {allergenEval.disclaimer}
-                  </Text>
-                </View>
-              ) : null}
-
-              <View
-                style={[
-                  styles.macroBox,
-                  { backgroundColor: c.background, borderColor: c.border },
-                ]}
-              >
-                <Text style={[styles.macroTitle, { color: c.muted }]}>
-                  {t('mealPlanner.library.perServing')}
-                </Text>
-                <Text style={[styles.macroPrimary, { color: c.text }]}>
-                  {formatMetric(perServing.calories, dash)}{' '}
-                  {t('mealPlanner.kcal')}
-                </Text>
-                <Text style={[styles.macroSecondary, { color: c.muted }]}>
-                  {t('mealPlanner.shortProtein')}{' '}
-                  {formatMetric(perServing.proteinG, dash)}g ·{' '}
-                  {t('mealPlanner.shortCarbs')}{' '}
-                  {formatMetric(perServing.carbsG, dash)}g ·{' '}
-                  {t('mealPlanner.shortFat')}{' '}
-                  {formatMetric(perServing.fatG, dash)}g
-                  {perServing.fiberG !== undefined
-                    ? ` · ${t('mealPlanner.shortFiber')} ${formatMetric(perServing.fiberG, dash)}g`
-                    : ''}
-                </Text>
-              </View>
-
-              <Row>
-                <Button
-                  title={`${
-                    isExpanded
-                      ? t('mealPlanner.library.hideDetails')
-                      : t('mealPlanner.library.viewDetails')
-                  } — ${title}`}
-                  secondary
-                  onPress={() => {
-                    const next = isExpanded ? null : recipe.id;
-                    setExpandedId(next);
-                    if (next && onSelectRecipe) {
-                      onSelectRecipe(recipe);
-                    }
-                  }}
-                />
-                {onInsertRecipeInPlan || onUseInPlan ? (
-                  <Button
-                    title={`${t('mealPlanner.library.useInPlan')} — ${title}`}
-                    onPress={() => openPlanPicker(recipe)}
-                  />
-                ) : null}
-              </Row>
-
-              {renderPlanPicker(recipe, title)}
-
-              {isExpanded ? (
-                <View
-                  style={[
-                    styles.detailsBox,
-                    { backgroundColor: c.background, borderColor: c.border },
-                  ]}
-                >
-                  <Label large>
-                    {t('mealPlanner.library.ingredientsTitle')}
-                  </Label>
-                  {recipe.ingredients.map((ingredient, idx) => (
-                    <Text
-                      key={`${recipe.id}-ing-${idx}`}
-                      style={[styles.detailLine, { color: c.text }]}
-                    >
-                      • {localizeIngredientName(ingredient.name, locale)}:{' '}
-                      {ingredient.quantity}{' '}
-                      {tGrocery(locale, `grocery.unit.${ingredient.unit}`)} (
-                      {formatIngredientCategory(ingredient.category, locale)})
-                    </Text>
-                  ))}
-
-                  <Label large>
-                    {t('mealPlanner.library.instructionsTitle')}
-                  </Label>
-                  {instructions.map((step, idx) => (
-                    <Text
-                      key={`${recipe.id}-step-${idx}`}
-                      style={[styles.detailLine, { color: c.muted }]}
-                    >
-                      {idx + 1}. {step}
-                    </Text>
-                  ))}
-                </View>
-              ) : null}
-            </Card>
-          );
-        })
-      )}
+      <VirtualList
+        testID="recipe-library-list"
+        data={filteredRecipes}
+        keyExtractor={recipeKeyExtractor}
+        renderItem={renderRecipeItem}
+        ItemSeparatorComponent={RecipeListSeparator}
+        ListEmptyComponent={
+          <Card>
+            <Label muted>{t('mealPlanner.library.empty')}</Label>
+          </Card>
+        }
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={5}
+        keyboardShouldPersistTaps="handled"
+      />
     </View>
   );
 }
@@ -817,6 +995,9 @@ export function RecipeLibraryView({
 const styles = StyleSheet.create({
   container: {
     gap: spacing.md,
+  },
+  recipeSeparator: {
+    height: spacing.md,
   },
   headerBlock: {
     gap: spacing.xs,

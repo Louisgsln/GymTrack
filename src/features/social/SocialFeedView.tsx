@@ -5,12 +5,18 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  View,
+  type ListRenderItemInfo,
+} from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import type { IconName } from '../../theme/icons';
 import { EmptyArtwork } from '../../components/EmptyArtwork';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { VirtualList } from '../../components/VirtualList';
 import { tSocialFeed, type SocialFeedMessageKey } from '../../i18n/socialFeed';
 import { tUiPolish, type UiPolishKey } from '../../i18n/uiPolish';
 import {
@@ -147,6 +153,13 @@ function resolveAuthorName(
 }
 
 const EMPTY_COMMENTS: readonly Comment[] = [];
+
+const feedItemKeyExtractor = (item: FeedItem) =>
+  makeLikeTargetKey(item.kind === 'POST' ? 'POST' : 'WORKOUT_POST', item.id);
+
+function FeedItemSeparator() {
+  return <View style={styles.feedSeparator} />;
+}
 
 function getBaseLikeEntry(item: FeedItem): OptimisticLikeEntry {
   return createOptimisticLikeEntry({
@@ -807,6 +820,76 @@ export function SocialFeedView({
     [handleAddComment],
   );
 
+  const fallbackAuthor = tSocialFeed(locale, 'socialFeed.author.fallback');
+
+  const renderFeedItem = useCallback(
+    ({ item }: ListRenderItemInfo<FeedItem>) => {
+      const targetType: LikeTargetType =
+        item.kind === 'POST' ? 'POST' : 'WORKOUT_POST';
+      const targetKey = makeLikeTargetKey(targetType, item.id);
+      const isPendingDelete = pendingDeleteKey === targetKey;
+
+      return (
+        <FeedPostCard
+          item={item}
+          targetKey={targetKey}
+          locale={locale}
+          isOwn={item.authorId === viewerId}
+          authorLabel={resolveAuthorName(
+            item.authorId,
+            fallbackAuthor,
+            authorNames,
+          )}
+          authorNames={authorNames}
+          optimisticLike={optimisticLikes[targetKey]}
+          commentsExpanded={Boolean(expandedComments[targetKey])}
+          itemComments={commentsByTarget[targetKey] ?? EMPTY_COMMENTS}
+          commentDraft={commentDrafts[targetKey] ?? ''}
+          commentError={commentErrors[targetKey]}
+          isPendingDelete={isPendingDelete}
+          deleteError={isPendingDelete ? deleteError : null}
+          busy={busy}
+          canDelete={Boolean(onDeletePost)}
+          canReport={Boolean(onOpenReport)}
+          canComment={Boolean(onAddComment)}
+          onReact={handleReactCard}
+          onToggleComments={handleToggleCommentsCard}
+          onRequestDelete={handleRequestDeleteCard}
+          onConfirmDelete={handleConfirmDeleteCard}
+          onCancelDelete={handleCancelDeleteCard}
+          onReport={handleReportCard}
+          onChangeCommentDraft={handleChangeCommentDraftCard}
+          onSubmitComment={handleSubmitCommentCard}
+        />
+      );
+    },
+    [
+      authorNames,
+      busy,
+      commentDrafts,
+      commentErrors,
+      commentsByTarget,
+      deleteError,
+      expandedComments,
+      fallbackAuthor,
+      handleCancelDeleteCard,
+      handleChangeCommentDraftCard,
+      handleConfirmDeleteCard,
+      handleReactCard,
+      handleReportCard,
+      handleRequestDeleteCard,
+      handleSubmitCommentCard,
+      handleToggleCommentsCard,
+      locale,
+      onAddComment,
+      onDeletePost,
+      onOpenReport,
+      optimisticLikes,
+      pendingDeleteKey,
+      viewerId,
+    ],
+  );
+
   const renderVisibilityPicker = (
     current: SocialVisibility,
     onSelect: (v: SocialVisibility) => void,
@@ -1078,55 +1161,24 @@ export function SocialFeedView({
         </Card>
       ) : null}
 
-      {items.length === 0 ? (
-        <Card>
-          <EmptyArtwork kind="diary">
-            <Label muted>{t(EMPTY_LABEL_KEYS[scope])}</Label>
-          </EmptyArtwork>
-        </Card>
-      ) : (
-        items.map((item) => {
-          const targetType: LikeTargetType =
-            item.kind === 'POST' ? 'POST' : 'WORKOUT_POST';
-          const targetKey = makeLikeTargetKey(targetType, item.id);
-          const isPendingDelete = pendingDeleteKey === targetKey;
-
-          return (
-            <FeedPostCard
-              key={targetKey}
-              item={item}
-              targetKey={targetKey}
-              locale={locale}
-              isOwn={item.authorId === viewerId}
-              authorLabel={resolveAuthorName(
-                item.authorId,
-                t('socialFeed.author.fallback'),
-                authorNames,
-              )}
-              authorNames={authorNames}
-              optimisticLike={optimisticLikes[targetKey]}
-              commentsExpanded={Boolean(expandedComments[targetKey])}
-              itemComments={commentsByTarget[targetKey] ?? EMPTY_COMMENTS}
-              commentDraft={commentDrafts[targetKey] ?? ''}
-              commentError={commentErrors[targetKey]}
-              isPendingDelete={isPendingDelete}
-              deleteError={isPendingDelete ? deleteError : null}
-              busy={busy}
-              canDelete={Boolean(onDeletePost)}
-              canReport={Boolean(onOpenReport)}
-              canComment={Boolean(onAddComment)}
-              onReact={handleReactCard}
-              onToggleComments={handleToggleCommentsCard}
-              onRequestDelete={handleRequestDeleteCard}
-              onConfirmDelete={handleConfirmDeleteCard}
-              onCancelDelete={handleCancelDeleteCard}
-              onReport={handleReportCard}
-              onChangeCommentDraft={handleChangeCommentDraftCard}
-              onSubmitComment={handleSubmitCommentCard}
-            />
-          );
-        })
-      )}
+      <VirtualList
+        testID="social-feed-list"
+        data={items}
+        keyExtractor={feedItemKeyExtractor}
+        renderItem={renderFeedItem}
+        ItemSeparatorComponent={FeedItemSeparator}
+        ListEmptyComponent={
+          <Card>
+            <EmptyArtwork kind="diary">
+              <Label muted>{t(EMPTY_LABEL_KEYS[scope])}</Label>
+            </EmptyArtwork>
+          </Card>
+        }
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={5}
+        keyboardShouldPersistTaps="handled"
+      />
     </View>
   );
 }
@@ -1135,6 +1187,9 @@ const styles = StyleSheet.create({
   container: {
     width: '100%',
     gap: spacing.md,
+  },
+  feedSeparator: {
+    height: spacing.md,
   },
   cardHeader: {
     flexDirection: 'row',

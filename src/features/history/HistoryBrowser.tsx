@@ -1,14 +1,15 @@
+import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import {
-  Fragment,
-  useCallback,
-  useDeferredValue,
-  useMemo,
-  useState,
-} from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+  type ListRenderItemInfo,
+} from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { CircleAction } from '../../components/mobile';
+import { VirtualList } from '../../components/VirtualList';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
 import { iconTile, panel } from '../../theme/surfaces';
@@ -40,6 +41,17 @@ const modes = [
   ['CALENDAR', 'historyCalendar', 'calendar-days'],
 ] as const;
 type Filter = Exclude<Period, 'CUSTOM'> | DateRange;
+type HistoryListItem = {
+  workout: HistoryData['history'][number];
+  date: string;
+  heading: boolean;
+};
+
+const historyKeyExtractor = (entry: HistoryListItem) => entry.workout.id;
+
+function HistoryListSeparator() {
+  return <View style={s.itemSeparator} />;
+}
 
 function periodTitle(range: DateRange, period: Period, locale: 'fr' | 'en') {
   if (period === 'YEAR') return range.start.slice(0, 4);
@@ -181,9 +193,64 @@ export function HistoryBrowser({
   );
   const pages = Math.max(1, Math.ceil(workouts.length / pageSize));
   const currentPage = Math.min(page, pages - 1);
-  const visible = workouts.slice(
-    currentPage * pageSize,
-    (currentPage + 1) * pageSize,
+  const visibleEntries = useMemo<HistoryListItem[]>(() => {
+    const slice = workouts.slice(
+      currentPage * pageSize,
+      (currentPage + 1) * pageSize,
+    );
+    return slice.map((workout, index) => {
+      const date = localDay(workout.startedAt);
+      const prior = slice[index - 1];
+      const heading =
+        !day &&
+        period !== 'MONTH' &&
+        (!prior || localDay(prior.startedAt).slice(0, 7) !== date.slice(0, 7));
+      return { workout, date, heading };
+    });
+  }, [workouts, currentPage, day, period]);
+  const renderHistoryItem = useCallback(
+    ({ item }: ListRenderItemInfo<HistoryListItem>) => {
+      const { workout, date, heading } = item;
+      const card = (
+        <HistoryWorkout
+          workout={workout}
+          data={data}
+          pregroupedItems={itemsByWorkoutId.get(workout.id)}
+          pregroupedSets={setsByWorkoutId.get(workout.id)}
+          exercisesById={exercisesById}
+          isFocused={isFocused}
+          expanded={selected === workout.id}
+          onToggle={handleToggleWorkout}
+        />
+      );
+      if (!heading) return card;
+      return (
+        <View style={s.results}>
+          <View style={s.month}>
+            <AppText
+              accessibilityRole="header"
+              style={[s.monthLabel, { color: c.accent }]}
+            >
+              {monthTitle(date, locale)}
+            </AppText>
+            <View style={{ flex: 1, height: 1, backgroundColor: c.border }} />
+          </View>
+          {card}
+        </View>
+      );
+    },
+    [
+      c.accent,
+      c.border,
+      data,
+      exercisesById,
+      handleToggleWorkout,
+      isFocused,
+      itemsByWorkoutId,
+      locale,
+      selected,
+      setsByWorkoutId,
+    ],
   );
   const reset = (nextDay: string | null = null) => {
     setSelected(null);
@@ -443,66 +510,45 @@ export function HistoryBrowser({
           />
         </View>
       )}
-      {workouts.length === 0 ? (
-        <HistoryEmpty
-          compact={calendar || !!data.history.length}
-          active={!!data.active}
-          hasHistory={!!data.history.length}
-          onReset={() => {
-            setSearchQuery('');
-            choose('ALL', localDay(new Date()), calendar);
-          }}
-        />
-      ) : (
-        <View style={s.results}>
-          <View style={s.total}>
-            <AppText style={[s.count, { color: c.text }]}>
-              {sessionCount(workouts.length, locale)}
-            </AppText>
-            {!range && !day && (
-              <AppText style={[s.scope, { color: c.muted }]}>
-                {monthScoped ? monthTitle(month, locale) : t('historyAll')}
+      <VirtualList
+        testID="history-workout-list"
+        data={visibleEntries}
+        keyExtractor={historyKeyExtractor}
+        renderItem={renderHistoryItem}
+        extraData={selected}
+        ItemSeparatorComponent={HistoryListSeparator}
+        ListHeaderComponent={
+          workouts.length > 0 ? (
+            <View style={s.total}>
+              <AppText style={[s.count, { color: c.text }]}>
+                {sessionCount(workouts.length, locale)}
               </AppText>
-            )}
-          </View>
-          {visible.map((workout, index) => {
-            const date = localDay(workout.startedAt);
-            const prior = visible[index - 1];
-            const heading =
-              !day &&
-              period !== 'MONTH' &&
-              (!prior ||
-                localDay(prior.startedAt).slice(0, 7) !== date.slice(0, 7));
-            return (
-              <Fragment key={workout.id}>
-                {heading && (
-                  <View style={s.month}>
-                    <AppText
-                      accessibilityRole="header"
-                      style={[s.monthLabel, { color: c.accent }]}
-                    >
-                      {monthTitle(date, locale)}
-                    </AppText>
-                    <View
-                      style={{ flex: 1, height: 1, backgroundColor: c.border }}
-                    />
-                  </View>
-                )}
-                <HistoryWorkout
-                  workout={workout}
-                  data={data}
-                  pregroupedItems={itemsByWorkoutId.get(workout.id)}
-                  pregroupedSets={setsByWorkoutId.get(workout.id)}
-                  exercisesById={exercisesById}
-                  isFocused={isFocused}
-                  expanded={selected === workout.id}
-                  onToggle={handleToggleWorkout}
-                />
-              </Fragment>
-            );
-          })}
-        </View>
-      )}
+              {!range && !day && (
+                <AppText style={[s.scope, { color: c.muted }]}>
+                  {monthScoped ? monthTitle(month, locale) : t('historyAll')}
+                </AppText>
+              )}
+            </View>
+          ) : null
+        }
+        ListHeaderComponentStyle={
+          workouts.length > 0 ? s.listHeader : undefined
+        }
+        ListEmptyComponent={
+          <HistoryEmpty
+            compact={calendar || !!data.history.length}
+            active={!!data.active}
+            hasHistory={!!data.history.length}
+            onReset={() => {
+              setSearchQuery('');
+              choose('ALL', localDay(new Date()), calendar);
+            }}
+          />
+        }
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+      />
       {pages > 1 && (
         <View style={s.pagination}>
           <CircleAction
@@ -566,6 +612,8 @@ const s = StyleSheet.create({
     textAlign: 'center',
   },
   results: { gap: 10 },
+  listHeader: { marginBottom: 10 },
+  itemSeparator: { height: 10 },
   total: {
     flexDirection: 'row',
     justifyContent: 'space-between',

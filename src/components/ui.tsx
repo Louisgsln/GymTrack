@@ -40,6 +40,7 @@ export function inputBorderColor(
 
 const PageInsetContext = createContext(true);
 export const PageBottomInsetContext = createContext(0);
+export const PageScrollContext = createContext(false);
 
 export function PageInsetProvider({
   insetTop,
@@ -58,40 +59,53 @@ export function Page({
   footer,
   insetTop,
   scrollRef,
+  scrollable = true,
 }: PropsWithChildren<{
   backdrop?: ReactNode;
   footer?: ReactNode;
   insetTop?: boolean;
   scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
+  scrollable?: boolean;
 }>) {
   const c = useTheme();
   const inheritedInsetTop = useContext(PageInsetContext);
   const bottomOverlay = useContext(PageBottomInsetContext);
   const includeTop = insetTop ?? inheritedInsetTop;
+  const pageContentStyle = bottomOverlay
+    ? [styles.page, { paddingBottom: bottomOverlay + spacing.sm }]
+    : styles.page;
   return (
     <SafeAreaView
       edges={includeTop ? ['top', 'left', 'right'] : ['left', 'right']}
       style={{ flex: 1, backgroundColor: c.background }}
     >
       {backdrop}
-      <ScrollView
-        ref={scrollRef}
-        automaticallyAdjustKeyboardInsets
-        keyboardShouldPersistTaps="handled"
-        scrollIndicatorInsets={
-          bottomOverlay ? { bottom: bottomOverlay } : undefined
-        }
-        contentContainerStyle={
-          bottomOverlay
-            ? [styles.page, { paddingBottom: bottomOverlay + spacing.sm }]
-            : styles.page
-        }
-      >
-        {/* Nested pages such as modal sheets do not sit under the dock. */}
-        <PageBottomInsetContext.Provider value={0}>
-          {children}
-        </PageBottomInsetContext.Provider>
-      </ScrollView>
+      {scrollable ? (
+        <ScrollView
+          ref={scrollRef}
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
+          scrollIndicatorInsets={
+            bottomOverlay ? { bottom: bottomOverlay } : undefined
+          }
+          contentContainerStyle={pageContentStyle}
+        >
+          {/* Nested pages such as modal sheets do not sit under the dock. */}
+          <PageBottomInsetContext.Provider value={0}>
+            <PageScrollContext.Provider value={true}>
+              {children}
+            </PageScrollContext.Provider>
+          </PageBottomInsetContext.Provider>
+        </ScrollView>
+      ) : (
+        <View style={[styles.pageStatic, pageContentStyle]}>
+          <PageBottomInsetContext.Provider value={0}>
+            <PageScrollContext.Provider value={false}>
+              {children}
+            </PageScrollContext.Provider>
+          </PageBottomInsetContext.Provider>
+        </View>
+      )}
       {footer}
     </SafeAreaView>
   );
@@ -240,6 +254,9 @@ export const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 720,
     alignSelf: 'center',
+  },
+  pageStatic: {
+    flex: 1,
   },
   card: {
     padding: 16,
