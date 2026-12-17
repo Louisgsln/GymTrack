@@ -90,7 +90,8 @@ npx supabase@3 secrets set \
 Notes :
 
 - `SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY` sont injectés automatiquement par Supabase Edge Runtime.
-- Si `USDA_API_KEY`, `SMART_LOG_PROVIDER_URL`/`SMART_LOG_API_KEY` ou `BILLING_WEBHOOK_SECRET` ne sont pas configurés, les fonctions concernées renvoient proprement `503 CONFIG_REQUIRED`.
+- Pour le scan repas photo natif **OpenAI GPT-6 Luna (`gpt-6-luna`, `reasoning.effort = max`)**, il suffit de définir `OPENAI_API_KEY` (optionnellement `SMART_LOG_MODEL` et `SMART_LOG_REASONING_EFFORT`). `SMART_LOG_PROVIDER_URL` + `SMART_LOG_API_KEY` restent supportés pour un webhook personnalisé ou un endpoint OpenAI `/v1/responses`.
+- Si `USDA_API_KEY`, `OPENAI_API_KEY` / `SMART_LOG_*` ou `BILLING_WEBHOOK_SECRET` ne sont pas configurés, les fonctions concernées renvoient proprement `503 CONFIG_REQUIRED`.
 
 ---
 

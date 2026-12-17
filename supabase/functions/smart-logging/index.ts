@@ -15,7 +15,23 @@ import {
 export type SmartLogMode = 'MEAL_SCAN' | 'VOICE';
 
 export const MEAL_SCAN_TEMP_BUCKET = 'meal-scan-temp';
+export const DEFAULT_OPENAI_RESPONSES_URL =
+  'https://api.openai.com/v1/responses';
+export const DEFAULT_SMART_LOG_MODEL = 'gpt-6-luna';
+export const DEFAULT_SMART_LOG_REASONING_EFFORT = 'max';
+
+const VALID_REASONING_EFFORTS = new Set([
+  'none',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const);
+type ReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
 const DEFAULT_TIMEOUT_MS = 12_000;
+const OPENAI_RESPONSES_TIMEOUT_MS = 55_000;
 const MAX_BASE64_PAYLOAD_CHARS = 10 * 1024 * 1024; // ~7.5 MB binary
 
 const defaultSmartLoggingRateLimiter = new InMemoryRateLimiter({
@@ -195,6 +211,379 @@ function createDefaultDeleteEphemeralMedia(
   };
 }
 
+function isOpenAiResponsesUrl(url: URL): boolean {
+  const path = url.pathname.replace(/\/+$/, '');
+  return path.endsWith('/v1/responses') || path.endsWith('/responses');
+}
+
+function resolveReasoningEffort(env: EnvRecord): ReasoningEffort {
+  const raw = env.SMART_LOG_REASONING_EFFORT?.trim().toLowerCase() ?? '';
+  if (VALID_REASONING_EFFORTS.has(raw as ReasoningEffort)) {
+    return raw as ReasoningEffort;
+  }
+  return DEFAULT_SMART_LOG_REASONING_EFFORT;
+}
+
+function resolveProviderConfig(env: EnvRecord): {
+  providerUrl: string;
+  providerApiKey: string;
+  isOpenAiResponses: boolean;
+  model: string;
+  reasoningEffort: ReasoningEffort;
+} | null {
+  const explicitUrl = env.SMART_LOG_PROVIDER_URL?.trim() ?? '';
+  const explicitKey = env.SMART_LOG_API_KEY?.trim() ?? '';
+  const openAiKey = env.OPENAI_API_KEY?.trim() ?? '';
+
+  const providerApiKey = explicitKey || openAiKey;
+  const providerUrl =
+    explicitUrl || (openAiKey.length > 0 ? DEFAULT_OPENAI_RESPONSES_URL : '');
+
+  if (providerUrl.length === 0 || providerApiKey.length === 0) {
+    return null;
+  }
+
+  let openAiMode = false;
+  try {
+    openAiMode = isOpenAiResponsesUrl(new URL(providerUrl));
+  } catch {
+    openAiMode = false;
+  }
+
+  return {
+    providerUrl,
+    providerApiKey,
+    isOpenAiResponses: openAiMode,
+    model: env.SMART_LOG_MODEL?.trim() || DEFAULT_SMART_LOG_MODEL,
+    reasoningEffort: resolveReasoningEffort(env),
+  };
+}
+
+function normalizeImageDataUri(
+  rawBase64: string,
+  rawMimeType?: string,
+): string {
+  const trimmed = rawBase64.trim();
+  if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(trimmed)) {
+    return trimmed;
+  }
+  const safeMime =
+    rawMimeType && /^image\/(jpeg|jpg|png|webp|gif)$/i.test(rawMimeType.trim())
+      ? rawMimeType.trim().toLowerCase().replace('image/jpg', 'image/jpeg')
+      : 'image/jpeg';
+  return `data:${safeMime};base64,${trimmed}`;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+async function downloadEphemeralImageAsDataUri(
+  env: EnvRecord,
+  storageObjectPath: string,
+  fetchFn: typeof fetch,
+  timeoutMs: number,
+): Promise<string | null> {
+  const supabaseUrl = env.SUPABASE_URL?.trim().replace(/\/+$/, '') ?? '';
+  const serviceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? '';
+  if (supabaseUrl.length === 0 || serviceRoleKey.length === 0) {
+    return null;
+  }
+  const encodedPath = storageObjectPath
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+  const res = await fetchFn(
+    `${supabaseUrl}/storage/v1/object/${encodeURIComponent(MEAL_SCAN_TEMP_BUCKET)}/${encodedPath}`,
+    {
+      method: 'GET',
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+      },
+      signal: AbortSignal.timeout(Math.min(timeoutMs, 10_000)),
+    },
+  );
+  if (!res.ok) {
+    return null;
+  }
+  const mimeType = res.headers.get('content-type')?.split(';')[0]?.trim();
+  const buffer = new Uint8Array(await res.arrayBuffer());
+  if (buffer.byteLength === 0) {
+    return null;
+  }
+  return normalizeImageDataUri(bytesToBase64(buffer), mimeType);
+}
+
+const MEAL_ITEMS_JSON_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['items'],
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: [
+          'name',
+          'quantity',
+          'unit',
+          'calories',
+          'protein',
+          'carbohydrates',
+          'fat',
+          'confidence',
+        ],
+        properties: {
+          name: { type: 'string' },
+          quantity: { type: 'number' },
+          unit: { type: 'string' },
+          calories: { type: 'number' },
+          protein: { type: 'number' },
+          carbohydrates: { type: 'number' },
+          fat: { type: 'number' },
+          confidence: { type: 'number' },
+        },
+      },
+    },
+  },
+} as const;
+
+function buildOpenAiSystemPrompt(locale: string): string {
+  const lang = locale.toLowerCase().startsWith('fr') ? 'French' : 'English';
+  return [
+    `You are an expert clinical nutritionist analyzing meals for a fitness tracking app. Respond with food names in ${lang}.`,
+    'Identify every distinct food item, sauce, dressing, oil, and beverage visible or described.',
+    'Estimate realistic portion quantities using standard units ("g", "ml", "piece", "slice", "cup", "tbsp", "serving") — prefer "g" for solid foods and "ml" for drinks whenever weight/volume can be visually estimated.',
+    'Compute total calories (kcal), protein (g), carbohydrates (g), and fat (g) for the estimated portion of each item.',
+    'Set confidence between 0.0 and 1.0 reflecting visual/textual certainty. If no food is visible, return {"items": []}.',
+  ].join(' ');
+}
+
+function extractOpenAiOutputText(raw: unknown): string | null {
+  if (!isPlainObject(raw)) return null;
+  if (
+    typeof raw.output_text === 'string' &&
+    raw.output_text.trim().length > 0
+  ) {
+    return raw.output_text.trim();
+  }
+  if (Array.isArray(raw.output)) {
+    const parts: string[] = [];
+    for (const item of raw.output) {
+      if (!isPlainObject(item) || !Array.isArray(item.content)) continue;
+      for (const block of item.content) {
+        if (!isPlainObject(block)) continue;
+        if (
+          (block.type === 'output_text' || block.type === 'text') &&
+          typeof block.text === 'string' &&
+          block.text.trim().length > 0
+        ) {
+          parts.push(block.text.trim());
+        }
+      }
+    }
+    if (parts.length > 0) {
+      return parts.join('\n');
+    }
+  }
+  if (Array.isArray(raw.choices)) {
+    const first = raw.choices[0];
+    if (isPlainObject(first) && isPlainObject(first.message)) {
+      if (typeof first.message.content === 'string') {
+        return first.message.content.trim();
+      }
+    }
+  }
+  return null;
+}
+
+function parseJsonPayloadFromText(
+  text: string,
+): Record<string, unknown> | null {
+  const cleaned = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    const parsed = JSON.parse(cleaned) as unknown;
+    return isPlainObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+async function callOpenAiResponsesProvider(params: {
+  url: string;
+  apiKey: string;
+  model: string;
+  reasoningEffort: ReasoningEffort;
+  providerRequest: SmartLogProviderRequest;
+  storageObjectPath: string;
+  env: EnvRecord;
+  fetchFn: typeof fetch;
+  timeoutMs: number;
+}): Promise<
+  | { ok: true; response: SmartLogProviderResponse }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const {
+    url,
+    apiKey,
+    model,
+    reasoningEffort,
+    providerRequest,
+    storageObjectPath,
+    env,
+    fetchFn,
+    timeoutMs,
+  } = params;
+
+  const userContent: Record<string, unknown>[] = [];
+  if (providerRequest.mode === 'MEAL_SCAN') {
+    const rawBase64 =
+      typeof providerRequest.payload.imageBase64 === 'string'
+        ? providerRequest.payload.imageBase64.trim()
+        : '';
+    const rawMime =
+      typeof providerRequest.payload.mimeType === 'string'
+        ? providerRequest.payload.mimeType
+        : undefined;
+    let imageDataUri: string | null =
+      rawBase64.length > 0 ? normalizeImageDataUri(rawBase64, rawMime) : null;
+    if (!imageDataUri && storageObjectPath.length > 0) {
+      imageDataUri = await downloadEphemeralImageAsDataUri(
+        env,
+        storageObjectPath,
+        fetchFn,
+        timeoutMs,
+      );
+    }
+    if (!imageDataUri) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_PAYLOAD',
+        message: 'Unable to read meal image payload for analysis.',
+      };
+    }
+    userContent.push(
+      {
+        type: 'input_text',
+        text: 'Analyze this meal photo carefully. Estimate each food item, realistic portion size, calories, protein, carbohydrates, fat, and confidence.',
+      },
+      {
+        type: 'input_image',
+        image_url: imageDataUri,
+        detail: 'high',
+      },
+    );
+  } else {
+    const transcript =
+      typeof providerRequest.payload.transcript === 'string'
+        ? providerRequest.payload.transcript.trim()
+        : '';
+    if (transcript.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_PAYLOAD',
+        message:
+          'VOICE mode with OpenAI Responses API requires a "transcript" string.',
+      };
+    }
+    userContent.push({
+      type: 'input_text',
+      text: `Extract every food item and its nutritional estimate from this meal description: "${transcript}"`,
+    });
+  }
+
+  const requestBody: Record<string, unknown> = {
+    model,
+    input: [
+      {
+        role: 'system',
+        content: [
+          {
+            type: 'input_text',
+            text: buildOpenAiSystemPrompt(providerRequest.locale),
+          },
+        ],
+      },
+      {
+        role: 'user',
+        content: userContent,
+      },
+    ],
+    text: {
+      format: {
+        type: 'json_schema',
+        name: 'meal_scan_items',
+        strict: true,
+        schema: MEAL_ITEMS_JSON_SCHEMA,
+      },
+    },
+  };
+
+  if (reasoningEffort !== 'none') {
+    requestBody.reasoning = { effort: reasoningEffort };
+  } else {
+    requestBody.reasoning = { effort: 'none' };
+  }
+
+  const upstream = await fetchFn(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(requestBody),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+
+  if (!upstream.ok) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'UPSTREAM_ERROR',
+      message: `Smart logging provider returned HTTP ${upstream.status}.`,
+    };
+  }
+
+  const rawJson = (await upstream.json()) as unknown;
+  const outputText = extractOpenAiOutputText(rawJson);
+  const parsed = outputText ? parseJsonPayloadFromText(outputText) : null;
+  if (!parsed || !Array.isArray(parsed.items)) {
+    return {
+      ok: false,
+      status: 502,
+      code: 'UPSTREAM_INVALID_PAYLOAD',
+      message: 'Smart logging provider returned an unexpected response format.',
+    };
+  }
+
+  return {
+    ok: true,
+    response: {
+      provider: `openai:${model}`,
+      items: parsed.items as SmartLogItemProposal[],
+      ...(providerRequest.mode === 'VOICE' &&
+      typeof providerRequest.payload.transcript === 'string'
+        ? { transcript: providerRequest.payload.transcript }
+        : {}),
+    },
+  };
+}
+
 export async function handleSmartLoggingRequest(
   request: Request,
   env: EnvRecord,
@@ -298,9 +687,8 @@ export async function handleSmartLoggingRequest(
     );
   }
 
-  const providerUrl = env.SMART_LOG_PROVIDER_URL?.trim() ?? '';
-  const providerApiKey = env.SMART_LOG_API_KEY?.trim() ?? '';
-  if (providerUrl.length === 0 || providerApiKey.length === 0) {
+  const providerConfig = resolveProviderConfig(env);
+  if (!providerConfig) {
     return errorResponse(
       503,
       'CONFIG_REQUIRED',
@@ -344,31 +732,59 @@ export async function handleSmartLoggingRequest(
     if (deps?.providerClient) {
       providerResponse = await deps.providerClient(providerRequest);
     } else {
-      const safeProviderUrl = assertSafePublicHttpsUrl(providerUrl);
-      const timeoutMs = deps?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-      const upstream = await fetchFn(safeProviderUrl.toString(), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${providerApiKey}`,
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(providerRequest),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+      const safeProviderUrl = assertSafePublicHttpsUrl(
+        providerConfig.providerUrl,
+      );
+      if (providerConfig.isOpenAiResponses) {
+        const timeoutMs = deps?.timeoutMs ?? OPENAI_RESPONSES_TIMEOUT_MS;
+        const result = await callOpenAiResponsesProvider({
+          url: safeProviderUrl.toString(),
+          apiKey: providerConfig.providerApiKey,
+          model: providerConfig.model,
+          reasoningEffort: providerConfig.reasoningEffort,
+          providerRequest,
+          storageObjectPath,
+          env,
+          fetchFn,
+          timeoutMs,
+        });
+        if (!result.ok) {
+          await purgeStorageIfNeeded();
+          return errorResponse(
+            result.status,
+            result.code,
+            result.message,
+            undefined,
+            cors,
+          );
+        }
+        providerResponse = result.response;
+      } else {
+        const timeoutMs = deps?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+        const upstream = await fetchFn(safeProviderUrl.toString(), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${providerConfig.providerApiKey}`,
+            Accept: 'application/json',
+          },
+          body: JSON.stringify(providerRequest),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
 
-      if (!upstream.ok) {
-        await purgeStorageIfNeeded();
-        return errorResponse(
-          502,
-          'UPSTREAM_ERROR',
-          `Smart logging provider returned HTTP ${upstream.status}.`,
-          undefined,
-          cors,
-        );
+        if (!upstream.ok) {
+          await purgeStorageIfNeeded();
+          return errorResponse(
+            502,
+            'UPSTREAM_ERROR',
+            `Smart logging provider returned HTTP ${upstream.status}.`,
+            undefined,
+            cors,
+          );
+        }
+
+        providerResponse = (await upstream.json()) as SmartLogProviderResponse;
       }
-
-      providerResponse = (await upstream.json()) as SmartLogProviderResponse;
     }
 
     const items = normalizeProposalItems(providerResponse.items);

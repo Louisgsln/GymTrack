@@ -5,6 +5,7 @@ import {
   isDeviceSession,
 } from '../providers/deviceAuth';
 import { createAccountSyncTransport } from '../providers/accountSync';
+import { createSupabaseEdgeMealVisionProvider } from '../providers/supabaseMealVision';
 import {
   createExpoSecureSessionStore,
   createSupabaseAuthTransport,
@@ -556,6 +557,10 @@ export async function bootstrap(options?: BootstrapOptions) {
       repo,
       nutritionCore.catalog,
       {
+        mealVisionProvider:
+          identity.session && !deviceAccount && cloud.isConfigured()
+            ? createSupabaseEdgeMealVisionProvider(auth)
+            : undefined,
         tempImageFileCleaner: deleteNativeTempImageFile,
         medicationReminderAdapter: lazyExpoReminderNotifications,
       },
