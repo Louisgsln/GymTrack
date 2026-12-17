@@ -25,6 +25,7 @@ const allDiaryEntries = (diary: DayDiaryView) => [
 vi.mock('react-native', () => ({
   Text: 'Text',
   Image: 'Image',
+  ActivityIndicator: 'ActivityIndicator',
   View: 'View',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
@@ -296,24 +297,17 @@ describe('§210–§211 & §213 E2E Smart Logging & Meal Planning', () => {
             locale="fr"
             diaryDate="2026-09-05"
             mealSlotId={dinnerSlot.id}
-            mealName={dinnerSlot.label}
+            mealSlots={[dinnerSlot]}
             provider={mockVision}
-            onPickOrScanPhoto={async ({
-              keepExplicit,
-              diaryDate,
-              mealSlotId,
-            }) => {
-              const proposal = await aiServices.smartLogging.scanMealPhoto({
-                image: {
-                  localUri: tempUri,
-                  mimeType: 'image/jpeg',
-                  byteSize: 48_000,
-                },
-                diaryDate,
-                mealSlotId,
-                locale: 'fr',
-                keepExplicit,
-              });
+            onCancel={vi.fn()}
+            onPickPhoto={async () => ({
+              uri: tempUri,
+              mimeType: 'image/jpeg',
+              byteSize: 48_000,
+            })}
+            onAnalyzePhoto={async (input) => {
+              const proposal =
+                await aiServices.smartLogging.scanMealPhoto(input);
               lastProposalPurged = proposal.tempImagePurged;
               return proposal;
             }}
@@ -333,7 +327,11 @@ describe('§210–§211 & §213 E2E Smart Logging & Meal Planning', () => {
         );
       });
 
-      // Trigger scan via UI (default keepExplicit = false -> auto-purge temp image!)
+      // Picking only previews the image. Explicit analysis purges the temporary file.
+      await tap(smartLoggingFr['smartLogging.mealScan.gallery']);
+      expect(deletedUris).toEqual([]);
+      expect(await aiServices.smartLogging.listTempImages()).toEqual([]);
+
       await tap(smartLoggingFr['smartLogging.mealScan.scanButton']);
 
       expect(lastProposalPurged).toBe(true);
@@ -353,12 +351,10 @@ describe('§210–§211 & §213 E2E Smart Logging & Meal Planning', () => {
       expect(
         allDiaryEntries(await s.nutritionCore.getDayDiary('2026-09-05')),
       ).toEqual([]);
-      expect(allText()).toContain(
-        smartLoggingFr['smartLogging.mealScan.tempImagePurgedNotice'],
-      );
+      expect(allText()).toContain(smartLoggingFr['smartLogging.mealScan.hint']);
 
       // Confirm via UI -> logs both detected items into real SQLite food_diary_entries
-      await tap(smartLoggingFr['smartLogging.common.confirmAndLog']);
+      await tap(smartLoggingFr['smartLogging.mealScan.add']);
       expect(loggedCount).toBe(2);
 
       const diary = await s.nutritionCore.getDayDiary('2026-09-05');

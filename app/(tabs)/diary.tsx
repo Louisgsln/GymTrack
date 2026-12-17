@@ -18,8 +18,6 @@ function parseInitialSection(section?: string): NutritionSectionTab {
     case 'recipes':
     case 'meals-recipes':
       return 'MEALS_RECIPES';
-    case 'smart-log':
-      return 'SMART_LOG';
     case 'sharing':
       return 'SHARING';
     default:
@@ -46,9 +44,11 @@ export default function Diary() {
       query?: string;
     }>();
   const initialAction =
-    action === 'quick-add' || action === 'barcode' || action === 'search'
-      ? action
-      : undefined;
+    section === 'smart-log'
+      ? 'smart-log'
+      : action === 'quick-add' || action === 'barcode' || action === 'search'
+        ? action
+        : undefined;
   const initialDate = date && isValidDiaryDate(date) ? date : undefined;
   const initialSection = parseInitialSection(section);
   return (

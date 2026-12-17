@@ -42,26 +42,39 @@ export const smartLoggingFr = {
     'Une erreur est survenue. Veuillez réessayer.',
 
   // Meal Scan (§76–§78, §179)
-  'smartLogging.mealScan.title': 'Scan photo de repas',
+  'smartLogging.mealScan.title': 'Scan IA',
+  'smartLogging.mealScan.back': 'Retour aux aliments',
   'smartLogging.mealScan.subtitle':
-    'Analysez une photo de repas puis vérifiez chaque aliment avant enregistrement.',
+    'Une photo suffit pour estimer les calories et les portions de votre repas.',
+  'smartLogging.mealScan.camera': 'Prendre une photo',
+  'smartLogging.mealScan.gallery': 'Importer une photo',
+  'smartLogging.mealScan.preview': 'Aperçu de votre repas',
+  'smartLogging.mealScan.scanButton': 'Analyser la photo',
+  'smartLogging.mealScan.analyzing': 'Analyse en cours…',
+  'smartLogging.mealScan.change': 'Changer de photo',
+  'smartLogging.mealScan.privacy':
+    'La photo sera envoyée pour analyse. Vous pourrez ajuster les portions.',
+  'smartLogging.mealScan.accountRequired':
+    'Connectez-vous à un compte Cime en ligne pour analyser une photo.',
   'smartLogging.mealScan.configRequiredNotice':
-    'Aucun fournisseur de vision repas cloud n’est configuré (CONFIG_REQUIRED). Configurez un fournisseur autorisé ou utilisez la saisie manuelle.',
-  'smartLogging.mealScan.providerReady': 'Fournisseur vision prêt : {name}',
-  'smartLogging.mealScan.keepImageToggle':
-    'Conserver la photo temporaire après analyse',
-  'smartLogging.mealScan.keepImageOn': 'Conservation photo : activée',
-  'smartLogging.mealScan.keepImageOff': 'Conservation photo : désactivée',
-  'smartLogging.mealScan.tempImageAutoDeleteNote':
-    'Par défaut, la photo temporaire est supprimée automatiquement dès la fin de l’analyse (TTL privé).',
-  'smartLogging.mealScan.tempImageKeepActiveNote':
-    'Option activée : la photo temporaire sera conservée localement jusqu’à suppression manuelle.',
-  'smartLogging.mealScan.scanButton': 'Scanner une photo de repas',
-  'smartLogging.mealScan.rescanButton': 'Nouvelle analyse photo',
-  'smartLogging.mealScan.tempImagePurgedNotice':
-    'Photo temporaire supprimée après analyse.',
-  'smartLogging.mealScan.tempImageKeptNotice':
-    'Photo conservée localement selon votre choix explicite.',
+    'L’analyse photo est indisponible pour le moment.',
+  'smartLogging.mealScan.offline':
+    'Vérifiez votre connexion, puis choisissez à nouveau une photo.',
+  'smartLogging.mealScan.failed':
+    'Impossible d’analyser cette photo. Réessayez avec une autre image.',
+  'smartLogging.mealScan.empty':
+    'Aucun aliment reconnu. Essayez une photo plus nette et bien éclairée.',
+  'smartLogging.mealScan.review': 'Aliments détectés',
+  'smartLogging.mealScan.hint': 'Vérifiez les portions estimées avant l’ajout.',
+  'smartLogging.mealScan.choose': 'Choisir le repas',
+  'smartLogging.mealScan.target': 'Repas',
+  'smartLogging.mealScan.estimate': 'Total estimé',
+  'smartLogging.mealScan.missingEnergy': 'Calories inconnues',
+  'smartLogging.mealScan.lowConfidence': 'À vérifier',
+  'smartLogging.mealScan.invalidQuantity': 'Quantité invalide',
+  'smartLogging.mealScan.add': 'Ajouter au journal',
+  'smartLogging.mealScan.saving': 'Ajout en cours…',
+  'smartLogging.mealScan.noMeal': 'Aucun repas disponible pour cette date.',
 
   // Voice & Natural Language Logging (§79–§81)
   'smartLogging.voiceLog.title': 'Saisie vocale & langage naturel',
@@ -125,26 +138,39 @@ export const smartLoggingEn: Record<SmartLoggingMessageKey, string> = {
   'smartLogging.common.errorGeneric': 'Something went wrong. Please try again.',
 
   // Meal Scan (§76–§78, §179)
-  'smartLogging.mealScan.title': 'Meal Photo Scan',
+  'smartLogging.mealScan.title': 'AI Scan',
+  'smartLogging.mealScan.back': 'Back to foods',
   'smartLogging.mealScan.subtitle':
-    'Analyze a meal photo and review every detected item before logging.',
+    'Estimate calories and portions from a photo of your meal.',
+  'smartLogging.mealScan.camera': 'Take a photo',
+  'smartLogging.mealScan.gallery': 'Import a photo',
+  'smartLogging.mealScan.preview': 'Meal preview',
+  'smartLogging.mealScan.scanButton': 'Analyze photo',
+  'smartLogging.mealScan.analyzing': 'Analyzing…',
+  'smartLogging.mealScan.change': 'Change photo',
+  'smartLogging.mealScan.privacy':
+    'Your photo will be sent for analysis. You can adjust the portions.',
+  'smartLogging.mealScan.accountRequired':
+    'Sign in with an online Cime account to analyze a photo.',
   'smartLogging.mealScan.configRequiredNotice':
-    'No cloud meal vision provider is configured (CONFIG_REQUIRED). Connect an authorized provider or log manually.',
-  'smartLogging.mealScan.providerReady': 'Vision provider ready: {name}',
-  'smartLogging.mealScan.keepImageToggle':
-    'Keep temporary photo after analysis',
-  'smartLogging.mealScan.keepImageOn': 'Keep photo: ON',
-  'smartLogging.mealScan.keepImageOff': 'Keep photo: OFF',
-  'smartLogging.mealScan.tempImageAutoDeleteNote':
-    'By default, the temporary meal photo is auto-deleted immediately after processing (private TTL).',
-  'smartLogging.mealScan.tempImageKeepActiveNote':
-    'Opt-in enabled: the temporary photo will be kept locally until you delete it.',
-  'smartLogging.mealScan.scanButton': 'Scan Meal Photo',
-  'smartLogging.mealScan.rescanButton': 'Scan Another Photo',
-  'smartLogging.mealScan.tempImagePurgedNotice':
-    'Temporary photo auto-deleted after processing.',
-  'smartLogging.mealScan.tempImageKeptNotice':
-    'Photo kept locally per your explicit opt-in.',
+    'Photo analysis is currently unavailable.',
+  'smartLogging.mealScan.offline':
+    'Check your connection, then choose a photo again.',
+  'smartLogging.mealScan.failed':
+    'Couldn’t analyze this photo. Try another image.',
+  'smartLogging.mealScan.empty':
+    'No foods detected. Try a clearer, well-lit photo.',
+  'smartLogging.mealScan.review': 'Detected foods',
+  'smartLogging.mealScan.hint': 'Check estimated portions before adding.',
+  'smartLogging.mealScan.choose': 'Choose meal',
+  'smartLogging.mealScan.target': 'Meal',
+  'smartLogging.mealScan.estimate': 'Estimated total',
+  'smartLogging.mealScan.missingEnergy': 'Unknown calories',
+  'smartLogging.mealScan.lowConfidence': 'Check item',
+  'smartLogging.mealScan.invalidQuantity': 'Invalid quantity',
+  'smartLogging.mealScan.add': 'Add to diary',
+  'smartLogging.mealScan.saving': 'Adding…',
+  'smartLogging.mealScan.noMeal': 'No meals available on this date.',
 
   // Voice & Natural Language Logging (§79–§81)
   'smartLogging.voiceLog.title': 'Voice & Natural Language Log',

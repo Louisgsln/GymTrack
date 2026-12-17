@@ -14,7 +14,6 @@ import {
   LocalFoodTextParser,
   UnconfiguredMealVisionProvider,
   UnconfiguredSpeechProvider,
-  type MealVisionProvider,
   type SmartLogReviewItem,
   type SpeechProvider,
 } from '../src/providers/smartLogging';
@@ -24,6 +23,8 @@ import type { VoiceLogProposalResult } from '../src/services/voiceLogging';
 
 vi.mock('react-native', () => ({
   Text: 'Text',
+  Image: 'Image',
+  ActivityIndicator: 'ActivityIndicator',
   View: 'View',
   ScrollView: 'ScrollView',
   TextInput: 'TextInput',
@@ -208,147 +209,190 @@ describe('smartLogging i18n parity & messages.ts integration', () => {
   });
 });
 
-describe('MealScanView UI (§76–§78, §179)', () => {
-  it('shows honest estimate warning, CONFIG_REQUIRED notice, and keep-image opt-in toggle defaulting to OFF', async () => {
-    const onPickOrScanPhoto = vi.fn(async () => SAMPLE_MEAL_SCAN_PROPOSAL);
+describe('AI Scan photo review', () => {
+  const en = smartLoggingEn;
+  const photo = {
+    uri: 'file:///cache/meal.jpg',
+    mimeType: 'image/jpeg',
+    byteSize: 4000,
+  };
+  const lunch = { id: 'slot-1', label: 'Lunch', key: 'LUNCH' };
+  const props = {
+    locale: 'en' as const,
+    diaryDate: SAMPLE_MEAL_SCAN_PROPOSAL.diaryDate,
+    mealSlots: [lunch],
+    mealSlotId: lunch.id,
+    provider: { isConfigured: () => true },
+    onPickPhoto: async () => photo,
+    onAnalyzePhoto: async () => SAMPLE_MEAL_SCAN_PROPOSAL,
+    onCancel: vi.fn(),
+    onConfirmLog: vi.fn(),
+  };
+  const quantity = 'Quantity for Blanc de poulet cuit';
+  const analyze = async () => {
+    await tap(en['smartLogging.mealScan.gallery']);
+    await tap(en['smartLogging.mealScan.scanButton']);
+  };
 
+  it('disables analysis and offers a way back when the provider is unavailable', async () => {
+    const onCancel = vi.fn();
     await mount(
       <MealScanView
-        locale="en"
-        diaryDate="2026-09-18"
+        {...props}
         provider={new UnconfiguredMealVisionProvider()}
-        onPickOrScanPhoto={onPickOrScanPhoto}
+        onCancel={onCancel}
       />,
     );
-
-    const rendered = allText();
-    expect(rendered).toContain(
-      tSmartLogging('en', 'smartLogging.common.estimateWarning'),
-    );
-    expect(rendered).toContain('CONFIG_REQUIRED');
-    expect(rendered).toContain(
-      tSmartLogging('en', 'smartLogging.mealScan.keepImageOff'),
-    );
-
-    // Toggle keep-image ON, then scan -> passes keepExplicit: true
-    const keepToggle = findButton(
-      tSmartLogging('en', 'smartLogging.mealScan.keepImageToggle'),
-    );
-    expect(keepToggle?.props.accessibilityState?.selected).toBe(false);
-
-    await tap(tSmartLogging('en', 'smartLogging.mealScan.keepImageToggle'));
-    expect(allText()).toContain(
-      tSmartLogging('en', 'smartLogging.mealScan.keepImageOn'),
-    );
-
-    await tap(tSmartLogging('en', 'smartLogging.mealScan.scanButton'));
-    expect(onPickOrScanPhoto).toHaveBeenCalledWith({
-      keepExplicit: true,
-      diaryDate: '2026-09-18',
-      mealSlotId: null,
-    });
+    expect(allText()).toContain(en['smartLogging.mealScan.accountRequired']);
+    expect(allText()).toContain('AI Scan');
+    expect(allText()).not.toContain('CONFIG_REQUIRED');
+    await tap(en['smartLogging.mealScan.camera']);
+    expect(
+      findButton(en['smartLogging.mealScan.scanButton'])?.props.disabled,
+    ).toBe(true);
+    await tap(en['smartLogging.mealScan.back']);
+    expect(onCancel).toHaveBeenCalledOnce();
   });
 
-  it('supports editing item servings, toggling/removing items, retry, and explicit Confirm & Log', async () => {
-    const configuredVision: MealVisionProvider = {
-      id: 'configured-vision',
-      name: 'Cloud Vision',
-      isConfigured: () => true,
-      analyzeMealPhoto: async () => ({
-        status: 'OK',
-        providerId: 'configured-vision',
-        items: [],
-        isEstimate: true,
-      }),
-    };
+  it('handles denied camera permission and ignores repeated taps on Analyze and Add', async () => {
+    const onPickPhoto = vi
+      .fn(props.onPickPhoto)
+      .mockRejectedValueOnce(new Error('CAMERA_PERMISSION_DENIED'));
+    const onAnalyzePhoto = vi.fn(props.onAnalyzePhoto);
     const onConfirmLog = vi.fn();
-    const onRetry = vi.fn();
-
     await mount(
       <MealScanView
-        locale="en"
-        diaryDate="2026-09-18"
-        mealName="Lunch"
-        provider={configuredVision}
-        initialProposal={SAMPLE_MEAL_SCAN_PROPOSAL}
-        onConfirmLog={onConfirmLog}
-        onRetry={onRetry}
+        {...props}
+        {...{ onPickPhoto, onAnalyzePhoto, onConfirmLog }}
       />,
     );
+    await tap(en['smartLogging.mealScan.camera']);
+    expect(allText()).toContain('camera');
+    expect(onAnalyzePhoto).not.toHaveBeenCalled();
+    await tap(en['smartLogging.mealScan.gallery']);
+    const doubleTap = async (label: string) => {
+      const button = findButton(label)!;
+      await act(async () => {
+        await Promise.all([button.props.onPress(), button.props.onPress()]);
+      });
+    };
+    await doubleTap(en['smartLogging.mealScan.scanButton']);
+    expect(onAnalyzePhoto).toHaveBeenCalledOnce();
+    await doubleTap(en['smartLogging.mealScan.add']);
+    expect(onConfirmLog).toHaveBeenCalledOnce();
+  });
 
-    // Never auto-logs on mount
+  it('only analyzes a preview on request, purges it and requires explicit confirmation', async () => {
+    const dispose = vi.fn(async () => {});
+    const onPickPhoto = vi.fn(async () => ({ ...photo, dispose }));
+    const onAnalyzePhoto = vi.fn(props.onAnalyzePhoto);
+    const onConfirmLog = vi.fn();
+    await mount(
+      <MealScanView
+        {...props}
+        {...{ onPickPhoto, onAnalyzePhoto, onConfirmLog }}
+      />,
+    );
+    await tap(en['smartLogging.mealScan.camera']);
+    expect(onPickPhoto).toHaveBeenCalledWith('CAMERA');
+    expect(onAnalyzePhoto).not.toHaveBeenCalled();
+    await tap(en['smartLogging.mealScan.change']);
+    expect(dispose).toHaveBeenCalledOnce();
+    await analyze();
+    expect(onAnalyzePhoto).toHaveBeenCalledExactlyOnceWith({
+      image: {
+        localUri: photo.uri,
+        mimeType: photo.mimeType,
+        byteSize: photo.byteSize,
+      },
+      diaryDate: props.diaryDate,
+      mealSlotId: lunch.id,
+      locale: 'en',
+      keepExplicit: false,
+    });
+    expect(dispose).toHaveBeenCalledTimes(2);
     expect(onConfirmLog).not.toHaveBeenCalled();
-    expect(allText()).toContain('Blanc de poulet cuit');
-    expect(allText()).toContain('Riz blanc cuit');
     expect(allText()).toContain('525 kcal');
-
-    // Edit chicken quantity from 200 -> 100 (calories drop 330 -> 165, total 525 -> 360)
-    await typeText(
-      tSmartLogging('en', 'smartLogging.common.quantityForItem', {
-        name: 'Blanc de poulet cuit',
-      }),
-      '100',
-    );
+    await typeText(quantity, '100,0');
     expect(allText()).toContain('360 kcal');
-
-    // Exclude rice, verify total becomes 165 kcal
-    await tap(
-      tSmartLogging('en', 'smartLogging.common.excludeItem', {
-        name: 'Riz blanc cuit',
-      }),
-    );
+    await tap('Exclude Riz blanc cuit');
     expect(allText()).toContain('165 kcal');
-
-    // Remove rice completely
-    await tap(
-      tSmartLogging('en', 'smartLogging.common.removeItem', {
-        name: 'Riz blanc cuit',
+    await tap(en['smartLogging.mealScan.add']);
+    expect(onConfirmLog).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        confirmed: true,
+        diaryDate: props.diaryDate,
+        mealSlotId: lunch.id,
+        mealName: lunch.label,
+        editedItems: [
+          expect.objectContaining({ quantity: 100, editedByUser: true }),
+        ],
       }),
-    );
-    expect(allText()).not.toContain('Riz blanc cuit');
-
-    // Retry callback works
-    await tap(tSmartLogging('en', 'smartLogging.common.retry'));
-    expect(onRetry).toHaveBeenCalledTimes(1);
-
-    // Confirm & Log triggers explicit confirmed: true payload with edited items
-    await tap(tSmartLogging('en', 'smartLogging.common.confirmAndLog'));
-    expect(onConfirmLog).toHaveBeenCalledTimes(1);
-    const payload = onConfirmLog.mock.calls[0]![0];
-    expect(payload.confirmed).toBe(true);
-    expect(payload.editedItems).toHaveLength(1);
-    expect(payload.editedItems[0].quantity).toBe(100);
-    expect(payload.editedItems[0].editedByUser).toBe(true);
-    expect(payload.mealName).toBe('Lunch');
-    expect(allText()).toContain(
-      tSmartLogging('en', 'smartLogging.common.confirmedSuccess', { count: 1 }),
     );
   });
 
-  it('disables Confirm & Log when all items are excluded', async () => {
-    await mount(
-      <MealScanView
-        locale="en"
-        diaryDate="2026-09-18"
-        initialProposal={{
-          ...SAMPLE_MEAL_SCAN_PROPOSAL,
-          items: [SAMPLE_ITEMS[0]!],
-        }}
-        onConfirmLog={vi.fn()}
-      />,
-    );
-
-    await tap(
-      tSmartLogging('en', 'smartLogging.common.excludeItem', {
-        name: 'Blanc de poulet cuit',
-      }),
-    );
-
-    const confirmBtn = findButton(
-      tSmartLogging('en', 'smartLogging.common.confirmAndLog'),
-    );
-    expect(confirmBtn?.props.disabled).toBe(true);
+  it('ignores invalid quantities on excluded items and blocks empty selections', async () => {
+    await mount(<MealScanView {...props} />);
+    await analyze();
+    const disabled = () =>
+      findButton(en['smartLogging.mealScan.add'])?.props.disabled;
+    for (const value of ['0', '', '100001']) {
+      await typeText(quantity, value);
+      expect(disabled()).toBe(true);
+    }
+    await tap('Exclude Blanc de poulet cuit');
+    expect(disabled()).toBe(false);
+    await tap('Exclude Riz blanc cuit');
+    expect(disabled()).toBe(true);
+    await tap('Include Blanc de poulet cuit');
+    expect(disabled()).toBe(true);
+    await typeText(quantity, '150');
+    expect(disabled()).toBe(false);
+    await tap(en['smartLogging.mealScan.change']);
+    expect(findButton(en['smartLogging.mealScan.add'])).toBeUndefined();
+    expect(findButton(en['smartLogging.mealScan.camera'])).toBeDefined();
   });
+
+  it('uses the same confirmation key if saving needs a retry', async () => {
+    const onConfirmLog = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('save'))
+      .mockResolvedValueOnce(undefined);
+    await mount(<MealScanView {...props} onConfirmLog={onConfirmLog} />);
+    await analyze();
+    await tap(en['smartLogging.mealScan.add']);
+    expect(allText()).toContain(en['smartLogging.common.errorGeneric']);
+    await tap(en['smartLogging.mealScan.add']);
+    expect(onConfirmLog.mock.calls[0]![0].requestId).toBeTruthy();
+    expect(onConfirmLog.mock.calls[1]![0].requestId).toBe(
+      onConfirmLog.mock.calls[0]![0].requestId,
+    );
+  });
+
+  it.each([
+    ['OFFLINE', en['smartLogging.mealScan.offline']],
+    ['UNAVAILABLE', en['smartLogging.mealScan.failed']],
+    ['CONFIG_REQUIRED', en['smartLogging.mealScan.configRequiredNotice']],
+    ['OK', en['smartLogging.mealScan.empty']],
+  ] as const)(
+    'shows a useful notice and allows another photo for %s without results',
+    async (providerStatus, message) => {
+      await mount(
+        <MealScanView
+          {...props}
+          onAnalyzePhoto={async () => ({
+            ...SAMPLE_MEAL_SCAN_PROPOSAL,
+            items: [],
+            providerStatus,
+          })}
+        />,
+      );
+      await analyze();
+      expect(allText()).toContain(message);
+      expect(findButton(en['smartLogging.mealScan.camera'])).toBeDefined();
+      expect(findButton(en['smartLogging.mealScan.add'])).toBeUndefined();
+    },
+  );
 });
 
 describe('VoiceLogView UI (§79–§81)', () => {

@@ -827,6 +827,35 @@ describe('FoodSearch UI', () => {
     expect(text).not.toMatch(/Anses|Ciqual|Open Food Facts|ODbL/i);
   };
 
+  it('opens Scan IA separately from barcode scanning and localizes the shortcut', async () => {
+    const props = {
+      results: mixedResults,
+      onSelectFood: vi.fn(),
+      onBarcodeLookup: vi.fn(),
+    };
+    const onOpenSmartLog = vi.fn();
+    await mount(<FoodSearch {...props} />);
+    expect(findButton('Scan IA')).toBeUndefined();
+    await act(async () => {
+      root!.update(<FoodSearch {...props} onOpenSmartLog={onOpenSmartLog} />);
+    });
+    expect(
+      findButton(barcodeCameraFr['barcodeCamera.openScanner']),
+    ).toBeDefined();
+    expect(findButton('Scan IA')?.props.testID).toBe('food-search-smart-log');
+    await tap('Scan IA');
+    expect(onOpenSmartLog).toHaveBeenCalledOnce();
+    expect(props.onBarcodeLookup).not.toHaveBeenCalled();
+    expect(props.onSelectFood).not.toHaveBeenCalled();
+    await act(async () => {
+      root!.update(
+        <FoodSearch {...props} locale="en" onOpenSmartLog={onOpenSmartLog} />,
+      );
+    });
+    expect(findButton('AI Scan')?.props.testID).toBe('food-search-smart-log');
+    expect(findButton('Scan IA')).toBeUndefined();
+  });
+
   it('replaces initial loading with food results and no provider footer', async () => {
     const props = { onSelectFood: vi.fn(), onLoadMore: vi.fn(), hasMore: true };
     await mount(<FoodSearch {...props} loading results={[]} />);

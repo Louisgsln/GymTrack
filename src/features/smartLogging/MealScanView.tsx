@@ -1,1071 +1,798 @@
-import { useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import * as RN from 'react-native';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 import { AppText as Text } from '../../components/AppText';
+import { BrandPhoto } from '../../components/BrandArt';
 import { Icon } from '../../components/Icon';
-import { Button, Field, Row } from '../../components/ui';
+import { CircleAction, Group, MenuRow, Sheet } from '../../components/mobile';
+import { tNutrition } from '../../i18n/nutritionCore';
 import {
   tSmartLogging,
   type SmartLoggingMessageKey,
 } from '../../i18n/smartLogging';
 import {
   rescaleSmartLogItemQuantity,
-  unconfiguredMealVisionProvider,
   type MealVisionProvider,
   type SmartLogReviewItem,
 } from '../../providers/smartLogging';
-import type { MealScanProposalResult } from '../../services/mealScan';
+import type {
+  MealScanProposalResult,
+  ScanMealPhotoOptions,
+} from '../../services/mealScan';
+import type { IconName } from '../../theme/icons';
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
-import { iconTile, inset, panel, selectedSurface } from '../../theme/surfaces';
-import { typography } from '../../theme/typography';
+import { inset, panel } from '../../theme/surfaces';
+import { fontFace, typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
-import { nutrientsToNutrientValues } from '../../types/nutrition';
+import {
+  nutrientsToNutrientValues,
+  type MealSlot,
+} from '../../types/nutrition';
 import { nutrientTotals } from '../nutrition/calculations';
+import { mealIcon } from '../nutrition/mealIcon';
+import type {
+  pickMealPhoto,
+  MealPhotoSourceMode,
+  PickedMealPhoto,
+} from './mealPhoto';
 
 export interface MealScanConfirmPayload {
   proposal: MealScanProposalResult;
   editedItems: SmartLogReviewItem[];
   diaryDate: string;
-  mealSlotId?: string | null;
-  mealName?: string;
+  mealSlotId: string;
+  mealName: string;
   confirmed: true;
   requestId: string;
 }
 
-export interface MealScanViewProps {
-  locale?: 'fr' | 'en';
+export interface SmartLogActions {
+  provider: Pick<MealVisionProvider, 'isConfigured'>;
+  onPickPhoto?: typeof pickMealPhoto;
+  onAnalyzePhoto: (
+    input: Pick<
+      ScanMealPhotoOptions,
+      'image' | 'diaryDate' | 'mealSlotId' | 'locale' | 'keepExplicit'
+    >,
+  ) => Promise<MealScanProposalResult>;
+  onConfirmLog: (payload: MealScanConfirmPayload) => Promise<void> | void;
+}
+
+export interface MealScanViewProps extends SmartLogActions {
+  locale: 'fr' | 'en';
+  isFocused?: boolean;
   diaryDate: string;
-  mealSlotId?: string | null;
-  mealName?: string;
-  provider?: MealVisionProvider;
-  initialProposal?: MealScanProposalResult | null;
-  onPickOrScanPhoto?: (options: {
-    keepExplicit: boolean;
-    diaryDate: string;
-    mealSlotId?: string | null;
-  }) => Promise<MealScanProposalResult | null> | MealScanProposalResult | null;
-  onConfirmLog?: (payload: MealScanConfirmPayload) => Promise<void> | void;
-  onRetry?: () => Promise<void> | void;
-  onCancel?: () => void;
+  mealSlots: readonly Pick<MealSlot, 'id' | 'label' | 'key'>[];
+  mealSlotId?: string;
+  onCancel: () => void;
 }
 
-function formatNumber(value: number | undefined): string {
-  if (value === undefined || !Number.isFinite(value)) return '0';
-  const rounded = Math.round(value * 10) / 10;
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+function Action({
+  title,
+  icon,
+  onPress,
+  secondary,
+  disabled,
+  loading,
+}: {
+  title: string;
+  icon: IconName;
+  onPress: () => void;
+  secondary?: boolean;
+  disabled?: boolean;
+  loading?: boolean;
+}) {
+  const c = useTheme();
+  const color = secondary ? c.text : c.onPrimary;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ disabled, busy: loading }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.action,
+        secondary ? panel(c) : { backgroundColor: c.primary },
+        { opacity: disabled && !loading ? 0.45 : pressed ? 0.78 : 1 },
+      ]}
+    >
+      {loading ? (
+        <ActivityIndicator color={color} />
+      ) : (
+        <Icon name={icon} color={secondary ? c.accent : color} size={21} />
+      )}
+      <Text style={[styles.label, { color, flexShrink: 1 }]}>{title}</Text>
+    </Pressable>
+  );
 }
 
-function initQuantityDrafts(
-  items: readonly SmartLogReviewItem[],
-): Record<string, string> {
-  const drafts: Record<string, string> = {};
-  for (const item of items) {
-    drafts[item.itemId] = String(item.quantity);
-  }
-  return drafts;
+const frameRatio = 1.15;
+
+function PhotoFrame({
+  photo,
+  label,
+}: {
+  photo: PickedMealPhoto | null;
+  label: string;
+}) {
+  const ratio = photo?.aspectRatio ?? frameRatio;
+  return (
+    <View style={styles.frame}>
+      {photo ? (
+        <Image
+          accessibilityLabel={label}
+          source={{ uri: photo.uri }}
+          resizeMode="contain"
+          resizeMethod="resize"
+          style={[
+            styles.preview,
+            { aspectRatio: ratio },
+            ratio < frameRatio ? { height: '100%' } : { width: '100%' },
+          ]}
+        />
+      ) : (
+        <>
+          <BrandPhoto scene="nutrition" width="100%" style={styles.example} />
+          <View pointerEvents="none" style={styles.finder}>
+            <View style={[styles.corner, styles.topLeft]} />
+            <View style={[styles.corner, styles.topRight]} />
+            <View style={[styles.corner, styles.bottomLeft]} />
+            <View style={[styles.corner, styles.bottomRight]} />
+          </View>
+        </>
+      )}
+    </View>
+  );
 }
 
-function confidenceMessageKey(
-  label: SmartLogReviewItem['confidenceLabel'],
-): SmartLoggingMessageKey {
-  if (label === 'HIGH') return 'smartLogging.common.confidence.HIGH';
-  if (label === 'MEDIUM') return 'smartLogging.common.confidence.MEDIUM';
-  return 'smartLogging.common.confidence.LOW';
-}
+type Job = MealPhotoSourceMode | 'ANALYZE' | 'SAVE';
 
 export function MealScanView({
-  locale = 'fr',
+  locale,
+  isFocused = true,
   diaryDate,
-  mealSlotId = null,
-  mealName,
-  provider = unconfiguredMealVisionProvider,
-  initialProposal = null,
-  onPickOrScanPhoto,
+  mealSlots,
+  mealSlotId,
+  provider,
+  onPickPhoto,
+  onAnalyzePhoto,
   onConfirmLog,
-  onRetry,
   onCancel,
 }: MealScanViewProps) {
   const c = useTheme();
-  const t = (
-    key: SmartLoggingMessageKey,
-    params?: Record<string, string | number>,
-  ) => tSmartLogging(locale, key, params);
+  const t = (key: SmartLoggingMessageKey) => tSmartLogging(locale, key);
+  const [photo, setPhoto] = useState<PickedMealPhoto | null>(null);
+  const [proposal, setProposal] = useState<MealScanProposalResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [job, setJob] = useState<Job | null>(null);
+  const lock = useRef(false);
+  const busy = job !== null;
+  const configured = provider.isConfigured();
 
-  const [keepExplicit, setKeepExplicit] = useState(false);
-  const [proposal, setProposal] = useState<MealScanProposalResult | null>(
-    initialProposal,
-  );
-  const [items, setItems] = useState<SmartLogReviewItem[]>(
-    initialProposal ? [...initialProposal.items] : [],
-  );
-  const [quantityDrafts, setQuantityDrafts] = useState<Record<string, string>>(
-    () => (initialProposal ? initQuantityDrafts(initialProposal.items) : {}),
-  );
-  const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [confirmedCount, setConfirmedCount] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const lockRef = useRef(false);
-  const confirmCounterRef = useRef(0);
-
-  const selectedItems = useMemo(
-    () => items.filter((item) => item.selected),
-    [items],
+  // An unsubmitted preview never reaches the service's temporary file registry.
+  useEffect(
+    () => () => {
+      void photo?.dispose?.().catch(() => {});
+    },
+    [photo],
   );
 
-  const totalValues = useMemo(() => {
-    const totals = nutrientTotals(selectedItems.map((item) => item.nutrients));
-    return nutrientsToNutrientValues(totals);
-  }, [selectedItems]);
+  useEffect(() => {
+    if (!isFocused || !('BackHandler' in RN)) return;
+    const sub = RN.BackHandler?.addEventListener?.('hardwareBackPress', () => {
+      if (!lock.current) onCancel();
+      return true;
+    });
+    return () => sub?.remove();
+  }, [isFocused, onCancel]);
 
-  const showConfigRequired =
-    !provider.isConfigured() || proposal?.providerStatus === 'CONFIG_REQUIRED';
-
-  const runLocked = async (work: () => Promise<void>) => {
-    if (lockRef.current) return;
-    lockRef.current = true;
-    setBusy(true);
-    setActionError(null);
+  const run = async (action: Job, work: () => Promise<void>) => {
+    if (lock.current) return;
+    lock.current = true;
+    setJob(action);
+    setError(null);
     try {
       await work();
-    } catch {
-      setActionError(t('smartLogging.common.errorGeneric'));
+    } catch (reason) {
+      if (action === 'CAMERA' || action === 'GALLERY') {
+        setError(
+          tNutrition(
+            locale,
+            reason instanceof Error &&
+              reason.message === 'CAMERA_PERMISSION_DENIED'
+              ? 'nutrition.smartLog.cameraPermissionDenied'
+              : 'nutrition.smartLog.photoPickerUnavailable',
+          ),
+        );
+      } else {
+        setError(
+          t(
+            action === 'ANALYZE'
+              ? 'smartLogging.mealScan.failed'
+              : 'smartLogging.common.errorGeneric',
+          ),
+        );
+      }
     } finally {
-      lockRef.current = false;
-      setBusy(false);
+      lock.current = false;
+      setJob(null);
     }
   };
 
-  const applyProposal = (next: MealScanProposalResult | null) => {
-    setProposal(next);
-    const nextItems = next ? [...next.items] : [];
-    setItems(nextItems);
-    setQuantityDrafts(initQuantityDrafts(nextItems));
-    setItemErrors({});
-    setConfirmedCount(null);
-  };
-
-  const handleScan = async () => {
-    if (!onPickOrScanPhoto) return;
-    await runLocked(async () => {
-      const next = await onPickOrScanPhoto({
-        keepExplicit,
-        diaryDate,
-        mealSlotId,
-      });
-      if (next) {
-        applyProposal(next);
-      }
+  const pick = (source: MealPhotoSourceMode) =>
+    run(source, async () => {
+      // Keep native modules in the Metro bundle, but resolve them only on demand.
+      const picker =
+        onPickPhoto ??
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        (require('./mealPhoto') as typeof import('./mealPhoto')).pickMealPhoto;
+      setPhoto(await picker(source));
     });
-  };
 
-  const handleRetry = async () => {
-    await runLocked(async () => {
-      setConfirmedCount(null);
-      if (onRetry) {
-        await onRetry();
-        return;
-      }
-      if (onPickOrScanPhoto) {
-        const next = await onPickOrScanPhoto({
-          keepExplicit,
+  const analyze = () =>
+    run('ANALYZE', async () => {
+      if (!photo || !configured) return;
+      try {
+        const result = await onAnalyzePhoto({
+          image: {
+            localUri: photo.uri,
+            mimeType: photo.mimeType,
+            byteSize: photo.byteSize,
+          },
           diaryDate,
           mealSlotId,
+          locale,
+          keepExplicit: false,
         });
-        if (next) {
-          applyProposal(next);
+        if (result.providerStatus === 'CONFIG_REQUIRED') {
+          setError(t('smartLogging.mealScan.configRequiredNotice'));
+        } else if (result.providerStatus === 'OFFLINE') {
+          setError(t('smartLogging.mealScan.offline'));
+        } else if (result.providerStatus !== 'OK') {
+          setError(t('smartLogging.mealScan.failed'));
+        } else if (!result.items.length) {
+          setError(t('smartLogging.mealScan.empty'));
+        } else {
+          setProposal(result);
         }
-      } else {
-        applyProposal(null);
+      } finally {
+        // The service purges the image even if the request fails.
+        setPhoto(null);
       }
     });
-  };
 
-  const handleToggleItem = (itemId: string) => {
-    setConfirmedCount(null);
-    setActionError(null);
-    setItems((prev) =>
-      prev.map((item) =>
-        item.itemId === itemId ? { ...item, selected: !item.selected } : item,
-      ),
-    );
+  const changePhoto = () => {
+    setError(null);
+    setPhoto(null);
+    setProposal(null);
   };
-
-  const handleRemoveItem = (itemId: string) => {
-    setConfirmedCount(null);
-    setActionError(null);
-    setItems((prev) => prev.filter((item) => item.itemId !== itemId));
-    setQuantityDrafts((prev) => {
-      const copy = { ...prev };
-      delete copy[itemId];
-      return copy;
-    });
-    setItemErrors((prev) => {
-      const copy = { ...prev };
-      delete copy[itemId];
-      return copy;
-    });
-  };
-
-  const handleQuantityChange = (itemId: string, text: string) => {
-    setQuantityDrafts((prev) => ({ ...prev, [itemId]: text }));
-    const normalized = text.trim().replace(',', '.');
-    const parsed = Number(normalized);
-    if (!normalized || !Number.isFinite(parsed) || parsed <= 0) {
-      setItemErrors((prev) => ({
-        ...prev,
-        [itemId]: t('smartLogging.common.invalidQuantityError'),
-      }));
-      return;
-    }
-    setItemErrors((prev) => {
-      const copy = { ...prev };
-      delete copy[itemId];
-      return copy;
-    });
-    setConfirmedCount(null);
-    setItems((prev) =>
-      prev.map((item) =>
-        item.itemId === itemId
-          ? rescaleSmartLogItemQuantity(item, parsed)
-          : item,
-      ),
-    );
-  };
-
-  const handleConfirm = async () => {
-    if (!proposal) return;
-    if (selectedItems.length === 0) {
-      setActionError(t('smartLogging.common.emptySelectionError'));
-      return;
-    }
-    if (Object.keys(itemErrors).length > 0) {
-      setActionError(t('smartLogging.common.invalidQuantityError'));
-      return;
-    }
-    if (!onConfirmLog) return;
-
-    await runLocked(async () => {
-      confirmCounterRef.current += 1;
-      const requestId = `${proposal.proposalId}-confirm-${confirmCounterRef.current}`;
-      await onConfirmLog({
-        proposal,
-        editedItems: items,
-        diaryDate,
-        mealSlotId,
-        mealName,
-        confirmed: true,
-        requestId,
-      });
-      setConfirmedCount(selectedItems.length);
-    });
-  };
+  const notice =
+    error ??
+    (!configured && !proposal
+      ? t('smartLogging.mealScan.accountRequired')
+      : null);
 
   return (
-    <View style={styles.container}>
-      {/* Hero Scan Card */}
-      <View style={[styles.card, panel(c)]}>
-        <View style={styles.heroHeader}>
-          <View style={iconTile(c, 44)}>
-            <Icon name="camera" size={22} color={c.accent} />
-          </View>
-          <View style={styles.heroTitleBlock}>
-            <Text style={[styles.heroTitle, { color: c.text }]}>
-              {t('smartLogging.mealScan.title')}
-            </Text>
-            <Text style={[styles.heroSubtitle, { color: c.muted }]}>
-              {t('smartLogging.mealScan.subtitle')}
-            </Text>
-          </View>
-        </View>
-
-        {/* Status Pill / Config Notice */}
-        {showConfigRequired ? (
-          <View
-            style={[
-              styles.alertStrip,
-              {
-                backgroundColor: c.raised,
-                borderColor: c.danger,
-              },
-            ]}
-          >
-            <Icon name="info" size={16} color={c.danger} />
-            <Text style={[styles.noticeText, { color: c.danger, flex: 1 }]}>
-              {t('smartLogging.mealScan.configRequiredNotice')}
-            </Text>
-          </View>
-        ) : (
-          <View style={[styles.statusPill, inset(c)]}>
-            <View style={[styles.statusDot, { backgroundColor: c.success }]} />
-            <Text style={[styles.statusText, { color: c.muted }]}>
-              {t('smartLogging.mealScan.providerReady', {
-                name: provider.name,
-              })}
-            </Text>
-          </View>
+    <View style={styles.page} testID="smart-log">
+      <View style={styles.row}>
+        <CircleAction
+          icon="arrow-left"
+          label={t('smartLogging.mealScan.back')}
+          onPress={onCancel}
+          disabled={busy}
+        />
+        <Text
+          accessibilityRole="header"
+          style={[styles.title, { color: c.text }]}
+        >
+          {t('smartLogging.mealScan.title')}
+        </Text>
+        {proposal && (
+          <CircleAction
+            icon="refresh-cw"
+            label={t('smartLogging.mealScan.change')}
+            onPress={changePhoto}
+            disabled={busy}
+          />
         )}
-
-        {/* Estimate notice */}
-        <View
-          style={[
-            styles.infoStrip,
-            { backgroundColor: c.raised, borderColor: c.edge },
-          ]}
-        >
-          <Icon name="info" size={15} color={c.accent} />
-          <Text style={[styles.noticeText, { color: c.muted, flex: 1 }]}>
-            {t('smartLogging.common.estimateWarning')}
-          </Text>
-        </View>
-
-        {proposal?.providerStatus === 'OFFLINE' ? (
-          <View
-            style={[
-              styles.alertStrip,
-              { backgroundColor: c.raised, borderColor: c.danger },
-            ]}
-          >
-            <Text style={[styles.noticeText, { color: c.danger }]}>
-              {t('smartLogging.common.providerOffline')}
-            </Text>
-          </View>
-        ) : null}
-        {proposal?.providerStatus === 'UNAVAILABLE' ? (
-          <View
-            style={[
-              styles.alertStrip,
-              { backgroundColor: c.raised, borderColor: c.danger },
-            ]}
-          >
-            <Text style={[styles.noticeText, { color: c.danger }]}>
-              {t('smartLogging.common.providerUnavailable')}
-            </Text>
-          </View>
-        ) : null}
-
-        {/* Privacy Opt-In Strip */}
-        <View
-          style={[
-            styles.privacyBox,
-            { backgroundColor: c.raised, borderColor: c.border },
-          ]}
-        >
-          <View style={styles.privacyHeader}>
-            <Icon name="lock" size={15} color={c.muted} />
-            <Text style={[styles.privacyStatus, { color: c.text, flex: 1 }]}>
-              {keepExplicit
-                ? t('smartLogging.mealScan.keepImageOn')
-                : t('smartLogging.mealScan.keepImageOff')}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('smartLogging.mealScan.keepImageToggle')}
-              accessibilityState={{ disabled: busy, selected: keepExplicit }}
-              disabled={busy}
-              onPress={() => setKeepExplicit((prev) => !prev)}
-              style={({ pressed }) => [
-                styles.togglePill,
-                keepExplicit
-                  ? selectedSurface(c)
-                  : {
-                      backgroundColor: c.surface,
-                      borderColor: c.edge,
-                      borderWidth: 1,
-                    },
-                (pressed || busy) && { opacity: 0.72 },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.togglePillText,
-                  { color: keepExplicit ? c.accent : c.muted },
-                ]}
-              >
-                {t('smartLogging.mealScan.keepImageToggle')}
-              </Text>
-            </Pressable>
-          </View>
-          <Text style={[styles.privacyHint, { color: c.muted }]}>
-            {keepExplicit
-              ? t('smartLogging.mealScan.tempImageKeepActiveNote')
-              : t('smartLogging.mealScan.tempImageAutoDeleteNote')}
-          </Text>
-        </View>
-
-        {/* Primary Action Bar */}
-        <View style={styles.actionsColumn}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              proposal
-                ? t('smartLogging.mealScan.rescanButton')
-                : t('smartLogging.mealScan.scanButton')
-            }
-            accessibilityState={{ disabled: busy || !onPickOrScanPhoto }}
-            disabled={busy || !onPickOrScanPhoto}
-            onPress={() => void handleScan()}
-            style={({ pressed }) => [
-              styles.primaryCta,
-              {
-                backgroundColor: c.primary,
-                opacity: busy || !onPickOrScanPhoto ? 0.55 : pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Icon name="camera" size={19} color={c.onPrimary} />
-            <Text style={[styles.primaryCtaText, { color: c.onPrimary }]}>
-              {busy
-                ? locale === 'fr'
-                  ? 'Analyse en cours…'
-                  : 'Analyzing…'
-                : proposal
-                  ? t('smartLogging.mealScan.rescanButton')
-                  : t('smartLogging.mealScan.scanButton')}
-            </Text>
-          </Pressable>
-
-          {proposal || onRetry || onCancel ? (
-            <Row>
-              {proposal || onRetry ? (
-                <Button
-                  title={t('smartLogging.common.retry')}
-                  secondary
-                  disabled={busy}
-                  onPress={() => void handleRetry()}
-                />
-              ) : null}
-              {onCancel ? (
-                <Button
-                  title={t('smartLogging.common.cancel')}
-                  secondary
-                  disabled={busy}
-                  onPress={onCancel}
-                />
-              ) : null}
-            </Row>
-          ) : null}
-        </View>
-
-        {proposal &&
-        (proposal.tempImagePurged || proposal.tempImageKeptExplicitly) ? (
-          <View style={styles.purgeRow}>
-            <Icon name="check" size={14} color={c.success} />
-            <Text style={[styles.privacyHint, { color: c.muted, flex: 1 }]}>
-              {proposal.tempImagePurged
-                ? t('smartLogging.mealScan.tempImagePurgedNotice')
-                : t('smartLogging.mealScan.tempImageKeptNotice')}
-            </Text>
-          </View>
-        ) : null}
       </View>
-
-      {/* Review & Confirmation Panel */}
       {proposal ? (
-        <View style={[styles.card, panel(c)]}>
-          <View style={styles.reviewHeader}>
-            <Text style={[styles.reviewTitle, { color: c.text }]}>
-              {t('smartLogging.common.reviewTitle')}
+        <MealReview
+          locale={locale}
+          proposal={proposal}
+          mealSlots={mealSlots}
+          mealSlotId={mealSlotId}
+          saving={job === 'SAVE'}
+          error={error}
+          onConfirm={(payload) =>
+            run('SAVE', async () => {
+              await onConfirmLog(payload);
+            })
+          }
+        />
+      ) : (
+        <>
+          <PhotoFrame
+            photo={photo}
+            label={t('smartLogging.mealScan.preview')}
+          />
+          <Text style={[styles.description, { color: c.muted }]}>
+            {t(
+              photo
+                ? 'smartLogging.mealScan.privacy'
+                : 'smartLogging.mealScan.subtitle',
+            )}
+          </Text>
+          {notice && (
+            <Text
+              accessibilityRole="alert"
+              style={[styles.notice, { color: c.warning }]}
+            >
+              {notice}
             </Text>
-            {mealName ? (
-              <View style={[styles.slotBadge, selectedSurface(c)]}>
-                <Text style={[styles.slotBadgeText, { color: c.accent }]}>
-                  {mealName}
-                </Text>
-              </View>
-            ) : null}
+          )}
+          <View style={styles.actions}>
+            {photo ? (
+              <>
+                <Action
+                  title={t(
+                    job === 'ANALYZE'
+                      ? 'smartLogging.mealScan.analyzing'
+                      : 'smartLogging.mealScan.scanButton',
+                  )}
+                  icon="arrow-right"
+                  onPress={analyze}
+                  disabled={busy || !configured}
+                  loading={job === 'ANALYZE'}
+                />
+                <Action
+                  secondary
+                  title={t('smartLogging.mealScan.change')}
+                  icon="refresh-cw"
+                  onPress={changePhoto}
+                  disabled={busy}
+                />
+              </>
+            ) : (
+              <>
+                <Action
+                  title={t('smartLogging.mealScan.camera')}
+                  icon="camera"
+                  onPress={() => pick('CAMERA')}
+                  disabled={busy}
+                  loading={job === 'CAMERA'}
+                />
+                <Action
+                  secondary
+                  title={t('smartLogging.mealScan.gallery')}
+                  icon="photo"
+                  onPress={() => pick('GALLERY')}
+                  disabled={busy}
+                  loading={job === 'GALLERY'}
+                />
+              </>
+            )}
           </View>
+        </>
+      )}
+    </View>
+  );
+}
 
-          {items.length === 0 ? (
-            <View style={[styles.emptyBox, inset(c)]}>
-              <Text style={[styles.noticeText, { color: c.muted }]}>
-                {t('smartLogging.common.emptyProposal')}
+function MealReview({
+  locale,
+  proposal,
+  mealSlotId,
+  mealSlots,
+  saving,
+  error,
+  onConfirm,
+}: Pick<MealScanViewProps, 'locale' | 'mealSlots' | 'mealSlotId'> & {
+  proposal: MealScanProposalResult;
+  error: string | null;
+  saving: boolean;
+  onConfirm: SmartLogActions['onConfirmLog'];
+}) {
+  const c = useTheme();
+  const t = (key: SmartLoggingMessageKey, params?: Record<string, string>) =>
+    tSmartLogging(locale, key, params);
+  const [choosing, setChoosing] = useState(false);
+  const [targetId, setTargetId] = useState(mealSlotId);
+  const target = mealSlots.find((slot) => slot.id === targetId) ?? mealSlots[0];
+  const decimal = (n: number) =>
+    locale === 'fr' ? String(n).replace('.', ',') : String(n);
+  const [rows, setRows] = useState(() =>
+    proposal.items.map((item) => ({
+      item,
+      text: decimal(item.quantity),
+      invalid: false,
+    })),
+  );
+
+  const edit = (original: SmartLogReviewItem, text: string) => {
+    const quantity = Number(text.trim().replace(',', '.'));
+    let updated: SmartLogReviewItem | undefined;
+    if (Number.isFinite(quantity) && quantity > 0) {
+      try {
+        updated = rescaleSmartLogItemQuantity(original, quantity);
+      } catch {
+        // An out-of-range quantity or estimated mass is not a valid serving.
+      }
+    }
+    setRows((current) =>
+      current.map((row) =>
+        row.item.itemId === original.itemId
+          ? { item: updated ?? row.item, text, invalid: !updated }
+          : row,
+      ),
+    );
+  };
+  const toggle = (id: string) =>
+    setRows((current) =>
+      current.map((row) =>
+        row.item.itemId === id
+          ? { ...row, item: { ...row.item, selected: !row.item.selected } }
+          : row,
+      ),
+    );
+  const selected = rows.filter((row) => row.item.selected);
+  const invalid = selected.some((row) => row.invalid);
+  const total = nutrientsToNutrientValues(
+    nutrientTotals(selected.map(({ item }) => item.nutrients)),
+  );
+  const disabled = !target || !selected.length || invalid || saving;
+  const confirm = () => {
+    if (!target || disabled) return;
+    return onConfirm({
+      proposal,
+      diaryDate: proposal.diaryDate,
+      mealSlotId: target.id,
+      mealName: target.label,
+      editedItems: selected.map(({ item }) => item),
+      confirmed: true,
+      requestId: proposal.proposalId + '-confirm',
+    });
+  };
+  const energy = (kcal?: number) =>
+    kcal === undefined
+      ? t('smartLogging.mealScan.missingEnergy')
+      : Math.round(kcal) + ' kcal';
+  const macros = [
+    [tNutrition(locale, 'nutrition.shortProtein'), total.proteinG, c.protein],
+    [tNutrition(locale, 'nutrition.shortCarbs'), total.carbsG, c.carbs],
+    [tNutrition(locale, 'nutrition.shortFat'), total.fatG, c.fat],
+  ] as const;
+
+  return (
+    <View style={styles.review}>
+      <View style={[panel(c), styles.total]}>
+        <View style={styles.energyRow}>
+          <Text style={{ color: c.muted }}>
+            {t('smartLogging.mealScan.estimate')}
+          </Text>
+          <Text style={[styles.kcal, { color: c.text }]}>
+            {invalid ? '—' : energy(selected.length ? total.calories : 0)}
+          </Text>
+        </View>
+        <View style={styles.macros}>
+          {macros.map(([label, amount, color]) => (
+            <View key={label} style={styles.macro}>
+              <View style={[styles.dot, { backgroundColor: color }]} />
+              <Text style={{ color: c.muted }}>
+                {label}{' '}
+                {amount === undefined || invalid
+                  ? '—'
+                  : decimal(Math.round(amount * 10) / 10) + ' g'}
               </Text>
             </View>
-          ) : (
-            <View style={styles.itemsList}>
-              {items.map((item) => {
-                const macros = nutrientsToNutrientValues(item.nutrients);
-                const hasMacros = Object.keys(item.nutrients).length > 0;
-                const confidenceTone =
-                  item.confidenceLabel === 'HIGH'
-                    ? c.success
-                    : item.confidenceLabel === 'MEDIUM'
-                      ? c.warning
-                      : c.muted;
-
-                return (
-                  <View
-                    key={item.itemId}
+          ))}
+        </View>
+      </View>
+      <View style={{ gap: 4 }}>
+        <Text style={[styles.label, { color: c.text }]}>
+          {t('smartLogging.mealScan.review')}
+        </Text>
+        <Text style={{ color: c.muted }}>
+          {t('smartLogging.mealScan.hint')}
+        </Text>
+      </View>
+      <View style={[panel(c), styles.items]}>
+        {rows.map(({ item, text, invalid: bad }, i) => {
+          const { itemId, foodName, selected: included } = item;
+          const params = { name: foodName };
+          const needsCheck =
+            item.confidenceLabel === 'LOW' && !item.editedByUser;
+          return (
+            <View
+              key={itemId}
+              style={[
+                styles.food,
+                i > 0 && {
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: c.border,
+                },
+              ]}
+            >
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityLabel={t(
+                  included
+                    ? 'smartLogging.common.excludeItem'
+                    : 'smartLogging.common.includeItem',
+                  params,
+                )}
+                accessibilityState={{ checked: included }}
+                disabled={saving}
+                onPress={() => toggle(itemId)}
+                style={styles.toggle}
+              >
+                <View
+                  style={[
+                    styles.check,
+                    {
+                      backgroundColor: included ? c.primary : c.raised,
+                      borderColor: included ? c.primary : c.edge,
+                    },
+                  ]}
+                >
+                  {included && (
+                    <Icon name="check" size={15} color={c.onPrimary} />
+                  )}
+                </View>
+                <View style={styles.name}>
+                  <Text
                     style={[
-                      styles.itemBox,
-                      {
-                        backgroundColor: c.raised,
-                        borderColor: item.selected ? c.accent : c.border,
-                        opacity: item.selected ? 1 : 0.56,
-                      },
+                      styles.foodName,
+                      { color: included ? c.text : c.muted },
                     ]}
                   >
-                    <View style={styles.itemHeaderRow}>
-                      <Text
-                        style={[styles.itemName, { color: c.text, flex: 1 }]}
-                      >
-                        {item.foodName}
-                      </Text>
-                      {hasMacros ? (
-                        <Text style={[styles.itemKcal, { color: c.text }]}>
-                          {`${formatNumber(macros.calories)} kcal`}
-                        </Text>
-                      ) : null}
-                    </View>
-
-                    {/* Micro Badges */}
-                    <View style={styles.badgesRow}>
-                      <View
-                        style={[
-                          styles.microPill,
-                          {
-                            backgroundColor: c.surface,
-                            borderColor: c.edge,
-                          },
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.miniDot,
-                            { backgroundColor: confidenceTone },
-                          ]}
-                        />
-                        <Text
-                          style={[styles.badgeText, { color: confidenceTone }]}
-                        >
-                          {t(confidenceMessageKey(item.confidenceLabel))}
-                        </Text>
-                      </View>
-                      <View
-                        style={[
-                          styles.microPill,
-                          {
-                            backgroundColor: c.surface,
-                            borderColor: c.edge,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.badgeText, { color: c.muted }]}>
-                          {item.matchedFoodId
-                            ? t('smartLogging.common.matchedBadge')
-                            : t('smartLogging.common.unmatchedBadge')}
-                        </Text>
-                      </View>
-                      {item.isEstimate ? (
-                        <View
-                          style={[
-                            styles.microPill,
-                            {
-                              backgroundColor: c.surface,
-                              borderColor: c.edge,
-                            },
-                          ]}
-                        >
-                          <Text style={[styles.badgeText, { color: c.muted }]}>
-                            {t('smartLogging.common.estimateBadge')}
-                          </Text>
-                        </View>
-                      ) : null}
-                      <View
-                        style={[
-                          styles.microPill,
-                          {
-                            backgroundColor: item.selected
-                              ? c.selected
-                              : c.surface,
-                            borderColor: item.selected ? c.accent : c.edge,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.badgeText,
-                            { color: item.selected ? c.accent : c.muted },
-                          ]}
-                        >
-                          {item.selected
-                            ? t('smartLogging.common.includedTag')
-                            : t('smartLogging.common.excludedTag')}
-                        </Text>
-                      </View>
-                    </View>
-
-                    {/* Quantity + Unit */}
-                    <View style={styles.qtyRow}>
-                      <View style={styles.qtyFieldWrap}>
-                        <Field
-                          label={t('smartLogging.common.quantityForItem', {
-                            name: item.foodName,
-                          })}
-                          value={
-                            quantityDrafts[item.itemId] ?? String(item.quantity)
-                          }
-                          onChangeText={(value) =>
-                            handleQuantityChange(item.itemId, value)
-                          }
-                          keyboardType="decimal-pad"
-                        />
-                      </View>
-                      <View style={styles.unitMeta}>
-                        <Text style={[styles.unitText, { color: c.text }]}>
-                          {t('smartLogging.common.unitValue', {
-                            unit: item.unit,
-                          })}
-                        </Text>
-                        {item.estimatedGrams !== undefined ? (
-                          <Text style={[styles.unitSub, { color: c.muted }]}>
-                            {t('smartLogging.common.estimatedGrams', {
-                              grams: formatNumber(item.estimatedGrams),
-                            })}
-                          </Text>
-                        ) : null}
-                      </View>
-                    </View>
-
-                    {itemErrors[item.itemId] ? (
-                      <Text style={[styles.errorText, { color: c.danger }]}>
-                        {itemErrors[item.itemId]}
-                      </Text>
-                    ) : null}
-
-                    {/* Cime Macro Dots Row */}
-                    {hasMacros ? (
-                      <View style={styles.macroRow}>
-                        <View style={styles.macroPill}>
-                          <View
-                            style={[
-                              styles.macroDot,
-                              { backgroundColor: c.protein },
-                            ]}
-                          />
-                          <Text style={[styles.macroLabel, { color: c.muted }]}>
-                            {`P ${formatNumber(macros.proteinG)} g`}
-                          </Text>
-                        </View>
-                        <View style={styles.macroPill}>
-                          <View
-                            style={[
-                              styles.macroDot,
-                              { backgroundColor: c.carbs },
-                            ]}
-                          />
-                          <Text style={[styles.macroLabel, { color: c.muted }]}>
-                            {`G ${formatNumber(macros.carbsG)} g`}
-                          </Text>
-                        </View>
-                        <View style={styles.macroPill}>
-                          <View
-                            style={[
-                              styles.macroDot,
-                              { backgroundColor: c.fat },
-                            ]}
-                          />
-                          <Text style={[styles.macroLabel, { color: c.muted }]}>
-                            {`L ${formatNumber(macros.fatG)} g`}
-                          </Text>
-                        </View>
-                      </View>
-                    ) : (
-                      <Text style={[styles.noticeText, { color: c.muted }]}>
-                        {t('smartLogging.common.unmatchedMacros')}
-                      </Text>
-                    )}
-
-                    {/* Item Actions */}
-                    <Row>
-                      <Button
-                        title={
-                          item.selected
-                            ? t('smartLogging.common.excludeItem', {
-                                name: item.foodName,
-                              })
-                            : t('smartLogging.common.includeItem', {
-                                name: item.foodName,
-                              })
-                        }
-                        secondary
-                        disabled={busy}
-                        onPress={() => handleToggleItem(item.itemId)}
-                      />
-                      <Button
-                        title={t('smartLogging.common.removeItem', {
-                          name: item.foodName,
-                        })}
-                        secondary
-                        disabled={busy}
-                        onPress={() => handleRemoveItem(item.itemId)}
-                      />
-                    </Row>
-                  </View>
-                );
-              })}
-            </View>
-          )}
-
-          {/* Cime Macro Summary Footer */}
-          <View
-            style={[
-              styles.summaryBox,
-              { backgroundColor: c.raised, borderColor: c.edge },
-            ]}
-          >
-            <Text style={[styles.totalText, { color: c.text }]}>
-              {t('smartLogging.common.totalSummary', {
-                count: selectedItems.length,
-                kcal: formatNumber(totalValues.calories),
-                protein: formatNumber(totalValues.proteinG),
-                carbs: formatNumber(totalValues.carbsG),
-                fat: formatNumber(totalValues.fatG),
-              })}
-            </Text>
-            <View style={styles.macroRow}>
-              <View style={styles.macroPill}>
+                    {foodName}
+                  </Text>
+                  {included && (
+                    <Text
+                      style={{ color: bad ? c.danger : c.muted, fontSize: 13 }}
+                    >
+                      {bad
+                        ? t('smartLogging.mealScan.invalidQuantity')
+                        : energy(item.nutrients.energy_kcal?.value)}
+                    </Text>
+                  )}
+                  {included && needsCheck && (
+                    <Text style={{ color: c.warning, fontSize: 12 }}>
+                      {t('smartLogging.mealScan.lowConfidence')}
+                    </Text>
+                  )}
+                </View>
+              </Pressable>
+              {included && (
                 <View
-                  style={[styles.macroDot, { backgroundColor: c.protein }]}
-                />
-                <Text style={[styles.macroLabel, { color: c.muted }]}>
-                  {`P ${formatNumber(totalValues.proteinG)} g`}
-                </Text>
-              </View>
-              <View style={styles.macroPill}>
-                <View style={[styles.macroDot, { backgroundColor: c.carbs }]} />
-                <Text style={[styles.macroLabel, { color: c.muted }]}>
-                  {`G ${formatNumber(totalValues.carbsG)} g`}
-                </Text>
-              </View>
-              <View style={styles.macroPill}>
-                <View style={[styles.macroDot, { backgroundColor: c.fat }]} />
-                <Text style={[styles.macroLabel, { color: c.muted }]}>
-                  {`L ${formatNumber(totalValues.fatG)} g`}
-                </Text>
-              </View>
+                  style={[
+                    inset(c),
+                    styles.portion,
+                    bad && { borderColor: c.danger, borderWidth: 1 },
+                  ]}
+                >
+                  <TextInput
+                    accessibilityLabel={t(
+                      'smartLogging.common.quantityForItem',
+                      params,
+                    )}
+                    editable={!saving}
+                    keyboardType="decimal-pad"
+                    returnKeyType="done"
+                    selectTextOnFocus
+                    value={text}
+                    onChangeText={(value) => edit(proposal.items[i]!, value)}
+                    style={[styles.input, { color: c.text }]}
+                  />
+                  <Text style={{ color: c.muted, fontSize: 13, flexShrink: 1 }}>
+                    {item.unit}
+                  </Text>
+                </View>
+              )}
             </View>
+          );
+        })}
+      </View>
+      {target ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('smartLogging.mealScan.choose')}
+          accessibilityValue={{ text: target.label }}
+          onPress={() => setChoosing(true)}
+          disabled={saving}
+          style={({ pressed }) => [
+            panel(c),
+            styles.row,
+            styles.destination,
+            { opacity: pressed ? 0.75 : 1 },
+          ]}
+        >
+          <Icon name={mealIcon(target.key)} color={c.accent} size={22} />
+          <View style={styles.name}>
+            <Text style={{ color: c.muted, fontSize: 13 }}>
+              {t('smartLogging.mealScan.target')}
+            </Text>
+            <Text style={[styles.label, { color: c.text }]}>
+              {target.label}
+            </Text>
           </View>
-
-          {actionError ? (
-            <Text style={[styles.errorText, { color: c.danger }]}>
-              {actionError}
-            </Text>
-          ) : null}
-
-          {confirmedCount !== null ? (
-            <View
-              style={[
-                styles.successBanner,
-                { backgroundColor: c.raised, borderColor: c.success },
-              ]}
-            >
-              <Icon name="check" size={16} color={c.success} />
-              <Text style={[styles.successText, { color: c.success }]}>
-                {t('smartLogging.common.confirmedSuccess', {
-                  count: confirmedCount,
-                })}
-              </Text>
-            </View>
-          ) : null}
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('smartLogging.common.confirmAndLog')}
-            accessibilityState={{
-              disabled:
-                busy ||
-                selectedItems.length === 0 ||
-                Object.keys(itemErrors).length > 0 ||
-                !onConfirmLog,
-            }}
-            disabled={
-              busy ||
-              selectedItems.length === 0 ||
-              Object.keys(itemErrors).length > 0 ||
-              !onConfirmLog
-            }
-            onPress={() => void handleConfirm()}
-            style={({ pressed }) => [
-              styles.primaryCta,
-              {
-                backgroundColor: c.primary,
-                opacity:
-                  busy ||
-                  selectedItems.length === 0 ||
-                  Object.keys(itemErrors).length > 0 ||
-                  !onConfirmLog
-                    ? 0.45
-                    : pressed
-                      ? 0.85
-                      : 1,
-              },
-            ]}
-          >
-            <Icon name="check" size={18} color={c.onPrimary} />
-            <Text style={[styles.primaryCtaText, { color: c.onPrimary }]}>
-              {t('smartLogging.common.confirmAndLog')}
-            </Text>
-          </Pressable>
-        </View>
-      ) : null}
+          <Icon name="chevron-down" color={c.accent} size={20} />
+        </Pressable>
+      ) : (
+        <Text style={{ color: c.warning }}>
+          {t('smartLogging.mealScan.noMeal')}
+        </Text>
+      )}
+      <Sheet
+        visible={choosing}
+        title={t('smartLogging.mealScan.choose')}
+        onClose={() => setChoosing(false)}
+      >
+        <Group>
+          {mealSlots.map((slot) => (
+            <MenuRow
+              key={slot.id}
+              label={slot.label}
+              icon={mealIcon(slot.key)}
+              selected={slot.id === target?.id}
+              onPress={() => {
+                setTargetId(slot.id);
+                setChoosing(false);
+              }}
+            />
+          ))}
+        </Group>
+      </Sheet>
+      {error && (
+        <Text accessibilityRole="alert" style={{ color: c.danger }}>
+          {error}
+        </Text>
+      )}
+      <Action
+        icon="plus"
+        title={t(
+          saving ? 'smartLogging.mealScan.saving' : 'smartLogging.mealScan.add',
+        )}
+        onPress={confirm}
+        disabled={disabled}
+        loading={saving}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    gap: spacing.md,
-  },
-  card: {
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  heroHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  heroTitleBlock: {
-    flex: 1,
-    gap: 2,
-  },
-  heroTitle: {
-    fontSize: typography.heading,
-    fontWeight: '700',
-    letterSpacing: -0.5,
-  },
-  heroSubtitle: {
-    fontSize: typography.caption,
-    lineHeight: 19,
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  statusText: {
-    fontSize: typography.micro,
-    fontWeight: '600',
-  },
-  infoStrip: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.sm,
-  },
-  alertStrip: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.md,
-  },
-  noticeText: {
-    fontSize: typography.caption,
-    lineHeight: 18,
-    fontWeight: '500',
-  },
-  privacyBox: {
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: 6,
-  },
-  privacyHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  privacyStatus: {
-    fontSize: typography.caption,
-    fontWeight: '600',
-  },
-  privacyHint: {
-    fontSize: typography.micro,
-    lineHeight: 16,
-  },
-  togglePill: {
-    minHeight: 32,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
+  page: { gap: spacing.lg },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  title: { flex: 1, fontSize: 26, fontWeight: '800', letterSpacing: -1 },
+  frame: {
+    overflow: 'hidden',
+    borderRadius: radius.lg,
+    backgroundColor: '#061A2A',
+    aspectRatio: frameRatio,
     alignItems: 'center',
     justifyContent: 'center',
+    width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
   },
-  togglePillText: {
-    fontSize: typography.micro,
-    fontWeight: '700',
+  preview: { borderRadius: radius.lg },
+  example: { height: '100%', aspectRatio: undefined },
+  finder: { position: 'absolute', top: 18, left: 18, right: 18, bottom: 18 },
+  corner: {
+    position: 'absolute',
+    width: 27,
+    height: 27,
+    borderColor: '#BDF9FF',
   },
-  actionsColumn: {
-    gap: spacing.sm,
+  topLeft: {
+    top: 0,
+    left: 0,
+    borderTopLeftRadius: 12,
+    borderTopWidth: 2,
+    borderLeftWidth: 2,
   },
-  primaryCta: {
+  topRight: {
+    top: 0,
+    right: 0,
+    borderTopRightRadius: 12,
+    borderTopWidth: 2,
+    borderRightWidth: 2,
+  },
+  bottomLeft: {
+    bottom: 0,
+    left: 0,
+    borderBottomLeftRadius: 12,
+    borderBottomWidth: 2,
+    borderLeftWidth: 2,
+  },
+  bottomRight: {
+    bottom: 0,
+    right: 0,
+    borderBottomRightRadius: 12,
+    borderBottomWidth: 2,
+    borderRightWidth: 2,
+  },
+  description: {
+    textAlign: 'center',
+    fontSize: 15,
+    lineHeight: 21,
+    alignSelf: 'center',
+    maxWidth: 330,
+  },
+  notice: { textAlign: 'center', fontSize: typography.caption, lineHeight: 20 },
+  actions: { gap: 10 },
+  action: {
     flexDirection: 'row',
-    alignItems: 'center',
+    gap: 10,
     justifyContent: 'center',
-    gap: 8,
-    minHeight: 50,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radius.md,
-  },
-  primaryCtaText: {
-    fontSize: typography.body,
-    fontWeight: '700',
-  },
-  purgeRow: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    minHeight: 54,
+    padding: 12,
+    borderRadius: radius.lg,
   },
-  reviewHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  reviewTitle: {
-    fontSize: typography.heading,
-    fontWeight: '700',
-    letterSpacing: -0.4,
-    flex: 1,
-  },
-  slotBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-  },
-  slotBadgeText: {
-    fontSize: typography.micro,
-    fontWeight: '700',
-  },
-  emptyBox: {
-    padding: spacing.md,
-  },
-  itemsList: {
-    gap: spacing.sm,
-  },
-  itemBox: {
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  itemHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  itemName: {
-    fontSize: typography.cardTitle,
-    fontWeight: '700',
-  },
-  itemKcal: {
-    fontSize: typography.caption,
-    fontWeight: '700',
-  },
-  badgesRow: {
+  label: { fontSize: typography.body, fontWeight: '700', letterSpacing: -0.3 },
+  review: { gap: 12 },
+  energyRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: 8,
   },
-  microPill: {
+  total: { gap: 4, padding: 14 },
+  kcal: { fontSize: 28, fontWeight: '800', letterSpacing: -1 },
+  macros: { flexDirection: 'row', gap: 14, flexWrap: 'wrap', marginTop: 4 },
+  macro: { flexDirection: 'row', gap: 5, alignItems: 'center' },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  items: { paddingHorizontal: spacing.md },
+  food: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 8,
+    paddingVertical: 7,
+  },
+  toggle: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    minHeight: 44,
+  },
+  check: {
+    width: 23,
+    height: 23,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  name: { flex: 1, gap: 2 },
+  foodName: { fontSize: 15, fontWeight: '700' },
+  portion: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    borderWidth: 1,
+    maxWidth: '44%',
   },
-  miniDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+  input: {
+    minWidth: 46,
+    minHeight: 44,
+    fontSize: 16,
+    textAlign: 'center',
+    padding: 0,
+    fontFamily: fontFace('700'),
   },
-  badgeText: {
-    fontSize: typography.micro,
-    fontWeight: '600',
-  },
-  qtyRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: spacing.md,
-  },
-  qtyFieldWrap: {
-    flex: 1,
-  },
-  unitMeta: {
-    paddingBottom: 10,
-    alignItems: 'flex-end',
-    gap: 2,
-  },
-  unitText: {
-    fontSize: typography.caption,
-    fontWeight: '600',
-  },
-  unitSub: {
-    fontSize: typography.micro,
-  },
-  macroRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    alignItems: 'center',
-  },
-  macroPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  macroDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  macroLabel: {
-    fontSize: typography.caption,
-    fontWeight: '600',
-  },
-  summaryBox: {
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: 8,
-  },
-  totalText: {
-    fontSize: typography.body,
-    fontWeight: '700',
-  },
-  errorText: {
-    fontSize: typography.caption,
-    fontWeight: '600',
-  },
-  successBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.md,
-  },
-  successText: {
-    fontSize: typography.caption,
-    fontWeight: '700',
-    flex: 1,
-  },
+  destination: { paddingVertical: 12, paddingHorizontal: 16 },
 });

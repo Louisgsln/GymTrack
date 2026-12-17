@@ -49,6 +49,10 @@ import {
   type FoodProviderBannerStatus,
   type FoodSearchTab,
 } from './FoodSearch';
+import {
+  MealScanView,
+  type SmartLogActions,
+} from '../smartLogging/MealScanView';
 import { QuickAdd, type QuickAddSubmitInput } from './QuickAdd';
 
 export interface DiaryViewProps {
@@ -56,7 +60,8 @@ export interface DiaryViewProps {
   onOpenFoodPage?: () => void;
   headerAction?: ReactNode;
   title?: string;
-  initialAction?: 'quick-add' | 'barcode' | 'search';
+  initialAction?: 'quick-add' | 'barcode' | 'search' | 'smart-log';
+  smartLog?: SmartLogActions;
   initialSearchQuery?: string;
   calorieGoal?: number;
   baseCalorieGoal?: number;
@@ -151,10 +156,11 @@ export interface DiaryViewProps {
   onCreateCustomFood?: (
     input: FoodCreatorSubmitInput,
   ) => Promise<CanonicalFoodItem | void> | CanonicalFoodItem | void;
-  onSubViewChange?: (subView: SubView) => void;
+  onSubViewChange?: (subView: DiarySubView) => void;
 }
 
-type SubView = 'DIARY' | 'SEARCH' | 'DETAILS' | 'CREATOR' | 'QUICK_ADD';
+export type DiarySubView =
+  'SMART_LOG' | 'DIARY' | 'SEARCH' | 'DETAILS' | 'CREATOR' | 'QUICK_ADD';
 
 function parseIsoDate(iso: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
@@ -187,6 +193,7 @@ export function DiaryView({
   title,
   headerAction,
   initialAction,
+  smartLog,
   initialSearchQuery,
   calorieGoal,
   baseCalorieGoal,
@@ -280,12 +287,14 @@ export function DiaryView({
   const [movingEntryId, setMovingEntryId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
-  const [subView, setSubView] = useState<SubView>(
-    initialAction === 'quick-add'
-      ? 'QUICK_ADD'
-      : initialAction === 'barcode' || initialAction === 'search'
-        ? 'SEARCH'
-        : 'DIARY',
+  const [subView, setSubView] = useState<DiarySubView>(
+    initialAction === 'smart-log' && smartLog
+      ? 'SMART_LOG'
+      : initialAction === 'quick-add'
+        ? 'QUICK_ADD'
+        : initialAction === 'barcode' || initialAction === 'search'
+          ? 'SEARCH'
+          : 'DIARY',
   );
   useLayoutEffect(() => {
     if (subView !== 'DIARY') onOpenFoodPage?.();
@@ -630,6 +639,25 @@ export function DiaryView({
     );
   }
 
+  if (subView === 'SMART_LOG' && smartLog) {
+    return (
+      <MealScanView
+        key={date}
+        {...smartLog}
+        isFocused={isFocused}
+        locale={locale}
+        diaryDate={date}
+        mealSlots={activeSlots}
+        mealSlotId={activeSlot?.id}
+        onCancel={() => setSubView('SEARCH')}
+        onConfirmLog={async (payload) => {
+          await smartLog.onConfirmLog(payload);
+          exitSearch();
+        }}
+      />
+    );
+  }
+
   if (subView === 'SEARCH') {
     return (
       <View style={styles.container}>
@@ -660,6 +688,7 @@ export function DiaryView({
             onSearchTabChange?.(tab);
           }}
           onLoadMore={onSearchLoadMore}
+          onOpenSmartLog={smartLog ? () => setSubView('SMART_LOG') : undefined}
           onBarcodeLookup={onBarcodeLookup}
           onToggleFavorite={onToggleFavorite}
           onSelectFood={(food) => {

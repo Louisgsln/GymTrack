@@ -22,6 +22,7 @@ import { Button, Label } from '../../components/ui';
 import { VirtualList } from '../../components/VirtualList';
 import { tBarcodeCamera } from '../../i18n/barcodeCamera';
 import { tNutrition, type NutritionCoreKey } from '../../i18n/nutritionCore';
+import { tSmartLogging } from '../../i18n/smartLogging';
 import { fontFace } from '../../theme/typography';
 import { FoodResult } from './FoodResult';
 import { useTheme } from '../../theme/useTheme';
@@ -67,6 +68,7 @@ export interface FoodSearchProps {
   onBarcodeLookup?: (
     barcode: string,
   ) => Promise<CanonicalFoodItem | null> | CanonicalFoodItem | null;
+  onOpenSmartLog?: () => void;
   onSelectFood: (food: CanonicalFoodItem) => void;
   onQuickLog?: (food: CanonicalFoodItem) => Promise<void> | void;
   onToggleFavorite?: (food: CanonicalFoodItem) => Promise<void> | void;
@@ -101,6 +103,7 @@ export function FoodSearch({
   onSearch,
   onTabChange,
   onBarcodeLookup,
+  onOpenSmartLog,
   onSelectFood,
   onQuickLog,
   onToggleFavorite,
@@ -401,6 +404,8 @@ export function FoodSearch({
     : t(`nutrition.search.tab.${activeTab}`);
   const heading = t('nutrition.search.title');
   const placeholder = t('nutrition.search.placeholder');
+  const captureBusy = barcodeLoading || quickLogging;
+  const scanTitle = tSmartLogging(locale, 'smartLogging.mealScan.title');
   const expanded = submitted && providerStatus === 'ONLINE' && !expanding;
   const onlineTitle = fr ? 'Rechercher en ligne' : 'Search online';
   return (
@@ -431,70 +436,112 @@ export function FoodSearch({
           </Text>
         </View>
       </View>
-      <View style={s.searchRow}>
-        <View
-          style={[
-            s.field,
-            {
-              borderColor: focused ? c.accent : c.border,
-              backgroundColor: c.surface,
-            },
-          ]}
-        >
-          <Icon name="search" color={focused ? c.accent : c.muted} size={19} />
-          <TextInput
-            ref={inputRef}
-            testID="food-query"
-            accessibilityLabel={placeholder}
-            placeholder={placeholder}
-            placeholderTextColor={c.muted}
-            autoFocus={!initialScannerOpen}
-            autoCorrect
-            autoCapitalize="none"
-            autoComplete="off"
-            value={query}
-            onChangeText={changeQuery}
-            maxLength={160}
-            returnKeyType="search"
-            onSubmitEditing={submit}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            selectionColor={c.accent}
-            style={[s.input, { color: c.text }]}
-          />
-          {!!query.length && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('nutrition.search.clear')}
-              onPress={() => {
-                changeQuery('');
-                inputRef.current?.focus();
-              }}
-              style={s.clear}
-            >
-              <Icon name="x" size={18} color={c.muted} />
-            </Pressable>
-          )}
-        </View>
-        {onBarcodeLookup && (
+      <View
+        style={[
+          s.field,
+          {
+            borderColor: focused ? c.accent : c.border,
+            backgroundColor: c.surface,
+          },
+        ]}
+      >
+        <Icon name="search" color={focused ? c.accent : c.muted} size={19} />
+        <TextInput
+          ref={inputRef}
+          testID="food-query"
+          accessibilityLabel={placeholder}
+          placeholder={placeholder}
+          placeholderTextColor={c.muted}
+          autoFocus={!initialScannerOpen}
+          autoCorrect
+          autoCapitalize="none"
+          autoComplete="off"
+          value={query}
+          onChangeText={changeQuery}
+          maxLength={160}
+          returnKeyType="search"
+          onSubmitEditing={submit}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          selectionColor={c.accent}
+          style={[s.input, { color: c.text }]}
+        />
+        {!!query.length && (
           <Pressable
             accessibilityRole="button"
-            testID="food-scanner"
-            accessibilityLabel={tBarcodeCamera(
-              locale,
-              'barcodeCamera.openScanner',
-            )}
-            disabled={barcodeLoading}
+            accessibilityLabel={t('nutrition.search.clear')}
             onPress={() => {
-              inputRef.current?.blur();
-              setScannerOpen(true);
+              changeQuery('');
+              inputRef.current?.focus();
             }}
-            style={[s.scan, { backgroundColor: c.primary }]}
+            style={s.clear}
           >
-            <Icon name="scan-barcode" size={23} color={c.onPrimary} />
+            <Icon name="x" size={18} color={c.muted} />
           </Pressable>
         )}
       </View>
+      {(onOpenSmartLog || onBarcodeLookup) && (
+        <View style={s.captureRow}>
+          {onOpenSmartLog && (
+            <Pressable
+              accessibilityRole="button"
+              testID="food-search-smart-log"
+              accessibilityLabel={scanTitle}
+              accessibilityHint={
+                fr
+                  ? 'Prendre ou importer une photo du repas'
+                  : 'Take or import a meal photo'
+              }
+              disabled={captureBusy}
+              onPress={() => {
+                inputRef.current?.blur();
+                onOpenSmartLog();
+              }}
+              style={({ pressed }) => [
+                s.captureButton,
+                {
+                  backgroundColor: c.primary,
+                  opacity: captureBusy ? 0.45 : pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              <Icon name="camera" size={20} color={c.onPrimary} />
+              <Text style={[s.action, s.captureLabel, { color: c.onPrimary }]}>
+                {scanTitle}
+              </Text>
+            </Pressable>
+          )}
+          {onBarcodeLookup && (
+            <Pressable
+              accessibilityRole="button"
+              testID="food-scanner"
+              accessibilityLabel={tBarcodeCamera(
+                locale,
+                'barcodeCamera.openScanner',
+              )}
+              disabled={captureBusy}
+              onPress={() => {
+                inputRef.current?.blur();
+                setScannerOpen(true);
+              }}
+              style={({ pressed }) => [
+                s.captureButton,
+                {
+                  backgroundColor: c.iconSurface,
+                  borderWidth: 1,
+                  borderColor: c.iconEdge,
+                  opacity: captureBusy ? 0.45 : pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              <Icon name="scan-barcode" size={20} color={c.accent} />
+              <Text style={[s.action, s.captureLabel, { color: c.accent }]}>
+                {t('nutrition.details.barcode')}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      )}
       <View style={[s.tabs, { borderColor: c.border }]}>
         {tabs.map(([tab, icon, short]) => {
           const selected = tab === activeTab;
@@ -722,12 +769,10 @@ const s = StyleSheet.create({
   },
   title: { fontSize: 20, fontWeight: '800', letterSpacing: -0.75 },
   eyebrow: { fontSize: 13, fontWeight: '700', marginBottom: 1 },
-  searchRow: { flexDirection: 'row', gap: 9, alignItems: 'center' },
   field: {
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 52,
-    flex: 1,
     borderRadius: radius.md,
     borderWidth: 1.3,
     paddingLeft: 14,
@@ -748,10 +793,15 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scan: {
+  captureRow: { flexDirection: 'row', gap: 10 },
+  captureLabel: { flexShrink: 1, textAlign: 'center' },
+  captureButton: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 8,
     borderRadius: radius.md,
-    width: 52,
-    height: 52,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -16,11 +16,13 @@ import {
   parseEntryVolumeMl,
   type NutritionSectionTab,
 } from '../src/features/nutrition/ConnectedDiaryView';
+import { createAiSmartHealthServices } from '../src/services/aiSmartHealth';
 import { applyOnboarding } from '../src/services/applyOnboarding';
 import { buildEnergyGoalPreviewFromProfile } from '../src/features/onboarding/model';
 import { fr } from '../src/i18n/messages';
 import { mealsRecipesFr } from '../src/i18n/mealsRecipes';
 import { nutritionCoreFr, tNutrition } from '../src/i18n/nutritionCore';
+import { smartLoggingFr } from '../src/i18n/smartLogging';
 import { usePreferences } from '../src/store/preferences';
 import { setup } from './helpers/database';
 
@@ -96,9 +98,12 @@ async function flush(turns = 6) {
   }
 }
 
-async function waitFor(predicate: () => boolean, label: string) {
+async function waitFor(
+  predicate: () => boolean | Promise<boolean>,
+  label: string,
+) {
   for (let i = 0; i < 40; i++) {
-    if (predicate()) return;
+    if (await predicate()) return;
     await flush(1);
   }
   throw new Error(
@@ -138,7 +143,11 @@ async function mountSection(
   {
     nutritionCore,
     nutritionAdvanced,
-  }: Pick<BoundDiaryViewProps, 'nutritionCore' | 'nutritionAdvanced'>,
+    aiSmartHealth,
+  }: Pick<
+    BoundDiaryViewProps,
+    'nutritionCore' | 'nutritionAdvanced' | 'aiSmartHealth'
+  >,
   initialSection: NutritionSectionTab,
   pickMealPhoto?: BoundDiaryViewProps['pickMealPhoto'],
 ) {
@@ -150,6 +159,7 @@ async function mountSection(
         <BoundDiaryView
           nutritionCore={nutritionCore}
           nutritionAdvanced={nutritionAdvanced}
+          aiSmartHealth={aiSmartHealth}
           initialSection={initialSection}
           initialDate="2026-09-05"
           todayDate="2026-09-05"
@@ -1094,8 +1104,8 @@ describe('Nutrition Core end-to-end offline integration', () => {
     }
   });
 
-  it('scales matched nutrients accurately on bulk recipe import (never 0 kcal) and wires Smart Logging photo/voice buttons', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'gymtrack-p0-import-smartlog-'));
+  it('scales matched nutrients accurately on bulk recipe import (never 0 kcal)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gymtrack-p0-import-'));
     const dbPath = join(dir, 'p0.db');
     const ownerId = randomUUID();
     const s = await setup(dbPath, ownerId);
@@ -1125,12 +1135,6 @@ describe('Nutrition Core end-to-end offline integration', () => {
       expect(unknownDraft.draft.nutrients).toEqual({});
 
       // 2. End-to-end UI bulk import in BoundDiaryView -> persists real scaled kcal (> 0)
-      const pickMealPhoto = vi.fn(async () => ({
-        uri: 'file:///cache/meal.jpg',
-        mimeType: 'image/jpeg',
-        byteSize: 4096,
-      }));
-      // Open Meals & Recipes -> Import
       await mountSection(s, 'MEALS_RECIPES');
       await tap(fr.nutritionImportRecipe);
       await typeText(
@@ -1164,31 +1168,133 @@ describe('Nutrition Core end-to-end offline integration', () => {
       expect(
         savedRecipes[0]!.nutrition.perServingNutrients.protein?.value,
       ).toBeCloseTo(66.05, 1);
-
-      // 3. Open Smart Logging -> Scan Photo button is wired & enabled, triggers picker & honest CONFIG_REQUIRED
-      await mountSection(s, 'SMART_LOG', pickMealPhoto);
-      await tap(fr.smartLogScanAction);
-      await waitFor(
-        () => Boolean(findButton('Scanner une photo de repas')),
-        'meal scan button rendered',
-      );
-      await tap('Scanner une photo de repas');
-      expect(pickMealPhoto).toHaveBeenCalledWith('GALLERY');
-
-      // Switch to Voice Log -> Record Voice button is wired & enabled
-      await tap(fr.smartLogVoiceAction);
-      await waitFor(
-        () => Boolean(findButton('Dicter un repas')),
-        'voice record button rendered',
-      );
-      await tap('Dicter un repas');
-      await waitFor(
-        () => allText().includes('Micro cloud non configuré'),
-        'honest voice dictation guidance rendered',
-      );
     } finally {
       s.close();
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  const mealPhoto = {
+    uri: 'file:///cache/meal.jpg',
+    mimeType: 'image/jpeg',
+    byteSize: 4096,
+  };
+
+  it('opens Scan IA from food search and preserves the query on return when analysis is unavailable', async () => {
+    const s = await setup();
+    try {
+      const [meal] = await s.nutritionCore.ensureDefaultMealSlots('fr');
+      const scan = vi.spyOn(s.aiSmartHealth.smartLogging, 'scanMealPhoto');
+      const dispose = vi.fn(async () => {});
+      await mountSection(s, 'DIARY', async () => ({ ...mealPhoto, dispose }));
+      await tap(
+        `${nutritionCoreFr['nutrition.diary.slotAddFood']} · ${meal!.label}`,
+      );
+      const field = nutritionCoreFr['nutrition.search.placeholder'];
+      await typeText(field, 'poulet');
+      await tap('Scan IA');
+      expect(allText()).toContain('Scan IA');
+      expect(allText()).toContain(
+        smartLoggingFr['smartLogging.mealScan.accountRequired'],
+      );
+      expect(findButton(fr.smartLogVoiceAction)).toBeUndefined();
+      expect(
+        findButton(smartLoggingFr['smartLogging.voiceLog.recordButton']),
+      ).toBeUndefined();
+      await tap(smartLoggingFr['smartLogging.mealScan.gallery']);
+      expect(
+        findButton(smartLoggingFr['smartLogging.mealScan.scanButton'])?.props
+          .disabled,
+      ).toBe(true);
+      await tap(smartLoggingFr['smartLogging.mealScan.back']);
+      expect(dispose).toHaveBeenCalledOnce();
+      expect(findField(field)?.props.value).toBe('poulet');
+      expect(scan).not.toHaveBeenCalled();
+    } finally {
+      s.close();
+    }
+  });
+
+  it('previews a photo, waits for analysis and confirmation, and logs to another meal on the selected day', async () => {
+    const s = await setup();
+    try {
+      const core = s.nutritionCore;
+      const [, lunch] = await core.ensureDefaultMealSlots('fr');
+      const diaryDate = '2026-09-04';
+      const snack = await core.createMealSlot({ label: 'Goûter', diaryDate });
+      await core.createMealSlot({
+        label: 'Après le sport',
+        diaryDate: '2026-09-05',
+      });
+      const aiSmartHealth = createAiSmartHealthServices(s.repo, core.catalog, {
+        mealVisionProvider: {
+          id: 'mock-meal',
+          name: 'Mock Meal',
+          isConfigured: () => true,
+          analyzeMealPhoto: async () => ({
+            status: 'OK',
+            providerId: 'mock-meal',
+            isEstimate: true,
+            items: [
+              {
+                rawLabel: 'banane',
+                foodName: 'Banane',
+                quantity: 100,
+                unit: 'g',
+                confidence: 0.94,
+              },
+            ],
+          }),
+        },
+      });
+      const scan = vi.spyOn(aiSmartHealth.smartLogging, 'scanMealPhoto');
+      const pickMealPhoto = vi
+        .fn<NonNullable<BoundDiaryViewProps['pickMealPhoto']>>()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(mealPhoto);
+      await mountSection({ ...s, aiSmartHealth }, 'DIARY', pickMealPhoto);
+      await tap(diaryDate);
+      await tap(
+        `${nutritionCoreFr['nutrition.diary.slotAddFood']} · ${lunch!.label}`,
+      );
+      await tap('Scan IA');
+      await tap(smartLoggingFr['smartLogging.mealScan.camera']);
+      expect(pickMealPhoto).toHaveBeenNthCalledWith(1, 'CAMERA');
+      await tap(smartLoggingFr['smartLogging.mealScan.gallery']);
+      expect(pickMealPhoto).toHaveBeenNthCalledWith(2, 'GALLERY');
+      expect(
+        nodes('Image').some((node) => node.props.source?.uri === mealPhoto.uri),
+      ).toBe(true);
+      expect(scan).not.toHaveBeenCalled();
+      await tap(smartLoggingFr['smartLogging.mealScan.scanButton']);
+      const chooseMeal = smartLoggingFr['smartLogging.mealScan.choose'];
+      await waitFor(() => Boolean(findButton(chooseMeal)), 'scan results');
+      expect(scan).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          diaryDate,
+          mealSlotId: lunch!.id,
+        }),
+      );
+      expect(allText()).toContain(lunch!.label);
+      await tap(chooseMeal);
+      expect(findButton('Après le sport')).toBeUndefined();
+      await tap(snack.label);
+      expect((await core.getDayDiary(diaryDate)).dayTotals.entryCount).toBe(0);
+      await tap(smartLoggingFr['smartLogging.mealScan.add']);
+      const loggedDay = `${diaryDate} · ${nutritionCoreFr['nutrition.diary.dayHasEntries']}`;
+      await waitFor(
+        () => findButton(loggedDay)?.props.accessibilityState.selected === true,
+        'return to the selected day with its new entry',
+      );
+      const diary = await core.getDayDiary(diaryDate);
+      expect(diary.dayTotals.entryCount).toBe(1);
+      expect(diary.entriesBySlot[snack.id]?.[0]).toMatchObject({
+        meal: snack.label,
+        mealSlotId: snack.id,
+        grams: 100,
+      });
+    } finally {
+      s.close();
     }
   });
 
@@ -1359,7 +1465,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
     }
   });
 
-  it('P0-02: opens Cime Journal tools sheet to reach Goals, Saved Meals, /meal-plan, Analytics, Smart Log, and Sharing', async () => {
+  it('P0-02: keeps Goals, Saved Meals, /meal-plan, Analytics and Sharing in Journal tools without Scan IA', async () => {
     const s = await setup();
     try {
       await s.nutritionCore.ensureDefaultMealSlots('fr');
@@ -1391,8 +1497,9 @@ describe('Nutrition Core end-to-end offline integration', () => {
       expect(findButton(fr.nutritionTabMeals)).toBeDefined();
       expect(findButton(fr.planTabMealPlan)).toBeDefined();
       expect(findButton(fr.nutritionTabAnalytics)).toBeDefined();
-      expect(findButton(fr.smartLogScanAction)).toBeDefined();
-      expect(findButton(fr.smartLogVoiceAction)).toBeDefined();
+      expect(findButton('Scan IA')).toBeUndefined();
+      expect(findButton(fr.smartLogScanAction)).toBeUndefined();
+      expect(findButton(fr.smartLogVoiceAction)).toBeUndefined();
       expect(findButton(fr.diarySharingAction)).toBeDefined();
 
       await tap(fr.nutritionTabGoals);
@@ -1601,7 +1708,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
     }
   });
 
-  it('P1-11 & P1-12 & P3-07: wires activity_entries budget, NET_CARBS display, honest Smart Log status, and editing a CUSTOM food end-to-end', async () => {
+  it('P1-11 & P3-07: wires activity_entries budget, NET_CARBS display, and editing a CUSTOM food end-to-end', async () => {
     const s = await setup();
     try {
       const [breakfast] = await s.nutritionCore.ensureDefaultMealSlots('fr');
@@ -1688,28 +1795,6 @@ describe('Nutrition Core end-to-end offline integration', () => {
       expect(userFoods).toHaveLength(1);
       expect(userFoods[0]?.id).toBe(customFood.id);
       expect(userFoods[0]?.name).toBe('Muffin Protéiné Choco');
-
-      // 3. P1-12: Smart Logging displays honest cloud provider requirement without fake audio URI
-      const transcribeSpy = vi.spyOn(
-        s.aiSmartHealth.smartLogging,
-        'transcribeAndParseVoice',
-      );
-      await mountSection(s, 'SMART_LOG');
-      await waitFor(
-        () => allText().includes('Provider vocal cloud requis'),
-        'honest voice provider required banner shown',
-      );
-      await tap('Dicter un repas');
-      expect(transcribeSpy).not.toHaveBeenCalledWith(
-        expect.objectContaining({
-          audioUri: 'local://voice-capture-unconfigured',
-        }),
-      );
-      await tap(fr.smartLogScanAction);
-      await waitFor(
-        () => allText().includes('Provider vision cloud requis'),
-        'honest vision provider required banner shown',
-      );
     } finally {
       s.close();
     }
