@@ -1,8 +1,37 @@
 import { machineMovements } from '../../data/machineMovements';
 import type { Exercise } from '../../types/entities';
 import { exerciseCatalogExtended } from '../../data/exerciseCatalogExtended';
-import exercises from '../../data/freeExercises.json';
-import translations from '../../data/exerciseNamesFr.json';
+import compressedExercises from '../../data/freeExercises.json';
+import compressedTranslations from '../../data/exerciseNamesFr.json';
+import { decodeDeflatedJson } from '../../utils/compressedData';
+
+interface FreeExerciseRecord {
+  id: string;
+  name: string;
+  primaryMuscle: string;
+  secondaryMuscles: string[];
+  equipment: string;
+  trackingType: string;
+  defaultRestSeconds: number;
+  instructions: string;
+}
+
+let freeExercisesCache: FreeExerciseRecord[] | undefined;
+let exerciseNamesFrCache: Readonly<Record<string, string>> | undefined;
+
+function getFreeExercises(): FreeExerciseRecord[] {
+  freeExercisesCache ??= decodeDeflatedJson<FreeExerciseRecord[]>(
+    compressedExercises.d,
+  );
+  return freeExercisesCache;
+}
+
+function getExerciseNamesFr(): Readonly<Record<string, string>> {
+  exerciseNamesFrCache ??= decodeDeflatedJson<Record<string, string>>(
+    compressedTranslations.d,
+  );
+  return exerciseNamesFrCache;
+}
 
 // Original GymTrack definitions, authored for this repository. No external dataset or media.
 // Names are English; French names and common variants are searchable aliases.
@@ -165,10 +194,10 @@ export const legacyExerciseCatalog: CatalogExerciseDefinition[] = [
 
 // Free Exercise DB (yuhonas, public domain). See scripts/import-exercise-db.mjs
 // for the revision, duplicate mapping, equipment and muscle classifications.
-const frenchNames: Readonly<Record<string, string>> = translations;
+const frenchNames: Readonly<Record<string, string>> = getExerciseNamesFr();
 export const exerciseCatalog: CatalogExerciseDefinition[] = [
   ...legacyExerciseCatalog,
-  ...exercises.map(({ id, ...entry }): CatalogExerciseDefinition => {
+  ...getFreeExercises().map(({ id, ...entry }): CatalogExerciseDefinition => {
     const frenchName = frenchNames[id];
     return {
       ...entry,

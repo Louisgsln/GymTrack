@@ -15,8 +15,9 @@ import {
   exerciseCatalog,
   legacyExerciseCatalog,
 } from '../src/features/training/catalog';
-import freeExercises from '../src/data/freeExercises.json';
-import frenchCues from '../src/data/exerciseCuesFr.json';
+import compressedFreeExercises from '../src/data/freeExercises.json';
+import compressedFrenchCues from '../src/data/exerciseCuesFr.json';
+import { decodeDeflatedJson } from '../src/utils/compressedData';
 import {
   exerciseDisplayName as displayNameDirect,
   normalizeExerciseSearch as normalizeDirect,
@@ -856,7 +857,12 @@ describe('Cime User Strength Fixes & Training Perf Optimizations', () => {
     expect(detailsSrc).not.toContain('exercisePhotoIds');
 
     // Verify all 742 freeExercises cues are keyed directly by exercise.name
-    const cuesMap = frenchCues as Record<string, string>;
+    const freeExercises = decodeDeflatedJson<{ id: string; name: string }[]>(
+      compressedFreeExercises.d,
+    );
+    const cuesMap = decodeDeflatedJson<Record<string, string>>(
+      compressedFrenchCues.d,
+    );
     expect(Object.keys(cuesMap).length).toBe(freeExercises.length);
     for (const item of freeExercises) {
       expect(cuesMap[item.name]?.length).toBeGreaterThan(15);

@@ -1,6 +1,14 @@
 import { expect, it } from 'vitest';
-import data from '../src/data/off-fr.json';
+import compressedData from '../src/data/off-fr.json';
 import { searchFrProducts } from '../src/features/nutrition/providers/frProducts';
+import { decodeDeflatedJson } from '../src/utils/compressedData';
+
+const data = decodeDeflatedJson<{
+  source: string;
+  date: string;
+  count: number;
+  rowsAscii: string;
+}>(compressedData.d);
 
 it('keeps the compact French catalogue aligned with all barcode keys', () => {
   expect('index' in data).toBe(false);

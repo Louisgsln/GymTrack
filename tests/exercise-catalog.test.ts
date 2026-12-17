@@ -20,9 +20,10 @@ import {
   machineModels,
   modelsFor,
 } from '../src/data/machineModels';
-import freeExercises from '../src/data/freeExercises.json';
+import compressedFreeExercises from '../src/data/freeExercises.json';
 import { exercisePhotoIds } from '../src/data/exercisePhotoIds';
-import frenchCues from '../src/data/exerciseCuesFr.json';
+import compressedFrenchCues from '../src/data/exerciseCuesFr.json';
+import { decodeDeflatedJson } from '../src/utils/compressedData';
 import anatomy from '../src/features/statistics/anatomy.json';
 import { exerciseCatalogExtended } from '../src/data/exerciseCatalogExtended';
 import { exerciseSchema, exerciseTypes } from '../src/types/entities';
@@ -35,6 +36,13 @@ import {
   emptyExerciseFilters,
 } from '../src/features/training/exerciseSearch';
 import { muscles, equipment } from '../src/features/training/taxonomy';
+
+const freeExercises = decodeDeflatedJson<{ id: string; name: string }[]>(
+  compressedFreeExercises.d,
+);
+const frenchCues = decodeDeflatedJson<Record<string, string>>(
+  compressedFrenchCues.d,
+);
 
 it('preserves the original bilingual definitions and covers every tracking type, muscle and equipment tag', () => {
   expect(coreExerciseCatalog).toHaveLength(11);

@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import catalog from '../src/data/ciqual2025.json';
+import compressedCatalog from '../src/data/ciqual2025.json';
 import {
   INTERNAL_FOOD_CATALOG,
   InternalFoodProvider,
 } from '../src/features/nutrition/providers/internal';
 import { CANONICAL_NUTRIENT_UNITS } from '../src/types/nutrition';
+import { decodeDeflatedJson } from '../src/utils/compressedData';
+
+const catalog = decodeDeflatedJson<{
+  nutrients: string[];
+  categories: string[];
+  foods: Record<string, string>;
+}>(compressedCatalog.d);
 
 describe('Anses Ciqual 2025 offline extract', () => {
   const provider = new InternalFoodProvider();

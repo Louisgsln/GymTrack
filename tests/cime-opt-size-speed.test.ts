@@ -1,11 +1,12 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import offFrData from '../src/data/off-fr.json';
+import offFrCompressed from '../src/data/off-fr.json';
 import { exerciseClips } from '../src/data/exerciseClips';
 import { searchFrProducts } from '../src/features/nutrition/providers/frProducts';
 import { InternalFoodProvider } from '../src/features/nutrition/providers/internal';
 import { DayArtwork } from '../src/components/DayArtwork';
+import { decodeDeflatedJson } from '../src/utils/compressedData';
 
 vi.mock('react-native', () => ({
   Image: 'Image',
@@ -121,9 +122,12 @@ describe('OPT-1 & OPT-3: WebP exercise & brand assets + memoized DayArtwork', ()
 
 describe('OPT-2a & OPT-9: Deduplicated off-fr index & fast food search', () => {
   it('removes the duplicated index array from off-fr.json while preserving barcode lookup, accents and fuzzy search', () => {
+    const offFrData = decodeDeflatedJson<Record<string, unknown>>(
+      offFrCompressed.d,
+    );
     expect('index' in offFrData).toBe(false);
     const jsonSize = statSync(resolve(REPO_ROOT, 'src/data/off-fr.json')).size;
-    expect(jsonSize).toBeLessThan(3_000_000);
+    expect(jsonSize).toBeLessThan(2_000_000);
 
     // Direct barcode lookup (exact & prefix) works without building text index
     const exactBarcode = searchFrProducts('3480341000674', 1);

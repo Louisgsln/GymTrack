@@ -3,6 +3,7 @@
 Download https://static.openfoodfacts.org/data/fr.openfoodfacts.org.products.csv.gz
 with curl -R and pass the local file name as the only argument. Standard Python 3.
 """
+import base64
 import csv
 import gzip
 import heapq
@@ -10,6 +11,7 @@ import json
 import re
 import sys
 import unicodedata
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -91,7 +93,11 @@ def main():
     export = dict(source='Open Food Facts contributors · ODbL 1.0',
                   date=datetime.fromtimestamp(SOURCE.stat().st_mtime, timezone.utc).date().isoformat(),
                   count=len(rows), rowsAscii='\n'.join(rows))
-    OUTPUT.write_bytes((json.dumps(export, ensure_ascii=False, indent=2) + '\n').encode('utf8'))
+    compact = json.dumps(export, ensure_ascii=False, separators=(',', ':')).encode('utf8')
+    compressor = zlib.compressobj(level=9, wbits=-15)
+    deflated = base64.b64encode(compressor.compress(compact) + compressor.flush()).decode('ascii')
+    envelope = json.dumps({'v': 2, 'd': deflated}, separators=(',', ':')) + '\n'
+    OUTPUT.write_bytes(envelope.encode('utf8'))
     print(OUTPUT, len(rows), OUTPUT.stat().st_size, 'bytes')
 
 

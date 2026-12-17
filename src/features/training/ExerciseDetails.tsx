@@ -8,7 +8,8 @@ import { exerciseDemo, exerciseDisplayName } from './exerciseSearch';
 import { ExercisePhoto } from './ExercisePhoto';
 import { ExerciseDemo } from './ExerciseDemo';
 import { modelsFor, type MachineModel } from '../../data/machineModels';
-import cues from '../../data/exerciseCuesFr.json';
+import compressedCues from '../../data/exerciseCuesFr.json';
+import { decodeDeflatedJson } from '../../utils/compressedData';
 import { CircleAction } from '../../components/mobile';
 import { Button, Label, Page } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -24,6 +25,15 @@ import type {
 import { fromKg } from './calculations';
 import { formatSetDetails } from '../history/formatSet';
 import type { PersonalRecord, RecordType } from './performance';
+
+let frenchCuesCache: Readonly<Record<string, string>> | undefined;
+
+function getFrenchCues(): Readonly<Record<string, string>> {
+  frenchCuesCache ??= decodeDeflatedJson<Record<string, string>>(
+    compressedCues.d,
+  );
+  return frenchCuesCache;
+}
 
 export type ExerciseDetailsTrainingData = {
   history: Workout[];
@@ -114,9 +124,8 @@ export function ExerciseDetails({
     ? machine.brand + ' · ' + machine.model
     : [...new Set(modelsFor(exercise).map((m) => m.brand))].join(' · ');
   const builtin = exercise.source === 'GYMTRACK';
-  const frenchCue = builtin
-    ? (cues as Record<string, string>)[exercise.name]
-    : undefined;
+  const frenchCue =
+    builtin && locale === 'fr' ? getFrenchCues()[exercise.name] : undefined;
   const steps = builtin
     ? exercise.instructions.split(' / ')
     : [exercise.instructions];

@@ -34,9 +34,32 @@ const baseBlockList = Array.isArray(existingBlockList)
     ? [existingBlockList]
     : [];
 
+const garminSlimProfilePath = path.resolve(
+  projectRoot,
+  'src/features/running/garminSlimProfile.ts',
+);
+const fitsdkSrcPattern =
+  /[\\/]node_modules[\\/]@garmin[\\/]fitsdk[\\/]src[\\/]/;
+const previousResolveRequest = config.resolver?.resolveRequest;
+
 config.resolver = {
   ...config.resolver,
   blockList: [...baseBlockList, ...blockedPatterns],
+  resolveRequest(context, moduleName, platform) {
+    if (
+      (moduleName === './profile.js' || moduleName === './profile') &&
+      fitsdkSrcPattern.test(context.originModulePath)
+    ) {
+      return {
+        filePath: garminSlimProfilePath,
+        type: 'sourceFile',
+      };
+    }
+    if (previousResolveRequest) {
+      return previousResolveRequest(context, moduleName, platform);
+    }
+    return context.resolveRequest(context, moduleName, platform);
+  },
 };
 
 module.exports = config;

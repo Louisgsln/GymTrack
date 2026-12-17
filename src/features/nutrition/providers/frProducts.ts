@@ -1,5 +1,6 @@
-import data from '../../../data/off-fr.json';
+import compressedData from '../../../data/off-fr.json';
 import type { CanonicalFoodItem } from '../../../types/nutrition';
+import { decodeDeflatedJson } from '../../../utils/compressedData';
 import {
   boundedDamerauLevenshtein,
   buildFoodQuery,
@@ -11,10 +12,23 @@ import {
 } from './matching';
 import { mapOpenFoodFactsProduct } from './openFoodFacts';
 
-// Keep the ODbL extract separate. Split rows lazily on first query, and build
-// the normalized text index lazily only on the first non-barcode text query.
+interface OffFrPayload {
+  source: string;
+  date: string;
+  count: number;
+  rowsAscii: string;
+}
+
+// Keep the ODbL extract separate. Inflate and split rows lazily on first query,
+// and build the normalized text index lazily only on the first non-barcode text query.
+let decodedData: OffFrPayload | undefined;
 let index: string[] | undefined;
 let products: string[] | undefined;
+
+function getOffFrData(): OffFrPayload {
+  decodedData ??= decodeDeflatedJson<OffFrPayload>(compressedData.d);
+  return decodedData;
+}
 
 const NON_ALNUM_RE = /[^0-9a-z]+/g;
 
@@ -195,7 +209,7 @@ function buildKeyForRow(row: string): string {
 
 function getProducts(): string[] {
   // Only decode accents and literal percent signs of the selected rows.
-  products ??= data.rowsAscii.split('\n');
+  products ??= getOffFrData().rowsAscii.split('\n');
   return products;
 }
 
@@ -249,7 +263,7 @@ function productAt(
         salt_100g: salt || undefined,
       },
     },
-    data.date + 'T00:00:00.000Z',
+    getOffFrData().date + 'T00:00:00.000Z',
     query,
   );
   if (!product) return null;
