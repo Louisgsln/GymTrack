@@ -663,10 +663,13 @@ async function mount(screen: React.ReactNode = <Plan />) {
   await settle();
 }
 async function settle() {
-  await act(async () => {
-    await services.repo.db.transaction(async () => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  });
+  for (let i = 0; i < 6; i += 1) {
+    await act(async () => {
+      await services.repo.db.transaction(async () => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    if (client.isFetching() === 0 && client.isMutating() === 0) break;
+  }
 }
 function button(title: string, index = 0) {
   return root.root.findAll(

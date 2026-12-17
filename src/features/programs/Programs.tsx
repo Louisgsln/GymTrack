@@ -61,6 +61,7 @@ function ProgramLibrary({
   const c = useTheme();
   const locale = usePreferences((s) => s.locale);
   const { data: week } = useProgramWeek({ allPrograms: true });
+  useProgramWeek(true);
   const [menuId, setMenuId] = useState<string | null>(null);
   const { programs, data, isError, refetch } = usePrograms();
   const library = useRoutines();
