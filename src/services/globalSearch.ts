@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Database } from '../database/connection';
 import { searchFrProducts } from '../features/nutrition/providers/frProducts';
 import { InternalFoodProvider } from '../features/nutrition/providers/internal';
-import { exerciseDisplayName } from '../features/training/exerciseSearch';
+import { exerciseDisplayName } from '../features/training/exerciseNames';
 import type { EntityRepository } from '../repositories/entities';
 import type { Exercise } from '../types/entities';
 import {

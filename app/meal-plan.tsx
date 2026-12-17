@@ -33,6 +33,8 @@ export default function MealPlan() {
       <ConnectedPlanningView
         key={[initialSubTab, referenceDate, mealPlanId, query].join(':')}
         initialSubTab={initialSubTab}
+        initialPlanId={mealPlanId}
+        initialRecipeQuery={query}
         referenceDate={referenceDate}
       />
     </Page>

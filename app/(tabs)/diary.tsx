@@ -65,6 +65,7 @@ export default function Diary() {
         includeRemoteSearch={true}
         onOpenFoodPage={resetScroll}
         onOpenPlan={openMealPlan}
+        initialSearchQuery={query}
         {...{ initialSection, initialDate, initialAction }}
       />
     </Page>

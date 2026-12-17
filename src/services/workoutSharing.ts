@@ -14,7 +14,7 @@ import { DomainError } from '../utils/errors';
 import { APP_NAME } from '../constants/brand';
 import { fr, en } from '../i18n/messages';
 import { formatWorkoutTime, fromKg } from '../features/training/calculations';
-import { exerciseDisplayName } from '../features/training/exerciseSearch';
+import { exerciseDisplayName } from '../features/training/exerciseNames';
 import { buildPerformance } from '../features/training/performance';
 import { groupLabels } from '../features/training/supersets';
 import { formatSetValues, setTypeLabels } from '../features/history/formatSet';
