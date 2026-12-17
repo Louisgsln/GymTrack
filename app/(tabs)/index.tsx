@@ -180,6 +180,9 @@ export default function Today() {
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [shareCardOpen, setShareCardOpen] = useState(false);
   const pendingSearchQueryRef = useRef<string | null>(null);
+  const actionRequestCounterRef = useRef(0);
+  const nextActionRequest = () =>
+    `${Date.now()}-${++actionRequestCounterRef.current}`;
 
   const date = localDiaryDate(new Date());
   const streak = useQuery({
@@ -450,25 +453,27 @@ export default function Today() {
         onLogFood={() =>
           router.navigate({
             pathname: '/diary',
-            params: { action: 'search' },
+            params: { action: 'search', actionRequest: nextActionRequest() },
           })
         }
         onScanBarcode={() =>
           router.navigate({
             pathname: '/diary',
-            params: { action: 'barcode', scanRequest: String(Date.now()) },
+            params: { action: 'barcode', scanRequest: nextActionRequest() },
           })
         }
         onQuickAddFood={() =>
           router.navigate({
             pathname: '/diary',
-            params: { action: 'quick-add' },
+            params: { action: 'quick-add', actionRequest: nextActionRequest() },
           })
         }
         onOpenProgress={(section) =>
           router.navigate({
             pathname: '/progress',
-            params: section ? { section } : {},
+            params: section
+              ? { section, request: nextActionRequest() }
+              : { request: nextActionRequest() },
           })
         }
       />

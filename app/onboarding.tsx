@@ -52,6 +52,11 @@ export default function Onboarding() {
       if (profile?.onboardingCompleted) {
         await savePreferences(profile);
         await finishSetup();
+      } else if (profile && (profile.locale || profile.weightUnit)) {
+        usePreferences.setState({
+          ...(profile.locale ? { locale: profile.locale } : {}),
+          ...(profile.weightUnit ? { weightUnit: profile.weightUnit } : {}),
+        });
       }
       const candidates = profile
         ? null
@@ -197,6 +202,7 @@ export default function Onboarding() {
           }}
           onComplete={async (draft, applyNutritionGoal) => {
             await applyOnboarding(services, draft, { applyNutritionGoal });
+            await savePreferences(draft);
             await finishSetup();
           }}
         />

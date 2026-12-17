@@ -1,6 +1,10 @@
 import { APP_NAME } from '../constants/brand';
 import { cimeLogo } from '../theme/cimeLogo';
-import { webFontFaces } from '../theme/webTypography';
+import {
+  getSystemColorScheme,
+  setSystemColorSchemeResolver,
+  type SystemColorScheme,
+} from '../theme/systemScheme';
 import { palettes } from '../theme/colors';
 import { usePreferences } from '../store/preferences';
 import { z } from 'zod';
@@ -531,42 +535,32 @@ export function buildShareCard(input: BuildShareCardInput): ShareCardData {
   };
 }
 
-export type ShareCardThemeMode = 'light' | 'dark';
+export type ShareCardThemeMode = SystemColorScheme;
 
-type SystemColorSchemeResolver = () => ShareCardThemeMode | null | undefined;
+export { setSystemColorSchemeResolver };
 
-let systemColorSchemeResolver: SystemColorSchemeResolver | null = null;
+let cachedStandaloneWebFontFaces: string | null = null;
+let loadingStandaloneWebFontFaces: Promise<string> | null = null;
 
 /**
- * Register a runtime-specific system color-scheme reader (e.g. React Native's
- * `Appearance.getColorScheme`) without coupling Node/web callers to `react-native`.
+ * Lazily load standalone `@font-face` CSS (`webFonts.json`, 71 KB) on demand so
+ * mobile startup never bundles or parses base64 WOFF2 fonts eagerly.
  */
-export function setSystemColorSchemeResolver(
-  resolver: SystemColorSchemeResolver | null,
-): void {
-  systemColorSchemeResolver = resolver;
-}
-
-function readSystemColorScheme(): ShareCardThemeMode | null {
-  try {
-    const resolved = systemColorSchemeResolver?.();
-    if (resolved === 'dark' || resolved === 'light') {
-      return resolved;
-    }
-  } catch {
-    // Ignore runtime errors and fall back to browser/light detection.
+export async function loadStandaloneWebFontFaces(): Promise<string> {
+  if (cachedStandaloneWebFontFaces !== null) {
+    return cachedStandaloneWebFontFaces;
   }
-  try {
-    if (
-      typeof globalThis.matchMedia === 'function' &&
-      globalThis.matchMedia('(prefers-color-scheme: dark)').matches
-    ) {
-      return 'dark';
-    }
-  } catch {
-    // Ignore non-browser environments where matchMedia is unavailable.
-  }
-  return null;
+  loadingStandaloneWebFontFaces ??= import('../theme/webTypography')
+    .then(({ webFontFaces }) => {
+      const css = webFontFaces(true);
+      cachedStandaloneWebFontFaces = css;
+      return css;
+    })
+    .catch((error: unknown) => {
+      loadingStandaloneWebFontFaces = null;
+      throw error;
+    });
+  return loadingStandaloneWebFontFaces;
 }
 
 export function resolveActiveShareCardTheme(
@@ -582,7 +576,7 @@ export function resolveActiveShareCardTheme(
   if (systemScheme === 'dark' || systemScheme === 'light') {
     return systemScheme;
   }
-  return readSystemColorScheme() ?? 'light';
+  return getSystemColorScheme() ?? 'light';
 }
 
 /**
@@ -591,6 +585,7 @@ export function resolveActiveShareCardTheme(
 export function renderShareCardSvg(
   card: ShareCardData,
   themeMode?: ShareCardThemeMode,
+  embeddedFontFaces?: string,
 ): string {
   const resolvedMode = resolveActiveShareCardTheme(themeMode);
   const palette = palettes[resolvedMode];
@@ -600,6 +595,10 @@ export function renderShareCardSvg(
   const safeDate = card.date ? escapeXml(card.date) : '';
   const safeFooter = escapeXml(card.footer);
   const logo = cimeLogo('horizontal', resolvedMode === 'light');
+  const fontFaceCss = embeddedFontFaces ?? cachedStandaloneWebFontFaces;
+  if (fontFaceCss === null) {
+    void loadStandaloneWebFontFaces().catch(() => {});
+  }
 
   const statBlocks = card.stats
     .slice(0, 6)
@@ -618,7 +617,7 @@ export function renderShareCardSvg(
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="600" height="360" role="img" aria-label="${safeTitle}" data-theme="${resolvedMode}">`,
-    '<defs><style>' + webFontFaces(true) + '</style></defs>',
+    fontFaceCss ? '<defs><style>' + fontFaceCss + '</style></defs>' : '',
     `<rect width="600" height="360" rx="20" fill="${palette.background}" />`,
     `<rect x="36" y="30" width="162" height="28" rx="14" fill="${palette.primary}" />`,
     `<text x="50" y="49" fill="${palette.onPrimary}" font-family="Manrope, sans-serif" font-size="12" font-weight="700">${safeBadge}</text>`,
@@ -635,6 +634,18 @@ export function renderShareCardSvg(
   ]
     .filter(Boolean)
     .join('');
+}
+
+/**
+ * Async variant of `renderShareCardSvg` that guarantees standalone embedded
+ * WOFF2 `@font-face` rules are loaded before rendering.
+ */
+export async function renderShareCardSvgAsync(
+  card: ShareCardData,
+  themeMode?: ShareCardThemeMode,
+): Promise<string> {
+  const fontFaces = await loadStandaloneWebFontFaces();
+  return renderShareCardSvg(card, themeMode, fontFaces);
 }
 
 // ---------------------------------------------------------------------------

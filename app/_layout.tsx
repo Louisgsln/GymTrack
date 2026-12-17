@@ -16,7 +16,7 @@ import { palettes } from '../src/theme/colors';
 import { fontAssets } from '../src/theme/fontAssets';
 import { fontFace } from '../src/theme/typography';
 import { usePreferences } from '../src/store/preferences';
-import { setSystemColorSchemeResolver } from '../src/services/personalization';
+import { setSystemColorSchemeResolver } from '../src/theme/systemScheme';
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 setSystemColorSchemeResolver(() => {
   const scheme = Appearance?.getColorScheme?.();

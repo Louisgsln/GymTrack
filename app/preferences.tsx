@@ -15,6 +15,7 @@ import { tMineral } from '../src/i18n/mineralCopy';
 import { usePreferences, type Preferences } from '../src/store/preferences';
 import { useServices } from '../src/providers/AppProvider';
 import { useAction } from '../src/hooks/useAction';
+import { reportError } from '../src/utils/errors';
 import { ConnectedAccountView } from '../src/features/auth/ConnectedAccountView';
 import { RestNotificationPreference } from '../src/features/training/RestNotificationPreference';
 import { restTime } from '../src/features/training/RestTimerControls';
@@ -38,7 +39,7 @@ export default function PreferencesScreen() {
   const hapticsEnabled = usePreferences((s) => s.hapticsEnabled);
   const setHapticsEnabled = usePreferences((s) => s.setHapticsEnabled);
   const t = useTranslation(),
-    { settings, restTimer, training } = useServices();
+    { settings, restTimer, training, authSync } = useServices();
   const { run, retry, clearError, error, pending } = useAction(null);
   const [defaultRestSeconds, setDefaultRestSeconds] = useState<number>(90);
   const [restSheetOpen, setRestSheetOpen] = useState(false);
@@ -118,11 +119,33 @@ export default function PreferencesScreen() {
       hapticsEnabled: current.hapticsEnabled,
       [key]: value,
     };
+    const invalidateKeys =
+      (key === 'weightUnit' || key === 'locale') && authSync?.ownerId
+        ? ([['authSync', authSync.ownerId]] as const)
+        : undefined;
     if (
-      await run(async () => {
-        await settings.save(next);
-        usePreferences.setState(next);
-      }, `preference:${key}`)
+      await run(
+        async () => {
+          await settings.save(next);
+          usePreferences.setState(next);
+          if (
+            (key === 'weightUnit' || key === 'locale') &&
+            typeof authSync?.updateUserProfile === 'function'
+          ) {
+            await authSync
+              .updateUserProfile(
+                key === 'weightUnit'
+                  ? { weightUnit: next.weightUnit }
+                  : { locale: next.locale },
+              )
+              .catch((cause: unknown) => {
+                reportError(`preference.profile:${key}`, cause);
+              });
+          }
+        },
+        `preference:${key}`,
+        invalidateKeys,
+      )
     )
       choose(null);
   }

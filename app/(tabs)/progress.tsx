@@ -26,16 +26,17 @@ function parseProgressTab(section?: string): ProgressSubTab {
 export default function Progress() {
   const isFocused = useIsFocused();
   const { aiSmartHealth } = useServices();
-  const { section, date } = useLocalSearchParams<{
+  const { section, date, request } = useLocalSearchParams<{
     section?: string;
     date?: string;
+    request?: string;
   }>();
   const progressTab = parseProgressTab(section);
   const referenceDate = date && isValidDiaryDate(date) ? date : undefined;
   return (
     <HistoryScreen
       isFocused={isFocused}
-      key={[progressTab, referenceDate].join(':')}
+      key={[progressTab, referenceDate, request].join(':')}
       initialView="PROGRESS"
       aiSmartHealth={aiSmartHealth}
       {...{ progressTab, referenceDate }}

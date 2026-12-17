@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Label, Row } from '../../components/ui';
 import { useTranslation } from '../../i18n/useTranslation';
-import { useServices } from '../../providers/AppProvider';
+import { useAppSession, useServices } from '../../providers/AppProvider';
 import { usePreferences } from '../../store/preferences';
 import { useTheme } from '../../theme/useTheme';
 import { palettes } from '../../theme/colors';
@@ -88,6 +88,7 @@ export interface BoundEcosystemViewProps {
   hideDeletion?: boolean;
   sectionOnly?: boolean;
   initialTab?: EcosystemSubTab;
+  onAfterDeletion?: () => Promise<void> | void;
   onShareFile?: (
     input: MobileExportFileInput,
   ) => Promise<MobileExportDeliveryResult> | MobileExportDeliveryResult;
@@ -130,6 +131,7 @@ export function BoundEcosystemView({
   initialTab = 'INTEGRATIONS',
   sectionOnly = false,
   hideDeletion = false,
+  onAfterDeletion,
   onShareFile,
 }: BoundEcosystemViewProps) {
   const t = useTranslation();
@@ -538,7 +540,11 @@ export function BoundEcosystemView({
           onRequestDeletion={async (input) => {
             const result =
               await ecosystemPlatform.gdpr.requestAccountDeletion(input);
-            await invalidateEcosystem();
+            if (onAfterDeletion) {
+              await onAfterDeletion();
+            } else {
+              await queryClient.invalidateQueries();
+            }
             return result;
           }}
         />
@@ -577,6 +583,7 @@ export function ConnectedEcosystemView({
   initialTab?: EcosystemSubTab;
 }) {
   const { ecosystemPlatform, authSync, garmin, phoneSteps } = useServices();
+  const { reloadAccount } = useAppSession();
   return (
     <BoundEcosystemView
       ecosystemPlatform={ecosystemPlatform}
@@ -585,6 +592,7 @@ export function ConnectedEcosystemView({
       initialTab={initialTab}
       sectionOnly={sectionOnly}
       hideDeletion={sectionOnly && Boolean(authSync.auth.getState().session)}
+      onAfterDeletion={reloadAccount}
     />
   );
 }

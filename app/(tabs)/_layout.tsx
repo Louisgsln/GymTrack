@@ -1,6 +1,5 @@
 import { router, Tabs, usePathname } from 'expo-router';
 import type { BottomTabNavigationOptions } from 'expo-router/js-tabs';
-import { StatusBar } from 'expo-status-bar';
 import { memo, useEffect, useMemo, useState } from 'react';
 import * as RN from 'react-native';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -19,7 +18,7 @@ import {
   formatWorkoutTime,
   remainingSeconds,
 } from '../../src/features/training/calculations';
-import { useTraining } from '../../src/hooks/useTraining';
+import { useActiveWorkout } from '../../src/hooks/useActiveWorkout';
 import { tMineral } from '../../src/i18n/mineralCopy';
 import { useTranslation } from '../../src/i18n/useTranslation';
 import { useServices } from '../../src/providers/AppProvider';
@@ -312,7 +311,7 @@ const PageTabs = memo(function PageTabs({
 export default function TabNavigation() {
   const c = useTheme();
   const locale = usePreferences((s) => s.locale);
-  const { data: trainingData } = useTraining();
+  const { data: activeWorkout = null } = useActiveWorkout();
   const pathname = usePathname();
   const { left, right, bottom } = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
@@ -323,13 +322,11 @@ export default function TabNavigation() {
     [width, bottom, compact, sideInset],
   );
   const [bannerHeight, setBannerHeight] = useState(0);
-  const activeWorkout = trainingData?.active ?? null;
   const sessionOpen = Boolean(activeWorkout && isOnTrainTab(pathname));
   const showResumeBanner = Boolean(activeWorkout && !sessionOpen);
 
   return (
     <View style={[styles.root, { backgroundColor: c.background }]}>
-      {sessionOpen && <StatusBar style="light" />}
       <PageBottomInsetContext.Provider
         value={
           sessionOpen

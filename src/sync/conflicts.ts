@@ -1,4 +1,6 @@
 import type { Database, SqlConnection } from '../database/connection';
+import { localDay } from '../features/history/dates';
+import { invalidateDailyAggregateTx } from '../services/dailyAggregates';
 import {
   syncConflictResolutionSchema,
   type SyncConflictRecord,
@@ -6,6 +8,160 @@ import {
 } from '../types/authSync';
 import { schemas, type EntityType } from '../types/entities';
 import { DomainError } from '../utils/errors';
+
+const DIRECT_DAILY_AGGREGATE_TABLES = new Set<EntityType>([
+  'food_diary_entries',
+  'water_logs',
+  'weight_entries',
+  'activity_entries',
+  'step_entries',
+  'daily_completions',
+]);
+
+const WORKOUT_DAILY_AGGREGATE_TABLES = new Set<EntityType>([
+  'workouts',
+  'workout_exercises',
+  'workout_sets',
+]);
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isDailyAggregateSourceEntity(entityType: EntityType): boolean {
+  return (
+    DIRECT_DAILY_AGGREGATE_TABLES.has(entityType) ||
+    WORKOUT_DAILY_AGGREGATE_TABLES.has(entityType)
+  );
+}
+
+function collectWorkoutInstantDates(
+  startedAt: unknown,
+  finishedAt: unknown,
+  dates: Set<string>,
+): void {
+  for (const raw of [startedAt, finishedAt]) {
+    if (typeof raw !== 'string' || raw.length < 10) continue;
+    const utcDate = raw.slice(0, 10);
+    if (ISO_DATE_RE.test(utcDate)) {
+      dates.add(utcDate);
+    }
+    if (Number.isFinite(Date.parse(raw))) {
+      const local = localDay(raw);
+      if (ISO_DATE_RE.test(local)) {
+        dates.add(local);
+      }
+    }
+  }
+}
+
+/**
+ * Invalidate affected `daily_aggregates` cache rows inside the active write
+ * transaction whenever synced/conflict-resolved rows touch aggregated tables.
+ */
+export async function invalidateDailyAggregatesForSyncedEntitiesTx(
+  tx: SqlConnection,
+  ownerId: string,
+  entityType: EntityType,
+  payloads: readonly (Record<string, unknown> | null | undefined)[],
+): Promise<void> {
+  if (!isDailyAggregateSourceEntity(entityType) || payloads.length === 0) {
+    return;
+  }
+
+  const dates = new Set<string>();
+  let fallbackClearAll = false;
+
+  if (DIRECT_DAILY_AGGREGATE_TABLES.has(entityType)) {
+    for (const payload of payloads) {
+      if (!payload) continue;
+      const diaryDate = payload.diaryDate;
+      if (typeof diaryDate === 'string' && ISO_DATE_RE.test(diaryDate)) {
+        dates.add(diaryDate);
+      } else {
+        fallbackClearAll = true;
+      }
+    }
+  } else if (entityType === 'workouts') {
+    for (const payload of payloads) {
+      if (!payload) continue;
+      const before = dates.size;
+      collectWorkoutInstantDates(payload.startedAt, payload.finishedAt, dates);
+      if (dates.size === before && !payload.startedAt && !payload.finishedAt) {
+        fallbackClearAll = true;
+      }
+    }
+  } else if (entityType === 'workout_exercises') {
+    const workoutIds = new Set<string>();
+    for (const payload of payloads) {
+      if (!payload) continue;
+      if (typeof payload.workoutId === 'string' && payload.workoutId) {
+        workoutIds.add(payload.workoutId);
+      } else {
+        fallbackClearAll = true;
+      }
+    }
+    if (!fallbackClearAll && workoutIds.size > 0) {
+      for (const workoutId of workoutIds) {
+        const row = await tx.first<{
+          started_at: string | null;
+          finished_at: string | null;
+        }>(
+          `SELECT json_extract(payload, '$.startedAt') AS started_at,
+                  json_extract(payload, '$.finishedAt') AS finished_at
+           FROM workouts
+           WHERE id = ? AND owner_id = ?`,
+          [workoutId, ownerId],
+        );
+        if (!row) {
+          fallbackClearAll = true;
+          break;
+        }
+        collectWorkoutInstantDates(row.started_at, row.finished_at, dates);
+      }
+    }
+  } else if (entityType === 'workout_sets') {
+    const workoutExerciseIds = new Set<string>();
+    for (const payload of payloads) {
+      if (!payload) continue;
+      if (
+        typeof payload.workoutExerciseId === 'string' &&
+        payload.workoutExerciseId
+      ) {
+        workoutExerciseIds.add(payload.workoutExerciseId);
+      } else {
+        fallbackClearAll = true;
+      }
+    }
+    if (!fallbackClearAll && workoutExerciseIds.size > 0) {
+      for (const workoutExerciseId of workoutExerciseIds) {
+        const row = await tx.first<{
+          started_at: string | null;
+          finished_at: string | null;
+        }>(
+          `SELECT json_extract(w.payload, '$.startedAt') AS started_at,
+                  json_extract(w.payload, '$.finishedAt') AS finished_at
+           FROM workout_exercises we
+           JOIN workouts w ON w.id = we.workout_id AND w.owner_id = we.owner_id
+           WHERE we.id = ? AND we.owner_id = ?`,
+          [workoutExerciseId, ownerId],
+        );
+        if (!row) {
+          fallbackClearAll = true;
+          break;
+        }
+        collectWorkoutInstantDates(row.started_at, row.finished_at, dates);
+      }
+    }
+  }
+
+  if (fallbackClearAll) {
+    await tx.run('DELETE FROM daily_aggregates WHERE owner_id = ?', [ownerId]);
+    return;
+  }
+
+  if (dates.size > 0) {
+    await invalidateDailyAggregateTx(tx, ownerId, [...dates]);
+  }
+}
 
 interface SyncConflictRow {
   operation_id: string;
@@ -281,6 +437,13 @@ export async function resolveSyncConflict(
         [conflict.entityId, ownerId, nextRevision, payloadJson, resolvedAt],
       );
 
+      await invalidateDailyAggregatesForSyncedEntitiesTx(
+        tx,
+        ownerId,
+        entityType,
+        [conflict.localPayload, conflict.remotePayload, appliedPayload],
+      );
+
       await upsertResolvedOutboxOp(tx, {
         operationId: conflict.operationId,
         ownerId,
@@ -342,6 +505,13 @@ export async function resolveSyncConflict(
           payloadJson,
           remoteEntity.updatedAt,
         ],
+      );
+
+      await invalidateDailyAggregatesForSyncedEntitiesTx(
+        tx,
+        ownerId,
+        entityType,
+        [conflict.localPayload, conflict.remotePayload, appliedPayload],
       );
 
       await tx.run(
@@ -426,6 +596,13 @@ export async function resolveSyncConflict(
         payloadJson,
         mergedEntity.updatedAt,
       ],
+    );
+
+    await invalidateDailyAggregatesForSyncedEntitiesTx(
+      tx,
+      ownerId,
+      entityType,
+      [conflict.localPayload, conflict.remotePayload, appliedPayload],
     );
 
     await upsertResolvedOutboxOp(tx, {

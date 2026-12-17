@@ -1,9 +1,48 @@
+import { memo } from 'react';
 import { Pressable, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { iconPaths, type IconName } from '../theme/icons';
 import { radius } from '../theme/radius';
 import { useTheme } from '../theme/useTheme';
 import { AppText } from './AppText';
+
+const MAX_ICON_XML_CACHE_SIZE = 512;
+const iconXmlCache = new Map<string, string>();
+
+const MemoSvgXml = memo(function MemoSvgXml({
+  xml,
+  width,
+  height,
+}: {
+  xml: string;
+  width: number;
+  height: number;
+}) {
+  return <SvgXml xml={xml} width={width} height={height} accessible={false} />;
+});
+
+export function getIconSvgXml(
+  name: IconName,
+  color: string,
+  filled = false,
+): string {
+  const key = `${name}|${color}|${filled ? 1 : 0}`;
+  const cached = iconXmlCache.get(key);
+  if (cached !== undefined) return cached;
+  const xml =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="' +
+    (filled ? color : 'none') +
+    '" stroke="' +
+    color +
+    '" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' +
+    iconPaths[name].replaceAll('currentColor', color) +
+    '</svg>';
+  if (iconXmlCache.size >= MAX_ICON_XML_CACHE_SIZE) {
+    iconXmlCache.clear();
+  }
+  iconXmlCache.set(key, xml);
+  return xml;
+}
 
 export function Icon({
   name,
@@ -16,15 +55,8 @@ export function Icon({
   size?: number;
   filled?: boolean;
 }) {
-  const xml =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="' +
-    (filled ? color : 'none') +
-    '" stroke="' +
-    color +
-    '" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' +
-    iconPaths[name].replaceAll('currentColor', color) +
-    '</svg>';
-  return <SvgXml xml={xml} width={size} height={size} accessible={false} />;
+  const xml = getIconSvgXml(name, color, filled);
+  return <MemoSvgXml xml={xml} width={size} height={size} />;
 }
 export function IconButton({
   name,

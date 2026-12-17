@@ -36,12 +36,15 @@ export default function Diary() {
   const openMealPlan = useCallback(() => {
     router.navigate('/meal-plan');
   }, []);
-  const { section, action, date, scanRequest } = useLocalSearchParams<{
-    section?: string;
-    action?: string;
-    scanRequest?: string;
-    date?: string;
-  }>();
+  const { section, action, date, scanRequest, actionRequest, query } =
+    useLocalSearchParams<{
+      section?: string;
+      action?: string;
+      scanRequest?: string;
+      actionRequest?: string;
+      date?: string;
+      query?: string;
+    }>();
   const initialAction =
     action === 'quick-add' || action === 'barcode' || action === 'search'
       ? action
@@ -56,7 +59,8 @@ export default function Diary() {
           initialSection,
           initialDate,
           initialAction,
-          initialAction === 'barcode' ? scanRequest : '',
+          initialAction === 'barcode' ? scanRequest : actionRequest,
+          query,
         ].join(':')}
         includeRemoteSearch={true}
         onOpenFoodPage={resetScroll}

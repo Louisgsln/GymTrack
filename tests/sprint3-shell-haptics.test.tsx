@@ -192,6 +192,14 @@ vi.mock('../src/hooks/useTraining', () => ({
   }),
 }));
 
+vi.mock('../src/hooks/useActiveWorkout', () => ({
+  useActiveWorkout: () => ({
+    data: mockState.activeWorkout,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+}));
+
 vi.mock('../src/features/training/RestNotificationPreference', () => ({
   RestNotificationPreference: () => null,
 }));
@@ -710,12 +718,12 @@ describe('Tab Bar 375 px & Floating Active Workout Banner', () => {
     });
     expect(mockState.routerPush).toHaveBeenCalledWith('/train');
 
-    // Hidden on /train tab
+    // Hidden on /train tab and never forces a hardcoded light StatusBar over light mode (US-6)
     mockState.pathname = '/train';
     await mount(<TabNavigation />);
     expect(
-      root!.root.find((n) => String(n.type) === 'StatusBar').props.style,
-    ).toBe('light');
+      root!.root.findAll((n) => String(n.type) === 'StatusBar'),
+    ).toHaveLength(0);
     expect(
       root!.root.findAll(
         (n) => n.props.testID === 'active-workout-floating-banner',

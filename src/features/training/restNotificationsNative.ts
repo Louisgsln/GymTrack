@@ -1,9 +1,24 @@
 import { Platform } from 'react-native';
+import type {
+  ReminderNotificationAdapter,
+  ReminderPermissionStatus,
+} from '../../services/loggingReminders';
 import type { RestNotificationAdapter } from '../../services/restNotifications';
+import type { DayOfWeek } from '../../types/nutritionAdvanced';
 
 type NotificationsModule = typeof import('expo-notifications');
 
 const channelId = 'workout-rest';
+const reminderChannelId = 'logging-reminders';
+const REMINDER_WEEKDAY_NUMBER: Record<DayOfWeek, number> = {
+  SUN: 1,
+  MON: 2,
+  TUE: 3,
+  WED: 4,
+  THU: 5,
+  FRI: 6,
+  SAT: 7,
+};
 let cachedNotificationsModule: Promise<NotificationsModule> | null = null;
 
 /**
@@ -121,5 +136,96 @@ export const expoRestNotifications: RestNotificationAdapter = {
     const Notifications = await loadNotifications();
     if (!Notifications) return;
     await Notifications.cancelScheduledNotificationAsync(id);
+  },
+};
+
+function resolveReminderPermissionStatus(
+  Notifications: NotificationsModule,
+  permission: Awaited<ReturnType<NotificationsModule['getPermissionsAsync']>>,
+): ReminderPermissionStatus {
+  if (permission.ios) {
+    if (
+      [
+        Notifications.IosAuthorizationStatus.AUTHORIZED,
+        Notifications.IosAuthorizationStatus.PROVISIONAL,
+        Notifications.IosAuthorizationStatus.EPHEMERAL,
+      ].includes(permission.ios.status)
+    ) {
+      return 'granted';
+    }
+    if (
+      permission.ios.status ===
+      Notifications.IosAuthorizationStatus.NOT_DETERMINED
+    ) {
+      return 'undetermined';
+    }
+    return 'denied';
+  }
+  if (permission.granted) return 'granted';
+  if (permission.status === 'undetermined') return 'undetermined';
+  return 'denied';
+}
+
+export const expoReminderNotifications: ReminderNotificationAdapter = {
+  async getPermissionStatus(request = false) {
+    const Notifications = await loadNotifications();
+    if (!Notifications) return 'unavailable';
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync(reminderChannelId, {
+        name: 'Reminders',
+        importance:
+          Notifications.AndroidImportance.DEFAULT ??
+          Notifications.AndroidImportance.HIGH,
+        sound: 'default',
+        lockscreenVisibility:
+          Notifications.AndroidNotificationVisibility.PRIVATE,
+      });
+    }
+    let permission = await Notifications.getPermissionsAsync();
+    if (request && !permission.granted && permission.canAskAgain) {
+      permission = await Notifications.requestPermissionsAsync({
+        ios: { allowAlert: true, allowSound: true, allowBadge: false },
+      });
+    }
+    return resolveReminderPermissionStatus(Notifications, permission);
+  },
+  async scheduleDailyReminder(reminder) {
+    const Notifications = await loadNotifications();
+    if (!Notifications) return;
+    const hour = Number(reminder.time.slice(0, 2));
+    const minute = Number(reminder.time.slice(3, 5));
+    const trigger = reminder.weekday
+      ? {
+          type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+          weekday: REMINDER_WEEKDAY_NUMBER[reminder.weekday],
+          hour,
+          minute,
+          channelId: reminderChannelId,
+        }
+      : {
+          type: Notifications.SchedulableTriggerInputTypes.DAILY,
+          hour,
+          minute,
+          channelId: reminderChannelId,
+        };
+    await Notifications.scheduleNotificationAsync({
+      identifier: reminder.id,
+      content: {
+        title: reminder.title,
+        body: reminder.body,
+        sound: 'default',
+      },
+      trigger,
+    });
+  },
+  async cancelAllReminders(prefix) {
+    const Notifications = await loadNotifications();
+    if (!Notifications) return;
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    for (const item of scheduled) {
+      if (!prefix || item.identifier.startsWith(prefix)) {
+        await Notifications.cancelScheduledNotificationAsync(item.identifier);
+      }
+    }
   },
 };

@@ -15,6 +15,11 @@ import {
   RestNotifications,
   type RestNotificationAdapter,
 } from './restNotifications';
+import {
+  loggingReminderPrefix,
+  type ReminderNotificationAdapter,
+} from './loggingReminders';
+import { medicationReminderPrefix } from './medicationTracking';
 import { usePreferences, type Preferences } from '../store/preferences';
 import {
   deleteDatabaseAsync,
@@ -191,6 +196,9 @@ function loadRestNotificationsNative() {
   return restNotificationsNativePromise;
 }
 
+const EXERCISE_CATALOG_FAST_PATH_COUNT = 924;
+const EXERCISE_CATALOG_FAST_PATH_VERSION = `v1:${EXERCISE_CATALOG_FAST_PATH_COUNT}`;
+
 const lazyExpoRestNotifications: RestNotificationAdapter = {
   permission: async (request) =>
     (await loadRestNotificationsNative()).expoRestNotifications.permission(
@@ -204,6 +212,23 @@ const lazyExpoRestNotifications: RestNotificationAdapter = {
     ),
   cancel: async (id) =>
     (await loadRestNotificationsNative()).expoRestNotifications.cancel(id),
+};
+
+const lazyExpoReminderNotifications: ReminderNotificationAdapter = {
+  getPermissionStatus: async (request) => {
+    const native = await loadRestNotificationsNative();
+    return native.expoReminderNotifications
+      ? native.expoReminderNotifications.getPermissionStatus(request)
+      : 'unavailable';
+  },
+  scheduleDailyReminder: async (reminder) => {
+    const native = await loadRestNotificationsNative();
+    await native.expoReminderNotifications?.scheduleDailyReminder(reminder);
+  },
+  cancelAllReminders: async (prefix) => {
+    const native = await loadRestNotificationsNative();
+    await native.expoReminderNotifications?.cancelAllReminders(prefix);
+  },
 };
 
 /**
@@ -320,8 +345,13 @@ export interface BootstrapOptions {
 }
 
 export async function bootstrap(options?: BootstrapOptions) {
-  let sqlite: SQLiteDatabase | null = null;
-  let writer: SQLiteDatabase | null = null;
+  const opened: {
+    sqlite: SQLiteDatabase | null;
+    writer: SQLiteDatabase | null;
+  } = {
+    sqlite: null,
+    writer: null,
+  };
   let rawDb: ExpoDatabase | null = null;
   let deferred: { ready: Promise<void>; cancel: () => Promise<void> } | null =
     null;
@@ -360,27 +390,31 @@ export async function bootstrap(options?: BootstrapOptions) {
     let identity: Awaited<ReturnType<AuthService['initialize']>>;
     let db: Database;
 
+    const targetDbName = preIdentity.session
+      ? preIdentity.databaseName
+      : LOCAL_DATABASE_NAME;
+    const [readerConn, writerConn] = await Promise.all([
+      openDatabaseAsync(targetDbName, { useNewConnection: true }).then(
+        (conn) => {
+          opened.sqlite = conn;
+          return conn;
+        },
+      ),
+      openDatabaseAsync(targetDbName, { useNewConnection: true }).then(
+        (conn) => {
+          opened.writer = conn;
+          return conn;
+        },
+      ),
+    ]);
+    rawDb = expoDatabase(readerConn, writerConn);
+    db = rawDb;
+
     if (preIdentity.session) {
-      sqlite = await openDatabaseAsync(preIdentity.databaseName, {
-        useNewConnection: true,
-      });
-      writer = await openDatabaseAsync(preIdentity.databaseName, {
-        useNewConnection: true,
-      });
-      rawDb = expoDatabase(sqlite, writer);
-      db = rawDb;
       await migrate(db, { account: true });
       auth = preAuth;
       identity = preIdentity;
     } else {
-      sqlite = await openDatabaseAsync(LOCAL_DATABASE_NAME, {
-        useNewConnection: true,
-      });
-      writer = await openDatabaseAsync(LOCAL_DATABASE_NAME, {
-        useNewConnection: true,
-      });
-      rawDb = expoDatabase(sqlite, writer);
-      db = rawDb;
       await migrate(db);
       const localOwnerId = await db.transaction(async (tx) => {
         const stored = await tx.first<{ value: string }>(
@@ -398,6 +432,8 @@ export async function bootstrap(options?: BootstrapOptions) {
         localOwnerId,
         transport,
         deviceSignIn: device,
+        sessionTransport: (session) =>
+          isDeviceSession(session) ? device : cloud,
         sessionStore,
       });
       identity = auth.getState();
@@ -422,7 +458,9 @@ export async function bootstrap(options?: BootstrapOptions) {
       repo,
       nutritionCore.catalog,
     );
-    const healthProgress = createHealthProgressServices(repo);
+    const healthProgress = createHealthProgressServices(repo, {
+      reminderAdapter: lazyExpoReminderNotifications,
+    });
     const deviceAccount = isDeviceSession(identity.session);
     const phone = identity.session && phoneHealthPlatform();
     const phoneSteps = phone
@@ -448,21 +486,53 @@ export async function bootstrap(options?: BootstrapOptions) {
           ? createAccountSyncTransport(auth)
           : null,
     });
-    const entryStage = await accountEntry(authSync, settings);
+    let cachedBootstrapProfile:
+      Awaited<ReturnType<typeof authSync.getUserProfile>> | undefined;
+    const readBootstrapProfile = async () => {
+      if (cachedBootstrapProfile === undefined) {
+        cachedBootstrapProfile = await authSync.getUserProfile();
+      }
+      return cachedBootstrapProfile;
+    };
+    const entryStage = await accountEntry(
+      {
+        auth: authSync.auth,
+        ownerId: authSync.ownerId,
+        getUserProfile: readBootstrapProfile,
+      },
+      settings,
+    );
     // Welcome and sign-in only need settings. Keep any legacy guest data
     // available for migration without seeding a second catalogue and outbox.
     if (identity.session) {
       if (options?.pullBeforeSeed && authSync.isCloudConfigured()) {
         try {
           await authSync.pullInitialAccountData();
+          cachedBootstrapProfile = undefined;
         } catch (error) {
           reportError('bootstrap-initial-pull', error);
         }
       }
-      const { installExerciseCatalog } = await import('./exerciseCatalog');
-      await installExerciseCatalog(repo);
-      await nutritionCore.ensureDefaultMealSlots(preferences.locale);
-      await healthProgress.ensureDefaultMeasurementTypes(preferences.locale);
+      const catalogStatus = await db.first<{
+        version: string | null;
+        count: number;
+      }>(
+        `SELECT
+           (SELECT value FROM local_settings WHERE key = ?) AS version,
+           (SELECT COUNT(*) FROM exercises WHERE owner_id = ? AND json_extract(payload, '$.source') = 'GYMTRACK') AS count`,
+        [`exercise_catalog:${ownerId}:version`, ownerId],
+      );
+      if (
+        catalogStatus?.version !== EXERCISE_CATALOG_FAST_PATH_VERSION ||
+        Number(catalogStatus.count) < EXERCISE_CATALOG_FAST_PATH_COUNT
+      ) {
+        const { installExerciseCatalog } = await import('./exerciseCatalog');
+        await installExerciseCatalog(repo);
+      }
+      await Promise.all([
+        nutritionCore.ensureDefaultMealSlots(preferences.locale),
+        healthProgress.ensureDefaultMeasurementTypes(preferences.locale),
+      ]);
     }
     const mediaQueue = new WriteQueue();
     const workoutMedia = new WorkoutMediaService(
@@ -487,6 +557,7 @@ export async function bootstrap(options?: BootstrapOptions) {
       nutritionCore.catalog,
       {
         tempImageFileCleaner: deleteNativeTempImageFile,
+        medicationReminderAdapter: lazyExpoReminderNotifications,
       },
     );
     const social = createSocialServices(repo);
@@ -534,9 +605,15 @@ export async function bootstrap(options?: BootstrapOptions) {
           label: 'bootstrap-rest-notifications',
           run: async () => {
             const native = await loadRestNotificationsNative();
-            await native.installRestNotificationHandler((id) =>
-              restNotifications.shouldPresent(id),
-            );
+            await native.installRestNotificationHandler(async (id) => {
+              if (
+                id.startsWith(loggingReminderPrefix) ||
+                id.startsWith(medicationReminderPrefix)
+              ) {
+                return true;
+              }
+              return restNotifications.shouldPresent(id);
+            });
             await restNotifications.reconcile();
           },
         },
@@ -548,8 +625,8 @@ export async function bootstrap(options?: BootstrapOptions) {
       await deferred.ready;
     }
 
-    const activeSqlite = sqlite;
-    const activeWriter = writer;
+    const activeSqlite = opened.sqlite;
+    const activeWriter = opened.writer;
     const activeRawDb = rawDb;
     const activeDeferred = deferred;
     return {
@@ -602,6 +679,7 @@ export async function bootstrap(options?: BootstrapOptions) {
       garmin,
       phoneSteps,
       authSync,
+      deviceAuthTransport: device,
       planningPhotos,
       aiSmartHealth,
       social,
@@ -612,14 +690,14 @@ export async function bootstrap(options?: BootstrapOptions) {
       settings,
       preferences,
       trainingInterest: identity.session
-        ? ((await authSync.getUserProfile())?.trainingInterest ?? 'both')
+        ? ((await readBootstrapProfile())?.trainingInterest ?? 'both')
         : ('both' as const),
     };
   } catch (error) {
     await deferred?.cancel().catch(() => {});
     await rawDb?.drain().catch(() => {});
-    await writer?.closeAsync().catch(() => {});
-    await sqlite?.closeAsync().catch(() => {});
+    await opened.writer?.closeAsync().catch(() => {});
+    await opened.sqlite?.closeAsync().catch(() => {});
     throw error;
   }
 }

@@ -7,7 +7,12 @@ import {
 } from '../types/authSync';
 import { schemas, type EntityType } from '../types/entities';
 import { DomainError } from '../utils/errors';
-import { isSyncableEntityType, upsertSyncConflict } from './conflicts';
+import {
+  invalidateDailyAggregatesForSyncedEntitiesTx,
+  isDailyAggregateSourceEntity,
+  isSyncableEntityType,
+  upsertSyncConflict,
+} from './conflicts';
 import type { SyncOperation } from './engine';
 
 export type PushOperationResult =
@@ -294,6 +299,9 @@ export async function pullRemoteChanges(
         const cursorTimestamp = now();
 
         await db.transaction(async (tx) => {
+          const aggregatePayloads: (Record<string, unknown> | null)[] = [];
+          const trackAggregates = isDailyAggregateSourceEntity(entityType);
+
           for (const { row, parsed, payloadJson } of validated) {
             // CRITICAL NO-SILENT-OVERWRITE RULE:
             // Check sync_queue for ANY unresolved local operation targeting this entity.
@@ -381,8 +389,29 @@ export async function pullRemoteChanges(
                  updated_at = excluded.updated_at`,
               [row.id, ownerId, row.revision, payloadJson, parsed.updatedAt],
             );
+            if (trackAggregates) {
+              if (localRow) {
+                try {
+                  aggregatePayloads.push(
+                    JSON.parse(localRow.payload) as Record<string, unknown>,
+                  );
+                } catch {
+                  // Ignore malformed legacy local payload; new payload still invalidates.
+                }
+              }
+              aggregatePayloads.push(parsed as Record<string, unknown>);
+            }
             appliedIds.push(row.id);
             pageApplied++;
+          }
+
+          if (aggregatePayloads.length > 0) {
+            await invalidateDailyAggregatesForSyncedEntitiesTx(
+              tx,
+              ownerId,
+              entityType,
+              aggregatePayloads,
+            );
           }
 
           await saveSyncCursor(

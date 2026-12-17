@@ -170,6 +170,15 @@ export function BoundTodayView({
   });
   const runUnit = useRunUnit(healthProgress, showRuns && !!dayRun.data);
 
+  const homePrefsQuery = useQuery({
+    queryKey: [
+      'home-preferences',
+      ecosystemPlatform?.ownerId ?? healthProgress.ownerId,
+    ],
+    queryFn: () => ecosystemPlatform!.personalization.getHomePreferences(),
+    enabled: Boolean(ecosystemPlatform),
+  });
+
   const todayQuery = useQuery({
     queryKey: ['today', healthProgress.ownerId, diaryDate],
     queryFn: async () => {
@@ -185,7 +194,6 @@ export function BoundTodayView({
         fastingPlan,
         fastingHistory,
         completion,
-        homePreferences,
         streaks,
       ] = await Promise.all([
         computeDailyAggregateFromSources(
@@ -202,9 +210,6 @@ export function BoundTodayView({
         healthProgress.getFastingPlan(),
         healthProgress.listFastingHistory({ limit: 10 }),
         healthProgress.getDayCompletion(diaryDate),
-        ecosystemPlatform
-          ? ecosystemPlatform.personalization.getHomePreferences()
-          : Promise.resolve(null),
         typeof healthProgress.computeUserStreaks === 'function'
           ? healthProgress.computeUserStreaks(diaryDate).catch((error) => {
               reportError('today.streaks', error);
@@ -269,7 +274,6 @@ export function BoundTodayView({
         fastingPlan,
         fastingHistory,
         completion,
-        homePreferences,
         scheduledWorkout,
         loggedRun: activitySummary.activities.find(
           (a) => a.activityType === 'RUNNING',
@@ -485,7 +489,8 @@ export function BoundTodayView({
   if (
     todayQuery.isPending ||
     trainingQuery.isPending ||
-    (showRuns && dayRun.isPending)
+    (showRuns && dayRun.isPending) ||
+    (Boolean(ecosystemPlatform) && homePrefsQuery.isPending)
   ) {
     return <TodayDashboard loading locale={locale} />;
   }
@@ -522,11 +527,11 @@ export function BoundTodayView({
         locale={locale}
         isOffline={isOffline}
         homePreferences={
-          data.homePreferences
+          homePrefsQuery.data
             ? {
-                cardOrder: data.homePreferences.cardOrder,
-                hiddenCards: data.homePreferences.hiddenCards,
-                compactMode: data.homePreferences.compactMode,
+                cardOrder: homePrefsQuery.data.cardOrder,
+                hiddenCards: homePrefsQuery.data.hiddenCards,
+                compactMode: homePrefsQuery.data.compactMode,
               }
             : undefined
         }

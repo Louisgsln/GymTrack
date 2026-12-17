@@ -1,9 +1,14 @@
+import { memo } from 'react';
 import { View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { AppText } from './AppText';
 import { useTheme } from '../theme/useTheme';
 
-export function MetricRing({ percent }: { percent: number }) {
+export const MetricRing = memo(function MetricRing({
+  percent,
+}: {
+  percent: number;
+}) {
   const c = useTheme();
   if (!Number.isFinite(percent)) return null;
   const radius = 48,
@@ -82,4 +87,4 @@ export function MetricRing({ percent }: { percent: number }) {
       </AppText>
     </View>
   );
-}
+});

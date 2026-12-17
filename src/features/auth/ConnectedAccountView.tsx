@@ -123,7 +123,7 @@ function mergeMigrationCandidates(
 }
 
 export function ConnectedAccountView(props: ConnectedAccountViewProps) {
-  const { authSync, settings } = useServices();
+  const { authSync, settings, deviceAuthTransport } = useServices();
   const { reloadAccount } = useAppSession();
   const handleLocaleChange = useCallback(
     (nextLocale: 'fr' | 'en') => {
@@ -149,6 +149,9 @@ export function ConnectedAccountView(props: ConnectedAccountViewProps) {
     <BoundAccountView
       {...props}
       authSync={authSync}
+      deviceAuthTransport={
+        props.deviceAuthTransport ?? deviceAuthTransport ?? null
+      }
       onAccountChanged={reloadAccount}
       onLocaleChange={handleLocaleChange}
       onWeightUnitChange={handleWeightUnitChange}
@@ -378,6 +381,9 @@ export function BoundAccountView({
           queryClient.invalidateQueries({
             queryKey: ['nutrition', 'userAllergens', authSync.ownerId],
           }),
+          queryClient.invalidateQueries({
+            queryKey: ['planning', 'userAllergens', authSync.ownerId],
+          }),
         );
       }
       if (patch && ('weightKg' in patch || 'targetWeightKg' in patch)) {
@@ -388,7 +394,7 @@ export function BoundAccountView({
           }),
         );
       }
-      if (patch && 'targetWeightKg' in patch) {
+      if (patch && ('targetWeightKg' in patch || 'measurementUnit' in patch)) {
         updates.push(
           queryClient.invalidateQueries({
             queryKey: ['progress', authSync.ownerId, 'body'],

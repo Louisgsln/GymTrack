@@ -36,6 +36,13 @@ export function deterministicExerciseId(ownerId: string, name: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+export const EXERCISE_CATALOG_COUNT = exerciseCatalog.length;
+export const EXERCISE_CATALOG_VERSION = `v1:${EXERCISE_CATALOG_COUNT}`;
+
+export function exerciseCatalogVersionKey(ownerId: string): string {
+  return `exercise_catalog:${ownerId}:version`;
+}
+
 /**
  * Installs or upgrades the static exercise catalog atomically using canonical-key diffing
  * and deterministic UUIDv5 identifiers so multiple devices never create duplicates.
@@ -47,10 +54,17 @@ export function installExerciseCatalog(
   const enqueueSync = options?.enqueueSync === true;
   return repo.db.transaction(async (tx) => {
     const key = `exercise_catalog:${repo.ownerId}:v1`;
-    const receipt = await tx.first<{ value: string }>(
-      'SELECT value FROM local_settings WHERE key=?',
-      [key],
-    );
+    const versionKey = exerciseCatalogVersionKey(repo.ownerId);
+    const [receipt, storedVersion] = await Promise.all([
+      tx.first<{ value: string }>(
+        'SELECT value FROM local_settings WHERE key=?',
+        [key],
+      ),
+      tx.first<{ value: string }>(
+        'SELECT value FROM local_settings WHERE key=?',
+        [versionKey],
+      ),
+    ]);
     const receiptIds = receipt
       ? z
           .array(z.uuid())
@@ -100,6 +114,14 @@ export function installExerciseCatalog(
       receiptIds.every((id, index) => id === resolvedIds[index]);
 
     if (missing.length === 0 && receiptMatches) {
+      if (storedVersion?.value !== EXERCISE_CATALOG_VERSION) {
+        await tx.run(
+          storedVersion
+            ? 'UPDATE local_settings SET value=? WHERE key=?'
+            : 'INSERT INTO local_settings(value,key) VALUES (?,?)',
+          [EXERCISE_CATALOG_VERSION, versionKey],
+        );
+      }
       return resolvedIds;
     }
 
@@ -142,6 +164,12 @@ export function installExerciseCatalog(
         ? 'UPDATE local_settings SET value=? WHERE key=?'
         : 'INSERT INTO local_settings(value,key) VALUES (?,?)',
       [JSON.stringify(resolvedIds), key],
+    );
+    await tx.run(
+      storedVersion
+        ? 'UPDATE local_settings SET value=? WHERE key=?'
+        : 'INSERT INTO local_settings(value,key) VALUES (?,?)',
+      [EXERCISE_CATALOG_VERSION, versionKey],
     );
     return resolvedIds;
   });

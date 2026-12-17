@@ -20,16 +20,18 @@ function parsePlanningTab(section?: string): PlanningSubTab {
 }
 
 export default function MealPlan() {
-  const { section, date } = useLocalSearchParams<{
+  const { section, date, mealPlanId, query } = useLocalSearchParams<{
     section?: string;
     date?: string;
+    mealPlanId?: string;
+    query?: string;
   }>();
   const initialSubTab = parsePlanningTab(section);
   const referenceDate = date && isValidDiaryDate(date) ? date : undefined;
   return (
     <Page insetTop={false}>
       <ConnectedPlanningView
-        key={[initialSubTab, referenceDate].join(':')}
+        key={[initialSubTab, referenceDate, mealPlanId, query].join(':')}
         initialSubTab={initialSubTab}
         referenceDate={referenceDate}
       />
