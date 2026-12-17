@@ -6,6 +6,23 @@ export const nutritionGoalsFr = {
   'nutritionGoals.errorGeneric':
     'Impossible d’enregistrer les objectifs. Réessayez.',
 
+  'nutritionGoals.daily': 'Calories par jour',
+  'nutritionGoals.estimate': 'Estimer',
+  'nutritionGoals.less': 'Retirer 50 kcal',
+  'nutritionGoals.more': 'Ajouter 50 kcal',
+  'nutritionGoals.macros': 'Macros',
+  'nutritionGoals.macroTotal': 'Total des macros',
+  'nutritionGoals.advanced': 'Réglages avancés',
+  'nutritionGoals.applyOptions': 'Appliquer',
+  'nutritionGoals.personalize': 'Valeurs personnalisées',
+  'nutritionGoals.estimated': 'Estimation par jour',
+  'nutritionGoals.age': 'Âge',
+  'nutritionGoals.height': 'Taille',
+  'nutritionGoals.weight': 'Poids',
+  'nutritionGoals.resting': 'Métabolisme de base',
+  'nutritionGoals.expenditure': 'Dépense par jour',
+  'nutritionGoals.balance': 'Ajuster les macros',
+
   'nutritionGoals.modeLabel': 'Mode de définition des macros',
   'nutritionGoals.mode.GRAMS': 'Grammes',
   'nutritionGoals.mode.PERCENTAGE': 'Pourcentages (%)',
@@ -25,36 +42,35 @@ export const nutritionGoalsFr = {
     'Répartition : {protein}% P · {carbs}% G · {fat}% L ({kcal} kcal)',
 
   'nutritionGoals.validationCalories':
-    'Les calories cibles doivent être un nombre strictement positif.',
+    'Saisissez un objectif entre 1 et 25 000 kcal.',
   'nutritionGoals.validationMacros':
-    'Saisissez des valeurs positives ou nulles valides pour les macronutriments.',
+    'Vérifiez les quantités de protéines, glucides et lipides.',
   'nutritionGoals.validationPercentagesSum':
-    'La somme des pourcentages (protéines + glucides + lipides) doit être égale à 100 %.',
+    'La répartition doit atteindre 100 %.',
   'nutritionGoals.validationNumber': 'Saisissez une valeur numérique valide.',
   'nutritionGoals.validationExercisePercent':
     'Le pourcentage de calories d’exercice doit être compris entre 0 et 100.',
   'nutritionGoals.validationCalculator':
-    'Renseignez l’âge, la taille et le poids (ou un BMR/TDEE personnalisé) pour estimer vos besoins.',
+    'Vérifiez votre âge, votre taille, votre poids et les valeurs saisies.',
 
-  'nutritionGoals.calculatorToggleShow':
-    'Ouvrir le calculateur énergétique (Mifflin-St Jeor)',
+  'nutritionGoals.calculatorToggleShow': 'Estimer mes calories',
   'nutritionGoals.calculatorToggleHide': 'Masquer le calculateur énergétique',
-  'nutritionGoals.calculatorTitle': 'Estimation énergétique (Mifflin-St Jeor)',
+  'nutritionGoals.calculatorTitle': 'Estimer mes calories',
   'nutritionGoals.disclaimerNonMedical':
-    'Estimation informative uniquement (formule Mifflin-St Jeor). Ceci ne constitue pas un avis médical ou diététique personnalisé.',
-  'nutritionGoals.sexLabel': 'Profil biologique (formule)',
+    'Estimation indicative, sans valeur d’avis médical.',
+  'nutritionGoals.sexLabel': 'Sexe biologique',
   'nutritionGoals.sex.MALE': 'Homme',
   'nutritionGoals.sex.FEMALE': 'Femme',
   'nutritionGoals.sex.UNSPECIFIED': 'Non précisé',
   'nutritionGoals.ageYears': 'Âge (ans)',
   'nutritionGoals.heightCm': 'Taille (cm)',
   'nutritionGoals.weightKg': 'Poids (kg)',
-  'nutritionGoals.activityFactor': 'Facteur d’activité',
-  'nutritionGoals.activity.sedentary': 'Sédentaire (1.2)',
-  'nutritionGoals.activity.light': 'Léger (1.375)',
-  'nutritionGoals.activity.moderate': 'Modéré (1.55)',
-  'nutritionGoals.activity.active': 'Actif (1.725)',
-  'nutritionGoals.activity.veryActive': 'Très actif (1.9)',
+  'nutritionGoals.activityFactor': 'Niveau d’activité',
+  'nutritionGoals.activity.sedentary': 'Sédentaire',
+  'nutritionGoals.activity.light': 'Peu actif',
+  'nutritionGoals.activity.moderate': 'Modéré',
+  'nutritionGoals.activity.active': 'Actif',
+  'nutritionGoals.activity.veryActive': 'Très actif',
   'nutritionGoals.goalTypeLabel': 'Objectif',
   'nutritionGoals.goalType.CUT': 'Déficit',
   'nutritionGoals.goalType.MAINTAIN': 'Maintien',
@@ -67,7 +83,7 @@ export const nutritionGoalsFr = {
   'nutritionGoals.previewRecommended': 'Cible estimée : {calories} kcal/jour',
   'nutritionGoals.previewFloorNotice':
     'Plancher prudent appliqué (1200 kcal minimum hors saisie personnalisée).',
-  'nutritionGoals.applyRecommended': 'Appliquer aux calories cibles',
+  'nutritionGoals.applyRecommended': 'Utiliser cette estimation',
 
   'nutritionGoals.trainingDeltasTitle':
     'Ajustements jours d’entraînement et repos',
@@ -112,6 +128,23 @@ export const nutritionGoalsEn: Record<NutritionGoalsKey, string> = {
   'nutritionGoals.cancel': 'Cancel',
   'nutritionGoals.errorGeneric': 'Could not save goals. Please try again.',
 
+  'nutritionGoals.daily': 'Daily calories',
+  'nutritionGoals.estimate': 'Estimate',
+  'nutritionGoals.less': 'Subtract 50 kcal',
+  'nutritionGoals.more': 'Add 50 kcal',
+  'nutritionGoals.macros': 'Macros',
+  'nutritionGoals.macroTotal': 'Macro total',
+  'nutritionGoals.advanced': 'Advanced settings',
+  'nutritionGoals.applyOptions': 'Apply',
+  'nutritionGoals.personalize': 'Custom values',
+  'nutritionGoals.estimated': 'Daily estimate',
+  'nutritionGoals.age': 'Age',
+  'nutritionGoals.height': 'Height',
+  'nutritionGoals.weight': 'Weight',
+  'nutritionGoals.resting': 'Basal metabolic rate',
+  'nutritionGoals.expenditure': 'Daily expenditure',
+  'nutritionGoals.balance': 'Balance macros',
+
   'nutritionGoals.modeLabel': 'Macro target mode',
   'nutritionGoals.mode.GRAMS': 'Grams',
   'nutritionGoals.mode.PERCENTAGE': 'Percentages (%)',
@@ -131,36 +164,35 @@ export const nutritionGoalsEn: Record<NutritionGoalsKey, string> = {
     'Split: {protein}% P · {carbs}% C · {fat}% F ({kcal} kcal)',
 
   'nutritionGoals.validationCalories':
-    'Target calories must be a strictly positive number.',
+    'Enter a target between 1 and 25,000 kcal.',
   'nutritionGoals.validationMacros':
     'Enter valid non-negative numbers for macronutrients.',
   'nutritionGoals.validationPercentagesSum':
-    'Macro percentages (protein + carbs + fat) must sum to 100%.',
+    'Macro percentages must add up to 100%.',
   'nutritionGoals.validationNumber': 'Enter a valid numeric value.',
   'nutritionGoals.validationExercisePercent':
     'Exercise calorie percentage must be between 0 and 100.',
   'nutritionGoals.validationCalculator':
-    'Enter age, height, and weight (or a custom BMR/TDEE override) to calculate an estimate.',
+    'Check your age, height, weight and other values.',
 
-  'nutritionGoals.calculatorToggleShow':
-    'Open energy calculator (Mifflin-St Jeor)',
+  'nutritionGoals.calculatorToggleShow': 'Estimate my calories',
   'nutritionGoals.calculatorToggleHide': 'Hide energy calculator',
-  'nutritionGoals.calculatorTitle': 'Energy estimate (Mifflin-St Jeor)',
+  'nutritionGoals.calculatorTitle': 'Estimate my calories',
   'nutritionGoals.disclaimerNonMedical':
-    'Informational estimate only (Mifflin-St Jeor formula). This is not medical or personalized dietetic advice.',
-  'nutritionGoals.sexLabel': 'Biological profile (formula)',
+    'This estimate is for information only and is not medical advice.',
+  'nutritionGoals.sexLabel': 'Biological sex',
   'nutritionGoals.sex.MALE': 'Male',
   'nutritionGoals.sex.FEMALE': 'Female',
   'nutritionGoals.sex.UNSPECIFIED': 'Unspecified',
   'nutritionGoals.ageYears': 'Age (years)',
   'nutritionGoals.heightCm': 'Height (cm)',
   'nutritionGoals.weightKg': 'Weight (kg)',
-  'nutritionGoals.activityFactor': 'Activity factor',
-  'nutritionGoals.activity.sedentary': 'Sedentary (1.2)',
-  'nutritionGoals.activity.light': 'Light (1.375)',
-  'nutritionGoals.activity.moderate': 'Moderate (1.55)',
-  'nutritionGoals.activity.active': 'Active (1.725)',
-  'nutritionGoals.activity.veryActive': 'Very active (1.9)',
+  'nutritionGoals.activityFactor': 'Activity level',
+  'nutritionGoals.activity.sedentary': 'Sedentary',
+  'nutritionGoals.activity.light': 'Light',
+  'nutritionGoals.activity.moderate': 'Moderate',
+  'nutritionGoals.activity.active': 'Active',
+  'nutritionGoals.activity.veryActive': 'Very active',
   'nutritionGoals.goalTypeLabel': 'Goal',
   'nutritionGoals.goalType.CUT': 'Cut',
   'nutritionGoals.goalType.MAINTAIN': 'Maintain',
@@ -173,7 +205,7 @@ export const nutritionGoalsEn: Record<NutritionGoalsKey, string> = {
   'nutritionGoals.previewRecommended': 'Estimated target: {calories} kcal/day',
   'nutritionGoals.previewFloorNotice':
     'Conservative safety floor applied (1200 kcal minimum unless custom override is set).',
-  'nutritionGoals.applyRecommended': 'Apply to target calories',
+  'nutritionGoals.applyRecommended': 'Use this estimate',
 
   'nutritionGoals.trainingDeltasTitle': 'Training & rest day adjustments',
   'nutritionGoals.trainingDayCaloriesDelta':

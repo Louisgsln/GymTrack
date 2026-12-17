@@ -385,7 +385,9 @@ describe('Nutrition Core end-to-end offline integration', () => {
       });
 
       await mountSection(s, 'DIARY');
-      expect(findButton('Outils du journal')).toBeDefined();
+      expect(
+        findButton(nutritionCoreFr['nutrition.diary.openGoals']),
+      ).toBeDefined();
       expect(allText()).not.toContain('Note privée du jour');
       expect(allText()).not.toContain(dailyNote.content);
       expect(allText()).not.toContain(mealNote.content);
@@ -410,6 +412,46 @@ describe('Nutrition Core end-to-end offline integration', () => {
       expect(diary.notes).toEqual(
         expect.arrayContaining([dailyNote, mealNote]),
       );
+    } finally {
+      s.close();
+    }
+  });
+
+  it('shows four empty default meals on a new profile across days and weeks', async () => {
+    const s = await setup();
+    try {
+      expect(await s.repo.list('meal_slots')).toEqual([]);
+      await mountSection(s, 'DIARY');
+      const slots = await s.nutritionCore.listMealSlots();
+      expect(slots).toHaveLength(4);
+      expect(slots.every((slot) => slot.isDefault)).toBe(true);
+      const meals = ['Petit-déjeuner', 'Déjeuner', 'Dîner', 'Collations'];
+      const addFood = nutritionCoreFr['nutrition.diary.slotAddFood'];
+      const checkDay = async (date: string) => {
+        await waitFor(
+          () => Boolean(findButton(`${addFood} · Petit-déjeuner`)),
+          `meal list on ${date}`,
+        );
+        expect(findButton(date)?.props.accessibilityState.selected).toBe(true);
+        const rows = nodes('View').filter((node) =>
+          node.props.testID?.startsWith('diary-meal-'),
+        );
+        expect(rows.map((node) => node.props.testID)).toEqual(
+          slots.map((slot) => 'diary-meal-' + slot.id),
+        );
+        for (const meal of meals) {
+          expect(findButton(`${addFood} · ${meal}`)?.props.disabled).toBe(
+            false,
+          );
+        }
+      };
+
+      await checkDay('2026-09-05');
+      await tap('2026-09-06');
+      await checkDay('2026-09-06');
+      await tap(nutritionCoreFr['nutrition.diary.nextWeek']);
+      await checkDay('2026-09-13');
+      expect(await s.repo.list('food_diary_entries')).toEqual([]);
     } finally {
       s.close();
     }
@@ -1215,7 +1257,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
     }
   });
 
-  it('previews a photo, waits for analysis and confirmation, and logs to another meal on the selected day', async () => {
+  it('logs a confirmed photo to another meal and offers quick log without editing the estimate in Recents', async () => {
     const s = await setup();
     try {
       const core = s.nutritionCore;
@@ -1225,6 +1267,11 @@ describe('Nutrition Core end-to-end offline integration', () => {
       await core.createMealSlot({
         label: 'Après le sport',
         diaryDate: '2026-09-05',
+      });
+      const estimate = 'Azuriacake';
+      const personal = await core.createUserFood({
+        name: 'Granola azurine',
+        nutrients: { energy_kcal: { value: 320, unit: 'kcal' } },
       });
       const aiSmartHealth = createAiSmartHealthServices(s.repo, core.catalog, {
         mealVisionProvider: {
@@ -1242,6 +1289,23 @@ describe('Nutrition Core end-to-end offline integration', () => {
                 quantity: 100,
                 unit: 'g',
                 confidence: 0.94,
+              },
+              {
+                rawLabel: estimate,
+                foodName: estimate,
+                quantity: 75,
+                unit: 'g',
+                confidence: 0.8,
+                estimatedNutrients: {
+                  energy_kcal: { value: 180, unit: 'kcal' },
+                },
+              },
+              {
+                rawLabel: personal.name,
+                foodName: personal.name,
+                quantity: 50,
+                unit: 'g',
+                confidence: 0.96,
               },
             ],
           }),
@@ -1287,12 +1351,51 @@ describe('Nutrition Core end-to-end offline integration', () => {
         'return to the selected day with its new entry',
       );
       const diary = await core.getDayDiary(diaryDate);
-      expect(diary.dayTotals.entryCount).toBe(1);
-      expect(diary.entriesBySlot[snack.id]?.[0]).toMatchObject({
-        meal: snack.label,
-        mealSlotId: snack.id,
-        grams: 100,
-      });
+      expect(diary.dayTotals.entryCount).toBe(3);
+      expect(diary.entriesBySlot[snack.id]).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            meal: snack.label,
+            mealSlotId: snack.id,
+            grams: 100,
+          }),
+          expect.objectContaining({ name: estimate, foodId: null, grams: 75 }),
+          expect.objectContaining({
+            foodId: personal.id,
+            foodProvider: 'CUSTOM',
+          }),
+        ]),
+      );
+
+      await tap(
+        `${nutritionCoreFr['nutrition.diary.slotAddFood']} · ${lunch!.label}`,
+      );
+      await tap(nutritionCoreFr['nutrition.search.tab.RECENT']);
+      const quickLog = `${nutritionCoreFr['nutrition.search.quickLogLabel']} · ${estimate}`;
+      await waitFor(
+        () => Boolean(findButton(quickLog)),
+        'photo estimate available in Recents',
+      );
+      expect(findButton(quickLog)?.props.disabled).not.toBe(true);
+      expect(
+        findButton(
+          `${nutritionCoreFr['nutrition.search.quickLogLabel']} · ${personal.name}`,
+        ),
+      ).toBeDefined();
+      const editPersonal = `${nutritionCoreFr['nutrition.search.editCustomFood']} · ${personal.name}`;
+      expect(findButton(editPersonal)).toBeUndefined();
+      await tap(nutritionCoreFr['nutrition.search.tab.MY_FOODS']);
+      expect(findButton(editPersonal)).toBeDefined();
+      await tap(nutritionCoreFr['nutrition.search.tab.RECENT']);
+      expect(
+        findButton(
+          `${nutritionCoreFr['nutrition.search.editCustomFood']} · ${estimate}`,
+        ),
+      ).toBeUndefined();
+      await tap(estimate);
+      expect(
+        root!.root.findAllByProps({ testID: 'food-details-edit' }),
+      ).toHaveLength(0);
     } finally {
       s.close();
     }
@@ -1402,7 +1505,7 @@ describe('Nutrition Core end-to-end offline integration', () => {
     }
   });
 
-  it('opens search on the current meal and returns to the diary after a single quick log', async () => {
+  it('opens search without the keyboard and returns to the diary after a single quick log', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gymtrack-diary-action-search-'));
     const dbPath = join(dir, 'diary-action-search.db');
     const ownerId = randomUUID();
@@ -1431,6 +1534,10 @@ describe('Nutrition Core end-to-end offline integration', () => {
           Boolean(findField(nutritionCoreFr['nutrition.search.placeholder'])),
         'FoodSearch input immediately rendered for initialAction="search"',
       );
+      expect(
+        findField(nutritionCoreFr['nutrition.search.placeholder'])?.props
+          .autoFocus,
+      ).toBe(false);
 
       await typeText(nutritionCoreFr['nutrition.search.placeholder'], 'poulet');
       await waitFor(
@@ -1465,11 +1572,31 @@ describe('Nutrition Core end-to-end offline integration', () => {
     }
   });
 
-  it('P0-02: keeps Goals, Saved Meals, /meal-plan, Analytics and Sharing in Journal tools without Scan IA', async () => {
+  it('opens Goals directly from daily energy, waits for the saved target, and returns to the selected date after saving', async () => {
     const s = await setup();
     try {
       await s.nutritionCore.ensureDefaultMealSlots('fr');
-      const onOpenPlan = vi.fn();
+      await s.nutritionAdvanced.saveNutritionGoal({
+        mode: 'GRAMS',
+        targetCalories: 2200,
+        proteinG: 160,
+        carbsG: 210,
+        fatG: 80,
+        carbDisplayMode: 'TOTAL_CARBS',
+        netCarbsRegion: 'EU',
+        dashboardMode: 'MACROS',
+        exerciseCalorieMode: 'OFF',
+      });
+      const readGoals = s.nutritionAdvanced.resolveDiaryWeekGoals;
+      const ready = Promise.withResolvers<void>();
+      vi.spyOn(
+        s.nutritionAdvanced,
+        'resolveDiaryWeekGoals',
+      ).mockImplementationOnce(async (days) => {
+        await ready.promise;
+        return readGoals(days);
+      });
+      const onResetScroll = vi.fn();
       const client = createLocalQueryClient();
       await act(async () => {
         root = create(
@@ -1481,65 +1608,84 @@ describe('Nutrition Core end-to-end offline integration', () => {
               todayDate="2026-09-05"
               initialSection="DIARY"
               searchDebounceMs={0}
-              onOpenPlan={onOpenPlan}
+              onResetScroll={onResetScroll}
             />
           </QueryClientProvider>,
         );
       });
       await waitFor(
-        () => Boolean(findButton(nutritionCoreFr['nutrition.diary.tools'])),
-        'Cime diary tools button visible',
+        () => Boolean(findButton(nutritionCoreFr['nutrition.diary.openGoals'])),
+        'nutrition goals shortcut visible',
       );
 
-      // 1. Open tools sheet -> GoalSettings
-      await tap(nutritionCoreFr['nutrition.diary.tools']);
-      expect(findButton(fr.nutritionTabGoals)).toBeDefined();
-      expect(findButton(fr.nutritionTabMeals)).toBeDefined();
-      expect(findButton(fr.planTabMealPlan)).toBeDefined();
-      expect(findButton(fr.nutritionTabAnalytics)).toBeDefined();
-      expect(findButton('Scan IA')).toBeUndefined();
-      expect(findButton(fr.smartLogScanAction)).toBeUndefined();
-      expect(findButton(fr.smartLogVoiceAction)).toBeUndefined();
-      expect(findButton(fr.diarySharingAction)).toBeDefined();
-
-      await tap(fr.nutritionTabGoals);
+      await tap('2026-09-04');
+      onResetScroll.mockClear();
+      await tap(nutritionCoreFr['nutrition.diary.openGoals']);
+      expect(nodes('Modal').some((m) => m.props.visible)).toBe(false);
+      expect(allText()).toContain(fr.nutritionTabGoals);
+      expect(findButton(fr.nutritionTabGoals)).toBeUndefined();
+      expect(onResetScroll).toHaveBeenCalledOnce();
+      expect(findButton('Retour au journal')).toBeDefined();
+      expect(
+        findButton(nutritionCoreFr['nutrition.diary.openGoals']),
+      ).toBeUndefined();
+      expect(findField(fr['nutritionGoals.targetCalories'])).toBeUndefined();
+      ready.resolve();
       await waitFor(
-        () => allText().includes(fr.nutritionTabGoals),
-        'GoalSettings section rendered',
+        () =>
+          findField(fr['nutritionGoals.targetCalories'])?.props.value ===
+          '2200',
+        'goals prefilled with the saved target',
       );
-
-      // 2. Open Saved Meals & Recipes from tools sheet
-      await tap(nutritionCoreFr['nutrition.diary.tools']);
-      await tap(fr.nutritionTabMeals);
+      await typeText(fr['nutritionGoals.targetCalories'], '2300');
+      await tap(fr['nutritionGoals.save']);
       await waitFor(
-        () => allText().includes(fr.nutritionRecipesSection),
-        'SavedMeals & Recipes section rendered',
+        () =>
+          findButton('2026-09-04')?.props.accessibilityState.selected === true,
+        'return to the selected journal date',
       );
-
-      // 3. Open Meal Plan & Grocery (/meal-plan callback)
-      await tap(nutritionCoreFr['nutrition.diary.tools']);
-      await tap(fr.planTabMealPlan);
-      expect(onOpenPlan).toHaveBeenCalledTimes(1);
-
-      // 4. Open Analytics (NutrientDashboard)
-      await tap(nutritionCoreFr['nutrition.diary.tools']);
-      await tap(fr.nutritionTabAnalytics);
-      await waitFor(
-        () => allText().includes(fr.nutritionAnalyticsDashboard),
-        'Analytics dashboard rendered',
+      expect(
+        (await s.nutritionAdvanced.getActiveNutritionGoal())?.targetCalories,
+      ).toBe(2300);
+      expect(allText().replace(/\s/g, '')).toContain('2300kcal');
+      expect(onResetScroll).toHaveBeenCalledTimes(2);
+      await tap(nutritionCoreFr['nutrition.diary.openGoals']);
+      expect(findField(fr['nutritionGoals.targetCalories'])?.props.value).toBe(
+        '2300',
       );
-
-      // 5. Open Diary Sharing
-      await tap(nutritionCoreFr['nutrition.diary.tools']);
-      await tap(fr.diarySharingAction);
-      await waitFor(
-        () => allText().includes(fr.diarySharingAction),
-        'DiarySharingView rendered',
+      await tap('Retour au journal');
+      expect(findButton('2026-09-04')?.props.accessibilityState.selected).toBe(
+        true,
       );
     } finally {
       s.close();
     }
   });
+
+  it.each([
+    ['GOALS', fr.nutritionTabGoals],
+    ['MEALS_RECIPES', fr.nutritionRecipesSection],
+    ['ANALYTICS', fr.nutritionAnalyticsDashboard],
+    ['SHARING', fr.diarySharingAction],
+  ] as const)(
+    'supports opening %s directly and returning to the daily energy card',
+    async (section, heading) => {
+      const s = await setup();
+      try {
+        await mountSection(s, section);
+        await waitFor(() => allText().includes(heading), section);
+        expect(
+          findButton(nutritionCoreFr['nutrition.diary.openGoals']),
+        ).toBeUndefined();
+        await tap('Retour au journal');
+        expect(
+          findButton(nutritionCoreFr['nutrition.diary.openGoals']),
+        ).toBeDefined();
+      } finally {
+        s.close();
+      }
+    },
+  );
 
   it('P0-02: recalculates nutrition_goals in applyOnboarding when an onboarded user changes weight or fitnessGoal', async () => {
     const s = await setup();

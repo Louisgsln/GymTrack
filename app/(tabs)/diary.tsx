@@ -1,4 +1,4 @@
-import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
+import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useCallback, useRef, type ComponentRef } from 'react';
 import type { ScrollView } from 'react-native';
 import { isValidDiaryDate } from '../../src/features/nutrition/diaryOperations';
@@ -31,9 +31,6 @@ export default function Diary() {
   const resetScroll = useCallback(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   }, []);
-  const openMealPlan = useCallback(() => {
-    router.navigate('/meal-plan');
-  }, []);
   const { section, action, date, scanRequest, actionRequest, query } =
     useLocalSearchParams<{
       section?: string;
@@ -63,8 +60,7 @@ export default function Diary() {
           query,
         ].join(':')}
         includeRemoteSearch={true}
-        onOpenFoodPage={resetScroll}
-        onOpenPlan={openMealPlan}
+        onResetScroll={resetScroll}
         initialSearchQuery={query}
         {...{ initialSection, initialDate, initialAction }}
       />

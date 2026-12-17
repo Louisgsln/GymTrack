@@ -45,9 +45,11 @@ import { FoodDetails, type FoodDetailsLogInput } from './FoodDetails';
 import { MealOrderSheet } from './MealOrderSheet';
 import { mealIcon } from './mealIcon';
 import {
+  canEditFood,
   FoodSearch,
   type FoodProviderBannerStatus,
   type FoodSearchTab,
+  type RecentFood,
 } from './FoodSearch';
 import {
   MealScanView,
@@ -58,7 +60,7 @@ import { QuickAdd, type QuickAddSubmitInput } from './QuickAdd';
 export interface DiaryViewProps {
   isFocused?: boolean;
   onOpenFoodPage?: () => void;
-  headerAction?: ReactNode;
+  onOpenNutritionGoals?: () => void;
   title?: string;
   initialAction?: 'quick-add' | 'barcode' | 'search' | 'smart-log';
   smartLog?: SmartLogActions;
@@ -82,7 +84,7 @@ export interface DiaryViewProps {
 
   // Search / Catalog state injected by container
   searchResults?: CanonicalFoodItem[];
-  recentFoods?: CanonicalFoodItem[];
+  recentFoods?: RecentFood[];
   frequentFoods?: CanonicalFoodItem[];
   favoriteFoods?: CanonicalFoodItem[];
   myFoods?: CanonicalFoodItem[];
@@ -191,7 +193,7 @@ function sumEntryNutrients(entries: DiaryEntry[]): Nutrients {
 export function DiaryView({
   isFocused = true,
   title,
-  headerAction,
+  onOpenNutritionGoals,
   initialAction,
   smartLog,
   initialSearchQuery,
@@ -618,7 +620,7 @@ export function DiaryView({
         locale={locale}
         onToggleFavorite={onToggleFavorite}
         onEditFood={
-          onCreateCustomFood && selectedFood.provider === 'CUSTOM'
+          onCreateCustomFood && canEditFood(selectedFood, searchTab, myFoods)
             ? (food) => {
                 setEditingCustomFood(food);
                 setCreatorBarcode(undefined);
@@ -778,16 +780,7 @@ export function DiaryView({
 
   const calendar = (
     <>
-      <View style={styles.dateHeader}>
-        <Text
-          testID="diary-screen"
-          accessibilityRole="header"
-          style={[styles.title, { color: c.text }]}
-        >
-          {diaryTitle}
-        </Text>
-        {headerAction}
-      </View>
+      {subHeader}
       <View style={[panel(c), styles.calendar]}>
         <View style={styles.dateControls}>
           <IconButton
@@ -919,7 +912,12 @@ export function DiaryView({
           variant="diary"
           locale={locale}
           heading={
-            <View style={styles.energyHeading}>
+            <View
+              style={[
+                styles.energyHeading,
+                onOpenNutritionGoals && styles.energyHeadingWithAction,
+              ]}
+            >
               <Icon name="zap" color={c.accent} size={16} filled />
               <Text
                 accessibilityRole="header"
@@ -927,11 +925,19 @@ export function DiaryView({
                   color: c.text,
                   fontWeight: '800',
                   fontSize: 15,
-                  flexShrink: 1,
+                  flex: 1,
                 }}
               >
-                {locale === 'fr' ? 'Énergie du jour' : 'Daily energy'}
+                {t('nutrition.diary.dailyEnergy')}
               </Text>
+              {onOpenNutritionGoals && (
+                <IconButton
+                  name="ellipsis"
+                  label={t('nutrition.diary.openGoals')}
+                  testID="diary-tools"
+                  onPress={onOpenNutritionGoals}
+                />
+              )}
             </View>
           }
           caloriesConsumed={computedTotals.energy_kcal?.value ?? emptyDayValue}
@@ -1792,18 +1798,6 @@ const styles = StyleSheet.create({
   section: {
     gap: spacing.xs,
   },
-  dateHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    columnGap: 6,
-  },
-  title: {
-    fontWeight: '800',
-    fontSize: 34,
-    letterSpacing: -1.6,
-  },
   calendar: { padding: 7, gap: 5 },
   dateControls: {
     flexDirection: 'row',
@@ -1968,6 +1962,11 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   energyHeading: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  energyHeadingWithAction: {
+    marginRight: -10,
+    marginTop: -10,
+    marginBottom: -8,
+  },
   summaryMetaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',

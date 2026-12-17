@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
+import { Icon } from '../../components/Icon';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { APP_NAME } from '../../constants/brand';
@@ -67,7 +68,7 @@ import {
   type GroupSummaryItem,
 } from './GroupsView';
 import { LeaderboardsView } from './LeaderboardsView';
-import { NotificationsView } from './NotificationsView';
+import { NotificationsHeader, NotificationsView } from './NotificationsView';
 import { ReportModal, type ReportModalSubmission } from './ReportModal';
 import { SocialFeedView, type ShareableWorkoutOption } from './SocialFeedView';
 import { SocialProfileView } from './SocialProfileView';
@@ -155,6 +156,7 @@ async function navigateToAppRoute(target: {
 
 export interface BoundSocialViewProps {
   social: SocialServices;
+  onBack?: () => void;
   initialSubTab?: SocialSubTab;
   referenceDate?: string;
   isRemoteSocialConnected?: boolean;
@@ -508,6 +510,7 @@ export function ConnectedSocialView(props: ConnectedSocialViewProps) {
 
 export function BoundSocialView({
   social,
+  onBack,
   initialSubTab = 'FEED',
   referenceDate,
   isRemoteSocialConnected = false,
@@ -1691,47 +1694,81 @@ export function BoundSocialView({
     }
   }, [locale, ownInviteCode]);
 
-  if (socialQuery.isPending && !socialQuery.data) {
-    return <Label>{t('loading')}</Label>;
-  }
-
+  const fromBell = initialSubTab === 'NOTIFICATIONS';
+  const backToInbox = fromBell && subTab !== 'NOTIFICATIONS' && (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t('socialSubNotifications')}
+      onPress={() => setSubTab('NOTIFICATIONS')}
+      style={{
+        minHeight: 44,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        alignSelf: 'flex-start',
+      }}
+    >
+      <Icon name="arrow-left" size={20} color={theme.accent} />
+      <Text style={{ color: theme.accent, fontWeight: '600' }}>
+        {t('socialSubNotifications')}
+      </Text>
+    </Pressable>
+  );
   const data = socialQuery.data;
   if (!data) {
-    return <Label>{t('error')}</Label>;
+    return (
+      <View style={{ gap: 16 }}>
+        {fromBell &&
+          (backToInbox || (
+            <NotificationsHeader locale={locale} onBack={onBack} />
+          ))}
+        {socialQuery.isPending ? (
+          <Label muted>{t('loading')}</Label>
+        ) : (
+          <Button
+            title={t('retry')}
+            onPress={() => void socialQuery.refetch()}
+          />
+        )}
+      </View>
+    );
   }
 
   return (
     <View style={{ gap: 12 }}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 8, alignItems: 'center' }}
-      >
-        {(
-          [
-            { key: 'FEED', label: t('socialSubFeed') },
-            { key: 'GROUPS', label: t('socialSubGroups') },
-            { key: 'SHARING', label: t('socialSubSharing') },
-            { key: 'LEADERBOARDS', label: t('socialSubLeaderboards') },
-            {
-              key: 'NOTIFICATIONS',
-              label:
-                data.unreadCount > 0
-                  ? `${t('socialSubNotifications')} (${data.unreadCount})`
-                  : t('socialSubNotifications'),
-            },
-            { key: 'SOCIAL_PROFILE', label: t('socialSubProfile') },
-          ] as const
-        ).map((tab) => (
-          <Button
-            key={tab.key}
-            title={tab.label}
-            selected={subTab === tab.key}
-            secondary={subTab !== tab.key}
-            onPress={() => setSubTab(tab.key)}
-          />
-        ))}
-      </ScrollView>
+      {backToInbox}
+      {!fromBell && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8, alignItems: 'center' }}
+        >
+          {(
+            [
+              { key: 'FEED', label: t('socialSubFeed') },
+              { key: 'GROUPS', label: t('socialSubGroups') },
+              { key: 'SHARING', label: t('socialSubSharing') },
+              { key: 'LEADERBOARDS', label: t('socialSubLeaderboards') },
+              {
+                key: 'NOTIFICATIONS',
+                label:
+                  data.unreadCount > 0
+                    ? `${t('socialSubNotifications')} (${data.unreadCount})`
+                    : t('socialSubNotifications'),
+              },
+              { key: 'SOCIAL_PROFILE', label: t('socialSubProfile') },
+            ] as const
+          ).map((tab) => (
+            <Button
+              key={tab.key}
+              title={tab.label}
+              selected={subTab === tab.key}
+              secondary={subTab !== tab.key}
+              onPress={() => setSubTab(tab.key)}
+            />
+          ))}
+        </ScrollView>
+      )}
 
       {subTab === 'FEED' && (
         <SocialFeedView
@@ -1753,10 +1790,7 @@ export function BoundSocialView({
         />
       )}
 
-      {isLocalMode &&
-      (subTab === 'GROUPS' ||
-        subTab === 'NOTIFICATIONS' ||
-        subTab === 'SOCIAL_PROFILE') ? (
+      {isLocalMode && (subTab === 'GROUPS' || subTab === 'SOCIAL_PROFILE') ? (
         <View
           testID="social-local-mode-banner"
           accessibilityRole="alert"
@@ -2024,6 +2058,7 @@ export function BoundSocialView({
       {subTab === 'NOTIFICATIONS' && data.notificationPrefs && (
         <NotificationsView
           locale={locale}
+          onBack={fromBell ? onBack : undefined}
           notifications={data.notifications}
           preferences={data.notificationPrefs}
           unreadCount={data.unreadCount}

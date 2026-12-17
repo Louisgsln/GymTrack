@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { useCallback, useState } from 'react';
 import { View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -18,6 +17,10 @@ import type { TrainingService } from '../../services/training';
 import { localDiaryDate } from '../nutrition/calculations';
 import type { ProgramService } from '../../services/programs';
 import { weekdayForDate } from '../programs/week';
+import {
+  matchStrengthSessions,
+  strengthForDay,
+} from '../programs/dailySessions';
 import { useDiaryDates } from '../nutrition/useDiaryDates';
 import { computeFastingProgress } from '../health/fasting';
 import { FastingCard } from '../health/FastingCard';
@@ -25,16 +28,11 @@ import type {
   SaveFastingPlanInput,
   StartFastInput,
 } from '../../services/fasting';
-import { CompleteDayModal } from '../progress/CompleteDayModal';
 import type {
   UserStreakSummary,
   WeeklyTrainingStreakResult,
 } from '../progress/overview';
-import {
-  buildTodayDashboardSummary,
-  type TodayDashboardInput,
-  type TodayQuickActionId,
-} from './model';
+import { buildTodayDashboardSummary, type TodayDashboardInput } from './model';
 import { TodayDashboard } from './TodayDashboard';
 import { readDayRun } from '../../services/running';
 import { planSummary } from '../running/runPlan';
@@ -46,7 +44,6 @@ export interface BoundTodayViewProps {
   onStartRun?: (planId?: string) => void;
   onOpenRunLibrary?: () => void;
   onOpenRunHistory?: () => void;
-  onPlanRun?: () => void;
   programs?: ProgramService;
   onOpenPrograms?: () => void;
   onOpenHistory?: () => void;
@@ -57,7 +54,6 @@ export interface BoundTodayViewProps {
   nutritionAdvanced: NutritionAdvancedServices;
   training: TrainingService;
   ecosystemPlatform?: EcosystemPlatformServices;
-  headerActions?: ReactNode;
   unreadCount?: number;
   onOpenNotifications?: () => void;
   startingWorkout?: boolean;
@@ -66,11 +62,9 @@ export interface BoundTodayViewProps {
   onOpenRoutines?: () => void;
   onOpenDiary?: () => void;
   onLogFood?: () => void;
-  onScanBarcode?: () => void;
   onOpenProgress?: (
     section?: 'body' | 'activity' | 'water' | 'fasting' | 'medication',
   ) => void;
-  onQuickAddFood?: () => void;
 }
 
 export type ConnectedTodayViewProps = Omit<
@@ -115,7 +109,6 @@ export function BoundTodayView({
   onStartRun,
   onOpenRunLibrary,
   onOpenRunHistory,
-  onPlanRun,
   todayDate,
   programs,
   onOpenPrograms,
@@ -125,7 +118,6 @@ export function BoundTodayView({
   nutritionAdvanced,
   training,
   ecosystemPlatform,
-  headerActions,
   unreadCount,
   onOpenNotifications,
   startingWorkout,
@@ -134,9 +126,7 @@ export function BoundTodayView({
   onOpenRoutines,
   onOpenDiary,
   onLogFood,
-  onScanBarcode,
   onOpenProgress,
-  onQuickAddFood,
 }: BoundTodayViewProps) {
   const t = useTranslation();
   const interest = useTrainingInterest();
@@ -144,7 +134,6 @@ export function BoundTodayView({
   const weightUnit = usePreferences((state) => state.weightUnit);
   const queryClient = useQueryClient();
   const { resolvedToday: diaryDate } = useDiaryDates(undefined, todayDate);
-  const [completeModalOpen, setCompleteModalOpen] = useState(false);
 
   const weightQuery = useQuery({
     queryKey: ['today', healthProgress.ownerId, diaryDate, 'weight'],
@@ -183,8 +172,10 @@ export function BoundTodayView({
     queryKey: ['today', healthProgress.ownerId, diaryDate],
     queryFn: async () => {
       const day = weekdayForDate(diaryDate);
-      const week = await programs?.week();
-      const entry = week?.find((row) => row.weekdays.includes(day));
+      const scheduledWorkouts = strengthForDay(
+        (await programs?.week()) ?? [],
+        day,
+      );
       const [
         aggregate,
         goal,
@@ -202,7 +193,7 @@ export function BoundTodayView({
           diaryDate,
         ),
         nutritionAdvanced.resolveDailyNutritionGoal(diaryDate, {
-          hasPlannedProgramWorkout: !!entry,
+          hasPlannedProgramWorkout: scheduledWorkouts.length > 0,
         }),
         healthProgress.getWaterPrefs(),
         healthProgress.getDayActivitySummary(diaryDate),
@@ -217,16 +208,6 @@ export function BoundTodayView({
             })
           : Promise.resolve(null),
       ]);
-      const scheduledWorkout = entry
-        ? {
-            day,
-            entryId: entry.item.id,
-            programName: entry.program.name,
-            routineId: entry.routine.id,
-            routineName: entry.routine.name,
-          }
-        : undefined;
-
       const fastingProgress = activeFast
         ? computeFastingProgress(activeFast, healthProgress.repo.runtime.now())
         : null;
@@ -273,8 +254,7 @@ export function BoundTodayView({
         activeFast,
         fastingPlan,
         fastingHistory,
-        completion,
-        scheduledWorkout,
+        scheduledWorkouts,
         loggedRun: activitySummary.activities.find(
           (a) => a.activityType === 'RUNNING',
         ),
@@ -285,9 +265,8 @@ export function BoundTodayView({
 
   // Share the live session with Train. Only title, counters and schedule
   // changes should update this card, not each rep or rest adjustment.
-  const planned =
-    interest === 'running' ? undefined : todayQuery.data?.scheduledWorkout;
-  const routineId = planned?.routineId;
+  const assignments =
+    interest === 'running' ? undefined : todayQuery.data?.scheduledWorkouts;
   const trainingQuery = useQuery({
     queryKey: ['training'],
     queryFn: () => training.state(),
@@ -298,17 +277,24 @@ export function BoundTodayView({
         workoutExercises,
         sets,
       }: Awaited<ReturnType<TrainingService['state']>>) => {
-        const completed = history.find(
-          (w) =>
-            (!routineId || w.routineId === routineId) &&
-            localDiaryDate(new Date(w.startedAt)) === diaryDate,
-        );
-        const done = !!routineId && !!completed;
         if (!active) {
+          const completed = history.filter(
+            (w) => localDiaryDate(new Date(w.startedAt)) === diaryDate,
+          );
+          const { scheduled } = matchStrengthSessions(
+            assignments ?? [],
+            completed,
+          );
+          const planned =
+            scheduled.find((entry) => !entry.done) ??
+            scheduled.find(
+              (entry) => entry.routineId === completed[0]?.routineId,
+            ) ??
+            scheduled[0];
           return {
-            done,
+            planned,
             activeWorkout: null,
-            completedTitle: completed?.title,
+            completedTitle: completed[0]?.title,
           };
         }
         const ids = new Set(
@@ -320,7 +306,7 @@ export function BoundTodayView({
           (s) => ids.has(s.workoutExerciseId) && s.completedAt && !s.deletedAt,
         ).length;
         return {
-          done,
+          planned: undefined,
           activeWorkout: {
             id: active.id,
             title: active.title,
@@ -330,7 +316,7 @@ export function BoundTodayView({
           },
         };
       },
-      [diaryDate, routineId],
+      [diaryDate, assignments],
     ),
   });
 
@@ -376,31 +362,6 @@ export function BoundTodayView({
     [diaryDate, healthProgress, invalidateAll, t],
   );
 
-  const handleCompleteDay = useCallback(
-    async (input: {
-      diaryDate: string;
-      totalCalories: number;
-      goalCalories?: number;
-      note?: string;
-    }) => {
-      await healthProgress.completeDay(input);
-      await healthProgress.recomputeDailyAggregate(input.diaryDate);
-      setCompleteModalOpen(false);
-      await invalidateAll();
-    },
-    [healthProgress, invalidateAll],
-  );
-
-  const handleReopenDay = useCallback(
-    async (targetDate: string) => {
-      await healthProgress.reopenDay(targetDate);
-      await healthProgress.recomputeDailyAggregate(targetDate);
-      setCompleteModalOpen(false);
-      await invalidateAll();
-    },
-    [healthProgress, invalidateAll],
-  );
-
   const handleSaveFastingPlan = useCallback(
     async (input: SaveFastingPlanInput) => {
       await healthProgress.saveFastingPlan(input);
@@ -433,58 +394,12 @@ export function BoundTodayView({
     [healthProgress, invalidateAll],
   );
 
-  const done = trainingQuery.data?.done ?? false;
+  const planned = trainingQuery.data?.planned;
   const startToday = useCallback(() => {
-    if (planned && !done)
+    if (planned && !planned.done)
       onStartWorkout?.({ day: planned.day, entryId: planned.entryId });
     else onStartWorkout?.();
-  }, [planned, done, onStartWorkout]);
-
-  const handleQuickAction = useCallback(
-    (actionId: TodayQuickActionId) => {
-      switch (actionId) {
-        case 'RESUME_WORKOUT':
-          onResumeWorkout?.();
-          break;
-        case 'PLAN_RUN':
-          (onPlanRun ?? onOpenRunning)?.();
-          break;
-        case 'START_WORKOUT':
-          startToday();
-          break;
-        case 'QUICK_ADD':
-          (onQuickAddFood ?? onOpenDiary)?.();
-          break;
-        case 'LOG_FOOD':
-          (onLogFood ?? onOpenDiary)?.();
-          break;
-        case 'LOG_WATER':
-          void handleQuickAddWater(250);
-          break;
-        case 'LOG_WEIGHT':
-          onOpenProgress?.('body');
-          break;
-        case 'LOG_ACTIVITY':
-          onOpenProgress?.('activity');
-          break;
-        case 'COMPLETE_DAY':
-        case 'REOPEN_DAY':
-          setCompleteModalOpen(true);
-          break;
-      }
-    },
-    [
-      handleQuickAddWater,
-      onOpenRunning,
-      onPlanRun,
-      onLogFood,
-      onOpenDiary,
-      onQuickAddFood,
-      onOpenProgress,
-      onResumeWorkout,
-      startToday,
-    ],
-  );
+  }, [planned, onStartWorkout]);
 
   if (
     todayQuery.isPending ||
@@ -519,7 +434,6 @@ export function BoundTodayView({
     <View style={{ gap: 12 }}>
       {actionError ? <Label>{actionError}</Label> : null}
       <TodayDashboard
-        headerActions={headerActions}
         unreadCount={unreadCount}
         onOpenNotifications={onOpenNotifications}
         startingWorkout={startingWorkout}
@@ -535,10 +449,8 @@ export function BoundTodayView({
               }
             : undefined
         }
-        onQuickAction={handleQuickAction}
-        onScanBarcode={onScanBarcode}
         onResumeWorkout={onResumeWorkout}
-        scheduledWorkout={planned ? { ...planned, done } : undefined}
+        scheduledWorkout={planned}
         completedWorkoutTitle={trainingQuery.data.completedTitle}
         interest={interest}
         running={
@@ -580,23 +492,10 @@ export function BoundTodayView({
             />
           ) : undefined
         }
-        onCompleteDay={() => setCompleteModalOpen(true)}
-        onReopenDay={() => setCompleteModalOpen(true)}
         weightUnit={weightUnit}
         weightProgress={weightQuery.data}
         onSaveWeight={handleSaveWeight}
         onViewProgress={onOpenProgress}
-      />
-      <CompleteDayModal
-        visible={completeModalOpen}
-        locale={locale}
-        diaryDate={diaryDate}
-        totalCalories={summary.nutrition.caloriesConsumed}
-        goalCalories={summary.nutrition.caloriesGoal}
-        existingCompletion={data.completion}
-        onComplete={handleCompleteDay}
-        onReopen={handleReopenDay}
-        onClose={() => setCompleteModalOpen(false)}
       />
     </View>
   );

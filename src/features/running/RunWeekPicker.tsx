@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { Sheet } from '../../components/mobile';
@@ -13,14 +13,18 @@ import { weekdayForDate } from '../programs/week';
 import { planSummary, type Locale, type RunTemplate } from './runPlan';
 import type { RunUnit } from './runStats';
 
-type Day = { date: string; selected?: RunTemplate; strength?: string };
+type Day = { date: string; selected: RunTemplate[]; strength?: string };
 
 interface Props {
   template: RunTemplate;
   locale: Locale;
   unit: RunUnit;
   days: Day[];
-  onAssign: (date: string, templateId: string | null) => Promise<void>;
+  onAssign: (
+    date: string,
+    templateId: string,
+    selected: boolean,
+  ) => Promise<void>;
   onClose: () => void;
 }
 
@@ -51,40 +55,13 @@ export function RunWeekPicker({
   const close = () => {
     if (!locked.current) onClose();
   };
-  function confirmReplacement(selected: RunTemplate, name: string) {
-    return new Promise<boolean>((resolve) => {
-      Alert.alert(
-        fr ? 'Remplacer la séance ?' : 'Replace this run?',
-        fr
-          ? `Chaque ${name}, « ${template.title} » remplacera « ${selected.title} ».`
-          : `“${template.title}” will replace “${selected.title}” every ${name}.`,
-        [
-          {
-            text: fr ? 'Annuler' : 'Cancel',
-            style: 'cancel',
-            onPress: () => resolve(false),
-          },
-          {
-            text: fr ? 'Remplacer' : 'Replace',
-            style: 'destructive',
-            onPress: () => resolve(true),
-          },
-        ],
-        { cancelable: true, onDismiss: () => resolve(false) },
-      );
-    });
-  }
-
-  async function toggle({ date, selected }: Day, name: string) {
+  async function toggle(date: string, checked: boolean) {
     if (locked.current) return;
     locked.current = true;
     try {
-      const remove = selected?.id === template.id;
-      if (selected && !remove && !(await confirmReplacement(selected, name)))
-        return;
       setBusy(true);
       setFailed(false);
-      await onAssign(date, remove ? null : template.id);
+      await onAssign(date, template.id, !checked);
     } catch {
       setFailed(true);
     } finally {
@@ -127,9 +104,9 @@ export function RunWeekPicker({
           const { date, selected, strength, weekday } = day;
           const name = displayDay(date, locale, { weekday: 'long' });
           const label = name.charAt(0).toUpperCase() + name.slice(1);
-          const checked = selected?.id === template.id;
+          const checked = selected.some((item) => item.id === template.id);
           const title =
-            selected?.title ??
+            selected.map((item) => item.title).join(' · ') ||
             (strength
               ? fr
                 ? 'Pas de course'
@@ -150,7 +127,7 @@ export function RunWeekPicker({
                 .filter(Boolean)
                 .join(' · ')}
               disabled={busy}
-              onPress={() => void toggle(day, name)}
+              onPress={() => void toggle(date, checked)}
               style={({ pressed }) => [
                 s.day,
                 { borderColor: c.border, opacity: pressed || busy ? 0.65 : 1 },
@@ -173,10 +150,9 @@ export function RunWeekPicker({
               </View>
               <View style={s.copy}>
                 <Text
-                  numberOfLines={2}
                   style={[
                     s.name,
-                    selected
+                    selected.length
                       ? { color: c.text }
                       : { color: c.muted, fontWeight: '500' },
                   ]}
@@ -186,10 +162,7 @@ export function RunWeekPicker({
                 {!!strength && (
                   <View style={s.strength}>
                     <Icon name="dumbbell" size={14} color={c.muted} />
-                    <Text
-                      numberOfLines={1}
-                      style={[s.detail, { color: c.muted }]}
-                    >
+                    <Text style={[s.detail, { color: c.muted }]}>
                       {strength}
                     </Text>
                   </View>
@@ -260,7 +233,7 @@ const s = StyleSheet.create({
   check: {
     width: 22,
     height: 22,
-    borderRadius: 11,
+    borderRadius: 6,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',

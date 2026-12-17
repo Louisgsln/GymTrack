@@ -142,12 +142,35 @@ export class ProgramService {
     );
   }
   assignDay(day: number, entryId: string | null, programId?: string | null) {
+    return this.updateDay(
+      day,
+      programId,
+      entryId === null ? null : { entryId, assigned: true },
+    );
+  }
+  removeFromDay(day: number, entryId: string, programId?: string | null) {
+    return this.updateDay(day, programId, { entryId, assigned: false });
+  }
+  private updateDay(
+    day: number,
+    programId: string | null | undefined,
+    change: { entryId: string; assigned: boolean } | null,
+  ) {
     return this.repo.db.transaction(async (tx) => {
       assertWeekday(day);
-      const activeId = await this.activeProgramId(tx);
-      const options = activeId && programId ? { programId } : undefined;
-      const items = (await this.week(tx, options)).map(({ item }) => item);
-      return this.writeDay(day, entryId, items, tx);
+      const entries = await this.week(
+        tx,
+        programId ? { programId } : undefined,
+      );
+      if (change === null) {
+        for (const { item } of entries) {
+          await this.writeDay(day, item, false, tx);
+        }
+        return;
+      }
+      const entry = entries.find(({ item }) => item.id === change.entryId);
+      if (!entry) throw new DomainError('NOT_FOUND');
+      await this.writeDay(day, entry.item, change.assigned, tx);
     });
   }
   shiftWeeklySchedule(
@@ -311,47 +334,37 @@ export class ProgramService {
         ).id;
       }
 
-      const activeId = await this.activeProgramId(tx);
-      const items = (
-        await this.week(tx, activeId ? { programId } : { allPrograms: true })
-      ).map(({ item }) => item);
-      const siblings = items.filter((item) => item.programId === programId);
-      let entry = siblings.find((item) => item.routineId === routineId);
-      if (!entry) {
-        // Save the new occurrence with its day in a single sync operation.
-        entry = this.newEntry(programId, routineId, siblings);
-        items.push(entry);
-      }
-      return this.writeDay(day, entry.id, items, tx);
+      const siblings = (await this.week(tx, { programId })).map(
+        ({ item }) => item,
+      );
+      // Save a new occurrence with its day in a single sync operation.
+      const entry =
+        siblings.find((item) => item.routineId === routineId) ??
+        this.newEntry(programId, routineId, siblings);
+      await this.writeDay(day, entry, true, tx);
     });
   }
   private async writeDay(
     day: number,
-    entryId: string | null,
-    items: ProgramRoutine[],
+    item: ProgramRoutine,
+    assigned: boolean,
     tx: SqlConnection,
   ) {
-    if (entryId !== null && !items.some((item) => item.id === entryId))
-      throw new DomainError('NOT_FOUND');
-    // Remove all claims, including any hidden by conflict resolution.
-    for (const item of items) {
-      const previous = item.weekdays ?? [];
-      const selected = item.id === entryId;
-      if (previous.includes(day) === selected) continue;
-      const weekdays = selected
-        ? [...previous, day].sort((a, b) => a - b)
-        : previous.filter((d) => d !== day);
-      await this.repo.save('program_routines', { ...item, weekdays }, tx);
-    }
+    const previous = item.weekdays ?? [];
+    if (previous.includes(day) === assigned) return;
+    const weekdays = assigned
+      ? [...previous, day].sort((a, b) => a - b)
+      : previous.filter((d) => d !== day);
+    await this.repo.save('program_routines', { ...item, weekdays }, tx);
   }
   startScheduled(day: number, expectedEntryId: string) {
     return this.repo.db.transaction(async (tx) => {
       assertWeekday(day);
-      const entry = (await this.week(tx)).find(({ weekdays }) =>
-        weekdays.includes(day),
+      const entry = (await this.week(tx)).find(
+        ({ item, weekdays }) =>
+          item.id === expectedEntryId && weekdays.includes(day),
       );
-      if (!entry || entry.item.id !== expectedEntryId)
-        throw new DomainError('CONFLICT');
+      if (!entry) throw new DomainError('CONFLICT');
       return new WorkoutTemplateService(this.repo).startRoutineInTransaction(
         entry.item.routineId,
         tx,

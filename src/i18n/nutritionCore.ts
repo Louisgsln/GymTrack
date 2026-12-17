@@ -143,7 +143,8 @@ export const nutritionCoreFr = {
   'nutrition.search.editCustomFood': 'Modifier',
 
   'nutrition.diary.prevWeek': 'Semaine précédente',
-  'nutrition.diary.tools': 'Outils du journal',
+  'nutrition.diary.openGoals': 'Ouvrir les objectifs nutritionnels',
+  'nutrition.diary.dailyEnergy': 'Énergie du jour',
   'nutrition.diary.today': 'Aujourd’hui',
   'nutrition.diary.returnToday': 'Revenir à aujourd’hui',
   'nutrition.diary.nextWeek': 'Semaine suivante',
@@ -399,7 +400,8 @@ export const nutritionCoreEn: Record<NutritionCoreKey, string> = {
   'nutrition.search.editCustomFood': 'Edit',
 
   'nutrition.diary.prevWeek': 'Previous week',
-  'nutrition.diary.tools': 'Journal tools',
+  'nutrition.diary.openGoals': 'Open nutrition goals',
+  'nutrition.diary.dailyEnergy': 'Daily energy',
   'nutrition.diary.today': 'Today',
   'nutrition.diary.returnToday': 'Return to today',
   'nutrition.diary.nextWeek': 'Next week',

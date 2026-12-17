@@ -143,6 +143,32 @@ it('matches a weekly template to the correct occurrence and completes only that 
   });
 });
 
+it('matches a Garmin template to its own weekly occurrence when two runs share a date', async () => {
+  const first = await changeSchedule(system.repo, {
+    action: 'createAssigned',
+    date,
+    workout: preset('easy', 'fr'),
+  });
+  const both = await changeSchedule(system.repo, {
+    action: 'createAssigned',
+    date,
+    workout: preset('interval', 'fr'),
+  });
+  const [early, late] = plansForDates(both, [date]);
+  const fromWatch = {
+    ...fit,
+    workoutName: garminWorkoutName(both.templates[0]!),
+  };
+  expect(garminPlanChoices(fromWatch, both, []).selected).toEqual(late);
+  expect(garminPlanChoices(fit, both, [], first.templates[0]).selected).toEqual(
+    early,
+  );
+  expect(garminPlanChoices(fit, both, [], both.templates[0]).selected).toEqual(
+    late,
+  );
+  expect(garminPlanChoices(fit, both, []).selected).toBeUndefined();
+});
+
 it('fills missing fields from the matching Connect summary only', () => {
   const partial = {
     ...fit,

@@ -12,14 +12,14 @@ import { useTheme } from '../../theme/useTheme';
 import { usePreferences } from '../../store/preferences';
 import { useRunHistory, useRunRecord, useRunSessions } from './useRuns';
 import type { ScheduleChange } from '../../services/running';
-import { reportError } from '../../utils/errors';
+import { DomainError, reportError } from '../../utils/errors';
 import { getWeekDates, shiftDiaryDate } from '../nutrition/diaryOperations';
 import { useDiaryDates } from '../nutrition/useDiaryDates';
 import { backFromPlan, PlanningHeader } from '../routines/PlanningHeader';
 import {
   linkedRuns,
   plansForDates,
-  weeklyTemplate,
+  weeklyTemplates,
   runEventId,
   type RunPlan,
   type RunTemplate,
@@ -317,9 +317,9 @@ function RunningWorkspace({
           unit={unit}
           date={panel.date}
           templates={data.templates}
-          selected={weeklyTemplate(data, panel.date)}
+          selected={weeklyTemplates(data, panel.date)}
           strength={strength.get(weekdayForDate(panel.date))}
-          onAssign={(id) => assign(panel.date, id)}
+          onAssign={(id, selected) => assign(panel.date, id, selected)}
           onCreate={() =>
             edit({ template: true, assign: true, date: panel.date })
           }
@@ -379,8 +379,13 @@ function RunningWorkspace({
             edit({ workout: panel.item, date: next < today ? today : next });
           }}
           onRemove={async (following) => {
-            if ('date' in panel.item && panel.item.weeklyId) {
-              await assign(panel.item.date, null);
+            const item = panel.item;
+            if ('date' in item && item.weeklyId) {
+              const rule = data?.weekly?.find(
+                (rule) => rule.id === item.weeklyId,
+              );
+              if (!rule) throw new DomainError('NOT_FOUND');
+              await assign(item.date, rule.templateId, false);
               close();
               return;
             }

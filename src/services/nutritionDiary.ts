@@ -36,7 +36,7 @@ import {
 import { localDiaryDate } from '../features/nutrition/calculations';
 import { invalidateDailyAggregateTx } from './dailyAggregates';
 import { compareDiaryEntries, queryEntriesForDate } from './diaryEntries';
-import { listMealSlots, mealSlotsForDate } from './mealSlots';
+import { listDiaryMealSlots, mealSlotsForDate } from './mealSlots';
 
 const noteContentSchema = z.string().max(2000);
 const mealNameSchema = z.string().trim().min(1).max(100);
@@ -284,7 +284,7 @@ export async function getDayDiary(
   assertValidDiaryDate(diaryDate);
 
   const [allSlots, entries, notes, prefs] = await Promise.all([
-    listMealSlots(repo, ownerId, { includeArchived: false }),
+    listDiaryMealSlots(repo, ownerId),
     queryEntriesForDate(repo, diaryDate, repo.db),
     queryNotesForDate(repo, diaryDate, repo.db),
     getNutritionPrefs(db, ownerId),
@@ -337,7 +337,7 @@ export async function getDiaryWeek(
   assertOwner(repo, ownerId);
   const dates = getWeekDates(anchorDate);
   const [slots, byDate] = await Promise.all([
-    listMealSlots(repo, ownerId),
+    listDiaryMealSlots(repo, ownerId),
     entriesByDiaryDate(repo, dates),
   ]);
   const week: Record<string, DiaryMeals> = {};

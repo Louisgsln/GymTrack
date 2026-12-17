@@ -17,7 +17,6 @@ import { FoodSearch } from '../src/features/nutrition/FoodSearch';
 import { DiaryView } from '../src/features/nutrition/DiaryView';
 import { NutritionSummary } from '../src/components/NutritionSummary';
 import { Icon } from '../src/components/Icon';
-import { CircleAction } from '../src/components/mobile';
 import type {
   CanonicalFoodItem,
   DiaryEntry,
@@ -998,11 +997,11 @@ describe('FoodSearch UI', () => {
       nutritionCoreFr['nutrition.search.providerOffline'],
     );
 
-    // Search input has autoFocus, triggers search and clear resets
+    // Keep suggestions visible until the user taps the search field.
     expect(
       findField(nutritionCoreFr['nutrition.search.placeholder'])?.props
         .autoFocus,
-    ).toBe(true);
+    ).toBe(false);
     await typeText(nutritionCoreFr['nutrition.search.placeholder'], 'avoine');
     expect(onSearch).toHaveBeenCalledWith('avoine');
     await tap(nutritionCoreFr['nutrition.search.clear']);
@@ -1964,7 +1963,9 @@ describe('DiaryView UI', () => {
     expect(findButton('Options du jour')).toBeUndefined();
     expect(findButton('Sélection multiple')).toBeUndefined();
     expect(findButton('Note privée du jour')).toBeUndefined();
-    expect(findButton('Outils du journal')).toBeUndefined();
+    expect(
+      findButton(nutritionCoreFr['nutrition.diary.openGoals']),
+    ).toBeUndefined();
 
     await tap(nutritionCoreFr['nutrition.diary.prevWeek']);
     expect(onChangeDate).toHaveBeenLastCalledWith('2026-09-08');
@@ -2156,8 +2157,8 @@ describe('DiaryView UI', () => {
     expect(nodes('Modal').some((m) => m.props.visible === true)).toBe(true);
   });
 
-  it('renders an Cime headerAction button in the diary header when provided', async () => {
-    const onOpenTools = vi.fn();
+  it('opens nutrition goals in one tap from the daily energy card', async () => {
+    const onOpenNutritionGoals = vi.fn();
     await mount(
       <DiaryView
         date="2026-09-15"
@@ -2165,20 +2166,22 @@ describe('DiaryView UI', () => {
         mealSlots={MEAL_SLOTS}
         entries={SAMPLE_ENTRIES}
         locale="fr"
-        headerAction={
-          <CircleAction
-            icon="ellipsis"
-            label={nutritionCoreFr['nutrition.diary.tools']}
-            testID="diary-tools"
-            onPress={onOpenTools}
-          />
-        }
+        onOpenNutritionGoals={onOpenNutritionGoals}
         onChangeDate={vi.fn()}
       />,
     );
 
-    await tap(nutritionCoreFr['nutrition.diary.tools']);
-    expect(onOpenTools).toHaveBeenCalledTimes(1);
+    const summary = root!.root.findByType(NutritionSummary);
+    const shortcuts = nodes('Pressable').filter(
+      (n) => n.props.testID === 'diary-tools',
+    );
+    expect(shortcuts).toHaveLength(1);
+    expect(summary.findAllByProps({ testID: 'diary-tools' })).toContain(
+      shortcuts[0],
+    );
+    await tap(nutritionCoreFr['nutrition.diary.openGoals']);
+    expect(onOpenNutritionGoals).toHaveBeenCalledTimes(1);
+    expect(nodes('Modal').some((m) => m.props.visible)).toBe(false);
   });
 
   it('logs once to the chosen meal and returns to the diary as soon as the save succeeds', async () => {
@@ -2419,6 +2422,37 @@ describe('DiaryView UI', () => {
     // SAMPLE_ENTRIES has 30g carbs and 5g fiber -> US Net Carbs = 25g
     expect(text).toContain('25 / 200 g');
     expect(text).toContain('Glucides nets (US)');
+  });
+
+  it('only offers editing for saved personal foods in Recents even if a scan has the same name', async () => {
+    const saved: CanonicalFoodItem = {
+      ...SAMPLE_FOOD,
+      provider: 'CUSTOM',
+      qualityLabel: 'PERSONAL',
+      id: 'personal-oats',
+    };
+    const scan = { ...saved, id: 'name:oats', externalId: undefined };
+    const onEditFood = vi.fn();
+    const onQuickLog = vi.fn();
+    await mount(
+      <FoodSearch
+        locale="fr"
+        initialTab="RECENT"
+        results={[]}
+        recentFoods={[scan, saved]}
+        myFoods={[saved]}
+        onEditFood={onEditFood}
+        onSelectFood={vi.fn()}
+        onQuickLog={onQuickLog}
+      />,
+    );
+    expect(
+      root!.root.findAllByProps({ testID: 'food-edit-' + scan.id }),
+    ).toHaveLength(0);
+    await tap(
+      `${nutritionCoreFr['nutrition.search.editCustomFood']} · ${saved.name}`,
+    );
+    expect(onEditFood).toHaveBeenCalledExactlyOnceWith(saved);
   });
 
   it('P3-07: opens pre-filled FoodCreator when editing a CUSTOM food from My Foods or FoodDetails', async () => {

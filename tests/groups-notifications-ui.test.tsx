@@ -36,6 +36,8 @@ vi.mock('react-native', () => ({
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
+  Modal: 'Modal',
+  Platform: { OS: 'android' },
   TextInput: 'TextInput',
   Pressable: 'Pressable',
   StyleSheet: { create: (value: unknown) => value },
@@ -563,7 +565,7 @@ describe('GroupDetailView', () => {
 });
 
 describe('NotificationsView', () => {
-  it('renders unread count, Mark all read, Mute all, quiet hours, and all 14 granular notification preference toggles', async () => {
+  it('puts unread messages first and only shows preferences on demand', async () => {
     const onMarkRead = vi.fn();
     const onMarkAllRead = vi.fn();
     const onSavePreferences = vi.fn();
@@ -572,7 +574,7 @@ describe('NotificationsView', () => {
     await mount(
       <NotificationsView
         locale="en"
-        notifications={SAMPLE_NOTIFICATIONS}
+        notifications={[...SAMPLE_NOTIFICATIONS].reverse()}
         preferences={prefs}
         onMarkRead={onMarkRead}
         onMarkAllRead={onMarkAllRead}
@@ -580,21 +582,20 @@ describe('NotificationsView', () => {
       />,
     );
 
-    expect(allText()).toContain('Notification Center');
-    expect(allText()).toContain('1 unread');
+    expect(allText()).toContain('Notifications');
+    expect(allText()).toContain('Unread');
     expect(allText()).toContain('Post approved');
     expect(allText()).toContain('7-day streak');
 
-    // Filter to Unread only
-    await tap(tGroupsNotifs('en', 'groupsNotifs.notifications.filter.UNREAD'));
-    expect(allText()).toContain('Post approved');
-    expect(allText()).not.toContain('7-day streak');
-
-    // Unread notification row is directly clickable (no giant "Mark read · Post approved" button text)
-    expect(allText()).not.toContain('Mark read · Post approved');
-    expect(allText()).toContain(
-      tGroupsNotifs('en', 'groupsNotifs.notifications.tapToRead'),
+    expect(allText().indexOf('Post approved')).toBeLessThan(
+      allText().indexOf('7-day streak'),
     );
+    expect(nodes('Modal')).toHaveLength(0);
+    expect(
+      findPressable(tGroupsNotifs('en', 'groupsNotifs.notifications.muteAll')),
+    ).toBeUndefined();
+    expect(allText()).not.toContain('Mark read · Post approved');
+    expect(allText()).not.toContain('Tap to mark as read');
     const notifRow = nodes('Pressable').find(
       (n) =>
         n.props.testID === `notification-item-${SAMPLE_NOTIFICATIONS[0]!.id}`,
@@ -608,11 +609,20 @@ describe('NotificationsView', () => {
     await tap(tGroupsNotifs('en', 'groupsNotifs.notifications.markAllRead'));
     expect(onMarkAllRead).toHaveBeenCalledTimes(1);
 
-    // Mute all toggle
+    await tap(tGroupsNotifs('en', 'groupsNotifs.notifications.prefsTitle'));
+    expect(nodes('Modal')).toHaveLength(1);
+    expect(
+      findPressable(
+        tGroupsNotifs('en', 'groupsNotifs.notifications.type.POST_LIKE'),
+      ),
+    ).toBeUndefined();
+    expect(findPressable('Quiet hours')).toBeUndefined();
+    expect(nodes('TextInput')).toHaveLength(0);
     await tap(tGroupsNotifs('en', 'groupsNotifs.notifications.muteAll'));
     expect(onSavePreferences).toHaveBeenCalledWith({ muteAll: true });
 
     // Verify all 14 granular notification type switches exist and toggle cleanly
+    await tap(tGroupsNotifs('en', 'groupsNotifs.notifications.categories'));
     expect(SOCIAL_NOTIFICATION_TYPES).toHaveLength(14);
     for (const type of SOCIAL_NOTIFICATION_TYPES) {
       const label = tGroupsNotifs(
@@ -630,20 +640,13 @@ describe('NotificationsView', () => {
       enabledTypes: { POST_LIKE: false },
     });
 
-    // Quiet hours validation & save
-    await typeInto(
-      tGroupsNotifs('en', 'groupsNotifs.notifications.quietStartLabel'),
-      '22:00',
-    );
-    await typeInto(
-      tGroupsNotifs('en', 'groupsNotifs.notifications.quietEndLabel'),
-      '07:00',
-    );
-    await tap(tGroupsNotifs('en', 'groupsNotifs.notifications.quietSave'));
-    expect(onSavePreferences).toHaveBeenCalledWith({
-      quietHoursStart: '22:00',
-      quietHoursEnd: '07:00',
-    });
+    await tap(tGroupsNotifs('en', 'groupsNotifs.notifications.categories'));
+    expect(
+      findPressable(
+        tGroupsNotifs('en', 'groupsNotifs.notifications.type.POST_LIKE'),
+      ),
+    ).toBeUndefined();
+    expect(onSavePreferences).toHaveBeenCalledTimes(2);
   });
 
   it('catches async failures in NotificationsView and shows error banner', async () => {
@@ -673,7 +676,7 @@ describe('NotificationsView', () => {
     );
   });
 
-  it('renders EmptyArtwork on empty GroupsView/NotificationsView and provides >= 44pt quiet-hours presets', async () => {
+  it('keeps the empty inbox and only offers mute and categories in preferences', async () => {
     await mount(
       <GroupsView
         locale="fr"
@@ -708,21 +711,19 @@ describe('NotificationsView', () => {
       root!.root.findAll((n) => typeof n.props.xml === 'string').length,
     ).toBeGreaterThan(0);
 
-    const quietPreset = nodes('Pressable').find(
-      (n) => n.props.testID === 'notifications-quiet-22-07',
+    expect(
+      findPressable(
+        tGroupsNotifs('fr', 'groupsNotifs.notifications.markAllRead'),
+      ),
+    ).toBeUndefined();
+    await tap(tGroupsNotifs('fr', 'groupsNotifs.notifications.prefsTitle'));
+    expect(findPressable('Tout mettre en sourdine')).toBeDefined();
+    expect(findPressable('Catégories')?.props.accessibilityState.expanded).toBe(
+      false,
     );
-    expect(quietPreset).toBeDefined();
-    expect(quietPreset!.props.style).toEqual(
-      expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]),
-    );
-    await act(async () => {
-      await quietPreset!.props.onPress();
-    });
-    await tap(tGroupsNotifs('fr', 'groupsNotifs.notifications.quietSave'));
-    expect(onSavePreferences).toHaveBeenCalledWith({
-      quietHoursStart: '22:00',
-      quietHoursEnd: '07:00',
-    });
+    expect(allText()).not.toContain('Heures calmes');
+    expect(nodes('TextInput')).toHaveLength(0);
+    expect(onSavePreferences).not.toHaveBeenCalled();
   });
 
   it('formats timestamps in readable local time, routes notification taps to targets, and filters blockedIds in BoundSocialView (P1-18)', async () => {
@@ -817,6 +818,25 @@ describe('NotificationsView', () => {
 
       expect(allText()).toContain('Friend PR cheer');
       expect(allText()).not.toContain('Blocked actor notif');
+      expect(nodes('ScrollView').some((n) => n.props.horizontal)).toBe(false);
+      expect(
+        root!.root.findAllByProps({ testID: 'social-local-mode-banner' }),
+      ).toHaveLength(0);
+      const visible = nodes('Pressable').filter((n) =>
+        String(n.props.testID).startsWith('notification-item-'),
+      );
+      expect(visible).toHaveLength(1);
+      await act(async () => {
+        await visible[0]!.props.onPress();
+      });
+      expect(navigated).toEqual([
+        expect.objectContaining({ pathname: '/history' }),
+      ]);
+      expect(
+        await sys.social.notifications.getUnreadCount({
+          blockedIds: [blockedId],
+        }),
+      ).toBe(0);
     } finally {
       client.clear();
       sys.close();

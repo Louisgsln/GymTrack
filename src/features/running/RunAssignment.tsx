@@ -16,10 +16,10 @@ interface Props {
   date: string;
   locale: Locale;
   unit: RunUnit;
-  selected?: RunTemplate;
+  selected: RunTemplate[];
   templates: RunTemplate[];
   strength?: string;
-  onAssign(templateId: string | null): Promise<void>;
+  onAssign(templateId: string | null, selected: boolean): Promise<void>;
   onClose(): void;
   onCreate(): void;
   onOneOff(): void;
@@ -47,20 +47,20 @@ export function RunAssignment({
   const [failed, setFailed] = useState(false);
   const pending = useRef(false);
 
-  async function assign(id: string | null) {
+  async function assign(id: string | null, checked: boolean) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setFailed(false);
     try {
-      await onAssign(id);
+      await onAssign(id, id === null || !checked);
+      if (id === null) onClose();
     } catch {
+      setFailed(true);
+    } finally {
       pending.current = false;
       setBusy(false);
-      setFailed(true);
-      return;
     }
-    onClose();
   }
 
   return (
@@ -89,7 +89,9 @@ export function RunAssignment({
           </View>
         )}
         {[null, ...templates].map((template) => {
-          const checked = template?.id === selected?.id;
+          const checked = template
+            ? selected.some((item) => item.id === template.id)
+            : selected.length === 0;
           const label =
             template?.title ??
             (strength
@@ -105,12 +107,12 @@ export function RunAssignment({
             <Pressable
               key={template?.id ?? 'rest'}
               testID={'run-assignment-' + (template?.id ?? 'rest')}
-              accessibilityRole="radio"
+              accessibilityRole="checkbox"
               accessibilityLabel={label}
               accessibilityValue={detail ? { text: detail } : undefined}
               accessibilityState={{ checked, disabled: busy }}
               disabled={busy}
-              onPress={() => assign(template?.id ?? null)}
+              onPress={() => assign(template?.id ?? null, checked)}
               style={({ pressed }) => [
                 s.row,
                 s.choice,
@@ -141,7 +143,7 @@ export function RunAssignment({
               </View>
               <View
                 style={[
-                  s.radio,
+                  s.checkbox,
                   {
                     backgroundColor: checked ? c.primary : 'transparent',
                     borderColor: checked ? c.primary : c.border,
@@ -214,11 +216,11 @@ const s = StyleSheet.create({
   grow: { flex: 1, minWidth: 0, gap: 3 },
   name: { fontSize: 15, fontWeight: '700', letterSpacing: -0.25 },
   detail: { fontSize: 13, fontWeight: '500', lineHeight: 18 },
-  radio: {
+  checkbox: {
     width: 22,
     height: 22,
     borderWidth: 2,
-    borderRadius: 11,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },

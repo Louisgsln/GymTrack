@@ -88,10 +88,7 @@ function Navigation() {
             options={{ title: t('planTabMealPlan') }}
           />
           <Stack.Screen name="history" options={{ headerShown: false }} />
-          <Stack.Screen
-            name="notifications"
-            options={{ title: t('todayNotificationsBadge') }}
-          />
+          <Stack.Screen name="notifications" options={{ headerShown: false }} />
         </Stack.Protected>
       </Stack>
     </>

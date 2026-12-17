@@ -70,15 +70,20 @@ export function useScheduleOverview(
   const locale = usePreferences((s) => s.locale);
   return useMemo(() => {
     const labels = new Map<string, string>();
-    const days = new Map<number, string>();
+    const days = new Map<number, string[]>();
     for (const row of data ?? []) {
-      for (const day of row.weekdays) days.set(day, row[by].id);
+      for (const day of row.weekdays) {
+        const ids = days.get(day) ?? [];
+        ids.push(row[by].id);
+        days.set(day, ids);
+      }
     }
     const week = shortWeekdays(locale).map((name, index) => {
-      const id = days.get(index + 1);
-      if (id)
+      const ids = days.get(index + 1) ?? [];
+      // Repeated occurrences count separately but share a single weekday label.
+      for (const id of new Set(ids))
         labels.set(id, [labels.get(id), name].filter(Boolean).join(' · '));
-      return { name, planned: !!id };
+      return { name, strength: ids.length };
     });
     return { labels, week };
   }, [by, data, locale]);

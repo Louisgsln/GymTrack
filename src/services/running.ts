@@ -9,7 +9,7 @@ import {
   repeatPlan,
   runEventId,
   scheduleSchema,
-  weeklyTemplate,
+  weeklyRules,
   workoutSchema,
   type RunSchedule,
   type RunWorkout,
@@ -25,6 +25,7 @@ export type ScheduleChange =
     }
   | { action: 'template'; workout: RunWorkout; id?: string }
   | { action: 'assign'; date: string; templateId: string | null }
+  | { action: 'unassign'; date: string; templateId: string }
   | { action: 'createAssigned'; date: string; workout: RunWorkout }
   | { action: 'removeTemplate'; id: string }
   | { action: 'removePlan'; id: string; following?: boolean };
@@ -103,15 +104,16 @@ async function completedIds(repo: EntityRepository, tx: SqlConnection) {
 // weekday changes. The log date may differ from the planned date.
 function freezeCompleted(data: RunSchedule, done: ReadonlySet<string>) {
   if (!data.weekly?.length) return;
+  const saved = new Set(data.plans.map((item) => item.id));
   const dates = new Set<string>();
   for (const event of done) {
     if (!event.startsWith(runEventId('weekly:'))) continue;
     const date = event.slice(-10);
     if (isValidDiaryDate(date)) dates.add(date);
   }
-  for (const item of data.plans) if (item.weeklyId) dates.delete(item.date);
   for (const item of plansForDates(data, [...dates])) {
-    if (item.weeklyId && done.has(runEventId(item.id))) data.plans.push(item);
+    if (item.weeklyId && !saved.has(item.id) && done.has(runEventId(item.id)))
+      data.plans.push(item);
   }
 }
 
@@ -122,9 +124,14 @@ export async function changeSchedule(
   return repo.db.transaction(async (tx) => {
     const { data, done } = await loadSchedule(repo, tx, true);
     const id = () => repo.runtime.id();
-    if (change.action === 'assign' || change.action === 'createAssigned') {
+    if (
+      change.action === 'assign' ||
+      change.action === 'unassign' ||
+      change.action === 'createAssigned'
+    ) {
       const { date } = change;
       const weekday = weekdayForDate(date);
+      const current = weeklyRules(data, date);
       let templateId: string | null;
       if (change.action === 'createAssigned') {
         templateId = id();
@@ -139,29 +146,33 @@ export async function changeSchedule(
           !data.templates.some((item) => item.id === templateId)
         )
           throw new DomainError('NOT_FOUND');
-        if ((weeklyTemplate(data, date)?.id ?? null) === templateId)
-          return data;
       }
-      freezeCompleted(data, done);
-      // Only replace the interval containing this day. A later assignment or
-      // explicit end of the current rule is already a decision for that date.
-      data.weekly ??= [];
-      const currentOrNext = data.weekly
-        .filter(
-          (rule) => rule.weekday === weekday && (!rule.end || rule.end > date),
-        )
-        .sort((a, b) => a.start.localeCompare(b.start))[0];
-      const end =
-        currentOrNext && currentOrNext.start > date
-          ? currentOrNext.start
-          : currentOrNext?.end;
-      if (currentOrNext?.start === date)
-        data.weekly = data.weekly.filter(
-          (rule) => rule.id !== currentOrNext.id,
-        );
-      else if (currentOrNext && currentOrNext.start < date)
-        currentOrNext.end = date;
-      if (templateId)
+      const matching = current.filter(
+        (rule) => templateId === null || rule.templateId === templateId,
+      );
+      if (templateId === null || change.action === 'unassign') {
+        if (!matching.length) return data;
+        freezeCompleted(data, done);
+        data.weekly = (data.weekly ?? []).filter((rule) => {
+          if (!matching.includes(rule)) return true;
+          if (rule.start === date) return false;
+          rule.end = date;
+          return true;
+        });
+      } else {
+        if (matching.length) return data;
+        data.weekly ??= [];
+        // Keep future occurrences of this template and their existing IDs.
+        // Other templates on the same weekday run independently.
+        const end = data.weekly
+          .filter(
+            (rule) =>
+              rule.weekday === weekday &&
+              rule.templateId === templateId &&
+              rule.start > date,
+          )
+          .map((rule) => rule.start)
+          .sort()[0];
         data.weekly.push({
           id: id(),
           templateId,
@@ -169,6 +180,7 @@ export async function changeSchedule(
           start: date,
           ...(end && { end }),
         });
+      }
     } else if (
       change.action === 'template' ||
       change.action === 'removeTemplate'

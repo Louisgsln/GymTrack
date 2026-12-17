@@ -1,25 +1,17 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { router } from 'expo-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Page, Label, Button } from '../../src/components/ui';
 import { useAction } from '../../src/hooks/useAction';
 import { useTranslation } from '../../src/i18n/useTranslation';
 import { tToday } from '../../src/i18n/today';
 import { tMineral } from '../../src/i18n/mineralCopy';
 import { localDiaryDate } from '../../src/features/nutrition/calculations';
-import { shareCardFile } from '../../src/features/platform/shareCardFile';
 import { useServices } from '../../src/providers/AppProvider';
 import {
   usePreferences,
   useTrainingInterest,
 } from '../../src/store/preferences';
-import { APP_NAME } from '../../src/constants/brand';
-import {
-  CircleAction,
-  Group,
-  Sheet,
-  MenuRow,
-} from '../../src/components/mobile';
 import { Alert, View } from 'react-native';
 import { DomainError } from '../../src/utils/errors';
 import { weekdayForDate } from '../../src/features/programs/week';
@@ -27,9 +19,6 @@ import {
   ConnectedTodayView,
   type ScheduledStart,
 } from '../../src/features/today/ConnectedTodayView';
-import { GlobalSearchModal } from '../../src/features/platform/GlobalSearchModal';
-import { HomePersonalizationSheet } from '../../src/features/platform/HomePersonalizationSheet';
-import { ShareCardModal } from '../../src/features/platform/ShareCardModal';
 import type {
   GlobalSearchDomain,
   GlobalSearchResultItem,
@@ -137,9 +126,7 @@ export default function Today() {
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
   const interest = useTrainingInterest();
-  const queryClient = useQueryClient();
-  const { social, ecosystemPlatform, healthProgress, training, programs } =
-    useServices();
+  const { social, training, programs } = useServices();
   const { run, pending: starting, error: workoutError } = useAction();
   const launching = useRef(false);
   const lastStart = useRef<ScheduledStart | undefined>(undefined);
@@ -175,21 +162,11 @@ export default function Today() {
       launching.current = false;
     }
   }
-  const [toolsOpen, setToolsOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [customizeOpen, setCustomizeOpen] = useState(false);
-  const [shareCardOpen, setShareCardOpen] = useState(false);
-  const pendingSearchQueryRef = useRef<string | null>(null);
   const actionRequestCounterRef = useRef(0);
   const nextActionRequest = () =>
     `${Date.now()}-${++actionRequestCounterRef.current}`;
 
   const date = localDiaryDate(new Date());
-  const streak = useQuery({
-    queryKey: ['share-streak', healthProgress.ownerId, date],
-    enabled: shareCardOpen,
-    queryFn: () => healthProgress.computeUserStreaks(date),
-  });
   const unreadQuery = useQuery({
     queryKey: ['social-unread-notifications', social.ownerId],
     queryFn: async () => {
@@ -197,200 +174,8 @@ export default function Today() {
       return social.notifications.getUnreadCount({ blockedIds });
     },
   });
-  const homePrefsQuery = useQuery({
-    queryKey: ['home-preferences', ecosystemPlatform.ownerId],
-    queryFn: () => ecosystemPlatform.personalization.getHomePreferences(),
-  });
-  const searchHistoryQuery = useQuery({
-    queryKey: ['global-search-history', ecosystemPlatform.ownerId],
-    queryFn: () => ecosystemPlatform.globalSearch.listHistory({ limit: 10 }),
-    enabled: searchOpen,
-  });
-
-  const unreadCount = unreadQuery.data ?? 0;
-
-  const handleSelectSearchResult = (item: GlobalSearchResultItem) => {
-    const queryToRecord = pendingSearchQueryRef.current ?? item.title;
-    pendingSearchQueryRef.current = null;
-    if (queryToRecord.trim().length > 0) {
-      const scope = searchHistoryScopeForDomain(item.domain);
-      void ecosystemPlatform.globalSearch
-        .recordHistory(scope, queryToRecord)
-        .then(() =>
-          queryClient.invalidateQueries({
-            queryKey: ['global-search-history', ecosystemPlatform.ownerId],
-          }),
-        )
-        .catch(() => {});
-    }
-    setSearchOpen(false);
-    const target = resolveGlobalSearchNavigation(item, queryToRecord);
-    if (!target) return;
-    router.navigate({
-      pathname: target.pathname,
-      params: target.params,
-    });
-  };
-
   return (
     <Page>
-      <Sheet
-        title={t('todayGlobalSearchAction')}
-        visible={searchOpen}
-        onClose={() => setSearchOpen(false)}
-      >
-        <GlobalSearchModal
-          locale={locale}
-          visible={searchOpen}
-          embeddedInSheet
-          provider={ecosystemPlatform.globalSearch.provider}
-          recentQueries={searchHistoryQuery.data ?? []}
-          onRecordHistory={(query) => {
-            pendingSearchQueryRef.current = query;
-          }}
-          onClearHistory={async () => {
-            await ecosystemPlatform.globalSearch.clearHistory();
-            await queryClient.invalidateQueries({
-              queryKey: ['global-search-history', ecosystemPlatform.ownerId],
-            });
-          }}
-          onSelectResult={handleSelectSearchResult}
-          onClose={() => setSearchOpen(false)}
-        />
-      </Sheet>
-
-      <Sheet
-        title={t('todayCustomizeAction')}
-        visible={customizeOpen}
-        onClose={() => setCustomizeOpen(false)}
-      >
-        {homePrefsQuery.data ? (
-          <HomePersonalizationSheet
-            locale={locale}
-            visible={customizeOpen}
-            embeddedInSheet
-            preferences={homePrefsQuery.data}
-            onSave={async (patch) => {
-              await ecosystemPlatform.personalization.saveHomePreferences(
-                patch,
-              );
-              await queryClient.invalidateQueries({
-                queryKey: ['home-preferences', ecosystemPlatform.ownerId],
-              });
-              await queryClient.invalidateQueries({ queryKey: ['today'] });
-              setCustomizeOpen(false);
-            }}
-            onClose={() => setCustomizeOpen(false)}
-          />
-        ) : (
-          <View style={{ gap: 8 }}>
-            <Label muted>
-              {t(homePrefsQuery.isError ? 'error' : 'loading')}
-            </Label>
-            {homePrefsQuery.isError && (
-              <Button
-                title={t('retry')}
-                onPress={() => {
-                  void homePrefsQuery.refetch();
-                }}
-              />
-            )}
-          </View>
-        )}
-      </Sheet>
-
-      <Sheet
-        title={t('todayShareCardAction')}
-        visible={shareCardOpen}
-        onClose={() => setShareCardOpen(false)}
-      >
-        {streak.data ? (
-          <ShareCardModal
-            locale={locale}
-            visible={shareCardOpen}
-            embeddedInSheet
-            input={{
-              kind: 'STREAK',
-              title: APP_NAME,
-              subtitle:
-                streak.data.trainingWeekly.currentWeeks > 0
-                  ? tToday(locale, 'today.streak.weeks', {
-                      count: streak.data.trainingWeekly.currentWeeks,
-                    })
-                  : undefined,
-              streakDays: streak.data.training.currentDays,
-            }}
-            onShare={shareCardFile}
-            onClose={() => setShareCardOpen(false)}
-          />
-        ) : (
-          <View style={{ gap: 8 }}>
-            <Label>{t(streak.isError ? 'error' : 'loading')}</Label>
-            {streak.isError && (
-              <Button
-                title={t('retry')}
-                onPress={() => {
-                  void streak.refetch();
-                }}
-              />
-            )}
-          </View>
-        )}
-      </Sheet>
-
-      <Sheet
-        title={tToday(locale, 'today.header.options')}
-        visible={toolsOpen}
-        onClose={() => setToolsOpen(false)}
-      >
-        <Group>
-          <MenuRow
-            label={t('todayGlobalSearchAction')}
-            icon="search"
-            onPress={() => {
-              setToolsOpen(false);
-              setSearchOpen(true);
-            }}
-          />
-          {interest !== 'strength' && (
-            <MenuRow
-              label={locale === 'fr' ? 'Course à pied' : 'Running'}
-              icon="runner"
-              onPress={() => {
-                setToolsOpen(false);
-                router.navigate('/running');
-              }}
-            />
-          )}
-          <MenuRow
-            label={t('todayNotificationsBadge')}
-            trailing={unreadCount ? String(unreadCount) : undefined}
-            icon="bell"
-            onPress={() => {
-              setToolsOpen(false);
-              router.navigate('/notifications');
-            }}
-          />
-          <MenuRow
-            label={t('todayCustomizeAction')}
-            icon="sliders-horizontal"
-            onPress={() => {
-              setToolsOpen(false);
-              setCustomizeOpen(true);
-            }}
-          />
-          {interest !== 'running' && (
-            <MenuRow
-              label={t('todayShareCardAction')}
-              icon="share-2"
-              onPress={() => {
-                setToolsOpen(false);
-                setShareCardOpen(true);
-              }}
-            />
-          )}
-        </Group>
-      </Sheet>
       {workoutError && (
         <View accessibilityRole="alert" style={{ gap: 8 }}>
           <Label>{tMineral(locale, 'mineral.today.workoutStartError')}</Label>
@@ -430,20 +215,9 @@ export default function Today() {
               : '/running',
           )
         }
-        onPlanRun={() =>
-          router.navigate({ pathname: '/running', params: { action: 'add' } })
-        }
         startingWorkout={starting}
-        ecosystemPlatform={ecosystemPlatform}
-        unreadCount={unreadCount}
+        unreadCount={unreadQuery.data ?? 0}
         onOpenNotifications={() => router.navigate('/notifications')}
-        headerActions={
-          <CircleAction
-            icon="ellipsis"
-            label={tToday(locale, 'today.header.options')}
-            onPress={() => setToolsOpen(true)}
-          />
-        }
         onStartWorkout={startWorkout}
         onOpenPrograms={() => router.navigate('/plan/programs')}
         onOpenHistory={() => router.navigate('/history')}
@@ -454,18 +228,6 @@ export default function Today() {
           router.navigate({
             pathname: '/diary',
             params: { action: 'search', actionRequest: nextActionRequest() },
-          })
-        }
-        onScanBarcode={() =>
-          router.navigate({
-            pathname: '/diary',
-            params: { action: 'barcode', scanRequest: nextActionRequest() },
-          })
-        }
-        onQuickAddFood={() =>
-          router.navigate({
-            pathname: '/diary',
-            params: { action: 'quick-add', actionRequest: nextActionRequest() },
           })
         }
         onOpenProgress={(section) =>

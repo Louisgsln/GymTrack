@@ -34,20 +34,20 @@ const other = {
 };
 type Days = React.ComponentProps<typeof RunWeekPicker>['days'];
 const initialDays: Days = [
-  { date: '2026-12-28', selected: template },
-  { date: '2026-12-29', strength: 'Jambes' },
-  { date: '2026-12-30', selected: other, strength: 'Bras' },
-  { date: '2026-12-31' },
-  { date: '2027-01-01' },
-  { date: '2027-01-02' },
-  { date: '2027-01-03' },
+  { date: '2026-12-28', selected: [template] },
+  { date: '2026-12-29', selected: [], strength: 'Jambes' },
+  { date: '2026-12-30', selected: [other], strength: 'Bras' },
+  { date: '2026-12-31', selected: [] },
+  { date: '2027-01-01', selected: [] },
+  { date: '2027-01-02', selected: [] },
+  { date: '2027-01-03', selected: [] },
 ];
 let root: ReactTestRenderer;
 async function open(locale: Locale = 'fr') {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const onClose = vi.fn();
   const save = vi
-    .fn<(date: string, id: string | null) => Promise<void>>()
+    .fn<(date: string, id: string, selected: boolean) => Promise<void>>()
     .mockResolvedValue(undefined);
   function Week() {
     const [days, setDays] = useState(initialDays);
@@ -58,12 +58,17 @@ async function open(locale: Locale = 'fr') {
         unit={locale === 'fr' ? 'km' : 'mi'}
         days={days}
         onClose={onClose}
-        onAssign={async (date, id) => {
-          await save(date, id);
+        onAssign={async (date, id, selected) => {
+          await save(date, id, selected);
           setDays((week) =>
             week.map((day) =>
               day.date === date
-                ? { ...day, selected: id ? template : undefined }
+                ? {
+                    ...day,
+                    selected: selected
+                      ? [...day.selected, template]
+                      : day.selected.filter((item) => item.id !== id),
+                  }
                 : day,
             ),
           );
@@ -117,9 +122,9 @@ it('adds and removes recurring runs across the same week, keeping strength visib
   await tap(7);
   await tap(1);
   expect(save.mock.calls).toEqual([
-    ['2026-12-29', template.id],
-    ['2027-01-03', template.id],
-    ['2026-12-28', null],
+    ['2026-12-29', template.id, true],
+    ['2027-01-03', template.id, true],
+    ['2026-12-28', template.id, false],
   ]);
   expect(day(1).props.accessibilityState.checked).toBe(false);
   expect(day(2).props.accessibilityState.checked).toBe(true);
@@ -131,26 +136,22 @@ it('adds and removes recurring runs across the same week, keeping strength visib
   expect(onClose).toHaveBeenCalledOnce();
 });
 
-it('confirms replacement of the other run, including the weekday and both names', async () => {
+it('adds and removes a second run without changing the existing weekday assignments', async () => {
   const { save, onClose } = await open('en');
   expect(renderedText(root.root)).toContain('every week');
   expect(renderedText(root.root)).toContain('5 mi');
   expect(renderedText(day(3))).toContain(other.title);
   await tap(3);
-  const [, message, choices] = alert.mock.calls[0]!;
-  expect(message).toContain('every Wednesday');
-  expect(message).toContain(other.title);
-  expect(message).toContain(template.title);
-  expect(choices[0]).toMatchObject({ text: 'Cancel', style: 'cancel' });
-  await tap(3);
-  expect(alert).toHaveBeenCalledOnce();
-  await act(async () => choices[0].onPress());
-  expect(save).not.toHaveBeenCalled();
-  expect(day(3).props.accessibilityState.checked).toBe(false);
-  await tap(3);
-  await act(async () => alert.mock.calls[1]![2][1].onPress());
-  expect(save).toHaveBeenCalledExactlyOnceWith('2026-12-30', template.id);
+  expect(alert).not.toHaveBeenCalled();
+  expect(save).toHaveBeenCalledExactlyOnceWith('2026-12-30', template.id, true);
   expect(day(3).props.accessibilityState.checked).toBe(true);
+  expect(renderedText(day(3))).toContain(other.title);
+  expect(renderedText(day(3))).toContain(template.title);
+  await tap(3);
+  expect(save).toHaveBeenLastCalledWith('2026-12-30', template.id, false);
+  expect(day(3).props.accessibilityState.checked).toBe(false);
+  expect(renderedText(day(3))).toContain(other.title);
+  expect(renderedText(day(3))).not.toContain(template.title);
   expect(renderedText(day(3))).toContain('Bras');
   expect(onClose).not.toHaveBeenCalled();
 });
@@ -178,7 +179,7 @@ it('locks changes and dismissal while saving, then permits a failed removal to b
   expect(renderedText(root.root)).toContain('Impossible d’enregistrer ce jour');
   expect(day(1).props.accessibilityState.checked).toBe(true);
   await tap(1);
-  expect(save).toHaveBeenLastCalledWith('2026-12-28', null);
+  expect(save).toHaveBeenLastCalledWith('2026-12-28', template.id, false);
   expect(day(1).props.accessibilityState.checked).toBe(false);
   expect(renderedText(root.root)).not.toContain('Impossible d’enregistrer');
   await act(async () => button('sheet-close').props.onPress());

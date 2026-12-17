@@ -133,10 +133,10 @@ async function waitFor(predicate: () => boolean, label: string) {
 }
 
 describe('Sprint 3 inter-module integration', () => {
-  it('renders SkeletonDashboard while BoundTodayView is pending and forwards SCAN_BARCODE from QuickActionSheet', async () => {
+  it('renders SkeletonDashboard while pending and keeps only notifications in the Today header', async () => {
     const s = await setup();
     try {
-      const onScanBarcode = vi.fn();
+      const onOpenNotifications = vi.fn();
       let resolveState!: (
         value: Awaited<ReturnType<typeof s.training.state>>,
       ) => void;
@@ -160,7 +160,7 @@ describe('Sprint 3 inter-module integration', () => {
               nutritionCore={s.nutritionCore}
               nutritionAdvanced={s.nutritionAdvanced}
               training={s.training}
-              onScanBarcode={onScanBarcode}
+              onOpenNotifications={onOpenNotifications}
             />
           </QueryClientProvider>,
         );
@@ -182,23 +182,23 @@ describe('Sprint 3 inter-module integration', () => {
       );
       stateSpy.mockRestore();
 
-      const quickAddBtn = root!.root.find(
+      for (const label of [
+        todayFr['today.header.options'],
+        todayFr['today.quickAddButton'],
+      ]) {
+        expect(
+          root!.root.findAllByProps({ accessibilityLabel: label }),
+        ).toHaveLength(0);
+      }
+      const bell = root!.root.find(
         (n) =>
           String(n.type) === 'Pressable' &&
-          n.props?.accessibilityLabel === todayFr['today.quickAddButton'],
+          n.props?.testID === 'today-notifications-action',
       );
       await act(async () => {
-        quickAddBtn.props.onPress();
+        bell.props.onPress();
       });
-      await flush(2);
-
-      const scanBarcodeRow = root!.root.find(
-        (n) => n.props?.testID === 'quick-action-SCAN_BARCODE',
-      );
-      await act(async () => {
-        scanBarcodeRow.props.onPress();
-      });
-      expect(onScanBarcode).toHaveBeenCalledTimes(1);
+      expect(onOpenNotifications).toHaveBeenCalledTimes(1);
     } finally {
       s.close();
     }

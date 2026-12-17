@@ -1,110 +1,123 @@
-import { radius } from '../../theme/radius';
-import { RidgeBackdrop } from '../../components/BrandArt';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { tMineral } from '../../i18n/mineralCopy';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
-import { PlannerArt } from './PlannerArt';
+import { radius } from '../../theme/radius';
+import { panel } from '../../theme/surfaces';
+import { useTheme } from '../../theme/useTheme';
+import { sessionCount } from '../history/dates';
+import { SessionDots } from '../programs/SessionDots';
+import { PlanningIcon } from './PlanningLink';
+
+type Day = { name: string; strength: number; runs: number; today: boolean };
 
 export function RoutineWeek({
   week,
   onPress,
 }: {
-  week: { name: string; planned: boolean }[];
+  week: Day[];
   onPress(): void;
 }) {
+  const c = useTheme();
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
   const hint = tMineral(locale, 'mineral.train.programsHint');
-  const days = week.filter((day) => day.planned).map((day) => day.name);
+  const days = week.filter((day) => day.strength + day.runs > 0);
+  const total = days.reduce((sum, day) => sum + day.strength + day.runs, 0);
+  const count = sessionCount(total, locale);
   return (
     <Pressable
       testID="routine-week"
       accessibilityRole="button"
       accessibilityLabel={t('programs')}
-      accessibilityHint={hint}
-      accessibilityValue={days.length ? { text: days.join(', ') } : undefined}
+      accessibilityHint={total ? count + '. ' + hint : hint}
+      accessibilityValue={
+        total ? { text: days.map((day) => day.name).join(', ') } : undefined
+      }
       onPress={onPress}
-      style={({ pressed }) => [s.banner, pressed && { opacity: 0.8 }]}
+      style={({ pressed }) => [panel(c), s.card, pressed && { opacity: 0.78 }]}
     >
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <RidgeBackdrop />
-      </View>
-      <View style={s.details}>
-        <View style={s.heading}>
-          <AppText style={s.title}>{t('programs')}</AppText>
-          <Icon name="chevron-right" color="#70E8FF" size={18} />
+      <View style={s.heading}>
+        <PlanningIcon program width={29} />
+        <View style={s.text}>
+          <AppText
+            style={[s.title, { color: c.text }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {t('programs')}
+          </AppText>
+          {!total && (
+            <AppText style={[s.hint, { color: c.muted }]}>{hint}</AppText>
+          )}
         </View>
-        {days.length ? (
-          <View style={s.week}>
-            {week.map(({ name, planned }) => (
-              <View key={name} style={[s.day, planned && s.planned]}>
+        {total > 0 && (
+          <AppText
+            style={[s.count, { color: c.accent }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {count}
+          </AppText>
+        )}
+        <Icon name="chevron-right" color={c.muted} size={18} />
+      </View>
+      {total > 0 && (
+        <View style={s.week}>
+          {week.map(({ name, strength, runs, today }) => {
+            const planned = strength + runs > 0;
+            return (
+              <View
+                key={name}
+                style={[
+                  s.day,
+                  {
+                    backgroundColor: today
+                      ? c.primary
+                      : planned
+                        ? c.raised
+                        : 'transparent',
+                  },
+                ]}
+              >
                 <AppText
                   numberOfLines={1}
                   adjustsFontSizeToFit
-                  style={[s.letter, planned && s.selected]}
+                  style={[
+                    s.label,
+                    { color: today ? c.onPrimary : planned ? c.text : c.muted },
+                  ]}
                 >
-                  {name[0]}
+                  {name}
                 </AppText>
+                <SessionDots strength={strength} runs={runs} selected={today} />
               </View>
-            ))}
-          </View>
-        ) : (
-          <AppText style={s.hint}>{hint}</AppText>
-        )}
-      </View>
-      <View style={s.art} pointerEvents="none">
-        <PlannerArt program size="100%" />
-      </View>
+            );
+          })}
+        </View>
+      )}
     </Pressable>
   );
 }
 
 const s = StyleSheet.create({
-  banner: {
-    backgroundColor: '#0D293C',
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: radius.lg,
-    minHeight: 112,
-    overflow: 'hidden',
-    paddingLeft: 18,
-  },
-  details: { flex: 1, gap: 12, paddingVertical: 16 },
-  heading: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  title: {
-    fontWeight: '800',
-    fontSize: 22,
-    letterSpacing: -0.75,
-    color: '#E8FBFF',
-    flexShrink: 1,
-  },
-  week: { flexDirection: 'row', maxWidth: 216, gap: 5 },
+  card: { paddingVertical: 12, paddingHorizontal: 13, gap: 10 },
+  heading: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  text: { flex: 1, minWidth: 0, gap: 2 },
+  title: { fontWeight: '800', fontSize: 18, letterSpacing: -0.55 },
+  count: { fontWeight: '700', fontSize: 13, maxWidth: '36%' },
+  hint: { fontSize: 13, lineHeight: 17, fontWeight: '500' },
+  week: { flexDirection: 'row', gap: 4 },
   day: {
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderRadius: radius.sm,
-    aspectRatio: 1,
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 7,
+    borderRadius: radius.sm,
   },
-  planned: { backgroundColor: '#70E8FF' },
-  letter: { color: '#E8FBFF', fontSize: 12, fontWeight: '700' },
-  selected: { color: '#061A2A', fontWeight: '800' },
-  hint: {
-    color: '#E8FBFF',
-    fontSize: 14,
-    fontWeight: '500',
-    lineHeight: 19,
-    maxWidth: 220,
-  },
-  art: {
-    width: '35%',
-    maxWidth: 128,
-    height: 112,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  label: { fontWeight: '700', fontSize: 12, letterSpacing: -0.2 },
 });

@@ -48,6 +48,7 @@ async function open(
         locale="fr"
         unit="km"
         templates={[easy, long]}
+        selected={[]}
         {...callbacks}
         {...props}
       />,
@@ -63,7 +64,7 @@ afterEach(async () => {
 
 it('shows the weekday, weekly recurrence and strength session, and assigns a saved run immediately', async () => {
   const { onAssign, onClose } = await open({
-    selected: long,
+    selected: [long],
     strength: 'Jambes',
   });
   const text = renderedText(root.root);
@@ -72,17 +73,26 @@ it('shows the weekday, weekly recurrence and strength session, and assigns a sav
   expect(renderedText(choice('rest'))).toContain('Pas de course');
   expect(text).toContain('Musculation · Jambes');
   expect(renderedText(choice('easy'))).toContain('30 min');
-  expect(choice('easy').props.accessibilityRole).toBe('radio');
+  expect(choice('easy').props.accessibilityRole).toBe('checkbox');
   expect(checked('long')).toBe(true);
   expect(checked('rest')).toBe(false);
   await tap('easy');
-  expect(onAssign).toHaveBeenCalledExactlyOnceWith(easy.id);
-  expect(onClose).toHaveBeenCalledOnce();
+  expect(onAssign).toHaveBeenCalledExactlyOnceWith(easy.id, true);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('removes just one checked run from the selected day', async () => {
+  const { onAssign, onClose } = await open({ selected: [easy, long] });
+  expect(checked('easy')).toBe(true);
+  expect(checked('long')).toBe(true);
+  await tap('long');
+  expect(onAssign).toHaveBeenCalledExactlyOnceWith(long.id, false);
+  expect(onClose).not.toHaveBeenCalled();
 });
 
 it('keeps the previous selection on failure and lets the user retry a rest day', async () => {
   const { onAssign, onClose } = await open({
-    selected: easy,
+    selected: [easy],
     locale: 'en',
     unit: 'mi',
   });
@@ -95,11 +105,14 @@ it('keeps the previous selection on failure and lets the user retry a rest day',
   expect(checked('rest')).toBe(false);
   expect(choice('error').props.accessibilityRole).toBe('alert');
   await tap('rest');
-  expect(onAssign.mock.calls).toEqual([[null], [null]]);
+  expect(onAssign.mock.calls).toEqual([
+    [null, true],
+    [null, true],
+  ]);
   expect(onClose).toHaveBeenCalledOnce();
 });
 
-it('prevents a second action while the assignment is saving and closes only after success', async () => {
+it('prevents a second action while saving and stays open for more assignments', async () => {
   const { onAssign, onClose, onCreate } = await open();
   const gate = Promise.withResolvers<void>();
   onAssign.mockReturnValueOnce(gate.promise);
@@ -108,14 +121,15 @@ it('prevents a second action while the assignment is saving and closes only afte
     void choice('easy').props.onPress();
     choice('create').props.onPress();
   });
-  expect(onAssign).toHaveBeenCalledExactlyOnceWith(long.id);
+  expect(onAssign).toHaveBeenCalledExactlyOnceWith(long.id, true);
   expect(onCreate).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
   expect(root.root.findByProps({ testID: 'sheet-close' }).props.disabled).toBe(
     true,
   );
   await act(async () => gate.resolve());
-  expect(onClose).toHaveBeenCalledOnce();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(choice('easy').props.disabled).toBe(false);
 });
 
 it('keeps creation and one-off scheduling available without saved sessions', async () => {

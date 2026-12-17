@@ -58,7 +58,7 @@ it('plans by occurrence across programs, preserving other days and order on edit
   expect((await s.programs.week()).map((e) => e.weekdays)).toEqual([
     [1],
     [],
-    [7],
+    [1, 7],
     [],
     [],
   ]);
@@ -67,6 +67,60 @@ it('plans by occurrence across programs, preserving other days and order on edit
   expect((await s.programs.week()).flatMap((e) => e.weekdays)).toEqual([]);
   await s.routines.remove(routine.id);
   expect(await s.programs.week()).toEqual([]);
+});
+it('adds and removes individual sessions without changing their other days or duplicating writes', async () => {
+  const program = await s.programs.create('Weekly');
+  const push = await s.routines.create('Push');
+  const pull = await s.routines.create('Pull');
+  const first = await s.programs.addRoutine(program.id, push.id);
+  await s.programs.assignDay(3, first.id);
+  await s.programs.assignDay(6, first.id);
+  await s.programs.scheduleRoutine(3, pull.id, { programId: program.id });
+  const week = await s.programs.week();
+  expect(week).toMatchObject([
+    { routine: { id: push.id }, weekdays: [3, 6] },
+    { routine: { id: pull.id }, weekdays: [3] },
+  ]);
+  const second = week[1]!.item;
+  await s.programs.assignDay(3, second.id);
+  expect(await s.programs.week()).toEqual(week);
+  await s.programs.removeFromDay(3, first.id);
+  const updated = await s.programs.week();
+  expect(updated[0]?.weekdays).toEqual([6]);
+  expect(updated[1]).toEqual(week[1]);
+  await s.programs.removeFromDay(3, first.id);
+  expect(await s.programs.week()).toEqual(updated);
+});
+it('scopes additions and removals to the chosen program or the active program', async () => {
+  const a = await s.programs.create('A');
+  const b = await s.programs.create('B');
+  const push = await s.routines.create('Push');
+  const first = await s.programs.addRoutine(a.id, push.id);
+  const second = await s.programs.addRoutine(b.id, push.id);
+  await s.programs.assignDay(2, first.id);
+  await s.programs.assignDay(2, second.id);
+  await expect(s.programs.assignDay(3, first.id, b.id)).rejects.toThrow(
+    'NOT_FOUND',
+  );
+  await expect(s.programs.removeFromDay(2, second.id, a.id)).rejects.toThrow(
+    'NOT_FOUND',
+  );
+  await s.programs.assignDay(2, null, a.id);
+  expect((await s.programs.week()).map((row) => row.weekdays)).toEqual([
+    [],
+    [2],
+  ]);
+  await s.programs.setActiveProgram(a.id);
+  await s.programs.assignDay(2, first.id);
+  await expect(s.programs.removeFromDay(2, second.id)).rejects.toThrow(
+    'NOT_FOUND',
+  );
+  await s.programs.assignDay(2, null);
+  await s.programs.setActiveProgram(null);
+  expect((await s.programs.week()).map((row) => row.weekdays)).toEqual([
+    [],
+    [2],
+  ]);
 });
 it('creates the first program once and queues the scheduled occurrence offline', async () => {
   const model = await s.routines.create('Push');
@@ -108,7 +162,7 @@ it('links a routine once per program and reuses the first occurrence in display 
   ]);
   const week = await s.programs.week();
   expect(week).toMatchObject([
-    { item: { id: original.id }, weekdays: [1] },
+    { item: { id: original.id }, weekdays: [1, 3] },
     { item: { id: other.id }, weekdays: [] },
     {
       item: { routineId: push.id, programId: b.id, position: 1 },
@@ -120,10 +174,10 @@ it('links a routine once per program and reuses the first occurrence in display 
   await s.programs.reorderRoutines(b.id, [other.id, first.id, linked.id]);
   await s.programs.scheduleRoutine(7, push.id, destination);
   expect(await s.programs.week()).toMatchObject([
-    { item: { id: original.id }, weekdays: [1] },
+    { item: { id: original.id }, weekdays: [1, 3] },
     { item: { id: other.id }, weekdays: [] },
     { item: { id: first.id }, weekdays: [7] },
-    { item: { id: linked.id }, weekdays: [3] },
+    { item: { id: linked.id }, weekdays: [3, 7] },
   ]);
 });
 it('rejects invalid days, names, deleted and foreign targets before changing the schedule', async () => {
@@ -160,7 +214,7 @@ it('rejects invalid days, names, deleted and foreign targets before changing the
   await s.programs.scheduleRoutine(1, model.id, destination);
   expect(await s.programs.list()).toMatchObject([{ name: 'Weekly' }]);
 });
-it('rolls back both first-time creation and day replacement on a failed queue write', async () => {
+it('rolls back both first-time creation and adding another session on a failed queue write', async () => {
   const push = await s.routines.create('Push');
   const pull = await s.routines.create('Pull');
   const queue = await s.db.all('SELECT * FROM sync_queue');
@@ -190,20 +244,18 @@ it('rolls back both first-time creation and day replacement on a failed queue wr
 it('starts exactly the assigned routine and rejects stale or concurrent launches', async () => {
   const program = await s.programs.create('Weekly');
   const { model } = await routine();
-  const first = await s.programs.addRoutine(program.id, model.id);
-  const replacement = await s.programs.addRoutine(program.id, model.id);
+  const pull = await routine('Pull');
+  const first = await s.programs.addRoutine(program.id, pull.model.id);
+  const second = await s.programs.addRoutine(program.id, model.id);
   await s.programs.assignDay(2, first.id);
-  await s.programs.assignDay(2, replacement.id);
-  await expect(s.programs.startScheduled(2, first.id)).rejects.toThrow(
-    'CONFLICT',
-  );
-  await expect(s.programs.startScheduled(3, replacement.id)).rejects.toThrow(
+  await s.programs.assignDay(2, second.id);
+  await expect(s.programs.startScheduled(3, second.id)).rejects.toThrow(
     'CONFLICT',
   );
   expect((await s.training.state()).active).toBeNull();
   const [workout] = await Promise.all([
-    s.programs.startScheduled(2, replacement.id),
-    expect(s.programs.startScheduled(2, replacement.id)).rejects.toThrow(
+    s.programs.startScheduled(2, second.id),
+    expect(s.programs.startScheduled(2, first.id)).rejects.toThrow(
       'WORKOUT_ACTIVE',
     ),
   ]);
@@ -212,8 +264,12 @@ it('starts exactly the assigned routine and rejects stale or concurrent launches
     weightKg: 50,
     reps: 8,
   });
+  await s.programs.removeFromDay(2, first.id);
+  await expect(s.programs.startScheduled(2, first.id)).rejects.toThrow(
+    'CONFLICT',
+  );
   await s.programs.remove(program.id);
-  await expect(s.programs.startScheduled(2, replacement.id)).rejects.toThrow(
+  await expect(s.programs.startScheduled(2, second.id)).rejects.toThrow(
     'CONFLICT',
   );
   expect((await s.training.state()).active?.id).toBe(workout.id);
@@ -232,11 +288,16 @@ it('isolates owners and commits schedule edits and sync operations together', as
   expect(await foreign.week()).toEqual([]);
   await foreign.assignDay(6, null);
   await expect(foreign.assignDay(6, first.id)).rejects.toThrow('NOT_FOUND');
+  await expect(foreign.removeFromDay(6, first.id)).rejects.toThrow('NOT_FOUND');
   await expect(foreign.startScheduled(6, first.id)).rejects.toThrow('CONFLICT');
-  for (const day of [0, 8, 1.5, NaN])
+  for (const day of [0, 8, 1.5, NaN]) {
     await expect(s.programs.assignDay(day, null)).rejects.toThrow(
       'INVALID_DATE_RANGE',
     );
+    await expect(s.programs.removeFromDay(day, first.id)).rejects.toThrow(
+      'INVALID_DATE_RANGE',
+    );
+  }
   await expect(s.programs.assignDay(6, randomUUID())).rejects.toThrow(
     'NOT_FOUND',
   );
@@ -246,8 +307,18 @@ it('isolates owners and commits schedule edits and sync operations together', as
   await expect(s.programs.assignDay(6, second.id)).rejects.toThrow('DISK_FULL');
   expect(await s.programs.week()).toEqual(before);
   expect(await s.db.all('SELECT * FROM sync_queue')).toEqual(queue);
+
+  await s.db.exec('DROP TRIGGER reject_assigned');
+  await s.programs.assignDay(6, second.id);
+  const both = await s.programs.week();
+  const pending = await s.db.all('SELECT * FROM sync_queue');
+  await s.db.exec(`CREATE TRIGGER reject_clear BEFORE UPDATE ON sync_queue
+     WHEN NEW.entity_id='${second.id}' BEGIN SELECT RAISE(ABORT,'DISK_FULL'); END;`);
+  await expect(s.programs.assignDay(6, null)).rejects.toThrow('DISK_FULL');
+  expect(await s.programs.week()).toEqual(both);
+  expect(await s.db.all('SELECT * FROM sync_queue')).toEqual(pending);
 });
-it('resolves conflicting synced weekdays consistently and clears every claim', async () => {
+it('retains shared weekdays from sync in program order and clears all occurrences on request', async () => {
   const program = await s.programs.create('PPL');
   const model = await s.routines.create('Push');
   const first = await s.programs.addRoutine(program.id, model.id);
@@ -256,14 +327,13 @@ it('resolves conflicting synced weekdays consistently and clears every claim', a
     for (const item of [first, second])
       await s.repo.save('program_routines', { ...item, weekdays: [1] }, tx);
   });
-  const winners = async () =>
+  const scheduled = async () =>
     (await s.programs.week())
       .filter((e) => e.weekdays.includes(1))
       .map((e) => e.item.id);
-  const expected = [first.id, second.id].sort()[0];
-  expect(await winners()).toEqual([expected]);
+  expect(await scheduled()).toEqual([first.id, second.id]);
   await s.programs.reorderRoutines(program.id, [second.id, first.id]);
-  expect(await winners()).toEqual([expected]);
+  expect(await scheduled()).toEqual([second.id, first.id]);
   await s.programs.assignDay(1, null);
   expect(
     (await s.repo.list('program_routines')).every((e) => !e.weekdays?.length),
@@ -535,6 +605,7 @@ it('shifts weekly schedule by +1 / -1 day atomically with Sunday wrap-around and
   const pushEntry = await s.programs.addRoutine(program.id, push.model.id);
   const pullEntry = await s.programs.addRoutine(program.id, pull.model.id);
   await s.programs.assignDay(2, pushEntry.id); // Tuesday
+  await s.programs.assignDay(7, pushEntry.id); // Both on Sunday
   await s.programs.assignDay(7, pullEntry.id); // Sunday
 
   // +1 day shifts Tue->Wed (3) and Sun->Mon (1)
@@ -542,7 +613,7 @@ it('shifts weekly schedule by +1 / -1 day atomically with Sunday wrap-around and
     programId: program.id,
   });
   expect(shifted.map((row) => [row.routine.name, row.weekdays])).toEqual([
-    ['Push', [3]],
+    ['Push', [1, 3]],
     ['Pull', [1]],
   ]);
 
@@ -551,7 +622,7 @@ it('shifts weekly schedule by +1 / -1 day atomically with Sunday wrap-around and
     programId: program.id,
   });
   expect(reverted.map((row) => [row.routine.name, row.weekdays])).toEqual([
-    ['Push', [2]],
+    ['Push', [2, 7]],
     ['Pull', [7]],
   ]);
 

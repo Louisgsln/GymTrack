@@ -317,6 +317,89 @@ describe('meal slots (§39)', () => {
     }
   });
 
+  it('repairs missing defaults after seeding without duplicating meals, foods or sync operations', async () => {
+    const s = await setup();
+    try {
+      const core = s.nutritionCore;
+      const seeded = await core.ensureDefaultMealSlots('fr');
+      const [breakfast, lunch, dinner, snacks] = seeded;
+      const custom = await core.createMealSlot({
+        label: 'Goûter',
+        diaryDate: '2026-09-04',
+      });
+      await core.deleteMealSlot(lunch!.id, {
+        diaryDate: '2026-09-03',
+        entryIds: [],
+      });
+      const food = await core.quickLogFood({
+        diaryDate: '2026-09-04',
+        mealSlotId: dinner!.id,
+        food: canonicalFoodInput(),
+        servings: 1,
+      });
+
+      // Simulate an incomplete local copy after sync, with a stale seed receipt.
+      await s.db.run('DELETE FROM meal_slots WHERE id = ?', [breakfast!.id]);
+      await core.archiveMealSlot(snacks!.id);
+      const writesBefore = await countSyncOps(s.db, 'meal_slots');
+      const [week, sameDay] = await Promise.all([
+        core.getDiaryWeek('2026-09-04'),
+        core.getDayDiary('2026-09-04'),
+      ]);
+      const ids = seeded.map((slot) => slot.id);
+      expect(sameDay.slots.map((slot) => slot.id)).toEqual([...ids, custom.id]);
+      expect(week['2026-09-04']!.entriesBySlot[dinner!.id]).toEqual([food]);
+      expect(week['2026-09-03']!.slots.map((slot) => slot.id)).toEqual(
+        ids.filter((id) => id !== lunch!.id),
+      );
+      expect(week['2026-09-05']!.dayTotals.entryCount).toBe(0);
+      for (const day of Object.values(await core.getDiaryWeek('2026-09-12'))) {
+        expect(day.slots.map((slot) => slot.id)).toEqual([...ids, custom.id]);
+        expect(day.dayTotals.entryCount).toBe(0);
+      }
+      // The pending create is reused and the pending archive is coalesced.
+      expect(await countSyncOps(s.db, 'meal_slots')).toBe(writesBefore);
+      expect(await countSyncOps(s.db, 'food_diary_entries')).toBe(1);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('restores a migrated default under its old ID and keeps all one-day removals', async () => {
+    const s = await setup();
+    try {
+      const core = s.nutritionCore;
+      const migrated = await s.db.transaction((tx) =>
+        s.repo.save(
+          'meal_slots',
+          {
+            ...s.repo.base(),
+            key: 'BREAKFAST',
+            label: 'Petit-déjeuner',
+            position: 0,
+            isDefault: true,
+            hiddenDates: ['2026-09-01'],
+          },
+          tx,
+        ),
+      );
+      await core.ensureDefaultMealSlots('fr');
+      const removed = await core.deleteMealSlot(migrated.id);
+      const deletedDay = localDiaryDate(new Date(removed.deletedAt!));
+      const next = await core.getDayDiary(shiftDiaryDate(deletedDay, 1));
+      expect(next.slots).toHaveLength(4);
+      expect(next.slots[0]?.id).toBe(migrated.id);
+      for (const date of ['2026-09-01', deletedDay]) {
+        expect(
+          (await core.getDayDiary(date)).slots.map((slot) => slot.id),
+        ).not.toContain(migrated.id);
+      }
+      expect(await s.repo.list('meal_slots')).toHaveLength(4);
+    } finally {
+      s.close();
+    }
+  });
+
   it('persists visible meal order across dates and reopening without moving foods between same-name meals', async () => {
     const ownerId = randomUUID();
     const path = join(tmpdir(), 'orbit-meals-' + ownerId + '.sqlite');
@@ -326,8 +409,10 @@ describe('meal slots (§39)', () => {
       const [breakfast, lunch, dinner, snacks] =
         await core.ensureDefaultMealSlots('fr');
       const extra = await core.createMealSlot({ label: breakfast!.label });
-      await core.archiveMealSlot(snacks!.id);
-      await core.deleteMealSlot(dinner!.id);
+      const archived = await core.createMealSlot({ label: 'Avant séance' });
+      const removed = await core.createMealSlot({ label: 'Après séance' });
+      await core.archiveMealSlot(archived.id);
+      await core.deleteMealSlot(removed.id);
       const days = ['2026-09-04', '2026-09-05'];
       for (const diaryDate of days) {
         await core.quickLogFood({
@@ -338,7 +423,13 @@ describe('meal slots (§39)', () => {
         });
       }
       const before = await Promise.all(days.map(core.getDayDiary));
-      const order = [extra.id, breakfast!.id, lunch!.id];
+      const order = [
+        extra.id,
+        breakfast!.id,
+        lunch!.id,
+        dinner!.id,
+        snacks!.id,
+      ];
       await core.reorderMealSlots(order);
       await expect(core.reorderMealSlots(order.slice(1))).rejects.toThrow(
         new DomainError('CONFLICT'),

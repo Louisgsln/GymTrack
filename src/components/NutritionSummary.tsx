@@ -104,15 +104,13 @@ export function NutritionSummary(props: NutritionSummaryProps) {
             target = props[`${key}GoalG`];
           return (
             <View key={key} style={styles.macro}>
-              <View style={diary && styles.macroLabel}>
-                {diary && (
-                  <View style={[styles.dot, { backgroundColor: c[key] }]} />
-                )}
+              <View style={styles.macroLabel}>
+                <View style={[styles.dot, { backgroundColor: c[key] }]} />
                 <AppText
                   style={[
                     styles.caption,
                     diary && styles.diaryCaption,
-                    { color: c.muted },
+                    { color: c.muted, flexShrink: 1 },
                   ]}
                 >
                   {tToday(locale, `today.nutrition.${key}`)}

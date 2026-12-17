@@ -1,14 +1,9 @@
 import { useMemo, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
 import { AppText as Text } from '../../components/AppText';
 import { Icon, IconButton } from '../../components/Icon';
+import { Sheet } from '../../components/mobile';
 import { tMineral } from '../../i18n/mineralCopy';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useServices } from '../../providers/AppProvider';
@@ -23,10 +18,16 @@ import type { ActivityEntry } from '../../types/healthProgress';
 import { displayDay, localDay, sessionCount } from '../history/dates';
 import { getWeekDates, shiftDiaryDate } from '../nutrition/diaryOperations';
 import { shortWeekdays, weekdayForDate } from '../programs/week';
+import { SessionDots } from '../programs/SessionDots';
+import {
+  matchStrengthSessions,
+  strengthForDay,
+} from '../programs/dailySessions';
 import {
   linkedRuns,
   planSummary,
   plansForDates,
+  targetLabel,
   type RunSchedule,
 } from '../running/runPlan';
 import {
@@ -39,15 +40,18 @@ type Props = {
   today: string;
   history: readonly Workout[];
   week: Awaited<ReturnType<ProgramService['week']>>;
+  includeRuns?: boolean;
   busy: boolean;
-  onStartScheduled(): void;
+  onStartScheduled(entryId: string): void;
 };
 
-type Session = {
-  kind: 'routine' | 'workout' | 'plan' | 'run';
+type Session = (
+  { kind: 'routine'; entryId: string } | { kind: 'workout' | 'plan' | 'run' }
+) & {
   id: string;
   title: string;
   detail: string;
+  shortDetail?: string;
   done: boolean;
 };
 
@@ -63,34 +67,26 @@ function agenda(
   unit: RunUnit,
   locale: 'fr' | 'en',
 ) {
+  const finished = new Map(dates.map((date) => [date, [] as Workout[]]));
+  for (const workout of history) {
+    if (workout.status === 'FINISHED')
+      finished.get(localDay(workout.startedAt))?.push(workout);
+  }
   const days = new Map<string, Session[]>();
   dates.forEach((date, index) => {
-    const entry = week.find((item) => item.weekdays.includes(index + 1));
-    days.set(
-      date,
-      entry
-        ? [
-            {
-              kind: 'routine',
-              id: entry.routine.id,
-              title: entry.routine.name,
-              detail: entry.program.name,
-              done: false,
-            },
-          ]
-        : [],
+    const { scheduled, extra } = matchStrengthSessions(
+      strengthForDay(week, index + 1),
+      finished.get(date)!,
     );
-  });
-  for (const workout of history) {
-    if (workout.status !== 'FINISHED') continue;
-    const items = days.get(localDay(workout.startedAt));
-    if (!items) continue;
-    const planned = items.find(
-      (item) =>
-        item.kind === 'routine' && item.id === workout.routineId && !item.done,
-    );
-    if (planned) planned.done = true;
-    else
+    const items: Session[] = scheduled.map((entry) => ({
+      kind: 'routine',
+      id: entry.routineId,
+      entryId: entry.entryId,
+      title: entry.routineName,
+      detail: entry.programName,
+      done: entry.done,
+    }));
+    for (const workout of extra)
       items.push({
         kind: 'workout',
         id: workout.id,
@@ -98,19 +94,20 @@ function agenda(
         done: true,
         detail: locale === 'fr' ? 'Musculation' : 'Strength',
       });
-  }
+    days.set(date, items);
+  });
   const logged = runs.filter((run) => run.diaryDate <= today);
   const completed = linkedRuns(logged);
   const matched = new Set<string>();
-  const actual = (run: ActivityEntry) =>
-    [
+  const actual = (run: ActivityEntry) => {
+    const parts = [
       run.distanceMeters
         ? `${formatDistance(run.distanceMeters, unit, locale)} ${unit}`
         : null,
       formatDuration(run.durationMinutes * 60),
-    ]
-      .filter(Boolean)
-      .join(' · ');
+    ].filter(Boolean);
+    return { detail: parts.join(' · '), shortDetail: parts[0]! };
+  };
   const plans = schedule ? plansForDates(schedule, dates) : [];
   for (const plan of plans) {
     const run = completed.get(plan.id);
@@ -120,7 +117,12 @@ function agenda(
       id: plan.id,
       title: plan.title,
       done: !!run,
-      detail: run ? actual(run) : planSummary(plan, unit, locale),
+      ...(run
+        ? actual(run)
+        : {
+            detail: planSummary(plan, unit, locale),
+            shortDetail: targetLabel(plan, unit, locale),
+          }),
     });
   }
   for (const run of logged) {
@@ -130,11 +132,13 @@ function agenda(
         id: run.id,
         title: run.label,
         done: true,
-        detail: actual(run),
+        ...actual(run),
       });
   }
   return dates.map((date) => {
     const items = days.get(date)!;
+    // Keep sessions that can still be started in the two visible slots.
+    if (items.length > 2) items.sort((a, b) => Number(a.done) - Number(b.done));
     const strength = items.filter(isStrength).length;
     return { date, items, strength, runs: items.length - strength };
   });
@@ -144,17 +148,23 @@ export function MixedWeek({
   today,
   history,
   week,
+  includeRuns = true,
   busy,
   onStartScheduled,
 }: Props) {
   const c = useTheme();
-  const { width, fontScale } = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
   const t = useTranslation();
   const locale = usePreferences((s) => s.locale);
   const fr = locale === 'fr';
   const { healthProgress } = useServices();
-  const { schedule, runs, unit: profile } = useRunPlanning(healthProgress);
+  const {
+    schedule,
+    runs,
+    unit: profile,
+  } = useRunPlanning(healthProgress, includeRuns);
   const [picked, setPicked] = useState<string | null>(null);
+  const [expandedDay, setExpandedDay] = useState<string | null>(null);
   const day = picked ?? today;
   const iso = weekdayForDate(day);
   const monday = shiftDiaryDate(day, 1 - iso);
@@ -163,8 +173,8 @@ export function MixedWeek({
       agenda(
         getWeekDates(monday),
         { week, history, today },
-        schedule.data,
-        runs.data ?? [],
+        includeRuns ? schedule.data : undefined,
+        includeRuns ? (runs.data ?? []) : [],
         profile.data ?? 'km',
         locale,
       ),
@@ -173,6 +183,7 @@ export function MixedWeek({
       week,
       history,
       today,
+      includeRuns,
       schedule.data,
       runs.data,
       profile.data,
@@ -207,9 +218,12 @@ export function MixedWeek({
     });
   const open = (item: Session) => {
     if (busy) return;
+    setExpandedDay(null);
     switch (item.kind) {
       case 'routine':
-        return isToday && !item.done ? onStartScheduled() : editStrength();
+        return isToday && !item.done
+          ? onStartScheduled(item.entryId)
+          : editStrength();
       case 'plan':
         return router.navigate({
           pathname: '/running',
@@ -224,18 +238,39 @@ export function MixedWeek({
         return router.navigate('/history');
     }
   };
-  const failure = schedule.isError || runs.isError;
-  const multiple = items.length > 1 || (items.length === 1 && failure);
-  // Reserve two lines even on rest days, with room for larger system text.
+  const failure = includeRuns && (schedule.isError || runs.isError);
+  const loading = includeRuns && (schedule.isPending || runs.isPending);
+  const compact = items.length > 1;
+  const hasMore = items.length > 2;
+  const multipleRoutines =
+    items.filter((item) => item.kind === 'routine').length > 1;
+  // A single row always has room for a title and subtitle, even on rest days.
   const rowHeight = Math.max(
     44,
     Math.ceil(s.name.lineHeight * fontScale) +
       Math.ceil(s.detail.lineHeight * fontScale) +
-      s.item.paddingBottom,
+      6,
   );
-  const sessionLinks = items.map((item) => {
+  const retry = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t('retry')}
+      hitSlop={6}
+      onPress={() => {
+        void schedule.refetch();
+        void runs.refetch();
+      }}
+    >
+      <Text style={[s.meta, { color: c.danger }]} numberOfLines={1}>
+        {fr ? 'Course indisponible' : 'Runs unavailable'} · {t('retry')}
+      </Text>
+    </Pressable>
+  );
+  const renderSession = (item: Session, inSheet = false) => {
     const lifted = isStrength(item);
+    const small = compact && !inSheet;
     const start = isToday && item.kind === 'routine' && !item.done;
+    const key = item.kind === 'routine' ? item.entryId : item.id;
     const label = [
       start ? t('startScheduledWorkout') : lifted ? strength : running,
       item.title,
@@ -244,16 +279,45 @@ export function MixedWeek({
     ]
       .filter(Boolean)
       .join(', ');
+    const icon = (
+      <Icon
+        name={lifted ? 'dumbbell' : 'runner'}
+        color={lifted ? c.azure : c.accent}
+        size={small ? 14 : 18}
+      />
+    );
+    const suffix = multipleRoutines ? '-' + key : '';
+    const indicator = item.done ? (
+      <View
+        testID={
+          !inSheet && isToday && item.kind === 'routine'
+            ? 'training-scheduled-done-badge' + suffix
+            : undefined
+        }
+        style={s.done}
+      >
+        <Icon name="check" size={16} color={c.success} />
+        {!small && (
+          <Text style={[s.meta, { color: c.success }]} numberOfLines={1}>
+            {t('scheduledDoneBadge')}
+          </Text>
+        )}
+      </View>
+    ) : (
+      <Icon name="chevron-right" size={small ? 14 : 17} color={c.muted} />
+    );
+    const testID = start
+      ? 'training-start-scheduled' + suffix
+      : item.kind === 'plan'
+        ? 'training-week-run-' + item.id
+        : 'training-week-' +
+          item.kind +
+          '-' +
+          (item.kind === 'routine' && multipleRoutines ? key : item.id);
     return (
       <Pressable
-        key={item.kind + item.id}
-        testID={
-          start
-            ? 'training-start-scheduled'
-            : item.kind === 'plan'
-              ? `training-week-run-${item.id}`
-              : `training-week-${item.kind}-${item.id}`
-        }
+        key={item.kind + key}
+        testID={inSheet ? 'sheet-' + testID : testID}
         accessibilityRole="button"
         accessibilityState={{ disabled: busy }}
         accessibilityLabel={label}
@@ -261,81 +325,39 @@ export function MixedWeek({
         onPress={() => open(item)}
         style={({ pressed }) => [
           s.item,
-          multiple && { width: Math.min(width * 0.64, 290) },
+          inSheet ? s.sheetItem : s.slot,
+          small && [s.compact, { backgroundColor: c.raised }],
           { opacity: busy ? 0.55 : pressed ? 0.7 : 1 },
         ]}
       >
-        <View style={iconTile(c, 32)}>
-          <Icon
-            name={lifted ? 'dumbbell' : 'runner'}
-            color={lifted ? c.azure : c.accent}
-            size={18}
-          />
-        </View>
+        {!small && <View style={iconTile(c, 32)}>{icon}</View>}
         <View style={s.space}>
-          <Text style={[s.name, { color: c.text }]} numberOfLines={1}>
+          <Text
+            style={[s.name, small && s.compactName, { color: c.text }]}
+            adjustsFontSizeToFit={small}
+            minimumFontScale={0.86}
+            numberOfLines={inSheet ? undefined : 1}
+          >
             {item.title}
           </Text>
-          {!!item.detail && (
-            <Text style={[s.detail, { color: c.muted }]} numberOfLines={1}>
-              {item.detail}
+          <View style={s.subtitle}>
+            {small && icon}
+            <Text
+              style={[s.detail, small && s.space, { color: c.muted }]}
+              numberOfLines={inSheet ? undefined : 1}
+            >
+              {small ? (item.shortDetail ?? strength) : item.detail}
             </Text>
-          )}
+            {small && indicator}
+          </View>
         </View>
-        {start ? (
-          <View style={[s.start, { backgroundColor: c.primary }]}>
-            <Icon name="play" filled size={14} color={c.onPrimary} />
-          </View>
-        ) : item.done ? (
-          <View
-            testID={
-              isToday && item.kind === 'routine'
-                ? 'training-scheduled-done-badge'
-                : undefined
-            }
-            style={s.done}
-          >
-            <Icon name="check" size={16} color={c.success} />
-            <Text style={[s.meta, { color: c.success }]} numberOfLines={1}>
-              {t('scheduledDoneBadge')}
-            </Text>
-          </View>
-        ) : (
-          <Icon name="chevron-right" size={17} color={c.muted} />
-        )}
+        {!small && indicator}
       </Pressable>
     );
-  });
-  const content = (
-    <>
-      {sessionLinks}
-      {failure ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('retry')}
-          style={s.retry}
-          onPress={() => {
-            void schedule.refetch();
-            void runs.refetch();
-          }}
-        >
-          <Text style={[s.meta, { color: c.danger }]} numberOfLines={1}>
-            {fr ? 'Course indisponible' : 'Runs unavailable'} · {t('retry')}
-          </Text>
-        </Pressable>
-      ) : (
-        !items.length && (
-          <Text style={[s.empty, { color: c.muted }]} numberOfLines={1}>
-            {schedule.isPending || runs.isPending
-              ? t('loading')
-              : fr
-                ? 'Aucune séance prévue'
-                : 'No sessions scheduled'}
-          </Text>
-        )
-      )}
-    </>
-  );
+  };
+  const formattedDate = isToday
+    ? `${t('today')} · ${dateTitle}`
+    : dateTitle.charAt(0).toUpperCase() + dateTitle.slice(1);
   return (
     <View testID="training-week" style={[s.card, panel(c)]}>
       <View style={s.top}>
@@ -429,25 +451,11 @@ export function MixedWeek({
                     {Number(date.slice(-2))}
                   </Text>
                 </View>
-                <View style={s.dots}>
-                  {liftCount > 0 && (
-                    <View
-                      style={[
-                        s.dot,
-                        s.strengthMark,
-                        { backgroundColor: selected ? c.onPrimary : c.azure },
-                      ]}
-                    />
-                  )}
-                  {runCount > 0 && (
-                    <View
-                      style={[
-                        s.dot,
-                        { backgroundColor: selected ? c.onPrimary : c.accent },
-                      ]}
-                    />
-                  )}
-                </View>
+                <SessionDots
+                  strength={liftCount}
+                  runs={runCount}
+                  selected={selected}
+                />
               </Pressable>
             );
           },
@@ -459,32 +467,66 @@ export function MixedWeek({
         }
         style={[s.agenda, { borderTopColor: c.border }]}
       >
-        <Text
-          style={[s.dateTitle, { color: c.muted }]}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-        >
-          {scheduledToday && items.length === 1
-            ? t('scheduledTodayTitle')
-            : isToday
-              ? `${t('today')} · ${dateTitle}`
-              : dateTitle.charAt(0).toUpperCase() + dateTitle.slice(1)}
-        </Text>
-        <View testID="training-week-sessions" style={{ height: rowHeight }}>
-          {multiple ? (
-            <ScrollView
-              key={day}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={s.sessionList}
+        <View style={s.agendaHeading}>
+          <Text
+            style={[s.dateTitle, { color: c.muted }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {scheduledToday && items.length === 1
+              ? t('scheduledTodayTitle')
+              : formattedDate}
+          </Text>
+          {hasMore ? (
+            <Pressable
+              testID="training-week-all"
+              accessibilityRole="button"
+              accessibilityLabel={
+                tMineral(locale, 'mineral.train.viewAll') +
+                ' · ' +
+                sessionCount(items.length, locale)
+              }
+              hitSlop={6}
+              onPress={() => setExpandedDay(day)}
+              style={s.more}
             >
-              {content}
-            </ScrollView>
-          ) : (
-            content
-          )}
+              <Text style={[s.meta, { color: c.accent }]} numberOfLines={1}>
+                {tMineral(locale, 'mineral.train.viewAll')} ({items.length})
+              </Text>
+              <Icon name="chevron-right" color={c.accent} size={14} />
+            </Pressable>
+          ) : failure && items.length > 0 ? (
+            retry
+          ) : null}
+        </View>
+        <View testID="training-week-sessions" style={{ height: rowHeight }}>
+          <View style={s.sessionList}>
+            {items.length > 0 ? (
+              items.slice(0, 2).map((item) => renderSession(item))
+            ) : failure ? (
+              retry
+            ) : (
+              <Text style={[s.empty, { color: c.muted }]} numberOfLines={1}>
+                {loading
+                  ? t('loading')
+                  : fr
+                    ? 'Aucune séance prévue'
+                    : 'No sessions scheduled'}
+              </Text>
+            )}
+          </View>
         </View>
       </View>
+      {expandedDay === day && (
+        <Sheet
+          title={formattedDate}
+          visible
+          onClose={() => setExpandedDay(null)}
+        >
+          {items.map((item) => renderSession(item, true))}
+          {failure && retry}
+        </Sheet>
+      )}
     </View>
   );
 }
@@ -537,26 +579,29 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   number: { fontSize: 15, fontWeight: '800' },
-  dots: { flexDirection: 'row', gap: 4, height: 5 },
-  dot: { width: 5, height: 5, borderRadius: 3 },
-  strengthMark: { width: 9, borderRadius: 2 },
   agenda: {
     paddingHorizontal: 3,
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: 6,
     gap: 4,
   },
+  agendaHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  more: { flexDirection: 'row', gap: 2, alignItems: 'center' },
   dateTitle: {
+    flex: 1,
     minHeight: 16,
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '700',
     letterSpacing: -0.25,
   },
-  sessionList: { gap: 18 },
+  sessionList: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  slot: { flex: 1, height: '100%', minWidth: 0 },
+  sheetItem: { minHeight: 52, paddingVertical: 6 },
+  compact: { paddingHorizontal: 8, gap: 4, borderRadius: radius.sm },
+  compactName: { fontSize: 14 },
+  subtitle: { flexDirection: 'row', gap: 4, alignItems: 'center' },
   item: {
-    height: '100%',
-    paddingBottom: 6,
     flexDirection: 'row',
     gap: 7,
     alignItems: 'center',
@@ -567,16 +612,8 @@ const s = StyleSheet.create({
     letterSpacing: -0.3,
     lineHeight: 19,
   },
-  detail: { fontSize: 12, fontWeight: '500', lineHeight: 16 },
+  detail: { flexShrink: 1, fontSize: 12, fontWeight: '500', lineHeight: 16 },
   meta: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
-  start: {
-    width: 30,
-    height: 30,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.sm,
-  },
   done: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  retry: { height: '100%', paddingBottom: 6, justifyContent: 'center' },
-  empty: { fontSize: 14, lineHeight: 20, marginTop: 8 },
+  empty: { fontSize: 14, lineHeight: 20 },
 });

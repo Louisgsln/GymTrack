@@ -103,7 +103,8 @@ export const mineralCopyFr = {
   'mineral.train.week': 'Cette semaine',
   'mineral.train.single': 'séance',
   'mineral.train.many': 'séances',
-  'mineral.train.routinesHint': 'Choisir mes exercices et mes séries',
+  'mineral.train.routinesHint': 'Créer et modifier',
+  'mineral.train.planWeek': 'Planifier la semaine',
   'mineral.train.programsHint': 'Répartir mes séances sur la semaine',
   'mineral.train.newRoutine': 'Nouvelle séance',
   'mineral.train.emptyTitle': 'Votre première séance',
@@ -120,7 +121,7 @@ export const mineralCopyFr = {
   'mineral.week.title': 'Ma semaine',
   'mineral.week.plan': 'Planifier mes séances',
   'mineral.week.hint':
-    'Touchez un jour pour choisir la séance qui apparaîtra chaque semaine dans « Aujourd’hui ».',
+    'Touchez un jour pour y ajouter une ou plusieurs séances.',
   'mineral.week.first': 'Votre premier planning',
   'mineral.week.firstHint':
     'Commencez par créer une séance. Vous pourrez ensuite choisir vos jours d’entraînement ici.',
@@ -137,7 +138,8 @@ export const mineralCopyFr = {
   'mineral.week.change': 'Changer de séance',
   'mineral.week.rest': 'Repos',
   'mineral.week.clear': 'Jour de repos',
-  'mineral.week.current': 'Cette séance sera remplacée pour ce jour.',
+  'mineral.week.pick': 'Cochez les séances à répéter chaque semaine.',
+  'mineral.week.uncheckAll': 'Tout décocher',
   'mineral.week.retry': 'Impossible d’enregistrer ce jour. Réessayez.',
   'mineral.train.sectionPreparation': 'Organisation',
   'mineral.train.history': 'Historique des séances',
@@ -145,7 +147,6 @@ export const mineralCopyFr = {
   'mineral.train.runHistoryError': 'Impossible de charger les sorties.',
   'mineral.today.workoutStartError': 'La séance n’a pas pu démarrer.',
   'mineral.today.defaultWorkoutTitle': 'Votre séance',
-  'mineral.today.nutritionOptions': 'Options nutrition',
   'mineral.history.exploreProgress': 'Explorer les progrès',
 } as const;
 
@@ -245,7 +246,8 @@ export const mineralCopyEn: Record<MineralCopyKey, string> = {
   'mineral.train.week': 'This week',
   'mineral.train.single': 'workout',
   'mineral.train.many': 'workouts',
-  'mineral.train.routinesHint': 'Choose exercises and sets',
+  'mineral.train.routinesHint': 'Create and edit',
+  'mineral.train.planWeek': 'Plan the week',
   'mineral.train.programsHint': 'Plan workouts for each day of the week',
   'mineral.train.newRoutine': 'New workout',
   'mineral.train.emptyTitle': 'Your first workout',
@@ -261,8 +263,7 @@ export const mineralCopyEn: Record<MineralCopyKey, string> = {
   'mineral.train.edit': 'Edit',
   'mineral.week.title': 'My week',
   'mineral.week.plan': 'Schedule workouts',
-  'mineral.week.hint':
-    'Tap a day to choose the workout that appears in Today each week.',
+  'mineral.week.hint': 'Tap a day to add one or more workouts.',
   'mineral.week.first': 'Plan your first workout',
   'mineral.week.firstHint':
     'Start by creating a workout. Then come back here to choose your training days.',
@@ -278,7 +279,8 @@ export const mineralCopyEn: Record<MineralCopyKey, string> = {
   'mineral.week.change': 'Change workout',
   'mineral.week.rest': 'Rest',
   'mineral.week.clear': 'Rest day',
-  'mineral.week.current': 'This day’s workout will be replaced.',
+  'mineral.week.pick': 'Select the workouts to repeat every week.',
+  'mineral.week.uncheckAll': 'Deselect all',
   'mineral.week.retry': 'Couldn’t save this day. Try again.',
   'mineral.train.sectionPreparation': 'Workout planning',
   'mineral.train.history': 'Workout history',
@@ -286,7 +288,6 @@ export const mineralCopyEn: Record<MineralCopyKey, string> = {
   'mineral.train.runHistoryError': 'Could not load your runs.',
   'mineral.today.workoutStartError': 'The workout could not start.',
   'mineral.today.defaultWorkoutTitle': 'Your workout',
-  'mineral.today.nutritionOptions': 'Nutrition options',
   'mineral.history.exploreProgress': 'Explore progress',
 };
 

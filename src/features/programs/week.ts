@@ -25,22 +25,12 @@ export function shortWeekdays(locale: 'fr' | 'en') {
   });
 }
 
-/** Concurrent offline assignments can claim the same day. Break ties by
- * occurrence ID so reordering or renaming never changes the winning workout. */
+/** Each occurrence owns its weekdays, even when other sessions share them. */
 export function resolveWeek(
   entries: Omit<WeeklyEntry, 'weekdays'>[],
 ): WeeklyEntry[] {
-  const winners = new Map<number, string>();
-  for (const { item } of entries) {
-    for (const day of item.weekdays ?? []) {
-      const current = winners.get(day);
-      if (!current || item.id < current) winners.set(day, item.id);
-    }
-  }
   return entries.map((entry) => ({
     ...entry,
-    weekdays: (entry.item.weekdays ?? [])
-      .filter((day) => winners.get(day) === entry.item.id)
-      .sort((a, b) => a - b),
+    weekdays: [...(entry.item.weekdays ?? [])].sort((a, b) => a - b),
   }));
 }

@@ -134,6 +134,21 @@ async function reopenOn(date: Date) {
   await settle();
 }
 
+it('opens notifications directly from the bell with no home menu or quick action button', async () => {
+  await mount();
+  for (const label of [
+    todayFr['today.header.options'],
+    todayFr['today.quickAddButton'],
+  ]) {
+    expect(
+      root!.root.findAllByProps({ accessibilityLabel: label }),
+    ).toHaveLength(0);
+  }
+  const bell = root!.root.findByProps({ testID: 'today-notifications-action' });
+  await act(async () => bell.props.onPress());
+  expect(native.navigate).toHaveBeenCalledExactlyOnceWith('/notifications');
+});
+
 it('uses the weekly plan for today and future goals without rewriting past days or manual choices', async () => {
   await scheduleMonday();
   const nutrition = services.nutritionAdvanced;
@@ -220,6 +235,20 @@ it('explains why an empty routine cannot start and leaves the workout log untouc
   expect(await services.repo.list('workouts')).toHaveLength(0);
 });
 
+it('offers the next planned workout instead of history after the first one finishes', async () => {
+  const { routine, program, exercise } = await scheduleMonday();
+  const next = await services.routines.create('Bras');
+  await services.routines.addExercise(next.id, exercise.id);
+  const entry = await services.programs.addRoutine(program.id, next.id);
+  await services.programs.assignDay(1, entry.id);
+  const first = await services.workoutTemplates.startRoutine(routine.id);
+  await services.training.finish(first.id);
+  await mount();
+  expect(card()).toContain(next.name);
+  await tap();
+  expect((await services.training.state()).active?.routineId).toBe(next.id);
+});
+
 it('rejects a stale assignment and refreshes the card before starting a different routine', async () => {
   const { routine, program, exercise } = await scheduleMonday();
   await mount();
@@ -228,6 +257,7 @@ it('rejects a stale assignment and refreshes the card before starting a differen
   const replacement = await services.routines.create('Bras');
   await services.routines.addExercise(replacement.id, exercise.id);
   const entry = await services.programs.addRoutine(program.id, replacement.id);
+  await services.programs.assignDay(1, null);
   await services.programs.assignDay(1, entry.id);
   await tap();
   expect(native.alert).toHaveBeenCalledWith(todayFr['today.training.changed']);

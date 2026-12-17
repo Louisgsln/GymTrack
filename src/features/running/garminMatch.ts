@@ -2,7 +2,7 @@ import type { ActivityEntry } from '../../types/healthProgress';
 import {
   linkedRuns,
   plansForDates,
-  weeklyTemplate,
+  weeklyRules,
   type RunPlan,
   type RunSchedule,
   type RunTemplate,
@@ -50,21 +50,24 @@ export function garminPlanChoices(
   // An explicitly opened occurrence may be on a different civil day.
   if (explicit && explicit.date !== run.date && !done.has(explicit.id))
     plans.unshift(explicit);
-  const template = weeklyTemplate(schedule, run.date);
+  const templateIds = new Map(
+    weeklyRules(schedule, run.date).map((rule) => [rule.id, rule.templateId]),
+  );
+  const templateFor = (plan: RunPlan) => {
+    if (!plan.weeklyId || plan.date !== run.date) return undefined;
+    const id = templateIds.get(plan.weeklyId);
+    return schedule.templates.find((template) => template.id === id);
+  };
   const tag = run.workoutName
     ?.match(/^(?:Cime|Orbit) ([A-Z0-9]{6})(?=\s|$)/i)?.[1]
     ?.toUpperCase();
   const matchesTag = (candidate: RunPlan | RunTemplate) =>
     garminWorkoutCode(candidate) === tag;
   const matches = tag
-    ? plans.filter(
-        (plan) =>
-          matchesTag(plan) ||
-          (plan.weeklyId &&
-            plan.date === run.date &&
-            template &&
-            matchesTag(template)),
-      )
+    ? plans.filter((plan) => {
+        const template = templateFor(plan);
+        return matchesTag(plan) || (template && matchesTag(template));
+      })
     : [];
   // A date alone isn't evidence that the planned workout was performed.
   const selected = tag
@@ -74,7 +77,7 @@ export function garminPlanChoices(
     : plans.find(
         (plan) =>
           plan.id === explicit?.id ||
-          (plan.weeklyId && template?.id === item?.id && !!item),
+          (item && templateFor(plan)?.id === item.id),
       );
   return { plans, selected };
 }

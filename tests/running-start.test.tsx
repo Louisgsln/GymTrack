@@ -141,6 +141,57 @@ it('starts the requested recurring run among same-day plans and saves its exact 
   expect(saved[0]?.externalEventId).toBe(runEventId(target.id));
 });
 
+it('shows all strength sessions on the same day in the running planner and picker', async () => {
+  usePreferences.setState({ trainingInterest: 'both' });
+  const { programs, routines } = services;
+  const program = await programs.create('Force');
+  for (const name of ['Dos', 'Jambes']) {
+    const routine = await routines.create(name);
+    const entry = await programs.addRoutine(program.id, routine.id);
+    await programs.assignDay(6, entry.id);
+  }
+  await open({ date, action: 'add' });
+  expect(renderedText(control('run-assignment-strength'))).toContain(
+    'Dos · Jambes',
+  );
+  await act(async () => control('sheet-close').props.onPress());
+  expect(renderedText(control('run-day-' + date))).toContain('Dos · Jambes');
+});
+
+it('selects two runs together and removes just the second from its own detail', async () => {
+  const { repo } = services;
+  await changeSchedule(repo, {
+    action: 'template',
+    workout: preset('easy', 'fr'),
+  });
+  const { templates } = await changeSchedule(repo, {
+    action: 'template',
+    workout: preset('tempo', 'fr'),
+  });
+  await open({ date, action: 'add' });
+  for (const template of templates) {
+    await act(async () => {
+      await control('run-assignment-' + template.id).props.onPress();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+  for (const template of templates)
+    expect(
+      control('run-assignment-' + template.id).props.accessibilityState.checked,
+    ).toBe(true);
+  const plans = plansForDates(await readSchedule(repo), [date]);
+  expect(plans.map((plan) => plan.title)).toEqual(
+    templates.map((template) => template.title),
+  );
+  await act(async () => control('sheet-close').props.onPress());
+  await act(async () =>
+    control('run-view-' + date + '-' + plans[1]!.id).props.onPress(),
+  );
+  await act(async () => control('run-detail-remove').props.onPress());
+  await act(async () => control('run-detail-confirm').props.onPress());
+  expect(plansForDates(await readSchedule(repo), [date])).toEqual([plans[0]]);
+});
+
 it('resolves a changed route once, confirms discard and does not relaunch when queries refresh', async () => {
   const saved = await changeSchedule(services.repo, {
     action: 'plan',

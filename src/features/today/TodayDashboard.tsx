@@ -30,15 +30,12 @@ import {
 import type { FastingProtocol } from '../../types/healthProgress';
 import type { WeeklyTrainingStreakResult } from '../progress/overview';
 import {
-  buildContextualQuickActions,
   formatDurationMinutes,
   formatTodayDate,
   formatTodayNumber,
   type TodayDashboardSummary,
   type TodayDayType,
-  type TodayQuickActionId,
 } from './model';
-import { QuickActionSheet } from './QuickActionSheet';
 
 export interface TodayHomePreferences {
   cardOrder: HomeCardId[];
@@ -52,10 +49,7 @@ export interface TodayDashboardProps {
   locale?: 'fr' | 'en';
   isOffline?: boolean;
   homePreferences?: TodayHomePreferences;
-  onQuickAction?: (actionId: TodayQuickActionId) => void;
-  onScanBarcode?: () => void;
   onResumeWorkout?: () => void;
-  headerActions?: ReactNode;
   unreadCount?: number;
   onOpenNotifications?: () => void;
   startingWorkout?: boolean;
@@ -79,8 +73,6 @@ export interface TodayDashboardProps {
   onLogActivity?: () => void;
   onOpenFasting?: () => void;
   fastingCard?: ReactNode;
-  onCompleteDay?: () => void;
-  onReopenDay?: () => void;
   onViewProgress?: () => void;
   weightUnit?: 'kg' | 'lb';
   weightProgress?: TodayWeightProgress;
@@ -143,7 +135,7 @@ function computeLiveFasting(
 }
 
 /**
- * Unified Today Dashboard (§12) with contextual `+` quick-action sheet (§9).
+ * Unified Today Dashboard (§12).
  * Purely prop-driven / callback-injected with zero fabricated metrics.
  */
 export function TodayDashboard({
@@ -152,10 +144,7 @@ export function TodayDashboard({
   locale = 'fr',
   isOffline,
   homePreferences,
-  onQuickAction,
-  onScanBarcode,
   onResumeWorkout,
-  headerActions,
   unreadCount = 0,
   onOpenNotifications,
   startingWorkout,
@@ -175,17 +164,13 @@ export function TodayDashboard({
   onLogActivity,
   onOpenFasting,
   fastingCard,
-  onCompleteDay,
-  onReopenDay,
   onViewProgress,
   weightUnit = 'kg',
   weightProgress,
   onSaveWeight,
 }: TodayDashboardProps) {
   const c = useTheme();
-  const [foodTools, setFoodTools] = useState(false);
   const [fastingSheetOpen, setFastingSheetOpen] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
 
   const fastingActive = Boolean(
     summary?.fasting.active &&
@@ -225,11 +210,6 @@ export function TodayDashboard({
     [summary, fastingNowMs],
   );
 
-  const quickActions = useMemo(
-    () => (summary ? buildContextualQuickActions(summary, interest) : []),
-    [summary, interest],
-  );
-
   const formattedDate = useMemo(
     () => (summary ? formatTodayDate(summary.diaryDate, locale) : ''),
     [summary, locale],
@@ -254,43 +234,6 @@ export function TodayDashboard({
   }
 
   const showOfflineBanner = isOffline ?? summary.isOffline ?? false;
-
-  const handleSelectQuickAction = (actionId: TodayQuickActionId) => {
-    setSheetOpen(false);
-    if (onQuickAction) {
-      onQuickAction(actionId);
-      return;
-    }
-    switch (actionId) {
-      case 'RESUME_WORKOUT':
-        onResumeWorkout?.();
-        break;
-      case 'START_WORKOUT':
-        onStartWorkout?.();
-        break;
-      case 'LOG_FOOD':
-        onLogFood?.();
-        break;
-      case 'QUICK_ADD':
-        onOpenDiary?.();
-        break;
-      case 'LOG_WATER':
-        onOpenHydration?.();
-        break;
-      case 'LOG_WEIGHT':
-        onViewProgress?.();
-        break;
-      case 'LOG_ACTIVITY':
-        onLogActivity?.();
-        break;
-      case 'COMPLETE_DAY':
-        onCompleteDay?.();
-        break;
-      case 'REOPEN_DAY':
-        onReopenDay?.();
-        break;
-    }
-  };
 
   const { nutrition, water, activity } = summary;
   const fasting = liveFasting;
@@ -443,8 +386,7 @@ export function TodayDashboard({
         />
       </Group>
     ) : (
-      // Extend the touch area while keeping the title and options independently
-      // accessible, along with the individual nutrition values.
+      // The title exposes the diary action without grouping the nutrition values.
       <Pressable
         testID="today-nutrition-card"
         accessible={false}
@@ -459,41 +401,22 @@ export function TodayDashboard({
             {...nutrition}
             emptyArtwork={<BrandPhoto scene="nutrition" width={76} />}
             heading={
-              <View style={styles.nutritionHeading}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={tToday(
-                    locale,
-                    'today.nutrition.openDiary',
-                  )}
-                  onPress={onOpenDiary}
-                  disabled={!onOpenDiary}
-                  style={({ pressed }) => [
-                    styles.openDiary,
-                    { opacity: pressed ? 0.65 : 1 },
-                  ]}
-                >
-                  <Icon name="utensils" color={c.accent} size={22} />
-                  <Text style={[styles.nutritionTitle, { color: c.text }]}>
-                    {tToday(locale, 'today.nutrition.title')}
-                  </Text>
-                  <Icon name="chevron-right" color={c.muted} size={18} />
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={tMineral(
-                    locale,
-                    'mineral.today.nutritionOptions',
-                  )}
-                  onPress={() => setFoodTools(true)}
-                  style={({ pressed }) => [
-                    styles.nutritionOptions,
-                    { backgroundColor: pressed ? c.soft : 'transparent' },
-                  ]}
-                >
-                  <Icon name="ellipsis" color={c.muted} size={20} />
-                </Pressable>
-              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={tToday(locale, 'today.nutrition.openDiary')}
+                onPress={onOpenDiary}
+                disabled={!onOpenDiary}
+                style={({ pressed }) => [
+                  styles.openDiary,
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                <Icon name="utensils" color={c.accent} size={22} />
+                <Text style={[styles.nutritionTitle, { color: c.text }]}>
+                  {tToday(locale, 'today.nutrition.title')}
+                </Text>
+                <Icon name="chevron-right" color={c.muted} size={18} />
+              </Pressable>
             }
           />
           {nutrition.entryCount === 0 ? (
@@ -746,7 +669,7 @@ export function TodayDashboard({
       }
       onOpen={onViewProgress}
       onSave={onSaveWeight}
-      onAdd={onQuickAction ? () => onQuickAction('LOG_WEIGHT') : undefined}
+      onAdd={onViewProgress}
     />
   );
 
@@ -809,50 +732,35 @@ export function TodayDashboard({
             >
               {tToday(locale, 'today.title')}
             </Text>
-            <View style={styles.headerActions}>
-              {headerActions}
-              {onOpenNotifications ? (
-                <View style={styles.notificationActionWrap}>
-                  <CircleAction
-                    testID="today-notifications-action"
-                    icon="bell"
-                    label={
-                      unreadCount > 0
-                        ? tToday(locale, 'today.header.notificationsUnread', {
-                            count: unreadCount,
-                          })
-                        : tToday(locale, 'today.header.notifications')
-                    }
-                    onPress={onOpenNotifications}
-                  />
-                  {unreadCount > 0 ? (
-                    <View
-                      testID="today-notifications-unread-badge"
-                      pointerEvents="none"
-                      style={[
-                        styles.unreadBadge,
-                        { backgroundColor: c.danger },
-                      ]}
+            {onOpenNotifications ? (
+              <View style={styles.notificationActionWrap}>
+                <CircleAction
+                  testID="today-notifications-action"
+                  icon="bell"
+                  label={
+                    unreadCount > 0
+                      ? tToday(locale, 'today.header.notificationsUnread', {
+                          count: unreadCount,
+                        })
+                      : tToday(locale, 'today.header.notifications')
+                  }
+                  onPress={onOpenNotifications}
+                />
+                {unreadCount > 0 ? (
+                  <View
+                    testID="today-notifications-unread-badge"
+                    pointerEvents="none"
+                    style={[styles.unreadBadge, { backgroundColor: c.danger }]}
+                  >
+                    <Text
+                      style={[styles.unreadBadgeText, { color: c.accentText }]}
                     >
-                      <Text
-                        style={[
-                          styles.unreadBadgeText,
-                          { color: c.accentText },
-                        ]}
-                      >
-                        {unreadCount > 99 ? '99+' : String(unreadCount)}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
-              <CircleAction
-                icon="plus"
-                primary
-                label={tToday(locale, 'today.quickAddButton')}
-                onPress={() => setSheetOpen(true)}
-              />
-            </View>
+                      {unreadCount > 99 ? '99+' : String(unreadCount)}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
           </View>
           <Text style={[styles.date, { color: c.muted }]}>
             {formattedDate}
@@ -885,27 +793,6 @@ export function TodayDashboard({
         ) : null}
       </View>
       {orderedCards}
-      <Sheet
-        title={tMineral(locale, 'mineral.today.nutritionOptions')}
-        visible={foodTools}
-        onClose={() => setFoodTools(false)}
-      >
-        <Label muted>
-          {tToday(locale, 'today.nutrition.entriesCount', {
-            count: nutrition.entryCount,
-          })}
-        </Label>
-        <Group>
-          <MenuRow
-            icon="utensils"
-            label={tToday(locale, 'today.nutrition.logFood')}
-            onPress={() => {
-              setFoodTools(false);
-              onLogFood?.();
-            }}
-          />
-        </Group>
-      </Sheet>
       {fastingCard ? (
         <Sheet
           title={tToday(locale, 'today.fasting.title')}
@@ -915,14 +802,6 @@ export function TodayDashboard({
           {fastingCard}
         </Sheet>
       ) : null}
-      <QuickActionSheet
-        visible={sheetOpen}
-        actions={quickActions}
-        locale={locale}
-        onSelectAction={handleSelectQuickAction}
-        onScanBarcode={onScanBarcode}
-        onClose={() => setSheetOpen(false)}
-      />
     </View>
   );
 }
@@ -967,11 +846,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
   },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
   title: {
     flex: 1,
     fontSize: 32,
@@ -989,15 +863,9 @@ const styles = StyleSheet.create({
   dayType: {
     fontWeight: '500',
   },
-  nutritionHeading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginVertical: -6,
-  },
   openDiary: {
     flexDirection: 'row',
-    flexShrink: 1,
+    marginVertical: -6,
     alignItems: 'center',
     minHeight: 44,
     gap: 5,
@@ -1007,13 +875,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     letterSpacing: -0.8,
     flexShrink: 1,
-  },
-  nutritionOptions: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.sm,
   },
   offlineBanner: {
     borderRadius: radius.sm,

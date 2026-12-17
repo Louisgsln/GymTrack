@@ -59,6 +59,7 @@ function RunRow({
   done,
   weekdays,
   action,
+  testID,
 }: {
   workout: RunWorkout;
   onPress: () => void;
@@ -66,6 +67,7 @@ function RunRow({
   done?: boolean;
   weekdays?: string;
   action?: () => void;
+  testID?: string;
 } & Props) {
   const c = useTheme();
   const text = planSummary(workout, unit, locale);
@@ -79,6 +81,7 @@ function RunRow({
   return (
     <View style={[s.item, { borderTopColor: c.border }]}>
       <Pressable
+        testID={testID}
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={[
@@ -351,8 +354,8 @@ export function RunPlanner({
         </View>
         <Text style={[s.hint, { color: c.muted }]}>
           {fr
-            ? 'Choisis un jour pour lui attribuer une séance chaque semaine.'
-            : 'Choose a day to assign a session every week.'}
+            ? 'Choisis un jour pour y planifier une ou plusieurs séances par semaine.'
+            : 'Choose a day to schedule one or more weekly runs.'}
         </Text>
         {week.map((date, index) => {
           const sessions = thisWeek.filter((p) => p.date === date);
@@ -389,8 +392,8 @@ export function RunPlanner({
                     .join(' · ')}
                   accessibilityHint={
                     fr
-                      ? 'Choisir une séance pour ce jour'
-                      : 'Choose a session for this weekday'
+                      ? 'Choisir les séances de ce jour'
+                      : 'Choose sessions for this weekday'
                   }
                   onPress={() => onAdd(date)}
                   style={({ pressed }) => [
@@ -441,7 +444,6 @@ export function RunPlanner({
                       <View style={s.strength}>
                         <Icon name="dumbbell" size={13} color={c.azure} />
                         <Text
-                          numberOfLines={1}
                           style={[s.meta, { color: c.muted, flexShrink: 1 }]}
                         >
                           {sameDay}
@@ -476,6 +478,7 @@ export function RunPlanner({
               {extra.map((p) => (
                 <RunRow
                   key={p.id}
+                  testID={'run-view-' + date + '-' + p.id}
                   workout={p}
                   locale={locale}
                   unit={unit}
@@ -521,7 +524,7 @@ export function RunLibrary({
   onCreate,
 }: Props & {
   templates: RunTemplate[];
-  days: { date: string; selected?: RunTemplate }[];
+  days: { date: string; selected: RunTemplate[] }[];
   onPreset: (workout: RunWorkout) => void;
   onUse: (workout: RunTemplate) => void;
   onEdit: (t: RunTemplate) => void;
@@ -542,7 +545,7 @@ export function RunLibrary({
             unit={unit}
             workout={t}
             weekdays={days
-              .filter((day) => day.selected?.id === t.id)
+              .filter((day) => day.selected.some((item) => item.id === t.id))
               .map((day) =>
                 displayDay(day.date, locale, { weekday: 'short' }).replace(
                   /\.$/,

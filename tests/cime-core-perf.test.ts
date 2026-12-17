@@ -533,7 +533,7 @@ describe('OPT-10: localQueryClient staleTime/gcTime & Today home-preferences ded
     expect(defaults.queries?.networkMode).toBe('always');
   });
 
-  it('deduplicates getHomePreferences between app/(tabs)/index.tsx and BoundTodayView', async () => {
+  it('loads the saved card layout once when the Today route mounts', async () => {
     const ownerId = randomUUID();
     const getHomePreferences = vi.fn(async () => ({
       id: randomUUID(),
@@ -614,7 +614,6 @@ describe('OPT-10: localQueryClient staleTime/gcTime & Today home-preferences ded
     });
     await settle(10);
 
-    // Shared ['home-preferences', ownerId] query must execute only once!
     expect(getHomePreferences).toHaveBeenCalledTimes(1);
     raw.close();
   });

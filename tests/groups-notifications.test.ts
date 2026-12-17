@@ -383,7 +383,7 @@ describe('Community Groups & Moderation (§144–§145)', () => {
 });
 
 describe('Notifications & Granular Preferences (§150)', () => {
-  it('enforces local-only preferences, muteAll, per-type toggles, quiet hours, blocked actor suppression, and read/unread counts', async () => {
+  it('ignores legacy quiet hours while honoring muteAll, categories, blocked actors and read counts', async () => {
     const sys = await setup();
     const { db, repo, ownerId } = sys;
     const friendId = randomUUID();
@@ -399,7 +399,7 @@ describe('Notifications & Granular Preferences (§150)', () => {
       expect(defaults.enabledTypes[type]).toBe(true);
     }
 
-    // Save preference disabling POST_LIKE and adding overnight quiet hours
+    // Older versions stored overnight quiet hours alongside category choices.
     const savedPrefs = await saveNotificationPreferences(db, ownerId, {
       enabledTypes: { POST_LIKE: false },
       quietHoursStart: '22:00',
@@ -439,16 +439,6 @@ describe('Notifications & Granular Preferences (§150)', () => {
     });
     expect(suppressedByType).toBeNull();
 
-    // Quiet hours -> suppressed (evaluated in device local time)
-    const suppressedByQuiet = await deliverNotification(db, repo, ownerId, {
-      actorId: friendId,
-      type: 'FOLLOW_NEW',
-      title: 'Follower',
-      body: 'Started following you',
-      nowIso: localIso(23, 15),
-    });
-    expect(suppressedByQuiet).toBeNull();
-
     // Blocked actor (explicit blockedIds AND persisted blocks row) -> never delivered
     const suppressedByArg = await deliverNotification(db, repo, ownerId, {
       actorId: blockedActorId,
@@ -472,20 +462,20 @@ describe('Notifications & Granular Preferences (§150)', () => {
     });
     expect(suppressedByDbBlock).toBeNull();
 
-    // Enabled type outside quiet hours -> delivered!
+    // Both sides of the old overnight range must allow delivery.
     const n1 = await deliverNotification(db, repo, ownerId, {
       actorId: friendId,
       type: 'FOLLOW_NEW',
       title: 'New follower',
       body: 'Alex started following you.',
-      nowIso: localIso(12, 0),
+      nowIso: localIso(6, 59),
     });
     const n2 = await deliverNotification(db, repo, ownerId, {
       actorId: friendId,
       type: 'GROUP_POST_APPROVED',
       title: 'Post approved',
       body: 'Your group post is now live.',
-      nowIso: localIso(12, 5),
+      nowIso: localIso(23, 15),
     });
     expect(n1).not.toBeNull();
     expect(n2).not.toBeNull();
@@ -513,6 +503,36 @@ describe('Notifications & Granular Preferences (§150)', () => {
     const markedAll = await markAllNotificationsRead(repo, ownerId);
     expect(markedAll).toBe(1);
     expect(await getUnreadNotificationCount(repo, ownerId)).toBe(0);
+  });
+
+  it('retains muted categories when a legacy schedule is malformed', async () => {
+    const sys = await setup();
+    try {
+      const { db, repo, ownerId } = sys;
+      await db.run(
+        'INSERT INTO notification_preferences(owner_id, payload, updated_at) VALUES (?, ?, ?)',
+        [
+          ownerId,
+          JSON.stringify({
+            enabledTypes: { POST_LIKE: false },
+            quietHoursStart: '25:99',
+            quietHoursEnd: '06:00',
+          }),
+          new Date().toISOString(),
+        ],
+      );
+      const prefs = await getNotificationPreferences(db, ownerId);
+      expect(prefs.enabledTypes.POST_LIKE).toBe(false);
+      expect(
+        await deliverNotification(db, repo, ownerId, {
+          type: 'POST_LIKE',
+          title: 'Like',
+          body: 'Liked your post',
+        }),
+      ).toBeNull();
+    } finally {
+      sys.close();
+    }
   });
 
   it('wires DomainEventBus to deliver milestone and PR notifications and unsubscribes cleanly', async () => {

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import type { Program, Routine } from '../../types/entities';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MenuRow, Sheet } from '../../components/mobile';
 import { Button, Label } from '../../components/ui';
 import { useAction } from '../../hooks/useAction';
@@ -19,35 +19,30 @@ import { getWeekDates } from '../nutrition/diaryOperations';
 import { weekdayForDate, type WeeklyEntry } from './week';
 
 function PlanChoice({
-  entry,
-  routine,
+  workout,
   selected,
   disabled,
   onSelect,
 }: {
-  entry?: WeeklyEntry;
-  routine?: Routine;
+  workout: WeeklyEntry | Routine;
   selected: boolean;
   disabled: boolean;
   onSelect: () => void;
 }) {
   const c = useTheme();
-  const locale = usePreferences((s) => s.locale);
-  const workout = entry?.routine ?? routine;
-  const label = workout?.name ?? tMineral(locale, 'mineral.week.clear');
+  const entry = 'item' in workout ? workout : undefined;
+  const routine = 'item' in workout ? workout.routine : workout;
   return (
     <Pressable
       testID={
         entry
           ? 'program-choice-' + entry.item.id
-          : routine
-            ? 'schedule-routine-' + routine.id
-            : 'program-choice-rest'
+          : 'schedule-routine-' + routine.id
       }
-      accessibilityRole="radio"
+      accessibilityRole="checkbox"
       accessibilityState={{ checked: selected, disabled }}
       accessibilityLabel={
-        entry ? [entry.program.name, label].join(' · ') : label
+        entry ? [entry.program.name, routine.name].join(' · ') : routine.name
       }
       onPress={onSelect}
       disabled={disabled}
@@ -59,17 +54,13 @@ function PlanChoice({
         },
       ]}
     >
-      <Icon
-        name={workout ? 'dumbbell' : 'moon'}
-        size={20}
-        color={selected ? c.accent : c.muted}
-      />
+      <Icon name="dumbbell" size={20} color={selected ? c.accent : c.muted} />
       <Text style={[s.choiceName, { color: selected ? c.accent : c.text }]}>
-        {label}
+        {routine.name}
       </Text>
       <View
         style={[
-          s.radio,
+          s.checkbox,
           {
             backgroundColor: selected ? c.primary : 'transparent',
             borderColor: selected ? c.primary : c.border,
@@ -102,6 +93,13 @@ export function WeeklyPlan({
   const { data, programs, isError, refetch } = useProgramWeek(
     programId ? { programId } : true,
   );
+  // An unlinked workout added here must land in the same scope as the visible week.
+  const needsScope = (library?.programs.length ?? 0) > 1;
+  const activeProgram = useQuery({
+    queryKey: ['programs', 'active-id'],
+    queryFn: () => programs.activeProgramId(),
+    enabled: needsScope,
+  });
   const [open, setOpen] = useState(!programId);
   if (programId && !isFocused && open) setOpen(false);
   const [day, setDay] = useState<number | null>(initialDay ?? null);
@@ -116,13 +114,24 @@ export function WeeklyPlan({
     return isError ? (
       <Button title={t('retry')} secondary onPress={() => void refetch()} />
     ) : null;
+  if (needsScope && activeProgram.data === undefined)
+    return activeProgram.isError ? (
+      <Button
+        title={t('retry')}
+        secondary
+        onPress={() => void activeProgram.refetch()}
+      />
+    ) : null;
   const options = programId
     ? data.filter((row) => row.program.id === programId)
     : data;
   if (!options.length && !library?.routines.length) return null;
   const linked = new Set(options.map((row) => row.routine.id));
   const available = library?.routines.filter((r) => !linked.has(r.id)) ?? [];
-  const groups = library?.programs ?? [];
+  const groups = (library?.programs ?? []).filter(
+    (group) =>
+      !needsScope || !activeProgram.data || group.id === activeProgram.data,
+  );
   const onlyGroup = groups.length === 1 ? groups[0] : undefined;
   const names = new Intl.DateTimeFormat(locale, {
     weekday: 'long',
@@ -133,7 +142,7 @@ export function WeeklyPlan({
     return {
       id: index + 1,
       label: name.charAt(0).toUpperCase() + name.slice(1),
-      entry: data.find((row) => row.weekdays.includes(index + 1)),
+      entries: options.filter((row) => row.weekdays.includes(index + 1)),
     };
   });
   const today = weekdayForDate(resolvedToday);
@@ -146,16 +155,16 @@ export function WeeklyPlan({
     }
   };
   const locked = disabled || pending;
-  async function choose(entryId: string | null) {
+  const clearDisabled = locked || !selected?.entries.length;
+  async function choose(entry: WeeklyEntry | null) {
     if (day === null || locked) return;
-    if ((selected?.entry?.item.id ?? null) === entryId) {
-      close();
-      return;
-    }
-    if (
-      await run(() => programs.assignDay(day, entryId, programId), 'assign-day')
-    )
-      setDay(null);
+    await run(
+      () =>
+        entry?.weekdays.includes(day)
+          ? programs.removeFromDay(day, entry.item.id, programId)
+          : programs.assignDay(day, entry?.item.id ?? null, programId),
+      'assign-day',
+    );
   }
   async function schedule(routine: Routine, group?: Program) {
     if (day === null || locked) return;
@@ -177,12 +186,9 @@ export function WeeklyPlan({
         ),
       'assign-day',
     );
-    if (saved) {
-      setDay(null);
-      setUnlinked(null);
-    } else {
+    setUnlinked(null);
+    if (!saved) {
       // Another device may have changed the list while the picker was open.
-      setUnlinked(null);
       await client.invalidateQueries({ queryKey: ['programs'] });
     }
   }
@@ -222,7 +228,7 @@ export function WeeklyPlan({
           <Text style={[s.hint, { color: c.muted }]}>
             {tMineral(locale, 'mineral.week.hint')}
           </Text>
-          {days.some((d) => d.entry) && (
+          {days.some((d) => d.entries.length) && (
             <View style={s.shiftRow}>
               <Pressable
                 testID="program-shift-plus-one"
@@ -256,10 +262,9 @@ export function WeeklyPlan({
               </Pressable>
             </View>
           )}
-          {days.map(({ id, label, entry }) => {
+          {days.map(({ id, label, entries }) => {
             const active = id === today;
-            const title =
-              entry?.routine.name ?? tMineral(locale, 'mineral.week.rest');
+            const rest = tMineral(locale, 'mineral.week.rest');
             return (
               <Pressable
                 key={id}
@@ -267,8 +272,12 @@ export function WeeklyPlan({
                 accessibilityLabel={[
                   label,
                   active ? t('today') : null,
-                  title,
-                  entry?.program.name,
+                  ...(entries.length
+                    ? entries.flatMap(({ routine, program }) => [
+                        routine.name,
+                        program.name,
+                      ])
+                    : [rest]),
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -295,45 +304,49 @@ export function WeeklyPlan({
                     {label.slice(0, 3)}
                   </Text>
                 </View>
-                <View style={s.workout}>
-                  <Text
-                    style={[
-                      s.name,
-                      entry
-                        ? { color: c.text }
-                        : { color: c.muted, fontWeight: '500' },
-                    ]}
-                    numberOfLines={2}
-                  >
-                    {title}
-                  </Text>
-                  {entry && (programId || groups.length > 1) && (
+                <View style={s.workouts}>
+                  {entries.length === 0 && (
                     <Text
-                      numberOfLines={1}
-                      style={[s.program, { color: c.muted }]}
+                      style={[s.name, { color: c.muted, fontWeight: '500' }]}
                     >
-                      {entry.program.name}
+                      {rest}
                     </Text>
                   )}
+                  {entries.map(({ item, routine, program }) => (
+                    <View key={item.id} style={s.workout}>
+                      <Text
+                        style={[s.name, { color: c.text }]}
+                        numberOfLines={2}
+                      >
+                        {routine.name}
+                      </Text>
+                      {(programId || groups.length > 1) && (
+                        <Text
+                          numberOfLines={1}
+                          style={[s.program, { color: c.muted }]}
+                        >
+                          {program.name}
+                        </Text>
+                      )}
+                    </View>
+                  ))}
                 </View>
                 <Icon
-                  name={entry ? 'chevron-right' : 'plus'}
+                  name={entries.length ? 'chevron-right' : 'plus'}
                   size={19}
-                  color={entry ? c.muted : c.accent}
+                  color={entries.length ? c.muted : c.accent}
                 />
               </Pressable>
             );
           })}
         </>
       )}
-      <Sheet visible={!!selected} title={selected?.label ?? ''} onClose={close}>
-        {initialDay && (
-          <Label muted>
-            {locale === 'fr'
-              ? 'Ce choix s’applique chaque semaine à la musculation.'
-              : 'This strength schedule repeats every week.'}
-          </Label>
-        )}
+      <Sheet
+        visible={!!selected}
+        title={selected?.label ?? ''}
+        onClose={close}
+        closeDisabled={pending}
+      >
         {error && <Label>{tMineral(locale, 'mineral.week.retry')}</Label>}
         {unlinked ? (
           <>
@@ -361,20 +374,27 @@ export function WeeklyPlan({
           </>
         ) : (
           <>
-            {selected?.entry &&
-              programId &&
-              selected.entry.program.id !== programId && (
-                <Label muted>
-                  {selected.entry.program.name} · {selected.entry.routine.name}
-                  {'\n'}
-                  {tMineral(locale, 'mineral.week.current')}
-                </Label>
-              )}
-            <PlanChoice
-              selected={!selected?.entry}
-              disabled={locked}
-              onSelect={() => void choose(null)}
-            />
+            <View style={s.pickerHeader}>
+              <Text style={[s.pickerHelp, { color: c.muted }]}>
+                {tMineral(locale, 'mineral.week.pick')}
+              </Text>
+              <Pressable
+                testID="program-choice-rest"
+                accessibilityRole="button"
+                accessibilityLabel={tMineral(locale, 'mineral.week.uncheckAll')}
+                accessibilityState={{ disabled: clearDisabled }}
+                disabled={clearDisabled}
+                onPress={() => void choose(null)}
+                style={({ pressed }) => [
+                  s.uncheck,
+                  { opacity: clearDisabled ? 0.4 : pressed ? 0.7 : 1 },
+                ]}
+              >
+                <Text style={[s.shiftText, { color: c.accent }]}>
+                  {tMineral(locale, 'mineral.week.uncheckAll')}
+                </Text>
+              </Pressable>
+            </View>
             {options.map((entry, i) => (
               <View key={entry.item.id} style={s.option}>
                 {options[i - 1]?.program.id !== entry.program.id && (
@@ -386,10 +406,10 @@ export function WeeklyPlan({
                   </Text>
                 )}
                 <PlanChoice
-                  entry={entry}
-                  selected={selected?.entry?.item.id === entry.item.id}
+                  workout={entry}
+                  selected={day !== null && entry.weekdays.includes(day)}
                   disabled={locked}
-                  onSelect={() => void choose(entry.item.id)}
+                  onSelect={() => void choose(entry)}
                 />
               </View>
             ))}
@@ -426,7 +446,7 @@ export function WeeklyPlan({
                   ) : (
                     <PlanChoice
                       key={routine.id}
-                      routine={routine}
+                      workout={routine}
                       selected={false}
                       disabled={locked}
                       onSelect={() => void schedule(routine)}
@@ -487,9 +507,13 @@ const s = StyleSheet.create({
     paddingVertical: 5,
   },
   dayName: { fontSize: 14, fontWeight: '700' },
-  workout: { flex: 1, gap: 2 },
+  workouts: { flex: 1, gap: 8 },
+  workout: { gap: 2 },
   name: { fontSize: 15, fontWeight: '700', letterSpacing: -0.24 },
   program: { fontWeight: '500', fontSize: 12 },
+  pickerHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  pickerHelp: { flex: 1, fontSize: 14, lineHeight: 19, fontWeight: '500' },
+  uncheck: { minHeight: 44, justifyContent: 'center' },
   choice: {
     minHeight: 50,
     flexDirection: 'row',
@@ -500,10 +524,10 @@ const s = StyleSheet.create({
     gap: 12,
   },
   choiceName: { fontSize: 16, fontWeight: '700', flex: 1 },
-  radio: {
+  checkbox: {
     width: 22,
     height: 22,
-    borderRadius: 11,
+    borderRadius: 7,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1.5,

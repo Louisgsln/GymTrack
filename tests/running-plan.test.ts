@@ -11,6 +11,7 @@ import {
   targetLabel,
   upcomingPlan,
   weeklyTemplate,
+  weeklyTemplates,
   workoutSchema,
   type RunPlan,
 } from '../src/features/running/runPlan';
@@ -181,7 +182,7 @@ describe('offline running schedule', () => {
     ).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
-  it('replaces then clears one weekly slot from the selected date, keeping completed and dated runs', async () => {
+  it('adds and clears several weekly runs from the selected date, keeping completed and dated runs', async () => {
     const { repo } = system;
     const dated = (await changeSchedule(repo, { ...plan, weeks: 4 })).plans;
     const saved = await changeSchedule(repo, {
@@ -193,17 +194,20 @@ describe('offline running schedule', () => {
     const weekly = plansForDates(saved, dates).filter((p) => p.weeklyId);
     const completed = weekly[1]!;
     const run = await complete(completed);
-    const replaced = await changeSchedule(repo, {
+    const added = await changeSchedule(repo, {
       action: 'createAssigned',
       date: completed.date,
       workout: easy,
     });
-    const entries = plansForDates(replaced, dates);
+    const entries = plansForDates(added, dates);
     expect(entries.filter((p) => !p.weeklyId)).toEqual(dated);
     expect(entries.filter((p) => p.weeklyId).map((p) => p.title)).toEqual([
       intervals.title,
       intervals.title,
       easy.title,
+      intervals.title,
+      easy.title,
+      intervals.title,
       easy.title,
     ]);
     expect(await readDayRun(repo, completed.date)).toEqual({
@@ -219,12 +223,61 @@ describe('offline running schedule', () => {
     expect(await changeSchedule(repo, clear)).toEqual(cleared);
     expect(weeklyTemplate(cleared, dates[0]!)).toEqual(saved.templates[0]);
     expect(weeklyTemplate(cleared, dates[3]!)).toBeUndefined();
-    expect(plansForDates(cleared, dates).filter((p) => p.weeklyId)).toEqual([
-      weekly[0],
-      completed,
-    ]);
+    expect(plansForDates(cleared, dates).filter((p) => p.weeklyId)).toEqual(
+      entries.filter((p) => p.weeklyId && p.date <= completed.date),
+    );
     expect(await readRuns(repo)).toEqual([run]);
     expect(upcomingPlan(cleared, dates[2]!, new Map())).toEqual(dated[2]);
+  });
+
+  it('keeps weekly assignments independent after completion, edits and individual removal', async () => {
+    const { repo } = system;
+    const date = plan.date;
+    const next = '2026-08-10';
+    const first = await changeSchedule(repo, {
+      action: 'createAssigned',
+      date,
+      workout: easy,
+    });
+    const second = await changeSchedule(repo, {
+      action: 'template',
+      workout: intervals,
+    });
+    const a = first.templates[0]!;
+    const b = second.templates[0]!;
+    const add = { action: 'assign', date, templateId: b.id } as const;
+    const both = await changeSchedule(repo, add);
+    expect(await changeSchedule(repo, add)).toEqual(both);
+    expect(weeklyTemplates(both, date)).toEqual([a, b]);
+    const [early, late] = plansForDates(both, [date]);
+    expect(early!.id).not.toBe(late!.id);
+    const logged = await complete(early!);
+    const edited = await changeSchedule(repo, {
+      action: 'template',
+      id: a.id,
+      workout: { ...easy, title: 'Footing' },
+    });
+    expect(plansForDates(edited, [date])).toEqual([early, late]);
+    expect(upcomingPlan(edited, date, linkedRuns([logged]))).toEqual(late);
+    expect(await readDayRun(repo, date)).toEqual({ ...late, done: false });
+    await complete(late!);
+    const removed = await changeSchedule(repo, {
+      action: 'unassign',
+      date,
+      templateId: b.id,
+    });
+    expect(plansForDates(removed, [date])).toEqual([early, late]);
+    expect(weeklyTemplates(removed, date).map((t) => t.id)).toEqual([a.id]);
+    expect(plansForDates(removed, [next]).map((p) => p.title)).toEqual([
+      'Footing',
+    ]);
+    expect(await readDayRun(repo, date)).toMatchObject({ done: true });
+    const cleared = await changeSchedule(repo, {
+      action: 'assign',
+      date,
+      templateId: null,
+    });
+    expect(plansForDates(cleared, [date, next])).toEqual([early, late]);
   });
 
   it('finds the first uncompleted weekly occurrence even if the whole visible week is finished', async () => {
@@ -247,7 +300,7 @@ describe('offline running schedule', () => {
     expect(plansForDates(cleared, [first.date])).toEqual([first]);
   });
 
-  it('keeps later weekday assignments and explicit rest boundaries when planning earlier weeks', async () => {
+  it('lets an earlier run continue alongside a later one without duplicating either template', async () => {
     const { repo } = system;
     const later = await changeSchedule(repo, {
       action: 'createAssigned',
@@ -261,18 +314,28 @@ describe('offline running schedule', () => {
       workout: easy,
     });
     expect(weeklyTemplate(earlier, '2026-09-13')?.title).toBe(easy.title);
-    expect(plansForDates(earlier, ['2026-09-20'])).toEqual([original]);
-    await changeSchedule(repo, {
+    const both = plansForDates(earlier, ['2026-09-20']);
+    expect(both).toEqual([
+      original,
+      expect.objectContaining({ title: easy.title }),
+    ]);
+    expect(weeklyTemplates(earlier, '2026-09-27').map((t) => t.title)).toEqual([
+      intervals.title,
+      easy.title,
+    ]);
+    const extended = await changeSchedule(repo, {
+      action: 'assign',
+      date: '2026-09-13',
+      templateId: later.templates[0]!.id,
+    });
+    expect(weeklyTemplates(extended, '2026-09-13')).toHaveLength(2);
+    expect(plansForDates(extended, ['2026-09-20'])).toEqual(both);
+    const edited = await changeSchedule(repo, {
       action: 'assign',
       date: '2026-09-27',
       templateId: null,
     });
-    const edited = await changeSchedule(repo, {
-      action: 'assign',
-      date: '2026-09-20',
-      templateId: earlier.templates[0]!.id,
-    });
-    expect(weeklyTemplate(edited, '2026-09-20')?.title).toBe(easy.title);
+    expect(plansForDates(edited, ['2026-09-20'])).toEqual(both);
     expect(weeklyTemplate(edited, '2026-09-27')).toBeUndefined();
     const cleared = await changeSchedule(repo, {
       action: 'assign',
@@ -280,13 +343,13 @@ describe('offline running schedule', () => {
       templateId: null,
     });
     expect(weeklyTemplate(cleared, '2026-09-13')).toBeUndefined();
-    expect(weeklyTemplate(cleared, '2026-09-20')?.title).toBe(easy.title);
+    expect(plansForDates(cleared, ['2026-09-20'])).toEqual([original]);
     expect(upcomingPlan(cleared, '2026-09-13', new Map())?.date).toBe(
       '2026-09-20',
     );
   });
 
-  it('releases the frozen date when a log is deleted without overriding the replacement template', async () => {
+  it('releases the frozen occurrence when a log is deleted without overriding a new assignment', async () => {
     const { repo, healthProgress } = system;
     const first = await changeSchedule(repo, {
       action: 'createAssigned',
@@ -295,12 +358,19 @@ describe('offline running schedule', () => {
     });
     const original = plansForDates(first, [plan.date])[0]!;
     const logged = await complete(original);
+    await changeSchedule(repo, {
+      action: 'unassign',
+      date: plan.date,
+      templateId: first.templates[0]!.id,
+    });
     const replaced = await changeSchedule(repo, {
       action: 'createAssigned',
       date: plan.date,
       workout: intervals,
     });
-    expect(plansForDates(replaced, [plan.date])).toEqual([original]);
+    const [snapshot, additional] = plansForDates(replaced, [plan.date]);
+    expect(snapshot).toEqual(original);
+    expect(additional?.title).toBe(intervals.title);
     const next = plansForDates(replaced, ['2026-08-10'])[0]!;
     await healthProgress.deleteActivity(logged.id);
     const refreshed = await readSchedule(repo);

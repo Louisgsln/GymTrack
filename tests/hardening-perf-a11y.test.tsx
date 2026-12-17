@@ -94,6 +94,7 @@ import {
 
 vi.mock('react-native', () => ({
   Modal: 'Modal',
+  Platform: { OS: 'android' },
   Text: 'Text',
   Image: 'Image',
   View: 'View',
@@ -624,13 +625,12 @@ describe('§194 Accessibility across key screens', () => {
       <TodayDashboard
         locale="en"
         summary={summary}
-        onQuickAction={vi.fn()}
+        onOpenNotifications={vi.fn()}
         onResumeWorkout={vi.fn()}
         onOpenDiary={vi.fn()}
         onLogFood={vi.fn()}
         onQuickAddWater={vi.fn()}
         onLogActivity={vi.fn()}
-        onCompleteDay={vi.fn()}
         onViewProgress={vi.fn()}
       />,
     );

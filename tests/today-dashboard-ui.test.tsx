@@ -386,9 +386,10 @@ describe('TodayDashboard UI (§12)', () => {
       protein: '130 / 170 g',
     },
   ])(
-    'opens the diary once from the entire $state nutrition card',
+    'opens the diary from the $state nutrition card without an ellipsis shortcut',
     async ({ dailyAggregate, protein }) => {
       const onOpenDiary = vi.fn();
+      const onLogFood = vi.fn();
       const summary = buildTodayDashboardSummary({
         diaryDate: '2026-09-15',
         computedGoal: SAMPLE_GOAL,
@@ -399,6 +400,7 @@ describe('TodayDashboard UI (§12)', () => {
           summary={summary}
           locale="en"
           onOpenDiary={onOpenDiary}
+          onLogFood={onLogFood}
         />,
       );
       const card = root!.root.findByProps({ testID: 'today-nutrition-card' });
@@ -408,12 +410,16 @@ describe('TodayDashboard UI (§12)', () => {
           todayEn['today.nutrition.emptyState'],
         );
       }
+      expect(card.findAllByProps({ name: 'ellipsis' })).toHaveLength(0);
+      expect(findButton(todayEn['today.nutrition.logFood'])).toBeUndefined();
       await act(async () => card.props.onPress());
       expect(onOpenDiary).toHaveBeenCalledTimes(1);
+      expect(onLogFood).not.toHaveBeenCalled();
+      expect(nodes('Modal')).toHaveLength(0);
     },
   );
 
-  it('renders populated dashboard, dispatches quick water taps, navigation callbacks, and opens QuickActionSheet', async () => {
+  it('renders populated dashboard with water and card actions and no quick action sheet', async () => {
     const summary = buildTodayDashboardSummary({
       diaryDate: '2026-09-15',
       activeWorkout: {
@@ -436,10 +442,8 @@ describe('TodayDashboard UI (§12)', () => {
     });
 
     const callbacks = {
-      onQuickAction: vi.fn(),
       onResumeWorkout: vi.fn(),
       onOpenDiary: vi.fn(),
-      onLogFood: vi.fn(),
       onQuickAddWater: vi.fn(),
       onLogActivity: vi.fn(),
       onViewProgress: vi.fn(),
@@ -491,29 +495,14 @@ describe('TodayDashboard UI (§12)', () => {
     await tap(todayEn['today.nutrition.openDiary']);
     expect(callbacks.onOpenDiary).toHaveBeenCalledTimes(1);
 
-    await tap('Nutrition options');
-    expect(findButton('Goals & Analytics')).toBeUndefined();
-    await tap(todayEn['today.nutrition.logFood']);
-    expect(callbacks.onLogFood).toHaveBeenCalledTimes(1);
-    expect(callbacks.onOpenDiary).toHaveBeenCalledTimes(1);
-    expect(findButton(todayEn['today.nutrition.logFood'])).toBeUndefined();
-
     await tap(todayEn['today.activity.logActivity']);
     expect(callbacks.onLogActivity).toHaveBeenCalledTimes(1);
 
     await tap(todayEn['today.progress.viewProgressCta']);
     expect(callbacks.onViewProgress).toHaveBeenCalledTimes(1);
 
-    // Open contextual '+' quick action sheet and dispatch action
-    expect(nodes('Modal')).toHaveLength(0);
-    await tap(todayEn['today.quickAddButton']);
-    expect(nodes('Modal')).toHaveLength(1);
-    expect(allText()).toContain(todayEn['today.quickSheet.title']);
-    expect(allText()).toContain('Continue "Upper Body A" (11 set(s))');
-
-    await tap(todayEn['today.quickAction.LOG_WEIGHT.label']);
-    expect(callbacks.onQuickAction).toHaveBeenCalledWith('LOG_WEIGHT');
-    // Sheet closes automatically on selection
+    expect(findButton(todayEn['today.quickAddButton'])).toBeUndefined();
+    expect(root!.root.findAllByType(QuickActionSheet)).toHaveLength(0);
     expect(nodes('Modal')).toHaveLength(0);
   });
 
@@ -525,7 +514,7 @@ describe('TodayDashboard UI (§12)', () => {
 
     const onStartWorkout = vi.fn();
     const onOpenRoutines = vi.fn();
-    const onReopenDay = vi.fn();
+    const onLogFood = vi.fn();
 
     await mount(
       <TodayDashboard
@@ -533,7 +522,7 @@ describe('TodayDashboard UI (§12)', () => {
         locale="en"
         onStartWorkout={onStartWorkout}
         onOpenRoutines={onOpenRoutines}
-        onReopenDay={onReopenDay}
+        onLogFood={onLogFood}
       />,
     );
 
@@ -551,7 +540,8 @@ describe('TodayDashboard UI (§12)', () => {
     expect(renderedText(findButton(todayEn['today.training.startCta'])!)).toBe(
       todayEn['today.training.free'],
     );
-    expect(findButton(todayEn['today.nutrition.title'])).toBeDefined();
+    await tap(todayEn['today.nutrition.title']);
+    expect(onLogFood).toHaveBeenCalledOnce();
 
     await tap(todayEn['today.training.startCta']);
     expect(onStartWorkout).toHaveBeenCalledTimes(1);
@@ -561,10 +551,7 @@ describe('TodayDashboard UI (§12)', () => {
 
     expect(findButton('Reopen Day')).toBeUndefined();
 
-    // Fallback dispatch from QuickActionSheet when onQuickAction is omitted
-    await tap(todayEn['today.quickAddButton']);
-    await tap(todayEn['today.quickAction.REOPEN_DAY.label']);
-    expect(onReopenDay).toHaveBeenCalledTimes(1);
+    expect(findButton(todayEn['today.quickAddButton'])).toBeUndefined();
   });
 
   it.each([
@@ -651,6 +638,8 @@ describe('TodayDashboard UI (§12)', () => {
       (n) => n.props.testID === 'today-notifications-unread-badge',
     );
     expect(renderedText(badge)).toBe('7');
+    expect(findButton(todayEn['today.header.options'])).toBeUndefined();
+    expect(findButton(todayEn['today.quickAddButton'])).toBeUndefined();
 
     await tap(tToday('en', 'today.header.notificationsUnread', { count: 7 }));
     expect(onOpenNotifications).toHaveBeenCalledTimes(1);

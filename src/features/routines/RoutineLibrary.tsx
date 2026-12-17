@@ -27,6 +27,7 @@ import { tMineral } from '../../i18n/mineralCopy';
 import { usePreferences, useTrainingInterest } from '../../store/preferences';
 import { useDiaryDates } from '../nutrition/useDiaryDates';
 import { useRunSessions, useRunUnit } from '../running/useRuns';
+import { plansForDates } from '../running/runPlan';
 import { RunRoutineCard } from './RunRoutineCard';
 import { RunRoutineSheet, type RunRoutinePanel } from './RunRoutineSheet';
 import { PlanningHeader, backFromPlan } from './PlanningHeader';
@@ -146,7 +147,8 @@ export function RoutineLibrary({
   const compact = width / fontScale < 380;
   const locale = usePreferences((s) => s.locale);
   const { labels: scheduledDays, week } = useScheduleOverview('routine');
-  const daily = scheduledDays.size === 1 && week.every((day) => day.planned);
+  const daily =
+    scheduledDays.size === 1 && week.every((day) => day.strength > 0);
   const {
     routines,
     data: allRoutines,
@@ -166,12 +168,18 @@ export function RoutineLibrary({
   const [runPanel, setRunPanel] = useState<RunRoutinePanel | null>(null);
   const showRun = mixed && sport === 'running';
   const runs = useSessionPage(planning.schedule.data?.templates);
-  const weekOverview = mixed
-    ? week.map((day, i) => ({
-        ...day,
-        planned: day.planned || !!planning.days[i]?.selected,
-      }))
-    : week;
+  const weekOverview = useMemo(() => {
+    const dates = planning.days.map((day) => day.date);
+    const plans =
+      mixed && planning.schedule.data
+        ? plansForDates(planning.schedule.data, dates)
+        : [];
+    return week.map((day, i) => ({
+      ...day,
+      runs: plans.filter((plan) => plan.date === dates[i]).length,
+      today: dates[i] === today,
+    }));
+  }, [week, planning.days, planning.schedule.data, mixed, today]);
   const routinesPage = useSessionPage(data);
   const { run, retry, pending, error, clearError } = useAction();
   const [dialog, setDialog] = useState<'sport' | 'create' | 'folders' | null>(
@@ -396,8 +404,10 @@ export function RoutineLibrary({
       ) : (
         <View style={styles.list}>
           {runs.visible.map((template) => {
-            const labels = week.filter(
-              (_, index) => planning.days[index]?.selected?.id === template.id,
+            const labels = week.filter((_, index) =>
+              planning.days[index]?.selected.some(
+                (session) => session.id === template.id,
+              ),
             );
             return (
               <RunRoutineCard

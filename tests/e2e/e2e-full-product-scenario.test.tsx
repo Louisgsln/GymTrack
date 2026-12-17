@@ -8,7 +8,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BoundTodayView } from '../../src/features/today/ConnectedTodayView';
-import { progressFr } from '../../src/i18n/progress';
 import { todayFr } from '../../src/i18n/today';
 import { createLocalQueryClient } from '../../src/providers/localQueryClient';
 import type { DayDiaryView } from '../../src/services/nutritionDiary';
@@ -413,6 +412,7 @@ describe('§270–§274 Complete Unified Product Scenario (Training × Nutrition
       // 7. Unified Today UI + Complete Day + Streaks (§107–§111, §273)
       // ---------------------------------------------------------------------
       const client = createLocalQueryClient();
+      const onOpenDiary = vi.fn();
       await act(async () => {
         root = create(
           <QueryClientProvider client={client}>
@@ -423,6 +423,7 @@ describe('§270–§274 Complete Unified Product Scenario (Training × Nutrition
               nutritionCore={s!.nutritionCore}
               nutritionAdvanced={s!.nutritionAdvanced}
               training={s!.training}
+              onOpenDiary={onOpenDiary}
             />
           </QueryClientProvider>,
         );
@@ -433,14 +434,21 @@ describe('§270–§274 Complete Unified Product Scenario (Training × Nutrition
         'TodayDashboard rendered live hydration & nutrition state',
       );
 
-      await tap(todayFr['today.quickAddButton']);
-      await tap(todayFr['today.quickAction.COMPLETE_DAY.label']);
-      await waitFor(
-        () =>
-          Boolean(findButton(progressFr['progress.completeDay.confirmButton'])),
-        'CompleteDayModal opened from TodayDashboard',
-      );
-      await tap(progressFr['progress.completeDay.confirmButton']);
+      expect(findButton(todayFr['today.quickAddButton'])).toBeUndefined();
+      expect(findButton(todayFr['today.nutrition.logFood'])).toBeUndefined();
+      await tap(todayFr['today.nutrition.openDiary']);
+      expect(onOpenDiary).toHaveBeenCalledTimes(1);
+      expect(nodes('Modal')).toHaveLength(0);
+
+      await s.healthProgress.completeDay({
+        diaryDate: '2026-09-05',
+        totalCalories: dailyAgg.calories,
+        goalCalories: trainingDayGoal?.effectiveCalories,
+      });
+      await s.healthProgress.recomputeDailyAggregate('2026-09-05');
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: ['today'] });
+      });
       await waitFor(
         () => allText().includes(todayFr['today.status.completed']),
         'day completed status reflected on TodayDashboard',

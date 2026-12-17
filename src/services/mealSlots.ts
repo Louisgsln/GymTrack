@@ -4,6 +4,7 @@ import { localDiaryDate } from '../features/nutrition/calculations';
 import { EntityRepository } from '../repositories/entities';
 import {
   defaultMealSlotKeys,
+  mealSlotSchema,
   type DefaultMealSlotKey,
   type DiaryEntry,
   type MealSlot,
@@ -175,11 +176,56 @@ export function mealSlotSeedReceiptKey(ownerId: string): string {
   return `meal-slots-seeded:${ownerId}:v2`;
 }
 
-/**
- * Idempotently seed the 4 default meal slots (`BREAKFAST`, `LUNCH`, `DINNER`, `SNACKS`).
- * Uses deterministic UUIDv5 IDs per `(ownerId, key)` and an atomic transaction with a
- * `local_settings` receipt so concurrent, repeated, or multi-device calls never duplicate.
- */
+function hasDailyMeals(slots: readonly MealSlot[]): boolean {
+  return defaultMealSlotKeys.every((key) =>
+    slots.some((slot) => slot.key === key && !slot.archived && !slot.deletedAt),
+  );
+}
+
+/** A sync or account import can change the slots after startup. Check the
+ * underlying list before applying one-day removals, never each individual date. */
+export async function listDiaryMealSlots(
+  repo: EntityRepository,
+  ownerId: string,
+): Promise<MealSlot[]> {
+  const slots = await listMealSlots(repo, ownerId);
+  return hasDailyMeals(slots)
+    ? slots
+    : ensureDefaultMealSlots(repo.db, repo, ownerId);
+}
+
+// A partially restored database may still have the original sync operation.
+// Reuse its last revision instead of queueing a second creation for the same ID.
+async function recoverQueuedDefault(
+  tx: SqlConnection,
+  ownerId: string,
+  id: string,
+  key: DefaultMealSlotKey,
+): Promise<MealSlot | undefined> {
+  const row = await tx.first<{ payload: string }>(
+    `SELECT payload FROM sync_queue
+     WHERE owner_id = ? AND entity_type = 'meal_slots' AND entity_id = ?
+     ORDER BY base_revision DESC LIMIT 1`,
+    [ownerId, id],
+  );
+  if (!row) return;
+  const slot = mealSlotSchema.parse(JSON.parse(row.payload));
+  if (
+    slot.id !== id ||
+    slot.ownerId !== ownerId ||
+    slot.key !== key ||
+    !slot.isDefault
+  )
+    throw new DomainError('CONFLICT');
+  await tx.run(
+    'INSERT INTO meal_slots(id, owner_id, revision, payload, updated_at) VALUES (?,?,?,?,?)',
+    [id, ownerId, slot.revision, row.payload, slot.updatedAt],
+  );
+  return slot;
+}
+
+/** Repair missing daily meals atomically. Keep existing IDs, even when a
+ * migrated account used a different ID for the same default meal. */
 export async function ensureDefaultMealSlots(
   db: Database,
   repo: EntityRepository,
@@ -196,44 +242,57 @@ export async function ensureDefaultMealSlots(
     );
     const allSlots = await repo.list('meal_slots', tx);
     const existing = sortMealSlots(allSlots.filter((slot) => !slot.deletedAt));
-    if (receipt) {
+    if (receipt && hasDailyMeals(existing)) {
       return existing.filter((slot) => !slot.archived);
     }
 
-    const existingKeys = new Set(allSlots.map((slot) => slot.key));
-    const existingIds = new Set(allSlots.map((slot) => slot.id));
-    let nextPosition =
-      Math.max(-1, ...existing.map((slot) => slot.position)) + 1;
+    const positions = new Set(existing.map((slot) => slot.position));
     const seededIds: string[] = [];
 
     for (const [index, key] of defaultMealSlotKeys.entries()) {
-      const deterministicId = deterministicDefaultMealSlotId(ownerId, key);
-      if (existingKeys.has(key) || existingIds.has(deterministicId)) {
-        const match = existing.find(
-          (slot) => slot.key === key || slot.id === deterministicId,
-        );
-        if (match) {
-          seededIds.push(match.id);
-        } else {
-          // Earlier journals deleted the default itself. Recover its original
-          // ID once, without restoring any foods. Only the deletion time is known.
-          const removed = allSlots.find((slot) => slot.id === deterministicId);
-          if (removed?.isDefault && removed.deletedAt && !removed.archived) {
-            await repo.save(
-              'meal_slots',
-              {
-                ...removed,
-                deletedAt: null,
-                hiddenDates: [localDiaryDate(new Date(removed.deletedAt))],
-              },
-              tx,
-            );
-            seededIds.push(removed.id);
-          }
-        }
+      const current = existing.find((slot) => slot.key === key);
+      if (current && (!current.archived || !current.isDefault)) {
+        seededIds.push(current.id);
         continue;
       }
-      const position = existing.length === 0 ? index : nextPosition++;
+
+      const deterministicId = deterministicDefaultMealSlotId(ownerId, key);
+      const previous =
+        current ??
+        allSlots.find(
+          (slot) => slot.id === deterministicId && slot.isDefault,
+        ) ??
+        allSlots.find((slot) => slot.key === key && slot.isDefault) ??
+        (receipt
+          ? await recoverQueuedDefault(tx, ownerId, deterministicId, key)
+          : undefined);
+      if (previous) {
+        positions.add(previous.position);
+        seededIds.push(previous.id);
+        if (!previous.archived && !previous.deletedAt) continue;
+        const hiddenDates = new Set(previous.hiddenDates);
+        // Old clients removed the entire slot. Preserve the removal on its
+        // original day only, without touching any of its diary entries.
+        if (previous.deletedAt) {
+          hiddenDates.add(localDiaryDate(new Date(previous.deletedAt)));
+        }
+        await repo.save(
+          'meal_slots',
+          {
+            ...previous,
+            archived: false,
+            deletedAt: null,
+            ...(hiddenDates.size && { hiddenDates: [...hiddenDates].sort() }),
+          },
+          tx,
+        );
+        continue;
+      }
+
+      const position = positions.has(index)
+        ? Math.max(...positions) + 1
+        : index;
+      positions.add(position);
       const created = await repo.save(
         'meal_slots',
         {
@@ -248,13 +307,11 @@ export async function ensureDefaultMealSlots(
         },
         tx,
       );
-      existingKeys.add(key);
-      existingIds.add(created.id);
       seededIds.push(created.id);
     }
 
     await tx.run(
-      'INSERT OR IGNORE INTO local_settings(key, value) VALUES (?, ?)',
+      'INSERT INTO local_settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
       [
         receiptKey,
         JSON.stringify({

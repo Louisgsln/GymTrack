@@ -21,7 +21,11 @@ vi.mock('../src/providers/AppProvider', () => ({
   useServices: () => services,
 }));
 vi.mock('expo-router', () => ({ router: { navigate } }));
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: 'SafeAreaView',
+}));
 vi.mock('react-native', () => ({
+  Modal: 'Modal',
   Text: 'Text',
   View: 'View',
   ScrollView: 'ScrollView',
@@ -137,7 +141,7 @@ it('navigates between weeks and back to today without add buttons on empty days'
   expect(navigate).not.toHaveBeenCalled();
 });
 
-it('keeps the rest-day height for one session or a scrollable day of strength and running', async () => {
+it('keeps a fixed height for rest, one session and two directly visible sessions without scrolling', async () => {
   const routine = await scheduleStrength();
   const title =
     'Sortie longue avec accélération progressive en fin de parcours';
@@ -151,8 +155,19 @@ it('keeps the rest-day height for one session or a scrollable day of strength an
 
   await press('training-week-day-' + today);
   expect(sessions().props.style.height).toBe(restHeight);
-  expect(sessions().findByProps({ horizontal: true })).toBeDefined();
+  expect(
+    sessions().findAll((node) => String(node.type) === 'ScrollView'),
+  ).toHaveLength(0);
+  expect(renderedText(sessions())).toContain(routine.name);
+  expect(renderedText(sessions())).toContain(title);
+  expect(
+    root.root.findAllByProps({ testID: 'training-week-all' }),
+  ).toHaveLength(0);
   const planned = control('training-week-run-' + run.id);
+  for (const slot of [control('training-start-scheduled'), planned]) {
+    expect(slot.findAllByProps({ name: 'chevron-right' })).toHaveLength(1);
+    expect(slot.findAllByProps({ name: 'play' })).toHaveLength(0);
+  }
   expect(planned.props.accessibilityLabel).toContain(title);
   const labels = planned.findAll((node) => String(node.type) === 'Text');
   expect(labels).toHaveLength(2);
@@ -185,10 +200,22 @@ it('offers the scheduled workout and each planned run separately on the same day
   ).toContain('3 workouts');
   await press('training-start-scheduled');
   expect(start).toHaveBeenCalledOnce();
+  expect(renderedText(control('training-week-all'))).toContain('View all (3)');
+  const slots = control('training-week-sessions');
+  expect(
+    slots.findAll((node) => String(node.type) === 'Pressable'),
+  ).toHaveLength(2);
+  expect(
+    slots.findAll((node) => String(node.type) === 'ScrollView'),
+  ).toHaveLength(0);
   for (const run of [first, second]) {
-    const id = 'training-week-run-' + run.id;
+    await press('training-week-all');
+    const id = 'sheet-training-week-run-' + run.id;
     expect(renderedText(control(id))).toContain('1 mi');
     await press(id);
+    expect(root.root.findAllByProps({ testID: 'sheet-surface' })).toHaveLength(
+      0,
+    );
     expect(navigate).toHaveBeenLastCalledWith({
       pathname: '/running',
       params: { date: today, planId: run.id },
@@ -234,13 +261,13 @@ it('counts linked completions once alongside an extra run and opens its history'
   expect(
     root.root.findAllByProps({ testID: 'training-start-scheduled' }),
   ).toHaveLength(0);
-  expect(renderedText(control('training-scheduled-done-badge'))).toContain(
-    'Fait',
-  );
+  expect(control('training-scheduled-done-badge')).toBeDefined();
+  await press('training-week-all');
+  expect(renderedText(control('sheet-surface'))).toContain('Fait');
   expect(renderedText(control('training-week-run-' + plan.id))).toContain(
     '3,10 km',
   );
-  await press('training-week-run-' + extra.id);
+  await press('sheet-training-week-run-' + extra.id);
   expect(navigate).toHaveBeenLastCalledWith({
     pathname: '/running',
     params: { tab: 'history' },

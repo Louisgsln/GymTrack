@@ -69,9 +69,9 @@ export const scheduleSchema = z.object({
 });
 export type RunSchedule = z.infer<typeof scheduleSchema>;
 
-function ruleAt(schedule: RunSchedule, date: string) {
+export function weeklyRules(schedule: RunSchedule, date: string) {
   const weekday = weekdayForDate(date);
-  return schedule.weekly?.find(
+  return (schedule.weekly ?? []).filter(
     (rule) =>
       rule.weekday === weekday &&
       rule.start <= date &&
@@ -79,15 +79,20 @@ function ruleAt(schedule: RunSchedule, date: string) {
   );
 }
 
+export function weeklyTemplates(schedule: RunSchedule, date: string) {
+  return weeklyRules(schedule, date).flatMap((rule) => {
+    const template = schedule.templates.find(
+      (item) => item.id === rule.templateId,
+    );
+    return template ? [template] : [];
+  });
+}
+
 export function weeklyTemplate(
   schedule: RunSchedule,
   date: string,
 ): RunTemplate | undefined {
-  const rule = ruleAt(schedule, date);
-  return (
-    rule &&
-    schedule.templates.find((template) => template.id === rule.templateId)
-  );
+  return weeklyTemplates(schedule, date)[0];
 }
 
 function occurrence(
@@ -103,21 +108,22 @@ function occurrence(
   };
 }
 
-/** Project only the requested civil days. A completed snapshot owns its original weekly slot. */
+/** A completed snapshot replaces only its own occurrence, not its siblings on the same day. */
 export function plansForDates(
   schedule: RunSchedule,
   dates: readonly string[],
 ): RunPlan[] {
   const requested = new Set(dates);
   const plans = schedule.plans.filter((item) => requested.has(item.date));
-  for (const plan of plans) if (plan.weeklyId) requested.delete(plan.date);
+  const frozen = new Set(plans.map((item) => item.id));
+  const templates = new Map(schedule.templates.map((item) => [item.id, item]));
   for (const date of requested) {
-    const rule = ruleAt(schedule, date);
-    if (!rule) continue;
-    const template = schedule.templates.find(
-      (item) => item.id === rule.templateId,
-    );
-    if (template) plans.push(occurrence(template, rule, date));
+    for (const rule of weeklyRules(schedule, date)) {
+      const template = templates.get(rule.templateId);
+      if (!template) continue;
+      const item = occurrence(template, rule, date);
+      if (!frozen.has(item.id)) plans.push(item);
+    }
   }
   return plans.sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -131,7 +137,7 @@ export function upcomingPlan(
   const frozen = new Set<string>();
   for (const plan of schedule.plans) {
     if (plan.date < today) continue;
-    if (plan.weeklyId) frozen.add(plan.date);
+    if (plan.weeklyId) frozen.add(plan.id);
     if (!completed.has(plan.id) && (!next || plan.date < next.date))
       next = plan;
   }
@@ -148,7 +154,7 @@ export function upcomingPlan(
         : shiftDiaryDate(today, (rule.weekday - weekday + 7) % 7);
     while ((!rule.end || date < rule.end) && (!next || date < next.date)) {
       const item = occurrence(template, rule, date);
-      if (!frozen.has(date) && !completed.has(item.id)) {
+      if (!frozen.has(item.id) && !completed.has(item.id)) {
         next = item;
         break;
       }

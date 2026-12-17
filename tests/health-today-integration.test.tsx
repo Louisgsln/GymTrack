@@ -9,6 +9,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLocalQueryClient } from '../src/providers/localQueryClient';
 import { BoundTodayView } from '../src/features/today/ConnectedTodayView';
+import { CompleteDayModal } from '../src/features/progress/CompleteDayModal';
 import { BoundProgressView } from '../src/features/progress/ConnectedProgressView';
 import { fr } from '../src/i18n/messages';
 import { healthActivityFr } from '../src/i18n/healthActivity';
@@ -480,7 +481,7 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
       expect(trainingAgg.userSummary.totalVolumeKg).toBe(640);
 
       // 3. Mount BoundTodayView -> verify read-only queryFn (no recomputeDailyAggregate write),
-      //    live metrics, +250 ml water tap, LOG_FOOD -> onLogFood, and CompleteDayModal inside Sheet
+      //    live metrics, +250 ml water tap, and navigation to the diary.
       const recomputeSpy = vi.spyOn(
         s.healthProgress,
         'recomputeDailyAggregate',
@@ -489,21 +490,22 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
       const onOpenDiary = vi.fn();
       await s.training.start('Séance suivante');
       const client = createLocalQueryClient();
+      const dashboard = (
+        <QueryClientProvider client={client}>
+          <BoundTodayView
+            todayDate="2026-09-05"
+            isOffline={true}
+            healthProgress={s.healthProgress}
+            nutritionCore={s.nutritionCore}
+            nutritionAdvanced={s.nutritionAdvanced}
+            training={s.training}
+            onLogFood={onLogFood}
+            onOpenDiary={onOpenDiary}
+          />
+        </QueryClientProvider>
+      );
       await act(async () => {
-        root = create(
-          <QueryClientProvider client={client}>
-            <BoundTodayView
-              todayDate="2026-09-05"
-              isOffline={true}
-              healthProgress={s.healthProgress}
-              nutritionCore={s.nutritionCore}
-              nutritionAdvanced={s.nutritionAdvanced}
-              training={s.training}
-              onLogFood={onLogFood}
-              onOpenDiary={onOpenDiary}
-            />
-          </QueryClientProvider>,
-        );
+        root = create(dashboard);
       });
 
       await waitFor(
@@ -515,11 +517,13 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
       );
       expect(recomputeSpy).not.toHaveBeenCalled();
 
-      // Quick action LOG_FOOD dispatches directly to onLogFood (action=search) instead of generic onOpenDiary
-      await tap(todayFr['today.quickAddButton']);
-      await tap(todayFr['today.quickAction.LOG_FOOD.label']);
-      expect(onLogFood).toHaveBeenCalledTimes(1);
-      expect(onOpenDiary).not.toHaveBeenCalled();
+      expect(findButton(todayFr['today.quickAddButton'])).toBeUndefined();
+      expect(findButton(todayFr['today.nutrition.logFood'])).toBeUndefined();
+      const card = root!.root.findByProps({ testID: 'today-nutrition-card' });
+      await act(async () => card.props.onPress());
+      expect(onOpenDiary).toHaveBeenCalledTimes(1);
+      expect(onLogFood).not.toHaveBeenCalled();
+      expect(nodes('Modal')).toHaveLength(0);
 
       await tap(todayFr['today.hydration.add250']);
       expect(allText()).toContain('0 exercice · 0 série validée');
@@ -529,15 +533,36 @@ describe('Health, Progress, Aggregates & Unified Today end-to-end offline integr
       );
 
       expect(nodes('Modal')).toHaveLength(0);
-      await tap(todayFr['today.quickAddButton']);
-      await tap(todayFr['today.quickAction.COMPLETE_DAY.label']);
-      await waitFor(
-        () =>
-          Boolean(findButton(progressFr['progress.completeDay.confirmButton'])),
-        'CompleteDayModal opened',
-      );
+      // Complete a day independently, then verify Today reads the persisted status.
+      await act(async () => {
+        root!.update(
+          <CompleteDayModal
+            visible
+            locale="fr"
+            diaryDate="2026-09-05"
+            totalCalories={dailyAgg.calories}
+            goalCalories={2200}
+            onComplete={async (input) => {
+              await s.healthProgress.completeDay(input);
+              await s.healthProgress.recomputeDailyAggregate(input.diaryDate);
+            }}
+            onClose={vi.fn()}
+          />,
+        );
+      });
       expect(nodes('Modal')).toHaveLength(1);
       await tap(progressFr['progress.completeDay.confirmButton']);
+      expect(
+        await s.healthProgress.getDayCompletion('2026-09-05'),
+      ).toMatchObject({
+        status: 'COMPLETED',
+        totalCalories: 1400,
+        goalCalories: 2200,
+      });
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: ['today'] });
+        root!.update(dashboard);
+      });
       await waitFor(
         () => allText().includes(todayFr['today.status.completed']),
         'day marked completed on TodayDashboard',

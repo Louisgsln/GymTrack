@@ -65,7 +65,7 @@ function SportCard({
         <BrandPhoto
           scene={sport}
           width={wide ? '60%' : '100%'}
-          style={[s.photo, !wide && !running && s.strengthPhoto]}
+          style={[s.photo, !wide && (running ? s.runPhoto : s.strengthPhoto)]}
         />
         <SvgXml
           style={StyleSheet.absoluteFill}
@@ -96,14 +96,14 @@ function SportCard({
         >
           {title}
         </Text>
-        <View style={[s.action, wide && s.wideAction]}>
+        <View style={[s.action, wide ? s.wideAction : s.tileAction]}>
           {!running && (
-            <Icon name="play" color={c.onPrimary} size={15} filled />
+            <Icon name="play" color={c.onPrimary} size={13} filled />
           )}
           <Text numberOfLines={1} adjustsFontSizeToFit style={s.actionText}>
             {action}
           </Text>
-          {running && <Icon name="arrow-right" color={c.onPrimary} size={16} />}
+          {running && <Icon name="arrow-right" color={c.onPrimary} size={14} />}
         </View>
       </View>
     </Pressable>
@@ -122,7 +122,7 @@ export function SportShortcuts({
   onRunning?: () => void;
 }) {
   const { width } = useWindowDimensions();
-  const minHeight = Math.min(224, Math.max(184, width * 0.53));
+  const minHeight = Math.min(172, Math.max(150, width * 0.41));
   return (
     <View style={[s.sports, onRunning && { minHeight }]}>
       <SportCard
@@ -161,11 +161,12 @@ const s = StyleSheet.create({
     overflow: 'hidden',
   },
   tile: {
-    padding: 11,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
     justifyContent: 'space-between',
-    gap: 44,
+    gap: 24,
   },
-  wide: { padding: 18, minHeight: 193, justifyContent: 'center', gap: 9 },
+  wide: { padding: 15, minHeight: 158, justifyContent: 'center', gap: 6 },
   photo: {
     position: 'absolute',
     right: 0,
@@ -175,6 +176,7 @@ const s = StyleSheet.create({
     aspectRatio: undefined,
   },
   strengthPhoto: { height: '92%' },
+  runPhoto: { height: '120%' },
   badge: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
@@ -183,40 +185,41 @@ const s = StyleSheet.create({
   },
   tileBadge: {
     borderRadius: radius.sm,
-    paddingHorizontal: 8,
-    minHeight: 26,
+    paddingHorizontal: 7,
+    minHeight: 24,
     backgroundColor: c.background + 'D9',
   },
   sport: { color: c.accent, fontSize: 13, fontWeight: '700', flexShrink: 1 },
-  body: { gap: 8 },
-  wideBody: { width: '56%', gap: 16 },
+  body: { gap: 6 },
+  wideBody: { width: '56%', gap: 10 },
   title: {
-    fontSize: 21,
+    fontSize: 17,
     fontWeight: '800',
     color: c.text,
-    letterSpacing: -0.75,
+    letterSpacing: -0.45,
     textAlign: 'center',
   },
   wideTitle: {
     textAlign: 'left',
-    fontSize: 33,
-    lineHeight: 37,
-    letterSpacing: -1.4,
+    fontSize: 26,
+    lineHeight: 31,
+    letterSpacing: -0.9,
   },
   action: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: c.primary,
-    borderRadius: radius.md,
-    minHeight: 40,
+    borderRadius: radius.sm,
+    minHeight: 33,
     paddingHorizontal: 8,
-    gap: 6,
+    gap: 5,
   },
-  wideAction: { alignSelf: 'flex-start', minHeight: 46, paddingHorizontal: 17 },
+  tileAction: { alignSelf: 'center', width: '86%', maxWidth: 132 },
+  wideAction: { alignSelf: 'flex-start', minHeight: 38, paddingHorizontal: 14 },
   actionText: {
     color: c.onPrimary,
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: '800',
     flexShrink: 1,
   },

@@ -42,6 +42,21 @@ export type FoodProviderBannerStatus =
 
 const foodKeyExtractor = (food: CanonicalFoodItem) => food.id;
 
+export type RecentFood = CanonicalFoodItem & { historyOnly?: boolean };
+
+export function canEditFood(
+  food: RecentFood,
+  tab: FoodSearchTab,
+  myFoods: readonly CanonicalFoodItem[],
+): boolean {
+  if (food.provider !== 'CUSTOM') return false;
+  // Recents also uses CUSTOM for scan estimates that have no saved food to edit.
+  return (
+    tab !== 'RECENT' ||
+    (!food.historyOnly && myFoods.some((saved) => saved.id === food.id))
+  );
+}
+
 export interface FoodSearchProps {
   mealName?: string;
   initialQuery?: string;
@@ -49,7 +64,7 @@ export interface FoodSearchProps {
   onExpandSearch?: (query: string) => Promise<void> | void;
   expanding?: boolean;
   results: CanonicalFoodItem[];
-  recentFoods?: CanonicalFoodItem[];
+  recentFoods?: RecentFood[];
   frequentFoods?: CanonicalFoodItem[];
   favoriteFoods?: CanonicalFoodItem[];
   myFoods?: CanonicalFoodItem[];
@@ -295,7 +310,7 @@ export function FoodSearch({
 
   const renderFoodItem = useCallback(
     ({ item: food, index }: ListRenderItemInfo<CanonicalFoodItem>) => {
-      const canEditCustom = Boolean(onEditFood && food.provider === 'CUSTOM');
+      const canEditCustom = onEditFood && canEditFood(food, activeTab, myFoods);
       return (
         <View>
           <FoodResult
@@ -331,6 +346,7 @@ export function FoodSearch({
       );
     },
     [
+      activeTab,
       c.accent,
       c.soft,
       favoriteSet,
@@ -338,6 +354,7 @@ export function FoodSearch({
       handleSelectFoodRow,
       handleToggleFavoriteRow,
       locale,
+      myFoods,
       onEditFood,
       onQuickLog,
       onToggleFavorite,
@@ -452,7 +469,7 @@ export function FoodSearch({
           accessibilityLabel={placeholder}
           placeholder={placeholder}
           placeholderTextColor={c.muted}
-          autoFocus={!initialScannerOpen}
+          autoFocus={false}
           autoCorrect
           autoCapitalize="none"
           autoComplete="off"

@@ -561,6 +561,8 @@ const native = vi.hoisted(() => ({
     { x: number; y: number; width: number; height: number }
   >(),
   share: vi.fn(),
+  scrollTo: vi.fn(),
+  offset: { addListener: vi.fn(), removeListener: vi.fn() },
   navigate: vi.fn(),
   alert: vi.fn(),
 }));
@@ -585,10 +587,10 @@ vi.mock('react-native', () => ({
   Animated: {
     ScrollView: 'ScrollView',
     View: 'View',
-    divide: (value: number, divisor: number) => value / divisor,
+    divide: () => 0,
     event: () => undefined,
   },
-  useAnimatedValue: (value: number) => value,
+  useAnimatedValue: () => native.offset,
   TextInput: 'TextInput',
   Modal: 'Modal',
   Platform: { OS: 'ios' },
@@ -618,6 +620,9 @@ beforeEach(async () => {
   native.share.mockReset();
   native.share.mockResolvedValue({ action: 'dismissedAction' });
   native.navigate.mockReset();
+  native.scrollTo.mockReset();
+  native.offset.addListener.mockClear();
+  native.offset.removeListener.mockClear();
   native.alert.mockReset();
   native.bounds.clear();
   params = {};
@@ -635,6 +640,11 @@ async function mount(screen: React.ReactNode = <Plan />) {
       <QueryClientProvider client={client}>{screen}</QueryClientProvider>,
       {
         createNodeMock: (element) => {
+          if (
+            (element.props as { testID?: string }).testID ===
+            'routine-sports-pager'
+          )
+            return { scrollTo: native.scrollTo };
           const id = (element.props as { nativeID?: string }).nativeID;
           return id?.startsWith('drop-')
             ? {
@@ -870,6 +880,108 @@ it('swipes both ways and keeps the original tab when cancelling the other sport�
   expect(native.navigate).not.toHaveBeenCalled();
 });
 
+it('keeps both sports at natural height during a swipe and snaps after a release without momentum', async () => {
+  params = { sport: 'running' };
+  await mount();
+  const pager = () => control('routine-sports-pager').props;
+  const height = () => pager().style.at(-1).height;
+  const layout = (width: number, height: number) => ({
+    nativeEvent: { layout: { width, height } },
+  });
+  act(() => control('routine-sports-layout').props.onLayout(layout(320, 320)));
+  const width = control('routine-page-running').props.style.at(-1).width;
+  const at = (fraction: number) => ({
+    nativeEvent: {
+      contentOffset: { x: fraction * width },
+      layoutMeasurement: { width },
+    },
+  });
+  act(() => {
+    pager().onContentSizeChange(2 * width);
+    control('routine-page-strength').props.onLayout(layout(width, 520));
+    control('routine-page-running').props.onLayout(layout(width, 260));
+  });
+  expect(native.scrollTo).toHaveBeenLastCalledWith({
+    x: width,
+    animated: false,
+  });
+  expect(height()).toBe(260);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    act(() => pager().onScrollBeginDrag());
+    act(() => {
+      native.offset.addListener.mock.calls.at(-1)![0]({ value: 0.55 * width });
+      vi.advanceTimersByTime(500);
+    });
+    expect(height()).toBeUndefined();
+    expect(native.scrollTo).toHaveBeenCalledTimes(1);
+    act(() => {
+      pager().onScrollEndDrag(at(0.55));
+      vi.advanceTimersByTime(500);
+    });
+    expectLibrarySport('running');
+    expect(native.scrollTo).toHaveBeenLastCalledWith({
+      x: width,
+      animated: false,
+    });
+    expect(native.scrollTo).toHaveBeenCalledTimes(2);
+    expect(height()).toBe(260);
+    act(() => {
+      pager().onScrollBeginDrag();
+      pager().onScrollEndDrag(at(0.4));
+      vi.advanceTimersByTime(500);
+    });
+    expectLibrarySport('strength');
+    expect(native.scrollTo).toHaveBeenLastCalledWith({ x: 0, animated: false });
+    expect(height()).toBe(520);
+
+    act(() => control('routine-tab-running').props.onPress());
+    expect(native.scrollTo).toHaveBeenLastCalledWith({
+      x: width,
+      animated: true,
+    });
+    expect(height()).toBeUndefined();
+    act(() => {
+      native.offset.addListener.mock.calls.at(-1)![0]({ value: 0.6 * width });
+      pager().onScrollBeginDrag();
+      vi.advanceTimersByTime(500);
+    });
+    expect(height()).toBeUndefined();
+    act(() => {
+      pager().onScrollEndDrag(at(0.55));
+      pager().onMomentumScrollEnd(at(0));
+      vi.advanceTimersByTime(500);
+    });
+    expectLibrarySport('strength');
+    expect(height()).toBe(520);
+    // A quick iOS flick can target the other page before the midpoint.
+    act(() => pager().onScrollBeginDrag());
+    act(() => {
+      pager().onScrollEndDrag({
+        nativeEvent: {
+          ...at(0.25).nativeEvent,
+          targetContentOffset: { x: width },
+        },
+      });
+      vi.advanceTimersByTime(95);
+      native.offset.addListener.mock.calls.at(-1)![0]({ value: 0.4 * width });
+      vi.advanceTimersByTime(95);
+    });
+    expect(height()).toBeUndefined();
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expectLibrarySport('running');
+    expect(native.scrollTo).toHaveBeenLastCalledWith({
+      x: width,
+      animated: false,
+    });
+    expect(height()).toBe(260);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('creates a run from Strength, switches to Running on save and schedules and edits the run offline', async () => {
   const strength = await services.routines.create('Dos et bras');
   const program = await services.programs.create('Force');
@@ -878,7 +990,10 @@ it('creates a run from Strength, switches to Running on save and schedules and e
   onlineManager.setOnline(false);
   await mount();
   const planned = () => control('routine-week').props.accessibilityValue.text;
+  const overview = () => renderedText(control('routine-week'));
   expect(planned()).toBe('Lun');
+  expect(overview()).toContain('1 séance');
+  expect(overview()).toMatch(/Lun.*Mar.*Mer.*Jeu.*Ven.*Sam.*Dim/);
   expectLibrarySport('strength');
   await chooseCreationSport('running');
   await type('Nom de la séance', 'Les quais');
@@ -909,6 +1024,7 @@ it('creates a run from Strength, switches to Running on save and schedules and e
   expect(card()).toContain('Les quais');
   expect(card()).toMatch(/Lun.*Mer/);
   expect(planned()).toBe('Lun, Mer');
+  expect(overview()).toContain('3 séances');
   expect(renderedText(control('routine-page-running'))).not.toContain(
     'Dos et bras',
   );
@@ -935,6 +1051,7 @@ it('creates a run from Strength, switches to Running on save and schedules and e
   expect(card()).toContain('Mer');
   expect(card()).not.toContain('Lun');
   expect(planned()).toBe('Lun, Mer');
+  expect(overview()).toContain('2 séances');
   const edited = await readSchedule(services.repo);
   expect(edited.templates).toMatchObject([
     { id, title: 'Les quais du matin', target: { meters: 6500 } },
@@ -1323,10 +1440,10 @@ it('opens the weekly strength picker on the weekday chosen in the mixed calendar
   expect((await services.programs.week())[0]?.weekdays).toEqual([4]);
 });
 
-it('schedules saved workouts directly offline and shows assigned weekdays on their cards', async () => {
+it('schedules two unlinked workouts in one visit and shows the shared weekday on both cards offline', async () => {
   onlineManager.setOnline(false);
-  await services.routines.create('Dos');
-  await services.routines.create('Jambes');
+  const back = await services.routines.create('Dos');
+  const legs = await services.routines.create('Jambes');
   await mount(<ProgramsPage />);
   const pickDay = async (id: number) => {
     const day = root.root.findByProps({ testID: 'program-day-' + id });
@@ -1341,19 +1458,29 @@ it('schedules saved workouts directly offline and shows assigned weekdays on the
   expect((await services.programs.list()).map((p) => p.name)).toEqual([
     'Ma semaine',
   ]);
+  await tap('Jambes');
+  await press('sheet-close');
+  expect(renderedText(control('program-day-5'))).toContain('Dos');
+  expect(renderedText(control('program-day-5'))).toContain('Jambes');
   await pickDay(1);
   await tap('Ma semaine · Dos');
+  await press('sheet-close');
   await pickDay(3);
-  await tap('Jambes');
+  await tap('Ma semaine · Jambes');
+  await press('sheet-close');
   const week = await services.programs.week();
   expect(week.map((e) => [e.routine.name, e.weekdays])).toEqual([
     ['Dos', [1, 5]],
-    ['Jambes', [3]],
+    ['Jambes', [3, 5]],
   ]);
   await act(async () => root.unmount());
   await mount();
-  expect(renderedText(root.root)).toContain('Lun · Ven');
-  expect(renderedText(root.root)).toContain('Mer');
+  expect(renderedText(control('routine-card-' + back.id))).toContain(
+    'Lun · Ven',
+  );
+  expect(renderedText(control('routine-card-' + legs.id))).toContain(
+    'Mer · Ven',
+  );
   expect(await services.programs.list()).toHaveLength(1);
 });
 
@@ -1380,7 +1507,41 @@ it('lets the user choose a program before linking an unassigned workout to a wee
   ]);
 });
 
-it('assigns, replaces and clears a weekday from the program list and the editor offline', async () => {
+it('keeps new workouts in the active program when another program uses the same day', async () => {
+  const active = await services.programs.create('Force');
+  const other = await services.programs.create('Mobilité');
+  const first = await services.programs.addRoutine(
+    active.id,
+    (await services.routines.create('Dos')).id,
+  );
+  const hidden = await services.programs.addRoutine(
+    other.id,
+    (await services.routines.create('Étirements')).id,
+  );
+  await services.routines.create('Jambes');
+  await services.programs.setActiveProgram(active.id);
+  await services.programs.assignDay(3, first.id);
+  await services.programs.assignDay(3, hidden.id, other.id);
+  await mount(<ProgramsPage />);
+  await press('program-day-3');
+  await tap('Jambes');
+  await press('sheet-close');
+  const wed = renderedText(control('program-day-3'));
+  expect(wed).toContain('Dos');
+  expect(wed).toContain('Jambes');
+  expect(wed).not.toContain('Étirements');
+  await press('program-day-3');
+  await press('program-choice-rest');
+  expect((await services.programs.week()).map((e) => e.weekdays)).toEqual([
+    [],
+    [],
+  ]);
+  expect(
+    await services.programs.week(undefined, { programId: other.id }),
+  ).toMatchObject([{ item: { id: hidden.id }, weekdays: [3] }]);
+});
+
+it('toggles workouts independently, then clears only the edited program’s day offline', async () => {
   onlineManager.setOnline(false);
   const a = await services.programs.create('Force');
   const b = await services.programs.create('Mobilité');
@@ -1395,14 +1556,28 @@ it('assigns, replaces and clears a weekday from the program list and the editor 
   await mount(<ProgramsPage />);
   expect(renderedText(control('program-day-7'))).toContain('Repos');
   await press('program-day-7');
+  expect(control('program-choice-rest').props.disabled).toBe(true);
+  expect(control('program-choice-' + push.id).props.accessibilityRole).toBe(
+    'checkbox',
+  );
   await press('program-choice-' + push.id);
-  expect(renderedText(control('program-day-7'))).toContain('Push');
-  await press('program-day-7');
+  await press('program-choice-' + legs.id);
   expect(
     control('program-choice-' + push.id).props.accessibilityState.checked,
   ).toBe(true);
-  await press('program-choice-' + legs.id);
+  expect(
+    control('program-choice-' + legs.id).props.accessibilityState.checked,
+  ).toBe(true);
+  await press('sheet-close');
+  expect(renderedText(control('program-day-7'))).toContain('Push');
   expect(renderedText(control('program-day-7'))).toContain('Jambes');
+  await press('program-day-7');
+  await press('program-choice-' + push.id);
+  expect((await services.programs.week()).map((e) => e.weekdays)).toEqual([
+    [],
+    [7],
+  ]);
+  await press('sheet-close');
   await tap(fr.openProgram + ' · Force');
   const expanded = () =>
     control('program-week-toggle').props.accessibilityState.expanded;
@@ -1423,12 +1598,21 @@ it('assigns, replaces and clears a weekday from the program list and the editor 
   await press('program-week-toggle');
   await press('program-day-7');
   await press('program-choice-' + push.id);
+  await press('sheet-close');
   await press('program-day-1');
   await press('program-choice-' + push.id);
+  await press('sheet-close');
   await press('program-day-7');
   await press('program-choice-rest');
+  await press('sheet-close');
+  expect(renderedText(control('program-day-7'))).toContain('Repos');
   await tap(fr.close);
   expect(renderedText(control('program-day-1'))).toContain('Push');
+  expect(renderedText(control('program-day-7'))).toContain('Jambes');
+  await press('program-day-7');
+  await press('program-choice-' + push.id);
+  await press('program-choice-rest');
+  await press('sheet-close');
   expect(renderedText(control('program-day-7'))).toContain('Repos');
   expect((await services.programs.week()).map((e) => e.weekdays)).toEqual([
     [1],

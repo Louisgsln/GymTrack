@@ -14,7 +14,7 @@ import {
 import { useTrainingInterest } from '../../store/preferences';
 import { getWeekDates } from '../nutrition/diaryOperations';
 import { weekdayForDate } from '../programs/week';
-import { weeklyTemplate } from './runPlan';
+import { weeklyTemplates } from './runPlan';
 
 export function useRunUnit(
   { ownerId, repo }: HealthProgressServices,
@@ -78,9 +78,9 @@ function useRunSchedule(
   return { scheduleKey, schedule };
 }
 
-export function useRunPlanning(health: HealthProgressServices) {
-  const history = useRunHistory(health);
-  const planning = useRunSchedule(health);
+export function useRunPlanning(health: HealthProgressServices, enabled = true) {
+  const history = useRunHistory(health, enabled);
+  const planning = useRunSchedule(health, enabled);
   return { ...history, ...planning };
 }
 
@@ -103,7 +103,11 @@ export function useRunSessions(
     const map = new Map<number, string>();
     if (enabled && mixed) {
       for (const entry of week ?? [])
-        for (const day of entry.weekdays) map.set(day, entry.routine.name);
+        for (const day of entry.weekdays)
+          map.set(
+            day,
+            [map.get(day), entry.routine.name].filter(Boolean).join(' · '),
+          );
     }
     return map;
   }, [week, mixed, enabled]);
@@ -112,9 +116,7 @@ export function useRunSessions(
       getWeekDates(anchor).map((date) => ({
         date,
         selected:
-          enabled && schedule.data
-            ? weeklyTemplate(schedule.data, date)
-            : undefined,
+          enabled && schedule.data ? weeklyTemplates(schedule.data, date) : [],
         strength: strength.get(weekdayForDate(date)),
       })),
     [anchor, enabled, schedule.data, strength],
@@ -128,8 +130,16 @@ export function useRunSessions(
       ? updated.templates[0]
       : undefined;
   }
-  async function assign(date: string, templateId: string | null) {
-    await save({ action: 'assign', date, templateId });
+  async function assign(
+    date: string,
+    templateId: string | null,
+    selected = true,
+  ) {
+    await save(
+      selected || !templateId
+        ? { action: 'assign', date, templateId }
+        : { action: 'unassign', date, templateId },
+    );
   }
   return { schedule, scheduleKey, strength, days, save, assign };
 }

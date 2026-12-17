@@ -23,7 +23,9 @@ import type { DomainEventBus } from './eventBus';
 export interface NotificationPreferencesPatch {
   enabledTypes?: Partial<Record<SocialNotificationType, boolean>>;
   muteAll?: boolean;
+  /** @deprecated Stored for compatibility with older versions only. */
   quietHoursStart?: string | null;
+  /** @deprecated Stored for compatibility with older versions only. */
   quietHoursEnd?: string | null;
 }
 
@@ -37,6 +39,7 @@ export interface DeliverNotificationInput {
   entityId?: string;
   blockedIds?: readonly string[] | ReadonlySet<string>;
   nowIso?: string;
+  /** @deprecated Social notifications no longer use time-based filtering. */
   respectQuietHours?: boolean;
 }
 
@@ -156,10 +159,13 @@ async function readNotificationPreferencesRow(
     const candidate: NotificationPreferences = {
       enabledTypes: mergedEnabled,
       muteAll: typeof raw.muteAll === 'boolean' ? raw.muteAll : false,
-      ...(typeof raw.quietHoursStart === 'string'
+      // Old time ranges must never invalidate muteAll or a category setting.
+      ...(raw.quietHoursStart &&
+      hhmmTimeSchema.safeParse(raw.quietHoursStart).success
         ? { quietHoursStart: raw.quietHoursStart }
         : {}),
-      ...(typeof raw.quietHoursEnd === 'string'
+      ...(raw.quietHoursEnd &&
+      hhmmTimeSchema.safeParse(raw.quietHoursEnd).success
         ? { quietHoursEnd: raw.quietHoursEnd }
         : {}),
     };
@@ -279,8 +285,7 @@ export async function saveNotificationPreferences(
 /**
  * Deliver a social/system notification into the syncable `notifications` table.
  * - Never delivers from a blocked actor (checks both explicit `blockedIds` and active `blocks` rows).
- * - Suppresses delivery (returns `null`) when `muteAll` is enabled, the specific `type` is disabled,
- *   or the current time falls within configured quiet hours.
+ * - Suppresses delivery (returns `null`) when `muteAll` is enabled or the specific `type` is disabled.
  */
 export async function deliverNotification(
   db: Database,
@@ -323,12 +328,6 @@ export async function deliverNotification(
       return null;
     }
     if (prefs.enabledTypes[type] === false) {
-      return null;
-    }
-    if (
-      input.respectQuietHours !== false &&
-      isWithinQuietHours(nowIso, prefs.quietHoursStart, prefs.quietHoursEnd)
-    ) {
       return null;
     }
 
@@ -610,7 +609,7 @@ function defaultEventToNotification(
 
 /**
  * Subscribe to a `DomainEventBus` and deliver mapped social/milestone notifications
- * respecting preferences, quiet hours, and blocked actors. Returns an unsubscribe handle.
+ * respecting preferences and blocked actors. Returns an unsubscribe handle.
  */
 export function wireSocialNotificationBus(
   eventBus: DomainEventBus,

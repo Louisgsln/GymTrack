@@ -169,8 +169,8 @@ export function RunDetail({
     .join(' · ');
   const edit = plan?.weeklyId
     ? fr
-      ? 'Changer'
-      : 'Reassign'
+      ? 'Gérer ce jour'
+      : 'Manage day'
     : fr
       ? 'Modifier'
       : 'Edit';

@@ -24,6 +24,7 @@ vi.mock('react-native', () => ({
   TextInput: 'TextInput',
   Pressable: 'Pressable',
   Modal: 'Modal',
+  Platform: { OS: 'android' },
   StyleSheet: { create: (v: unknown) => v },
   useColorScheme: () => 'dark',
 }));
@@ -129,13 +130,15 @@ describe('GoalSettings UI', () => {
     expect(allText()).toContain(
       nutritionGoalsEn['nutritionGoals.validationPercentagesSum'],
     );
-    await tap(nutritionGoalsEn['nutritionGoals.save']);
+    expect(
+      findButton(nutritionGoalsEn['nutritionGoals.save'])?.props.disabled,
+    ).toBe(true);
     expect(onSave).not.toHaveBeenCalled();
 
     // Fix fatPct to 20% -> sum 100%, live grams preview visible
     await typeText(nutritionGoalsEn['nutritionGoals.fatPct'], '20');
     expect(allText()).toContain('100%');
-    expect(allText()).toContain('200 g P');
+    expect(allText()).toContain('200 g');
 
     await tap(nutritionGoalsEn['nutritionGoals.save']);
     expect(onSave).toHaveBeenCalledTimes(1);
@@ -153,7 +156,7 @@ describe('GoalSettings UI', () => {
     );
   });
 
-  it('shows Mifflin-St Jeor calculator with visible non-medical disclaimer, previews TDEE, and applies recommended calories', async () => {
+  it('shows only the estimated target and applies the profile and advanced options', async () => {
     const onSave = vi.fn();
 
     await mount(<GoalSettings locale="fr" onSave={onSave} />);
@@ -176,8 +179,8 @@ describe('GoalSettings UI', () => {
     await typeText(nutritionGoalsFr['nutritionGoals.weeklyRateKg'], '0.5');
 
     // BMR = 1780, TDEE = 2759, Cut = 2209
-    expect(allText()).toContain('1780');
-    expect(allText()).toContain('2759');
+    expect(allText()).not.toContain('1780');
+    expect(allText()).not.toContain('2759');
     expect(allText()).toContain('2209');
 
     // Apply recommended calories to main target field
@@ -187,6 +190,8 @@ describe('GoalSettings UI', () => {
     ).toBe('2209');
 
     // Configure Training/Rest deltas, Exercise calories PERCENTAGE, Net Carbs US, Dashboard HEART
+    await tap(nutritionGoalsFr['nutritionGoals.advanced']);
+    await tap('Activité');
     await typeText(
       nutritionGoalsFr['nutritionGoals.trainingDayCaloriesDelta'],
       '250',
@@ -204,12 +209,14 @@ describe('GoalSettings UI', () => {
       nutritionGoalsFr['nutritionGoals.exerciseCaloriePercent'],
       '50',
     );
+    await tap('Affichage');
     await tap(nutritionGoalsFr['nutritionGoals.carbDisplayMode.NET_CARBS']);
     await tap(nutritionGoalsFr['nutritionGoals.netCarbsRegion.US']);
     expect(allText()).toContain(
       nutritionGoalsFr['nutritionGoals.netCarbsExplain.US'],
     );
     await tap(nutritionGoalsFr['nutritionGoals.dashboardMode.HEART']);
+    await tap(nutritionGoalsFr['nutritionGoals.applyOptions']);
 
     await tap(nutritionGoalsFr['nutritionGoals.save']);
     expect(onSave).toHaveBeenCalledTimes(1);
@@ -233,6 +240,45 @@ describe('GoalSettings UI', () => {
           goalType: 'CUT',
           weeklyRateKg: 0.5,
         }),
+      }),
+    );
+  });
+
+  it('steps the target independently and balances the current grams on request', async () => {
+    const onSave = vi.fn();
+    await mount(<GoalSettings locale="fr" onSave={onSave} />);
+    const target = () =>
+      findField(nutritionGoalsFr['nutritionGoals.targetCalories'])?.props.value;
+    const protein = () =>
+      findField(nutritionGoalsFr['nutritionGoals.proteinG'])?.props.value;
+    await tap(nutritionGoalsFr['nutritionGoals.more']);
+    expect(target()).toBe('2450');
+    expect(protein()).toBe('180');
+    await tap(nutritionGoalsFr['nutritionGoals.less']);
+    expect(target()).toBe('2400');
+    expect(
+      findButton(nutritionGoalsFr['nutritionGoals.balance']),
+    ).toBeUndefined();
+    await typeText(nutritionGoalsFr['nutritionGoals.targetCalories'], '2000');
+    await tap(nutritionGoalsFr['nutritionGoals.balance']);
+    expect(protein()).toBe('150');
+    await tap(nutritionGoalsFr['nutritionGoals.mode.PERCENTAGE']);
+    expect(
+      findField(nutritionGoalsFr['nutritionGoals.proteinPct'])?.props.value,
+    ).toBe('30');
+    await typeText(nutritionGoalsFr['nutritionGoals.targetCalories'], '25001');
+    expect(
+      findButton(nutritionGoalsFr['nutritionGoals.save'])?.props.disabled,
+    ).toBe(true);
+    await typeText(nutritionGoalsFr['nutritionGoals.targetCalories'], '2200');
+    await tap(nutritionGoalsFr['nutritionGoals.mode.GRAMS']);
+    expect(protein()).toBe('165');
+    await tap(nutritionGoalsFr['nutritionGoals.save']);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetCalories: 2200,
+        proteinG: 165,
+        mode: 'GRAMS',
       }),
     );
   });
@@ -283,6 +329,7 @@ describe('GoalSettings UI', () => {
 
     // Open calculator and set custom TDEE override = 2400 -> Apply recommended
     await tap(nutritionGoalsEn['nutritionGoals.calculatorToggleShow']);
+    await tap(nutritionGoalsEn['nutritionGoals.personalize']);
     await typeText(
       nutritionGoalsEn['nutritionGoals.customTdeeOverride'],
       '2400',

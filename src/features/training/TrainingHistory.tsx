@@ -20,7 +20,7 @@ import {
 } from '../running/runStats';
 import { useRunHistory } from '../running/useRuns';
 
-const limit = 4;
+const limit = 2;
 
 export function TrainingHistory({
   data,

@@ -1,15 +1,18 @@
 import { BackHandler, View } from 'react-native';
+import { AppText } from '../../components/AppText';
+import { CircleAction, Heading, Sheet } from '../../components/mobile';
 import {
-  CircleAction,
-  Group,
-  Heading,
-  MenuRow,
-  Sheet,
-} from '../../components/mobile';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { SkeletonCard, TabLoadingCards } from '../../components/Skeleton';
+import { useTheme } from '../../theme/useTheme';
 import { useTranslation } from '../../i18n/useTranslation';
 import { tNutrition } from '../../i18n/nutritionCore';
 import { usePreferences } from '../../store/preferences';
@@ -71,7 +74,7 @@ import { DiaryView, type DiarySubView, type DiaryViewProps } from './DiaryView';
 import { FoodAnalysis } from './FoodAnalysis';
 import type { FoodCreatorSubmitInput } from './FoodCreator';
 import type { FoodDetailsLogInput } from './FoodDetails';
-import type { FoodProviderBannerStatus } from './FoodSearch';
+import type { FoodProviderBannerStatus, RecentFood } from './FoodSearch';
 import { GoalSettings } from './GoalSettings';
 import { MacrosByMeal } from './MacrosByMeal';
 import { NutrientDashboard } from './NutrientDashboard';
@@ -102,8 +105,7 @@ type MealsSubView = 'LIST' | 'RECIPE_EDITOR' | 'IMPORT' | 'SAVED_MEAL_EDITOR';
 type EditEntryUnit = 'portion' | 'g' | 'ml';
 
 export interface BoundDiaryViewProps {
-  onOpenFoodPage?: () => void;
-  onOpenPlan?: () => void;
+  onResetScroll?: () => void;
   isFocused?: boolean;
   nutritionCore: NutritionCoreServices;
   nutritionAdvanced?: NutritionAdvancedServices;
@@ -566,8 +568,7 @@ export function BoundDiaryView({
   todayDate,
   initialSection = 'DIARY',
   searchDebounceMs = 125,
-  onOpenFoodPage,
-  onOpenPlan,
+  onResetScroll,
   isFocused = true,
   includeRemoteSearch = false,
   pickMealPhoto,
@@ -589,6 +590,7 @@ export function BoundDiaryView({
     [core.repo, explicitSocial],
   );
   const t = useTranslation();
+  const c = useTheme();
   const locale = usePreferences((state) => state.locale);
   const queryClient = useQueryClient();
 
@@ -597,7 +599,10 @@ export function BoundDiaryView({
     todayDate,
   );
   const [section, setSection] = useState<NutritionSectionTab>(initialSection);
-  const [toolsOpen, setToolsOpen] = useState(false);
+  const [entryConsumed, setEntryConsumed] = useState(false);
+  useLayoutEffect(() => {
+    onResetScroll?.();
+  }, [section, onResetScroll]);
   const [recipeLogSlotId, setRecipeLogSlotId] = useState<string | null>(null);
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const [lastShareToken, setLastShareToken] = useState<{
@@ -647,7 +652,6 @@ export function BoundDiaryView({
     useState<AnalyticsSubTab>('DASHBOARD');
   useEffect(() => {
     const canGoBack =
-      toolsOpen ||
       editingEntry !== null ||
       (section === 'MEALS_RECIPES' && mealsSubView !== 'LIST') ||
       (section === 'ANALYTICS' && analyticsTab !== 'DASHBOARD') ||
@@ -660,10 +664,6 @@ export function BoundDiaryView({
       return;
     }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (toolsOpen) {
-        setToolsOpen(false);
-        return true;
-      }
       if (editingEntry !== null) {
         setEditingEntry(null);
         setEditError(null);
@@ -686,7 +686,7 @@ export function BoundDiaryView({
       return false;
     });
     return () => sub.remove();
-  }, [analyticsTab, editingEntry, isFocused, mealsSubView, section, toolsOpen]);
+  }, [analyticsTab, editingEntry, isFocused, mealsSubView, section]);
   const [dashboardModeOverride, setDashboardModeOverride] =
     useState<NutritionDashboardMode | null>(null);
   const [customNutrientsOverride, setCustomNutrientsOverride] = useState<
@@ -786,9 +786,14 @@ export function BoundDiaryView({
         catalogMap.set(getFoodKey(food).toLowerCase(), food);
       }
 
-      const recentCanonical = recents.map((item) =>
-        historyItemToCanonical(item, catalogMap),
-      );
+      const recentCanonical = recents.map((item): RecentFood => {
+        const food = historyItemToCanonical(item, catalogMap);
+        // A scan can match a personal food. Only a direct log carries its
+        // PERSONAL label before the catalog lookup restores the food record.
+        return food.provider === 'CUSTOM' && item.qualityLabel !== 'PERSONAL'
+          ? { ...food, historyOnly: true }
+          : food;
+      });
       const recentMap = new Map<string, CanonicalFoodItem>(
         recentCanonical.map((food) => [getFoodKey(food).toLowerCase(), food]),
       );
@@ -1689,6 +1694,7 @@ export function BoundDiaryView({
     async (input: SaveNutritionGoalInput) => {
       await advanced.saveNutritionGoal(input);
       await refreshDiaryTotals(null);
+      setSection('DIARY');
     },
     [advanced, refreshDiaryTotals],
   );
@@ -1837,7 +1843,7 @@ export function BoundDiaryView({
   const [readyOwner, setReadyOwner] = useState<string>();
   if (dayData && readyOwner !== core.ownerId) setReadyOwner(core.ownerId);
   const keepCalendar = section === 'DIARY' && readyOwner === core.ownerId;
-  if (!keepCalendar && weekQuery.isPending && !dayData) {
+  if (section !== 'GOALS' && !keepCalendar && weekQuery.isPending && !dayData) {
     return (
       <View style={{ gap: 14 }}>
         {section === 'DIARY' && <Heading title={t('diaryNav')} />}
@@ -1850,7 +1856,7 @@ export function BoundDiaryView({
     weekQuery.isError && !dayData ? (
       <Button title={t('retry')} onPress={() => void weekQuery.refetch()} />
     ) : null;
-  if (!keepCalendar && dayRetry) return dayRetry;
+  if (section !== 'GOALS' && !keepCalendar && dayRetry) return dayRetry;
   const activeGoal = goalQuery.data?.activeGoal ?? null;
   const computedGoal = goalQuery.data?.byDate[date] ?? null;
   const fr = locale === 'fr';
@@ -1861,22 +1867,6 @@ export function BoundDiaryView({
     ANALYTICS: t('nutritionTabAnalytics'),
     SHARING: t('diarySharingAction'),
   };
-  const menuTitle = tNutrition(locale, 'nutrition.diary.tools');
-  const openSection = (next: NutritionSectionTab) => {
-    setToolsOpen(false);
-    setSection(next);
-    if (next === 'MEALS_RECIPES') {
-      setMealsSubView('LIST');
-    }
-  };
-  const toolsAction = (
-    <CircleAction
-      icon="ellipsis"
-      label={menuTitle}
-      testID="diary-tools"
-      onPress={() => setToolsOpen(true)}
-    />
-  );
   const activeRecipeLogSlot =
     (recipeLogSlotId
       ? mealSlots.find((slot) => slot.id === recipeLogSlotId)
@@ -1887,69 +1877,39 @@ export function BoundDiaryView({
   return (
     <View style={{ gap: 14 }}>
       {section !== 'DIARY' && (
-        <CircleAction
-          icon="arrow-left"
-          label={fr ? 'Retour au journal' : 'Back to journal'}
-          onPress={() => openSection('DIARY')}
-        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <CircleAction
+            icon="arrow-left"
+            label={fr ? 'Retour au journal' : 'Back to journal'}
+            onPress={() => setSection('DIARY')}
+          />
+          <AppText
+            testID="diary-screen"
+            accessibilityRole="header"
+            style={{
+              flex: 1,
+              color: c.text,
+              fontSize: 26,
+              fontWeight: '800',
+              letterSpacing: -1,
+            }}
+          >
+            {sections[section]}
+          </AppText>
+        </View>
       )}
-      {section !== 'DIARY' && (
-        <Heading
-          testID="diary-screen"
-          title={sections[section]}
-          action={toolsAction}
-        />
-      )}
-      <Sheet
-        title={menuTitle}
-        visible={toolsOpen}
-        onClose={() => setToolsOpen(false)}
-      >
-        <Group>
-          <MenuRow
-            label={sections.GOALS}
-            icon="target"
-            selected={section === 'GOALS'}
-            onPress={() => openSection('GOALS')}
-          />
-          <MenuRow
-            label={sections.MEALS_RECIPES}
-            icon="book-open"
-            selected={section === 'MEALS_RECIPES'}
-            onPress={() => openSection('MEALS_RECIPES')}
-          />
-          {onOpenPlan && (
-            <MenuRow
-              label={t('planTabMealPlan')}
-              icon="calendar-days"
-              onPress={() => {
-                setToolsOpen(false);
-                onOpenPlan();
-              }}
-            />
-          )}
-          <MenuRow
-            label={sections.ANALYTICS}
-            icon="chart-no-axes-column-increasing"
-            selected={section === 'ANALYTICS'}
-            onPress={() => openSection('ANALYTICS')}
-          />
-          <MenuRow
-            label={sections.SHARING}
-            icon="share-2"
-            selected={section === 'SHARING'}
-            onPress={() => openSection('SHARING')}
-          />
-        </Group>
-      </Sheet>
       {section === 'DIARY' && (
         <>
           <DiaryView
             isFocused={isFocused}
             title={sections.DIARY}
-            headerAction={toolsAction}
-            initialAction={initialAction}
-            initialSearchQuery={initialSearchQuery}
+            onOpenNutritionGoals={() => {
+              // Returning from goals must not replay a scanner or search deep link.
+              setEntryConsumed(true);
+              setSection('GOALS');
+            }}
+            initialAction={entryConsumed ? undefined : initialAction}
+            initialSearchQuery={entryConsumed ? undefined : initialSearchQuery}
             calorieGoal={computedGoal?.effectiveCalories}
             baseCalorieGoal={computedGoal?.baseCalories}
             exerciseCaloriesAdded={computedGoal?.exerciseCaloriesAdded}
@@ -1979,7 +1939,7 @@ export function BoundDiaryView({
             searchHasMore={searchHasMore}
             searchLoadingMore={searchLoadingMore}
             searchDebounceMs={searchDebounceMs}
-            onOpenFoodPage={onOpenFoodPage}
+            onOpenFoodPage={onResetScroll}
             smartLog={{
               provider: smartHealth.smartLogging.mealVisionProvider,
               onPickPhoto: pickMealPhoto,
@@ -2465,13 +2425,18 @@ export function BoundDiaryView({
         />
       )}
 
-      {section === 'GOALS' && (
-        <GoalSettings
-          initialGoal={activeGoal}
-          locale={locale}
-          onSave={handleSaveGoal}
-        />
-      )}
+      {section === 'GOALS' &&
+        (goalQuery.data ? (
+          <GoalSettings
+            initialGoal={activeGoal}
+            locale={locale}
+            onSave={handleSaveGoal}
+          />
+        ) : goalQuery.isError ? (
+          <Button title={t('retry')} onPress={() => void goalQuery.refetch()} />
+        ) : (
+          <TabLoadingCards label={t('loading')} />
+        ))}
 
       {section === 'ANALYTICS' && (
         <View style={{ gap: 12 }}>

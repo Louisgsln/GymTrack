@@ -14,7 +14,6 @@ import {
   preset,
   weeklyTemplate,
 } from '../src/features/running/runPlan';
-import { QuickActionSheet } from '../src/features/today/QuickActionSheet';
 import {
   changeSchedule,
   readRuns,
@@ -129,7 +128,6 @@ async function mountToday(sibling?: React.ReactNode) {
     onOpenRunLibrary: vi.fn(),
     onOpenRunHistory: vi.fn(),
     onStartRun: vi.fn(),
-    onPlanRun: vi.fn(),
     onStartWorkout: vi.fn(),
     onOpenRoutines: vi.fn(),
     onResumeWorkout: vi.fn(),
@@ -305,13 +303,8 @@ it('switches sports while Today and Train stay mounted without changing either p
     workout: preset('tempo', 'fr'),
   });
   const run = schedule.plans[0]!;
-  const {
-    onOpenRunning,
-    onStartRun,
-    onPlanRun,
-    onStartWorkout,
-    onOpenRunLibrary,
-  } = await mountToday(<Train />);
+  const { onOpenRunning, onStartRun, onStartWorkout, onOpenRunLibrary } =
+    await mountToday(<Train />);
   const switchTo = async (
     trainingInterest: 'both' | 'running' | 'strength',
   ) => {
@@ -320,10 +313,6 @@ it('switches sports while Today and Train stay mounted without changing either p
   };
   const visible = (id: string) =>
     root.root.findAllByProps({ testID: id }).length > 0;
-  const actions = () =>
-    root.root
-      .findByType(QuickActionSheet)
-      .props.actions.map((a: { id: string }) => a.id);
   const expectBothPlans = () =>
     vi.waitFor(async () => {
       await settle();
@@ -332,9 +321,8 @@ it('switches sports while Today and Train stay mounted without changing either p
       expect(visible('training-start-scheduled')).toBe(true);
     });
   await expectBothPlans();
-  expect(actions()).toEqual(
-    expect.arrayContaining(['PLAN_RUN', 'START_WORKOUT']),
-  );
+  expect(visible('quick-action-PLAN_RUN')).toBe(false);
+  expect(visible('quick-action-START_WORKOUT')).toBe(false);
   await press('today-training-action');
   expect(onStartWorkout).toHaveBeenCalledExactlyOnceWith({
     day: 6,
@@ -352,7 +340,7 @@ it('switches sports while Today and Train stay mounted without changing either p
   expectTodayHero('strength', routine.name, false);
   expect(visible('running-link')).toBe(false);
   expect(visible('training-week-run-' + run.id)).toBe(false);
-  expect(actions()).not.toContain('PLAN_RUN');
+  expect(visible('today-run-action')).toBe(false);
   expect(visible('today-training-action')).toBe(true);
   await switchTo('running');
   expectTodayHero('running', run.title, false);
@@ -360,11 +348,9 @@ it('switches sports while Today and Train stay mounted without changing either p
   expect(visible('workout-start')).toBe(false);
   expect(visible('run-hero')).toBe(true);
   expect(renderedText(root.root)).not.toContain('Dos');
-  expect(actions()).not.toContain('START_WORKOUT');
-  await act(async () =>
-    root.root.findByType(QuickActionSheet).props.onSelectAction('PLAN_RUN'),
-  );
-  expect(onPlanRun).toHaveBeenCalledOnce();
+  await press('today-run-action');
+  expect(onStartRun).toHaveBeenCalledTimes(2);
+  expect(onStartRun).toHaveBeenLastCalledWith(run.id);
   await switchTo('both');
   await expectBothPlans();
   expect(await readSchedule(services.repo)).toEqual(schedule);
@@ -617,15 +603,13 @@ it('keeps actionable workout and schedule hints even when both lists have conten
   await mount();
   expect(fr.routines).toBe('Mes séances');
   expect(fr.programs).toBe('Mon planning');
-  expect(renderedText(button(fr.routines)!)).toContain(
-    'exercices et mes séries',
-  );
-  expect(renderedText(button(fr.programs)!)).toContain('sur la semaine');
+  expect(renderedText(button(fr.routines)!)).toContain('Créer et modifier');
+  expect(renderedText(button(fr.programs)!)).toContain('Planifier la semaine');
   await act(async () => {
     usePreferences.setState({ locale: 'en' });
   });
-  expect(renderedText(button(en.routines)!)).toContain('exercises and sets');
-  expect(renderedText(button(en.programs)!)).toContain('day of the week');
+  expect(renderedText(button(en.routines)!)).toContain('Create and edit');
+  expect(renderedText(button(en.programs)!)).toContain('Plan the week');
 });
 
 it('starts a free workout offline and hides the calculator in its options before adding exercises', async () => {
@@ -688,6 +672,35 @@ it('keeps the scheduled workout and planning shortcuts without a second list of 
   expect(active?.title).toBe('Push Samedi');
 });
 
+it.each(['strength', 'both'] as const)(
+  'starts the selected second strength session from the fixed week in %s mode',
+  async (trainingInterest) => {
+    usePreferences.setState({ trainingInterest });
+    const program = await services.programs.create('Force');
+    const exercise = await services.training.createExercise(exerciseInput);
+    const assign = async (name: string) => {
+      const routine = await services.routines.create(name);
+      await services.routines.addExercise(routine.id, exercise.id);
+      const entry = await services.programs.addRoutine(program.id, routine.id);
+      await services.programs.assignDay(6, entry.id);
+      return { routine, entry };
+    };
+    const first = await assign('Dos');
+    const second = await assign('Jambes');
+    await mount();
+    const agenda = root.root.findByProps({ testID: 'training-week-sessions' });
+    expect(renderedText(agenda)).toContain(first.routine.name);
+    expect(renderedText(agenda)).toContain(second.routine.name);
+    expect(
+      agenda.findAll((node) => String(node.type) === 'ScrollView'),
+    ).toHaveLength(0);
+    await press('training-start-scheduled-' + second.entry.id);
+    expect((await services.training.state()).active?.routineId).toBe(
+      second.routine.id,
+    );
+  },
+);
+
 it('shows newly completed sets on Today when minimizing without reloading the workout twice', async () => {
   const { set } = await startWithSet(services);
   await services.training.updateSet(set.id, { reps: 8 });
@@ -743,12 +756,10 @@ it('counts only completed sessions in the current local week and keeps the lates
   expect(renderedText(root.root)).not.toContain('Séance abandonnée');
 });
 
-it('puts organization before the four most recent completed sessions and filters runs in strength mode', async () => {
+it('shows only the two latest completed sessions below organization and filters runs in strength mode', async () => {
   await services.routines.create('Routine non réalisée');
-  await workout('2026-08-30', 'Gainage');
-  const back = await workout('2026-08-31', 'Dos');
-  const arms = await workout('2026-09-01', 'Bras');
-  const legs = await workout('2026-09-03', 'Jambes');
+  await workout('2026-08-31', 'Dos');
+  const legs = await workout('2026-09-01', 'Jambes');
   const chest = await workout('2026-09-04', 'Pectoraux');
   await workout('2026-09-05', 'Séance abandonnée', true);
   // Logging a run later should still put it on the day it was performed.
@@ -761,20 +772,37 @@ it('puts organization before the four most recent completed sessions and filters
   });
   await mount();
 
-  function expectHistory(expected: [string, string][]) {
-    const sections = root.root.findAll(
-      (node) =>
-        ['training-organization', 'training-history'].includes(
-          node.props.testID,
-        ),
-      { deep: false },
-    );
-    expect(sections.map((section) => section.props.testID)).toEqual([
+  function expectSections(
+    mode: 'both' | 'strength',
+    expected: [string, string][],
+  ) {
+    const sectionIds = [
+      'training-week',
       'training-organization',
       'training-history',
-    ]);
-    expect(renderedText(sections[0]!)).toContain('Organisation');
-    const history = sections[1]!;
+    ];
+    const sections = root.root.findAll(
+      (node) => sectionIds.includes(node.props.testID),
+      { deep: false },
+    );
+    expect(sections.map((section) => section.props.testID)).toEqual(sectionIds);
+    const titles = [
+      'Organisation',
+      fr.routines,
+      fr.programs,
+      'Séance libre',
+      'Mes sorties',
+    ];
+    const visibleTitles = sections[1]!
+      .findAll((node) => String(node.type) === 'Text')
+      .map(renderedText)
+      .filter((title) => titles.includes(title));
+    expect(visibleTitles).toEqual(
+      mode === 'both'
+        ? titles
+        : titles.filter((title) => title !== 'Mes sorties'),
+    );
+    const history = sections[2]!;
     expect(renderedText(history)).toContain('Historique des séances');
     const rows = history.findAll(
       (node) => /^training-history-(workout|run)-/.test(node.props.testID),
@@ -801,18 +829,16 @@ it('puts organization before the four most recent completed sessions and filters
   ];
   await vi.waitFor(async () => {
     await settle();
-    expectHistory([
+    expectSections('both', [
       row(chest),
-      row(legs),
       ['training-history-run-' + run.id, run.label],
-      row(arms),
     ]);
   });
   await act(async () =>
     usePreferences.setState({ trainingInterest: 'strength' }),
   );
   await settle();
-  expectHistory([row(chest), row(legs), row(arms), row(back)]);
+  expectSections('strength', [row(chest), row(legs)]);
   expect(renderedText(root.root)).not.toContain(run.label);
 });
 
