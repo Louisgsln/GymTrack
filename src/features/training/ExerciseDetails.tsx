@@ -8,7 +8,6 @@ import { exerciseDemo, exerciseDisplayName } from './exerciseSearch';
 import { ExercisePhoto } from './ExercisePhoto';
 import { ExerciseDemo } from './ExerciseDemo';
 import { modelsFor, type MachineModel } from '../../data/machineModels';
-import { exercisePhotoIds } from '../../data/exercisePhotoIds';
 import cues from '../../data/exerciseCuesFr.json';
 import { CircleAction } from '../../components/mobile';
 import { Button, Label, Page } from '../../components/ui';
@@ -23,6 +22,7 @@ import type {
   WorkoutSet,
 } from '../../types/entities';
 import { fromKg } from './calculations';
+import { formatSetDetails } from '../history/formatSet';
 import type { PersonalRecord, RecordType } from './performance';
 
 export type ExerciseDetailsTrainingData = {
@@ -114,9 +114,8 @@ export function ExerciseDetails({
     ? machine.brand + ' · ' + machine.model
     : [...new Set(modelsFor(exercise).map((m) => m.brand))].join(' · ');
   const builtin = exercise.source === 'GYMTRACK';
-  const pictureId = builtin ? exercisePhotoIds[exercise.name] : undefined;
-  const frenchCue = pictureId
-    ? (cues as Record<string, string>)[pictureId]
+  const frenchCue = builtin
+    ? (cues as Record<string, string>)[exercise.name]
     : undefined;
   const steps = builtin
     ? exercise.instructions.split(' / ')
@@ -209,41 +208,19 @@ export function ExerciseDetails({
     return `${formatNum(numeric)} ${suffix}`;
   };
   const formatSet = (set: WorkoutSet) => {
-    const parts: string[] = [];
-    if (
-      ['WEIGHT_REPS', 'ASSISTED_BODYWEIGHT', 'WEIGHT_DURATION'].includes(
-        exercise.trackingType,
-      )
-    ) {
-      parts.push(`${formatNum(fromKg(set.weightKg, unit))} ${unit}`);
-    }
-    if (
-      ['WEIGHT_REPS', 'BODYWEIGHT_REPS', 'ASSISTED_BODYWEIGHT'].includes(
-        exercise.trackingType,
-      )
-    ) {
-      parts.push(`${set.reps} ${t('reps')}`);
-    }
-    if (
-      ['WEIGHT_DURATION', 'DURATION', 'DISTANCE_DURATION'].includes(
-        exercise.trackingType,
-      ) &&
-      set.durationSeconds
-    ) {
-      parts.push(`${formatNum(set.durationSeconds)} s`);
-    }
-    if (
-      ['DISTANCE', 'DISTANCE_DURATION'].includes(exercise.trackingType) &&
-      set.distanceMeters
-    ) {
-      parts.push(`${formatNum(set.distanceMeters)} m`);
-    }
-    if (effort === 'RPE' && set.rpe !== null) {
-      parts.push(`RPE ${formatNum(set.rpe)}`);
-    } else if (effort === 'RIR' && set.rir !== null) {
-      parts.push(`RIR ${formatNum(set.rir)}`);
-    }
-    return parts.join(' × ');
+    const details = formatSetDetails(
+      {
+        ...set,
+        rpe: effort === 'RPE' ? set.rpe : null,
+        rir: effort === 'RIR' ? set.rir : null,
+      },
+      exercise.trackingType,
+      locale,
+      unit,
+    );
+    return details.effort
+      ? `${details.short} · ${details.effort}`
+      : details.short;
   };
 
   const closeAction = (

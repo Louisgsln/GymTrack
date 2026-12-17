@@ -83,6 +83,7 @@ export function storyDescription(
   const t = data.locale === 'en' ? en : fr;
   const stats = [duration, volume ?? sets];
   const count = data.recordCount ?? 0;
+  const singularRecord = count === 1 || (data.locale !== 'en' && count === 0);
   const captions: Record<StoryVariant, (string | undefined)[]> = {
     essentiel: [duration, sets, volume ?? exercises],
     satellite: [duration],
@@ -92,7 +93,7 @@ export function storyDescription(
     series: [highlight?.value || sets, highlight?.name || title],
     duo: stats,
     records: [
-      count + ' ' + (count === 1 ? t.stickerRecord : t.stickerRecordPlural),
+      count + ' ' + (singularRecord ? t.stickerRecord : t.stickerRecordPlural),
       volume ? undefined : t.stickerReps,
       date,
     ],

@@ -16,12 +16,12 @@ import {
   type StatisticsWeek,
 } from './model';
 import { WeeklyChart } from './WeeklyChart';
-import { useStatisticsClock } from './useStatisticsClock';
+import { resolveStatisticsNow, useStatisticsClock } from './useStatisticsClock';
 import { equipment, taxonomyLabel } from '../training/taxonomy';
 import {
   exerciseDisplayName,
   normalizeExerciseSearch,
-} from '../training/exerciseSearch';
+} from '../training/exerciseNames';
 
 type DashboardMetric = 'workouts' | 'sets' | 'volumeKg' | 'seconds' | 'streak';
 type ExerciseMetric = keyof StatisticsWeek['exercise'];
@@ -43,9 +43,11 @@ const exerciseLabels: Record<ExerciseMetric, MessageKey> = {
 export function WorkoutStatistics({
   data,
   refresh,
+  isFocused = true,
 }: {
   data: StatisticsSource;
   refresh(): void;
+  isFocused?: boolean;
 }) {
   const t = useTranslation();
   const c = useTheme();
@@ -53,7 +55,11 @@ export function WorkoutStatistics({
     unit = usePreferences((s) => s.weightUnit);
   const colon = locale === 'fr' ? '\u202f:' : ':';
   const [period, setPeriod] = useState<StatisticsPeriod>('1M');
-  const { now, update } = useStatisticsClock();
+  const { now, update } = useStatisticsClock(isFocused);
+  const effectiveNow = useMemo(
+    () => resolveStatisticsNow(now, data.history),
+    [now, data.history],
+  );
   const [exerciseId, setExerciseId] = useState<string>();
   const [metric, setMetric] = useState<DashboardMetric>('workouts');
   const [exerciseMetric, setExerciseMetric] =
@@ -61,8 +67,8 @@ export function WorkoutStatistics({
   const [search, setSearch] = useState(''),
     [limit, setLimit] = useState(20);
   const stats = useMemo(
-    () => buildStatistics(data, period, now, exerciseId),
-    [data, period, now, exerciseId],
+    () => buildStatistics(data, period, effectiveNow, exerciseId),
+    [data, period, effectiveNow, exerciseId],
   );
   const number = (value: number) =>
     new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value);

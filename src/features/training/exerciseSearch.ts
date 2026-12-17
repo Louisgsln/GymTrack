@@ -7,31 +7,17 @@ import {
 import type { Exercise } from '../../types/entities';
 import { exerciseClips } from '../../data/exerciseClips';
 import {
-  machineLabelsFr,
   modelSearchNames,
   modelsFor,
   type MachineBrand,
 } from '../../data/machineModels';
+import { exerciseDisplayName, normalizeExerciseSearch } from './exerciseNames';
+
+export { exerciseDisplayName, normalizeExerciseSearch };
 
 export function exerciseDemo(exercise: Pick<Exercise, 'source' | 'name'>) {
   if (exercise.source !== 'GYMTRACK') return;
   return exerciseClips.get(exercise.name);
-}
-
-export const normalizeExerciseSearch = (value: string) =>
-  value
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, ' ');
-export function exerciseDisplayName(
-  exercise: Pick<Exercise, 'name' | 'aliases' | 'source'>,
-  locale: 'fr' | 'en',
-) {
-  return locale === 'fr' && exercise.source === 'GYMTRACK'
-    ? machineLabelsFr[exercise.name] || exercise.aliases?.[0] || exercise.name
-    : exercise.name;
 }
 
 export type ExerciseFilters = {
@@ -215,18 +201,21 @@ export function matchExerciseIndex(
                 : 4;
       return [{ row, rank, model }];
     })
-    .sort(
-      ({ row: a, rank: ar }, { row: b, rank: br }) =>
-        (filters.recent
-          ? (state.recent[b.exercise.id] ?? '').localeCompare(
-              state.recent[a.exercise.id] ?? '',
-            )
-          : 0) ||
-        ar - br ||
-        a.priority - b.priority ||
-        a.sortName.localeCompare(b.sortName) ||
-        a.exercise.id.localeCompare(b.exercise.id),
-    )
+    .sort(({ row: a, rank: ar }, { row: b, rank: br }) => {
+      if (filters.recent) {
+        const ra = state.recent[a.exercise.id] ?? '';
+        const rb = state.recent[b.exercise.id] ?? '';
+        if (rb !== ra) return rb < ra ? -1 : 1;
+      }
+      if (ar !== br) return ar - br;
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      if (a.sortName !== b.sortName) return a.sortName < b.sortName ? -1 : 1;
+      return a.exercise.id < b.exercise.id
+        ? -1
+        : a.exercise.id > b.exercise.id
+          ? 1
+          : 0;
+    })
     .map(({ row, model }) => ({ exercise: row.exercise, model }));
 }
 

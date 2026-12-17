@@ -1,8 +1,16 @@
 import type { File } from 'expo-file-system';
-import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
 import { APP_NAME } from '../../constants/brand';
+
+function isUnavailableError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { code?: unknown; name?: unknown };
+  return (
+    candidate.code === 'ERR_UNAVAILABLE' ||
+    candidate.name === 'UnavailabilityError'
+  );
+}
 
 function discard(file: File) {
   try {
@@ -65,13 +73,38 @@ export async function exportWorkoutStory(
     });
   }
 
+  if (Platform.OS === 'web') return 'unavailable';
+
+  let mediaLibrary: typeof import('expo-media-library');
+  try {
+    mediaLibrary = await import('expo-media-library');
+  } catch {
+    return 'unavailable';
+  }
+  if (
+    typeof mediaLibrary.requestPermissionsAsync !== 'function' ||
+    typeof mediaLibrary.Asset?.create !== 'function'
+  ) {
+    return 'unavailable';
+  }
+
   // Android 11+ writes new images through MediaStore without read access.
   if (Platform.OS === 'ios' || Number(Platform.Version) < 30) {
-    const permission = await requestPermissionsAsync(true, []);
-    if (!permission.granted) return 'denied';
+    try {
+      const permission = await mediaLibrary.requestPermissionsAsync(true, []);
+      if (!permission.granted) return 'denied';
+    } catch (error) {
+      if (isUnavailableError(error)) return 'unavailable';
+      throw error;
+    }
   }
-  return stagePng(base64, async (uri) => {
-    await Asset.create(uri);
-    return 'saved';
-  });
+  try {
+    return await stagePng(base64, async (uri) => {
+      await mediaLibrary.Asset.create(uri);
+      return 'saved';
+    });
+  } catch (error) {
+    if (isUnavailableError(error)) return 'unavailable';
+    throw error;
+  }
 }

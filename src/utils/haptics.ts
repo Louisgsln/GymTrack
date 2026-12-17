@@ -172,9 +172,10 @@ export function triggerRestFinishedCue(options?: { soundEnabled?: boolean }): {
         reportError('haptics', error);
       }
     }
-    if (options?.soundEnabled !== false && prefs.restSoundEnabled !== false) {
-      chimed = playRestFinishedChime();
-    }
+  }
+
+  if (options?.soundEnabled !== false && prefs.restSoundEnabled !== false) {
+    chimed = playRestFinishedChime();
   }
 
   return { vibrated, chimed };

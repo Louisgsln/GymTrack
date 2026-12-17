@@ -9,7 +9,7 @@ import { useTheme } from '../../theme/useTheme';
 import type { WorkoutExercise, WorkoutSet } from '../../types/entities';
 import { ExerciseDetails } from '../training/ExerciseDetails';
 import { ExercisePhoto } from '../training/ExercisePhoto';
-import { exerciseDisplayName } from '../training/exerciseSearch';
+import { exerciseDisplayName } from '../training/exerciseNames';
 import { formatSetDetails, setTypeLabels } from './formatSet';
 import type { HistoryData } from './HistoryWorkout';
 

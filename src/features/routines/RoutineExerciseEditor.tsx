@@ -7,7 +7,7 @@ import { useServices } from '../../providers/AppProvider';
 import { usePreferences } from '../../store/preferences';
 import { ExercisePhoto } from '../training/ExercisePhoto';
 import { ExerciseRest } from '../training/ExerciseRest';
-import { exerciseDisplayName } from '../training/exerciseSearch';
+import { exerciseDisplayName } from '../training/exerciseNames';
 import { muscles, equipment, taxonomyLabel } from '../training/taxonomy';
 import { trackingFields, type TargetNumber } from '../training/setInput';
 import { RoutineAction } from './RoutineActions';

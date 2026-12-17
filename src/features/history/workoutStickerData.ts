@@ -6,7 +6,7 @@ import type {
 } from '../../types/entities';
 import anatomy from '../statistics/anatomy.json';
 import { formatWorkoutTime, fromKg } from '../training/calculations';
-import { exerciseDisplayName } from '../training/exerciseSearch';
+import { exerciseDisplayName } from '../training/exerciseNames';
 import type { PersonalRecord } from '../training/performance';
 import type { workoutSummary } from '../training/summary';
 import { orderedSets } from '../training/supersets';
@@ -44,7 +44,7 @@ interface StickerSource {
   locale: Locale;
   unit: 'kg' | 'lb';
   labels: Pick<WorkoutStoryData, 'exercises' | 'sets' | 'weekday'> & {
-    volume: string;
+    volume?: string;
   };
 }
 

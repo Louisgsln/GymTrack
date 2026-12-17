@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -38,9 +38,62 @@ import {
 } from './RoutineActions';
 import { RoutineSportsPager, type RoutineSport } from './RoutineSportsPager';
 import { RoutineSportPicker } from './RoutineSportPicker';
+import type { RoutineSummary } from '../../repositories/routines';
+import type { Exercise, Routine } from '../../types/entities';
 import { RoutineCard } from './RoutineCard';
 import { RoutineWeek } from './RoutineWeek';
 import { FolderOrganizer } from './FolderOrganizer';
+
+const RoutineLibraryItem = memo(function RoutineLibraryItem({
+  routine,
+  compact,
+  summary,
+  cover,
+  days,
+  pending,
+  canStart,
+  onOptions,
+  onEdit,
+  onStart,
+}: {
+  routine: Routine;
+  compact: boolean;
+  summary?: RoutineSummary;
+  cover?: Exercise;
+  days?: string;
+  pending: boolean;
+  canStart: boolean;
+  onOptions(id: string): void;
+  onEdit(id: string): void;
+  onStart(id: string): void;
+}) {
+  const handleOptions = useCallback(
+    () => onOptions(routine.id),
+    [onOptions, routine.id],
+  );
+  const handleEdit = useCallback(
+    () => onEdit(routine.id),
+    [onEdit, routine.id],
+  );
+  const handleStart = useCallback(
+    () => onStart(routine.id),
+    [onStart, routine.id],
+  );
+  return (
+    <RoutineCard
+      routine={routine}
+      compact={compact}
+      summary={summary}
+      cover={cover}
+      days={days}
+      pending={pending}
+      canStart={canStart}
+      onOptions={handleOptions}
+      onEdit={handleEdit}
+      onStart={handleStart}
+    />
+  );
+});
 
 function useSessionPage<T>(items: readonly T[] | undefined) {
   const t = useTranslation();
@@ -135,20 +188,26 @@ export function RoutineLibrary({
     [training?.exercises],
   );
   const openPlanning = () => router.navigate('/plan/programs');
-  function startRoutine(id: string) {
-    void run(async () => {
-      const detail = await routines.detail(id);
-      if (
-        !detail.exercises.length ||
-        detail.exercises.some((e) => !e.sets.length)
-      ) {
-        Alert.alert(t('routineEmpty'));
-        return;
-      }
-      await workoutTemplates.startRoutine(id);
-      router.navigate('/train');
-    });
-  }
+  const handleOptionsRoutine = useCallback((id: string) => {
+    setMenuRoutineId(id);
+  }, []);
+  const startRoutine = useCallback(
+    (id: string) => {
+      void run(async () => {
+        const detail = await routines.detail(id);
+        if (
+          !detail.exercises.length ||
+          detail.exercises.some((e) => !e.sets.length)
+        ) {
+          Alert.alert(t('routineEmpty'));
+          return;
+        }
+        await workoutTemplates.startRoutine(id);
+        router.navigate('/train');
+      });
+    },
+    [routines, run, t, workoutTemplates],
+  );
   function createRoutine() {
     if (pending || !name.trim()) return;
     void run(async () => {
@@ -287,7 +346,7 @@ export function RoutineLibrary({
               const summary = summaries?.[routine.id];
               const first = summary?.exerciseIds[0];
               return (
-                <RoutineCard
+                <RoutineLibraryItem
                   key={routine.id}
                   routine={routine}
                   compact={compact}
@@ -302,9 +361,9 @@ export function RoutineLibrary({
                   }
                   pending={pending}
                   canStart={!!training && !training.active}
-                  onOptions={() => setMenuRoutineId(routine.id)}
-                  onEdit={() => onEdit(routine.id)}
-                  onStart={() => startRoutine(routine.id)}
+                  onOptions={handleOptionsRoutine}
+                  onEdit={onEdit}
+                  onStart={startRoutine}
                 />
               );
             })}

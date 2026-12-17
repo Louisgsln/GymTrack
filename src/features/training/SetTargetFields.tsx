@@ -306,13 +306,18 @@ export function SetTargetFields({
         delete timers.current.weightKg;
       }
       delete pendingPatches.current.weightKg;
-      if (key in current.current) {
-        const nextDrafts = { ...current.current };
-        delete nextDrafts[key];
-        current.current = nextDrafts;
-        setDrafts(nextDrafts);
-      }
       if (Math.abs(nextKg - currentKg) < 1e-9 && !activeDraft) return;
+      const nextDrafts: Record<string, Draft> = {
+        ...current.current,
+        [key]: {
+          text: String(Number(nextDisplay.toFixed(4))),
+          value: nextKg,
+          editing: false,
+          base: targets.weightKg,
+        },
+      };
+      current.current = nextDrafts;
+      setDrafts(nextDrafts);
       onEdit?.();
       onChangeRef.current({ weightKg: nextKg }, 'weightKg');
     },

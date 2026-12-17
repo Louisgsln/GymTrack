@@ -1,4 +1,4 @@
-import type { PropsWithChildren } from 'react';
+import { memo, useMemo, type PropsWithChildren } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { AppText } from '../../components/AppText';
@@ -156,6 +156,28 @@ export function WorkoutToolbar({
   );
 }
 
+const WorkoutHeaderGlow = memo(function WorkoutHeaderGlow({
+  primary,
+}: {
+  primary: string;
+}) {
+  const xml = useMemo(
+    () => `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+            <defs><radialGradient id="session" cx="83%" cy="47%" r="52%">
+              <stop stop-color="${primary}" stop-opacity="0.28" />
+              <stop offset="1" stop-color="${primary}" stop-opacity="0" />
+            </radialGradient></defs>
+            <rect width="100%" height="100%" fill="url(#session)" />
+          </svg>`,
+    [primary],
+  );
+  return (
+    <View pointerEvents="none" style={s.glow}>
+      <SvgXml accessible={false} width="100%" height="100%" xml={xml} />
+    </View>
+  );
+});
+
 export function WorkoutHeader({
   workout,
   completed,
@@ -177,20 +199,7 @@ export function WorkoutHeader({
   const unit = usePreferences((s) => s.weightUnit);
   return (
     <View style={s.header}>
-      <View pointerEvents="none" style={s.glow}>
-        <SvgXml
-          accessible={false}
-          width="100%"
-          height="100%"
-          xml={`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
-            <defs><radialGradient id="session" cx="83%" cy="47%" r="52%">
-              <stop stop-color="${c.primary}" stop-opacity="0.28" />
-              <stop offset="1" stop-color="${c.primary}" stop-opacity="0" />
-            </radialGradient></defs>
-            <rect width="100%" height="100%" fill="url(#session)" />
-          </svg>`}
-        />
-      </View>
+      <WorkoutHeaderGlow primary={c.primary} />
       <View style={s.row}>
         <AppText
           accessibilityRole="header"

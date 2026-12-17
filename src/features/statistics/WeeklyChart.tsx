@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { AppText } from '../../components/AppText';
@@ -92,17 +92,19 @@ function barPath(
   return `M${x + r} ${y}H${x2 - r}Q${x2} ${y} ${x2} ${y + r}V${y2}H${x}V${y + r}Q${x} ${y} ${x + r} ${y}Z`;
 }
 
-export function WeeklyChart({
-  title,
-  points,
-  format,
-  zoomToRange,
-}: {
+type WeeklyChartProps = {
   title: string;
   points: { start: string; end: string; value: number | null }[];
   format(value: number | null): string;
   zoomToRange?: boolean;
-}) {
+};
+
+const WeeklyChartContent = memo(function WeeklyChartContent({
+  title,
+  points,
+  format,
+  zoomToRange,
+}: WeeklyChartProps) {
   const t = useTranslation();
   const c = useTheme();
   const locale = usePreferences((s) => s.locale);
@@ -405,6 +407,10 @@ export function WeeklyChart({
       </Row>
     </>
   );
+});
+
+export function WeeklyChart(props: WeeklyChartProps) {
+  return <WeeklyChartContent {...props} />;
 }
 
 const styles = StyleSheet.create({

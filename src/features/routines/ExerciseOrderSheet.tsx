@@ -8,7 +8,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { usePreferences } from '../../store/preferences';
 import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
-import { exerciseDisplayName } from '../training/exerciseSearch';
+import { exerciseDisplayName } from '../training/exerciseNames';
 import { GroupEditor } from '../training/GroupEditor';
 import { ExerciseOrderList } from './ExerciseOrderList';
 import type { RoutineDetail } from './model';

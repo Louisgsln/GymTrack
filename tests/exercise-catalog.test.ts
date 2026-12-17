@@ -79,8 +79,8 @@ it('preserves the original bilingual definitions and covers every tracking type,
 
 it('retains French cues and 3D Cime previews across the exercise catalog', () => {
   const cues: Record<string, string> = frenchCues;
-  for (const { id } of freeExercises)
-    expect(cues[id]?.length).toBeGreaterThan(15);
+  for (const { name } of freeExercises)
+    expect(cues[name]?.length).toBeGreaterThan(15);
   const illustratedMuscles = new Set(
     [...anatomy.front.muscles, ...anatomy.back.muscles].map((m) => m.id),
   );

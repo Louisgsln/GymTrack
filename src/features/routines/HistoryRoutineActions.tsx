@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
@@ -12,6 +12,7 @@ import { useAction } from '../../hooks/useAction';
 import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type { Workout } from '../../types/entities';
+import { DomainError } from '../../utils/errors';
 
 const WORKOUT_MUTATION_KEYS = [['training'], ['today'], ['progress']] as const;
 
@@ -63,7 +64,18 @@ export function HistoryRoutineActions({
         disabled={pending || !!data?.active || !data}
         onPress={() => {
           void run(async () => {
-            await workoutTemplates.repeatWorkout(workout.id);
+            try {
+              await workoutTemplates.repeatWorkout(workout.id);
+            } catch (cause) {
+              if (
+                cause instanceof DomainError &&
+                cause.code === 'EMPTY_ROUTINE'
+              ) {
+                Alert.alert(t('routineEmpty'));
+                return;
+              }
+              throw cause;
+            }
             onClose();
             router.navigate('/train');
           });
@@ -82,7 +94,18 @@ export function HistoryRoutineActions({
           disabled={pending || !name.trim()}
           onPress={() => {
             void run(async () => {
-              await workoutTemplates.saveAsRoutine(workout.id, name);
+              try {
+                await workoutTemplates.saveAsRoutine(workout.id, name);
+              } catch (cause) {
+                if (
+                  cause instanceof DomainError &&
+                  cause.code === 'EMPTY_ROUTINE'
+                ) {
+                  Alert.alert(t('routineEmpty'));
+                  return;
+                }
+                throw cause;
+              }
               onClose();
               router.navigate('/plan');
             });
@@ -94,7 +117,18 @@ export function HistoryRoutineActions({
           disabled={pending || !!data?.active || !data || !name.trim()}
           onPress={() => {
             void run(async () => {
-              await workoutTemplates.repeatWorkout(workout.id, name);
+              try {
+                await workoutTemplates.repeatWorkout(workout.id, name);
+              } catch (cause) {
+                if (
+                  cause instanceof DomainError &&
+                  cause.code === 'EMPTY_ROUTINE'
+                ) {
+                  Alert.alert(t('routineEmpty'));
+                  return;
+                }
+                throw cause;
+              }
               onClose();
               router.navigate('/train');
             });

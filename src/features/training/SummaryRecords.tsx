@@ -8,7 +8,7 @@ import { panel } from '../../theme/surfaces';
 import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import { RecordTrophy } from '../history/RecordTrophy';
-import { exerciseDisplayName } from './exerciseSearch';
+import { exerciseDisplayName } from './exerciseNames';
 import type { PersonalRecord } from './performance';
 import type { RecordGroups } from './PerformanceView';
 

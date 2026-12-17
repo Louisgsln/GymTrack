@@ -309,8 +309,9 @@ export function WorkoutSticker({ variant, data, darkInk }: Props) {
       );
     case 'records': {
       const count = data.recordCount ?? 0;
+      const singular = count === 1 || (data.locale !== 'en' && count === 0);
       const caption =
-        count + ' ' + (count === 1 ? t.stickerRecord : t.stickerRecordPlural);
+        count + ' ' + (singular ? t.stickerRecord : t.stickerRecordPlural);
       return (
         <G>
           <G x={25} y={139}>

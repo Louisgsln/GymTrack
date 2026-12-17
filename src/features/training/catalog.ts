@@ -1,5 +1,5 @@
 import { machineMovements } from '../../data/machineMovements';
-import { exerciseSchema } from '../../types/entities';
+import type { Exercise } from '../../types/entities';
 import { exerciseCatalogExtended } from '../../data/exerciseCatalogExtended';
 import exercises from '../../data/freeExercises.json';
 import translations from '../../data/exerciseNamesFr.json';
@@ -108,15 +108,12 @@ const entries = [
   ],
 ] as const;
 
-const catalogDefinitionSchema = exerciseSchema.omit({
-  id: true,
-  ownerId: true,
-  revision: true,
-  createdAt: true,
-  updatedAt: true,
-});
+export type CatalogExerciseDefinition = Omit<
+  Exercise,
+  'id' | 'ownerId' | 'revision' | 'createdAt' | 'updatedAt'
+>;
 
-export const coreExerciseCatalog = entries.map(
+export const coreExerciseCatalog: CatalogExerciseDefinition[] = entries.map(
   ([
     name,
     aliases,
@@ -125,23 +122,22 @@ export const coreExerciseCatalog = entries.map(
     equipment,
     trackingType,
     instructions,
-  ]) =>
-    catalogDefinitionSchema.parse({
-      name,
-      aliases,
-      primaryMuscle,
-      secondaryMuscles,
-      equipment,
-      trackingType,
-      instructions,
-      source: 'GYMTRACK',
-      defaultRestSeconds: 90,
-    }),
+  ]): CatalogExerciseDefinition => ({
+    name,
+    aliases: [...aliases],
+    primaryMuscle,
+    secondaryMuscles: [...secondaryMuscles],
+    equipment,
+    trackingType,
+    instructions,
+    source: 'GYMTRACK',
+    defaultRestSeconds: 90,
+  }),
 );
 
 // Keep this prefix immutable. Both local installation and account migration
 // match an existing exercise's UUID by its original position.
-export const legacyExerciseCatalog = [
+export const legacyExerciseCatalog: CatalogExerciseDefinition[] = [
   ...coreExerciseCatalog,
   ...exerciseCatalogExtended.map(
     ({
@@ -153,40 +149,41 @@ export const legacyExerciseCatalog = [
       trackingType,
       instructions,
       defaultRestSeconds,
-    }) =>
-      catalogDefinitionSchema.parse({
-        name,
-        aliases,
-        primaryMuscle,
-        secondaryMuscles,
-        equipment,
-        trackingType,
-        instructions,
-        source: 'GYMTRACK',
-        defaultRestSeconds,
-      }),
+    }): CatalogExerciseDefinition => ({
+      name,
+      aliases: [...aliases],
+      primaryMuscle,
+      secondaryMuscles: [...secondaryMuscles],
+      equipment,
+      trackingType,
+      instructions,
+      source: 'GYMTRACK',
+      defaultRestSeconds,
+    }),
   ),
 ];
 
 // Free Exercise DB (yuhonas, public domain). See scripts/import-exercise-db.mjs
 // for the revision, duplicate mapping, equipment and muscle classifications.
 const frenchNames: Readonly<Record<string, string>> = translations;
-export const exerciseCatalog = [
+export const exerciseCatalog: CatalogExerciseDefinition[] = [
   ...legacyExerciseCatalog,
-  ...exercises.map(({ id, ...entry }) =>
-    catalogDefinitionSchema.parse({
+  ...exercises.map(({ id, ...entry }): CatalogExerciseDefinition => {
+    const frenchName = frenchNames[id];
+    return {
       ...entry,
+      trackingType: entry.trackingType as Exercise['trackingType'],
       source: 'GYMTRACK',
-      aliases: [frenchNames[id]],
-    }),
-  ),
-  ...machineMovements.map((entry) =>
-    catalogDefinitionSchema.parse({
-      ...entry,
-      source: 'GYMTRACK',
-      equipment: 'machine',
-      trackingType: 'WEIGHT_REPS',
-      defaultRestSeconds: 90,
-    }),
-  ),
+      aliases: frenchName ? [frenchName] : [],
+    };
+  }),
+  ...machineMovements.map((entry): CatalogExerciseDefinition => ({
+    ...entry,
+    aliases: [...entry.aliases],
+    secondaryMuscles: [...entry.secondaryMuscles],
+    source: 'GYMTRACK',
+    equipment: 'machine',
+    trackingType: 'WEIGHT_REPS',
+    defaultRestSeconds: 90,
+  })),
 ];

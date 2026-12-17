@@ -219,15 +219,37 @@ export class WorkoutTemplateService {
     for (const item of items) {
       const exercise = exercisesById.get(item.exerciseId);
       if (!exercise) throw new DomainError('NOT_FOUND');
+      const sets = (setsByItem.get(item.id) ?? []).map((s) =>
+        setTargetsSchema.parse(s),
+      );
+      if (sets.length === 0) continue;
       exercises.push({
         exerciseId: item.exerciseId,
         notes: item.notes,
         restSeconds: item.restSeconds ?? exercise.defaultRestSeconds,
         supersetGroupId: item.supersetGroupId,
-        sets: (setsByItem.get(item.id) ?? []).map((s) =>
-          setTargetsSchema.parse(s),
-        ),
+        sets,
       });
+    }
+    if (!exercises.length) throw new DomainError('EMPTY_ROUTINE');
+    const survivingCounts = new Map<string, number>();
+    for (const entry of exercises) {
+      if (entry.supersetGroupId) {
+        survivingCounts.set(
+          entry.supersetGroupId,
+          (survivingCounts.get(entry.supersetGroupId) ?? 0) + 1,
+        );
+      }
+    }
+    const validGroupIds = new Set<string>();
+    for (const [groupId, count] of survivingCounts) {
+      if (count >= 2) validGroupIds.add(groupId);
+    }
+    const groups = workoutGroups.filter((g) => validGroupIds.has(g.id));
+    for (const entry of exercises) {
+      if (entry.supersetGroupId && !validGroupIds.has(entry.supersetGroupId)) {
+        entry.supersetGroupId = null;
+      }
     }
     let routineId: string | null = null;
     if (workout.routineId) {
@@ -242,7 +264,7 @@ export class WorkoutTemplateService {
       name: workout.title,
       notes: workout.notes,
       routineId,
-      groups: workoutGroups,
+      groups,
       exercises,
     };
   }

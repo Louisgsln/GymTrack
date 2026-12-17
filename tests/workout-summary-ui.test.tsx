@@ -243,11 +243,30 @@ it('cancels metadata drafts without remounting or changing the active workout an
   expect(field(fr.summaryWorkoutTitle).props.value).toBe(before.active!.title);
 });
 it('handles empty workouts with no calories estimate and translates the summary with lb values', async () => {
-  await services.training.start('Empty');
+  const empty = await services.training.start('Empty');
   usePreferences.setState({ locale: 'en', weightUnit: 'lb' });
   await mount();
   await tap('Workout options');
   expect(nodes('Modal')).toHaveLength(1);
+  // US-4: Finish is disabled in Options when the workout has 0 exercises
+  expect(button(en.finish)?.props.disabled).toBe(true);
+  const exercise = await services.training.createExercise({
+    name: 'Uncompleted Bench',
+    primaryMuscle: 'chest',
+    secondaryMuscles: [],
+    equipment: 'barbell',
+    trackingType: 'WEIGHT_REPS',
+    instructions: '',
+    defaultRestSeconds: 90,
+  });
+  const we = await services.training.addExercise(empty.id, exercise.id);
+  for (const s of (await services.training.state()).sets.filter(
+    (st) => st.workoutExerciseId === we.id,
+  )) {
+    await services.training.deleteSet(s.id);
+  }
+  await act(async () => client.invalidateQueries());
+  await settle();
   await tap(en.finish);
   // P0 #2: Opening WorkoutSummary from Options Sheet closes Sheet so at most 1 Modal is open
   expect(nodes('Modal')).toHaveLength(1);

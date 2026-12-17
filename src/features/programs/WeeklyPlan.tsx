@@ -99,7 +99,9 @@ export function WeeklyPlan({
   const locale = usePreferences((s) => s.locale);
   const t = useTranslation();
   const { resolvedToday } = useDiaryDates();
-  const { data, programs, isError, refetch } = useProgramWeek();
+  const { data, programs, isError, refetch } = useProgramWeek(
+    programId ? { programId } : true,
+  );
   const [open, setOpen] = useState(!programId);
   if (programId && !isFocused && open) setOpen(false);
   const [day, setDay] = useState<number | null>(initialDay ?? null);
@@ -150,7 +152,9 @@ export function WeeklyPlan({
       close();
       return;
     }
-    if (await run(() => programs.assignDay(day, entryId), 'assign-day'))
+    if (
+      await run(() => programs.assignDay(day, entryId, programId), 'assign-day')
+    )
       setDay(null);
   }
   async function schedule(routine: Routine, group?: Program) {

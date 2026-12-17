@@ -1,4 +1,10 @@
-import { Fragment, useCallback, useMemo, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useDeferredValue,
+  useMemo,
+  useState,
+} from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
@@ -11,7 +17,7 @@ import { useTheme } from '../../theme/useTheme';
 import {
   exerciseDisplayName,
   normalizeExerciseSearch,
-} from '../training/exerciseSearch';
+} from '../training/exerciseNames';
 import { HistoryCalendar } from './HistoryCalendar';
 import { HistoryEmpty } from './HistoryEmpty';
 import { HistoryPeriodSheet } from './HistoryPeriodSheet';
@@ -139,24 +145,40 @@ export function HistoryBrowser({
     }
     return index;
   }, [exercisesById, data.history, data.workoutExercises]);
-  const normalizedQuery = normalizeExerciseSearch(searchQuery);
-  const queryTokens = normalizedQuery ? normalizedQuery.split(' ') : [];
-  const dateFiltered = filterHistory(data.history, range);
-  const filtered = queryTokens.length
-    ? dateFiltered.filter((w) => {
-        const haystack = searchIndex.get(w.id) ?? '';
-        return queryTokens.every((token) => haystack.includes(token));
-      })
-    : dateFiltered;
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const rangeStart = range?.start ?? null;
+  const rangeEnd = range?.end ?? null;
+  const dateFiltered = useMemo(
+    () =>
+      filterHistory(
+        data.history,
+        rangeStart && rangeEnd ? { start: rangeStart, end: rangeEnd } : null,
+      ),
+    [data.history, rangeStart, rangeEnd],
+  );
+  const filtered = useMemo(() => {
+    const normalizedQuery = normalizeExerciseSearch(deferredSearchQuery);
+    const queryTokens = normalizedQuery ? normalizedQuery.split(' ') : [];
+    if (!queryTokens.length) return dateFiltered;
+    return dateFiltered.filter((w) => {
+      const haystack = searchIndex.get(w.id) ?? '';
+      return queryTokens.every((token) => haystack.includes(token));
+    });
+  }, [dateFiltered, deferredSearchQuery, searchIndex]);
   const calendar = view === 'CALENDAR';
   const monthScoped = calendar && !range && !day && !calendarAllHistory;
-  const workouts = day
-    ? filtered.filter((w) => localDay(w.startedAt) === day)
-    : monthScoped
-      ? filtered.filter(
-          (w) => localDay(w.startedAt).slice(0, 7) === month.slice(0, 7),
-        )
-      : filtered;
+  const monthPrefix = month.slice(0, 7);
+  const workouts = useMemo(
+    () =>
+      day
+        ? filtered.filter((w) => localDay(w.startedAt) === day)
+        : monthScoped
+          ? filtered.filter(
+              (w) => localDay(w.startedAt).slice(0, 7) === monthPrefix,
+            )
+          : filtered,
+    [day, filtered, monthPrefix, monthScoped],
+  );
   const pages = Math.max(1, Math.ceil(workouts.length / pageSize));
   const currentPage = Math.min(page, pages - 1);
   const visible = workouts.slice(

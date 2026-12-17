@@ -5,7 +5,7 @@ import { ReorderList } from '../../components/ReorderList';
 import { usePreferences } from '../../store/preferences';
 import { useTheme } from '../../theme/useTheme';
 import { ExercisePhoto } from '../training/ExercisePhoto';
-import { exerciseDisplayName } from '../training/exerciseSearch';
+import { exerciseDisplayName } from '../training/exerciseNames';
 import { groupLabels } from '../training/supersets';
 import { reorderExercises } from './exerciseOrder';
 import type { RoutineDetail } from './model';

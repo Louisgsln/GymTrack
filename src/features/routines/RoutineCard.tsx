@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Icon } from '../../components/Icon';
 import { useTranslation } from '../../i18n/useTranslation';
 import type { RoutineSummary } from '../../repositories/routines';
@@ -27,7 +28,7 @@ function formatEstimate(seconds: number, french: boolean) {
   return french ? `${hours} h ${remainder}` : `${hours}h ${remainder}m`;
 }
 
-export function RoutineCard({
+export const RoutineCard = memo(function RoutineCard({
   routine,
   summary,
   cover,
@@ -78,4 +79,4 @@ export function RoutineCard({
       }}
     />
   );
-}
+});

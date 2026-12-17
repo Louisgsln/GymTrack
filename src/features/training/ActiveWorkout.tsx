@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type MutableRefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import * as RN from 'react-native';
 import { Alert, Pressable, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,7 +32,7 @@ import { ExerciseSets, SetRow } from './SetRow';
 import { useSetEdits } from './useSetEdits';
 import { SetGridHeader } from './SetTargetFields';
 import { ExercisePicker } from './ExercisePicker';
-import { exerciseDisplayName } from './exerciseSearch';
+import { exerciseDisplayName } from './exerciseNames';
 import { WorkoutRecords } from './PerformanceView';
 import { GroupEditor } from './GroupEditor';
 import { circuitSequence, groupLabels } from './supersets';
@@ -70,7 +77,7 @@ type DebouncedTextProps = {
   debounceMs?: number;
   validate?: (text: string) => boolean;
   onValidityChange?: (valid: boolean) => void;
-  onCommit: (text: string) => void;
+  onCommit: (text: string) => unknown | Promise<unknown>;
 };
 
 function useDebouncedText({
@@ -81,12 +88,13 @@ function useDebouncedText({
 }: DebouncedTextProps) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<string | null>(null);
+  const inflight = useRef<Promise<unknown> | null>(null);
   const commitRef = useRef(onCommit);
   useEffect(() => {
     commitRef.current = onCommit;
   }, [onCommit]);
 
-  const flush = useCallback(() => {
+  const flush = useCallback((): boolean | Promise<boolean> => {
     if (timer.current !== null) {
       clearTimeout(timer.current);
       timer.current = null;
@@ -94,11 +102,35 @@ function useDebouncedText({
     if (pending.current !== null) {
       const next = pending.current;
       pending.current = null;
-      commitRef.current(next);
+      const result = commitRef.current(next);
+      if (result instanceof Promise) {
+        inflight.current = result;
+        return result
+          .then(
+            (value) => value !== false,
+            () => false,
+          )
+          .finally(() => {
+            if (inflight.current === result) inflight.current = null;
+          });
+      }
+      return result !== false;
     }
+    if (inflight.current !== null) {
+      return inflight.current.then(
+        (value) => value !== false,
+        () => false,
+      );
+    }
+    return true;
   }, []);
 
-  useEffect(() => () => flush(), [flush]);
+  useEffect(
+    () => () => {
+      void flush();
+    },
+    [flush],
+  );
 
   const onChangeText = (text: string) => {
     const isValid = validate ? validate(text) : true;
@@ -113,33 +145,65 @@ function useDebouncedText({
     }
     pending.current = text;
     if (debounceMs <= 0) {
-      flush();
+      void flush();
     } else {
-      timer.current = setTimeout(flush, debounceMs);
+      timer.current = setTimeout(() => {
+        void flush();
+      }, debounceMs);
     }
   };
-  return { onBlur: flush, onChangeText };
+  return {
+    onBlur: () => {
+      void flush();
+    },
+    onChangeText,
+    flush,
+  };
 }
 
 function LiveWorkoutFields({
   workout,
   invalidTitle,
+  flushRef,
   onValidityChange,
   onTitle,
   onNotes,
 }: {
   workout: Workout;
   invalidTitle: boolean;
+  flushRef?: MutableRefObject<(() => boolean | Promise<boolean>) | null>;
   onValidityChange: (valid: boolean) => void;
-  onTitle: (title: string) => void;
-  onNotes: (notes: string) => void;
+  onTitle: (title: string) => unknown | Promise<unknown>;
+  onNotes: (notes: string) => unknown | Promise<unknown>;
 }) {
-  const title = useDebouncedText({
+  const { flush: flushTitle, ...title } = useDebouncedText({
     validate: (text) => Boolean(text.trim()),
     onValidityChange,
     onCommit: onTitle,
   });
-  const notes = useDebouncedText({ onCommit: onNotes });
+  const { flush: flushNotes, ...notes } = useDebouncedText({
+    onCommit: onNotes,
+  });
+  useEffect(() => {
+    if (!flushRef) return;
+    flushRef.current = () => {
+      const titleResult = flushTitle();
+      if (titleResult instanceof Promise) {
+        return titleResult.then(async (titleOk) => {
+          const notesOk = await flushNotes();
+          return titleOk && notesOk;
+        });
+      }
+      const notesResult = flushNotes();
+      if (notesResult instanceof Promise) {
+        return notesResult.then((notesOk) => titleResult && notesOk);
+      }
+      return titleResult && notesResult;
+    };
+    return () => {
+      flushRef.current = null;
+    };
+  }, [flushRef, flushNotes, flushTitle]);
   return (
     <WorkoutFields
       invalidTitle={invalidTitle}
@@ -197,6 +261,9 @@ export function ActiveWorkout({
   const gridWidth =
     measuredGridWidth ?? Math.max(0, Math.round(windowWidth - 68));
   const [invalidRows, setInvalidRows] = useState<Record<string, boolean>>({});
+  const liveFieldsFlushRef = useRef<(() => boolean | Promise<boolean>) | null>(
+    null,
+  );
 
   const workoutRecords = useMemo(
     () => data.performance.recordsByWorkoutId[workout.id] ?? [],
@@ -301,7 +368,18 @@ export function ActiveWorkout({
     () => items.find((item) => item.id === nextSet?.workoutExerciseId),
     [items, nextSet],
   );
-  const summary = useMemo(() => summarizeSets(sessionSets), [sessionSets]);
+  const summary = useMemo(() => {
+    const { completedSets } = summarizeSets(sessionSets);
+    const weightedSets: WorkoutSet[] = [];
+    for (const item of items) {
+      const exercise = exercisesById.get(item.exerciseId);
+      if (exercise?.trackingType !== 'WEIGHT_REPS') continue;
+      const list = setsByWeId.get(item.id);
+      if (list) weightedSets.push(...list);
+    }
+    const { volumeKg } = summarizeSets(weightedSets);
+    return { completedSets, volumeKg };
+  }, [exercisesById, items, sessionSets, setsByWeId]);
 
   const blocked = pending || Object.values(invalidRows).some(Boolean);
   const finishingBlocked = blocked || edits.pending || edits.error;
@@ -700,19 +778,14 @@ export function ActiveWorkout({
         <LiveWorkoutFields
           workout={workout}
           invalidTitle={!!invalidRows.title}
+          flushRef={liveFieldsFlushRef}
           onValidityChange={(valid) => onValidity('title', valid)}
-          onTitle={(title) => {
-            void run(
-              () => training.editWorkout(workout.id, { title }),
-              'title',
-            );
-          }}
-          onNotes={(notes) => {
-            void run(
-              () => training.editWorkout(workout.id, { notes }),
-              'notes',
-            );
-          }}
+          onTitle={(title) =>
+            run(() => training.editWorkout(workout.id, { title }), 'title')
+          }
+          onNotes={(notes) =>
+            run(() => training.editWorkout(workout.id, { notes }), 'notes')
+          }
         />
         <WorkoutOptions
           guided={guided}
@@ -749,8 +822,17 @@ export function ActiveWorkout({
         />
         <WorkoutEndActions
           pending={pending}
-          finishingBlocked={finishingBlocked}
-          onFinish={() => setActiveModal({ kind: 'review' })}
+          finishingBlocked={finishingBlocked || items.length === 0}
+          onFinish={() => {
+            const flushResult = liveFieldsFlushRef.current?.();
+            if (flushResult instanceof Promise) {
+              void flushResult.then((ok) => {
+                if (ok) setActiveModal({ kind: 'review' });
+              });
+            } else if (flushResult !== false) {
+              setActiveModal({ kind: 'review' });
+            }
+          }}
           onDiscard={() =>
             Alert.alert(t('discardTitle'), t('discardBody'), [
               { text: t('cancel'), style: 'cancel' },

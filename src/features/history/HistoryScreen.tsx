@@ -328,6 +328,7 @@ function StrengthContent({
         view === 'MUSCLE' ? (
           <MuscleStatistics
             data={data}
+            isFocused={isFocused}
             refresh={() => {
               void refetch();
             }}
@@ -335,6 +336,7 @@ function StrengthContent({
         ) : view === 'WORKOUT' ? (
           <WorkoutStatistics
             data={data}
+            isFocused={isFocused}
             refresh={() => {
               void refetch();
             }}

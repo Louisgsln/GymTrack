@@ -58,7 +58,7 @@ export function ProgramEditor({
   const [menuId, setMenuId] = useState<string | null>(null);
   const selected = data?.entries.find((entry) => entry.item.id === menuId);
   const locale = usePreferences((s) => s.locale);
-  const scheduledDays = useScheduleLabels('item');
+  const scheduledDays = useScheduleLabels('item', { programId: id });
   const runRef = useRef(run);
   const programsRef = useRef(programs);
   const idRef = useRef(id);
@@ -154,7 +154,7 @@ export function ProgramEditor({
         <PlanningHeader
           title={t('editProgram')}
           onBack={handleClose}
-          disabled={pending || error || !valid}
+          disabled={pending || !valid}
         />
         <Label muted>
           {t(

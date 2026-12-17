@@ -382,6 +382,10 @@ function selection(
 }
 export const expoMediaPicker: MediaPicker = {
   async pick() {
+    const preferredAssetRepresentationMode =
+      'UIImagePickerPreferredAssetRepresentationMode' in ImagePicker
+        ? ImagePicker.UIImagePickerPreferredAssetRepresentationMode?.Compatible
+        : undefined;
     return selection(
       await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'],
@@ -389,6 +393,9 @@ export const expoMediaPicker: MediaPicker = {
         allowsEditing: false,
         exif: false,
         base64: false,
+        ...(preferredAssetRepresentationMode !== undefined
+          ? { preferredAssetRepresentationMode }
+          : {}),
       }),
     );
   },

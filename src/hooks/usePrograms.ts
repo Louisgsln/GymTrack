@@ -20,24 +20,53 @@ export function useProgram(id: string) {
     }),
   };
 }
-export function useProgramWeek(enabled = true) {
+export type ProgramWeekOptions = {
+  enabled?: boolean;
+  programId?: string | null;
+  allPrograms?: boolean;
+};
+
+export function useProgramWeek(
+  enabledOrOptions: boolean | ProgramWeekOptions = true,
+) {
   const { programs } = useServices();
+  const options: ProgramWeekOptions =
+    typeof enabledOrOptions === 'boolean'
+      ? { enabled: enabledOrOptions }
+      : enabledOrOptions;
+  const enabled = options.enabled ?? true;
+  const scope = options.allPrograms
+    ? 'all'
+    : options.programId !== undefined
+      ? (options.programId ?? 'active')
+      : 'active';
+  const weekOptions = options.allPrograms
+    ? { allPrograms: true }
+    : options.programId !== undefined
+      ? { programId: options.programId }
+      : undefined;
   return {
     programs,
     ...useQuery({
-      queryKey: ['programs', 'week'],
+      queryKey: ['programs', 'week', scope],
       enabled,
-      queryFn: () => programs.week(),
+      queryFn: () => programs.week(undefined, weekOptions),
     }),
   };
 }
 
-export function useScheduleLabels(by: 'routine' | 'item') {
-  return useScheduleOverview(by).labels;
+export function useScheduleLabels(
+  by: 'routine' | 'item',
+  options?: Omit<ProgramWeekOptions, 'enabled'>,
+) {
+  return useScheduleOverview(by, options).labels;
 }
 
-export function useScheduleOverview(by: 'routine' | 'item') {
-  const { data } = useProgramWeek();
+export function useScheduleOverview(
+  by: 'routine' | 'item',
+  options?: Omit<ProgramWeekOptions, 'enabled'>,
+) {
+  const { data } = useProgramWeek(options ?? true);
   const locale = usePreferences((s) => s.locale);
   return useMemo(() => {
     const labels = new Map<string, string>();

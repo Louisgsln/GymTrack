@@ -24,7 +24,7 @@ import {
   type MuscleRole,
   type SecondaryWeight,
 } from './muscles';
-import { useStatisticsClock } from './useStatisticsClock';
+import { resolveStatisticsNow, useStatisticsClock } from './useStatisticsClock';
 
 const roles: Record<MuscleRole, MessageKey> = {
   primary: 'musclePrimary',
@@ -34,24 +34,31 @@ const roles: Record<MuscleRole, MessageKey> = {
 export function MuscleStatistics({
   data,
   refresh,
+  isFocused = true,
 }: {
   data: StatisticsSource;
   refresh(): void;
+  isFocused?: boolean;
 }) {
   const t = useTranslation();
   const c = useTheme();
   const locale = usePreferences((s) => s.locale),
     unit = usePreferences((s) => s.weightUnit);
   const colon = locale === 'fr' ? '\u202f:' : ':';
-  const { now, update } = useStatisticsClock();
+  const { now, update } = useStatisticsClock(isFocused);
+  const effectiveNow = useMemo(
+    () => resolveStatisticsNow(now, data.history),
+    [now, data.history],
+  );
   const [period, setPeriod] = useState<MusclePeriod>('7D');
   const [role, setRole] = useState<MuscleRole>('primary');
   const [secondaryWeight, setSecondaryWeight] = useState<SecondaryWeight>(0.5);
   const [search, setSearch] = useState(''),
     [page, setPage] = useState(0);
   const result = useMemo(
-    () => buildMuscleStatistics(data, period, now, { secondaryWeight }),
-    [data, period, now, secondaryWeight],
+    () =>
+      buildMuscleStatistics(data, period, effectiveNow, { secondaryWeight }),
+    [data, period, effectiveNow, secondaryWeight],
   );
   const selectedMuscle = useMemo(() => {
     const normalized = taxonomyValue(muscles, search);

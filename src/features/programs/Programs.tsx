@@ -60,7 +60,7 @@ function ProgramLibrary({
   const mixed = useTrainingInterest() === 'both';
   const c = useTheme();
   const locale = usePreferences((s) => s.locale);
-  const { data: week } = useProgramWeek();
+  const { data: week } = useProgramWeek({ allPrograms: true });
   const [menuId, setMenuId] = useState<string | null>(null);
   const { programs, data, isError, refetch } = usePrograms();
   const library = useRoutines();

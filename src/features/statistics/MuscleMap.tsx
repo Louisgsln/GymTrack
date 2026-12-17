@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { G, Path } from 'react-native-svg';
 import { AppText } from '../../components/AppText';
@@ -14,21 +14,23 @@ import type { MuscleRole, MuscleRow } from './muscles';
 
 type ChipView = 'active' | 'front' | 'back';
 
-export function MuscleMap({
-  rows,
-  role,
-  locale,
-  selectedMuscle: controlledSelected,
-  onSelect,
-  onClear,
-}: {
+type MuscleMapProps = {
   rows: MuscleRow[];
   role: MuscleRole;
   locale: 'fr' | 'en';
   selectedMuscle?: string | null;
   onSelect: (muscle: string) => void;
   onClear?: () => void;
-}) {
+};
+
+const MuscleMapContent = memo(function MuscleMapContent({
+  rows,
+  role,
+  locale,
+  selectedMuscle: controlledSelected,
+  onSelect,
+  onClear,
+}: MuscleMapProps) {
   const c = useTheme();
   const t = useTranslation();
   const [internalSelected, setInternalSelected] = useState<string | null>(null);
@@ -258,6 +260,10 @@ export function MuscleMap({
       </View>
     </View>
   );
+});
+
+export function MuscleMap(props: MuscleMapProps) {
+  return <MuscleMapContent {...props} />;
 }
 
 const styles = StyleSheet.create({

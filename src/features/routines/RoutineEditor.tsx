@@ -14,7 +14,7 @@ import { fontFace } from '../../theme/typography';
 import { usePreferences } from '../../store/preferences';
 import { PlannerArt } from './PlannerArt';
 import { RoutineAction } from './RoutineActions';
-import { exerciseDisplayName } from '../training/exerciseSearch';
+import { exerciseDisplayName } from '../training/exerciseNames';
 import { PlanningHeader } from './PlanningHeader';
 import { Button, Card, Label } from '../../components/ui';
 import { useRoutine } from '../../hooks/useRoutines';
@@ -180,7 +180,7 @@ export function RoutineEditor({
       <PlanningHeader
         title={t('editRoutine')}
         onBack={handleClose}
-        disabled={blocked}
+        disabled={pending || Object.values(invalid).some(Boolean)}
       >
         <CircleAction
           icon="check"

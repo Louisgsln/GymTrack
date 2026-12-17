@@ -1,5 +1,5 @@
 import { exerciseSchema } from '../../types/entities';
-import { normalizeExerciseSearch } from './exerciseSearch';
+import { normalizeExerciseSearch } from './exerciseNames';
 
 export function parseExerciseAliases(value: string, name: string) {
   const seen = new Set([normalizeExerciseSearch(name)]);

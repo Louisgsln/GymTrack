@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { Icon } from '../../components/Icon';
@@ -10,7 +10,7 @@ import type { Exercise } from '../../types/entities';
 import anatomy from '../statistics/anatomy.json';
 import { muscles, taxonomyValue } from './taxonomy';
 
-export function MuscleFigure({
+export const MuscleFigure = memo(function MuscleFigure({
   figure,
   active,
   size,
@@ -20,7 +20,10 @@ export function MuscleFigure({
   size: number;
 }) {
   const c = useTheme();
-  const xml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 118 236">
+  const activeKey = active.join(',');
+  const xml = useMemo(() => {
+    const activeSet = new Set(activeKey ? activeKey.split(',') : []);
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 118 236">
    <path d="${figure.outline}" fill="${c.muted}" fill-opacity=".18" stroke="${c.muted}" stroke-opacity=".35" stroke-width="1.5"/>
    ${figure.muscles
      .map((m) =>
@@ -28,13 +31,14 @@ export function MuscleFigure({
          .map((path) => {
            const transform =
              'transform' in path ? ` transform="${path.transform}"` : '';
-           const highlighted = active.includes(m.id);
+           const highlighted = activeSet.has(m.id);
            return `<path fill="${highlighted ? c.accent : c.muted}" fill-opacity="${highlighted ? 1 : 0.18}" d="${path.d}"${transform}/>`;
          })
          .join(''),
      )
      .join('')}
  </svg>`;
+  }, [activeKey, c.accent, c.muted, figure]);
   return (
     <SvgXml
       xml={xml}
@@ -43,9 +47,9 @@ export function MuscleFigure({
       accessible={false}
     />
   );
-}
+});
 
-function ExerciseFallback({
+const ExerciseFallback = memo(function ExerciseFallback({
   exercise,
   size,
 }: {
@@ -54,15 +58,16 @@ function ExerciseFallback({
 }) {
   const c = useTheme();
   const id = taxonomyValue(muscles, exercise.primaryMuscle);
+  const active = useMemo(() => [id], [id]);
   const figure = [anatomy.front, anatomy.back].find((f) =>
     f.muscles.some((m) => m.id === id),
   );
   if (!figure || exercise.source !== 'GYMTRACK')
     return <Icon name="dumbbell" size={size * 0.41} color={c.accent} />;
-  return <MuscleFigure figure={figure} active={[id]} size={size} />;
-}
+  return <MuscleFigure figure={figure} active={active} size={size} />;
+});
 
-export function ExercisePhoto({
+export const ExercisePhoto = memo(function ExercisePhoto({
   exercise,
   size = 58,
   uri,
@@ -87,6 +92,10 @@ export function ExercisePhoto({
     : uri
       ? { uri }
       : undefined;
+  const handleError = useCallback(() => {
+    if (demo) setFailed(demo.thumbnail);
+    else onError?.();
+  }, [demo, onError]);
   return (
     <View
       style={[
@@ -107,10 +116,7 @@ export function ExercisePhoto({
           fadeDuration={demo ? 0 : undefined}
           resizeMode="cover"
           style={s.fill}
-          onError={() => {
-            if (demo) setFailed(demo.thumbnail);
-            else onError?.();
-          }}
+          onError={handleError}
         />
       ) : (
         <ExerciseFallback exercise={exercise} size={size} />
@@ -124,7 +130,7 @@ export function ExercisePhoto({
       )}
     </View>
   );
-}
+});
 const s = StyleSheet.create({
   thumb: {
     borderRadius: 15,

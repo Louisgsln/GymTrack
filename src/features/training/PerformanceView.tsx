@@ -11,7 +11,7 @@ import { useTheme } from '../../theme/useTheme';
 import type { Exercise } from '../../types/entities';
 import { fromKg } from './calculations';
 import { ExercisePhoto } from './ExercisePhoto';
-import { exerciseDisplayName } from './exerciseSearch';
+import { exerciseDisplayName } from './exerciseNames';
 import type { PersonalRecord, PreviousPerformance } from './performance';
 import { SummaryRecords } from './SummaryRecords';
 

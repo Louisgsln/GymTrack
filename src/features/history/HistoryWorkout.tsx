@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '../../components/AppText';
 import { Icon, IconButton } from '../../components/Icon';
 import { localDay } from './dates';
-import { exerciseDisplayName } from '../training/exerciseSearch';
+import { exerciseDisplayName } from '../training/exerciseNames';
 import {
   Button,
   Card,
@@ -978,7 +978,7 @@ export const HistoryWorkout = memo(function HistoryWorkout({
                       weekday,
                       exercises: exerciseCount,
                       sets: setsLabel,
-                      volume,
+                      volume: summary.volumeKg > 0 ? volume : undefined,
                     },
                   })}
                   onClose={() => setPanel(null)}

@@ -141,10 +141,12 @@ export class ProgramService {
       })),
     );
   }
-  assignDay(day: number, entryId: string | null) {
+  assignDay(day: number, entryId: string | null, programId?: string | null) {
     return this.repo.db.transaction(async (tx) => {
       assertWeekday(day);
-      const items = (await this.week(tx)).map(({ item }) => item);
+      const activeId = await this.activeProgramId(tx);
+      const options = activeId && programId ? { programId } : undefined;
+      const items = (await this.week(tx, options)).map(({ item }) => item);
       return this.writeDay(day, entryId, items, tx);
     });
   }

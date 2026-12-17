@@ -260,6 +260,9 @@ export class TrainingService {
     );
     return row ? workoutSchema.parse(JSON.parse(row.payload)) : null;
   }
+  activeWorkout(): Promise<Workout | null> {
+    return this.findActiveWorkout(this.repo.db);
+  }
   private async listWorkoutExercisesForWorkout(
     workoutId: string,
     tx: SqlConnection,

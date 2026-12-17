@@ -1,7 +1,15 @@
 import { TaxonomyPicker } from './TaxonomyPicker';
 import { muscles, equipment, taxonomyLabel, taxonomyValue } from './taxonomy';
 import { usePreferences } from '../../store/preferences';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import * as RN from 'react-native';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Icon } from '../../components/Icon';
@@ -102,6 +110,9 @@ const ExerciseRow = memo(function ExerciseRow({
   const name = exerciseDisplayName(exercise, locale);
   const actionLabel =
     t(multiple ? 'selectExercise' : 'addExercise') + ' · ' + name;
+  const handlePhotoError = useCallback(() => {
+    if (uri) onThumbnailError(exercise.id, uri);
+  }, [exercise.id, onThumbnailError, uri]);
   return (
     <View>
       <View style={[s.row, { borderColor: c.border }]}>
@@ -131,9 +142,7 @@ const ExerciseRow = memo(function ExerciseRow({
             size={57}
             label={t('exerciseThumbnail') + ' · ' + name}
             uri={imageFailed ? undefined : uri}
-            onError={() => {
-              if (uri) onThumbnailError(exercise.id, uri);
-            }}
+            onError={handlePhotoError}
           />
           <View style={s.body}>
             <AppText numberOfLines={3} style={[s.name, { color: c.text }]}>
@@ -319,13 +328,21 @@ export function ExerciseLibrary({
     () => buildExerciseIndex(exercises, locale),
     [exercises, locale],
   );
+  const deferredSearch = useDeferredValue(filters.search);
+  const deferredFilters = useMemo(
+    () =>
+      deferredSearch === filters.search
+        ? filters
+        : { ...filters, search: deferredSearch },
+    [deferredSearch, filters],
+  );
   const matches = useMemo(() => {
-    const base = matchExerciseIndex(index, filters, state);
+    const base = matchExerciseIndex(index, deferredFilters, state);
     if (!myEquipmentOnly || userEquipmentSet.size === 0) return base;
     return base.filter((item) =>
       userEquipmentSet.has(taxonomyValue(equipment, item.exercise.equipment)),
     );
-  }, [index, filters, state, myEquipmentOnly, userEquipmentSet]);
+  }, [index, deferredFilters, state, myEquipmentOnly, userEquipmentSet]);
   const results = useMemo(() => matches.map((m) => m.exercise), [matches]);
   const lastPage = Math.max(0, Math.ceil(results.length / 30) - 1);
   const visiblePage = Math.min(page, lastPage);
@@ -438,19 +455,19 @@ export function ExerciseLibrary({
   const handleExerciseAction = useCallback(
     (exercise: Exercise) => {
       if (multiple) {
-        if (selected.length >= 100 && !selectedIndexMap.has(exercise.id))
-          return;
-        setSelected((ids) =>
-          ids.includes(exercise.id)
-            ? ids.filter((id) => id !== exercise.id)
-            : [...ids, exercise.id],
-        );
+        setSelected((ids) => {
+          if (ids.includes(exercise.id)) {
+            return ids.filter((id) => id !== exercise.id);
+          }
+          if (ids.length >= 100) return ids;
+          return [...ids, exercise.id];
+        });
         setFailedSubmit(false);
       } else {
         submit([exercise.id], true);
       }
     },
-    [multiple, selected.length, selectedIndexMap, submit],
+    [multiple, submit],
   );
   const runWgerSearch = async () => {
     const term = filters.search.trim();
@@ -840,6 +857,9 @@ export function ExerciseLibrary({
           initialNumToRender={10}
           maxToRenderPerBatch={10}
           windowSize={5}
+          removeClippedSubviews={
+            'Platform' in RN && RN.Platform?.OS === 'android'
+          }
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           automaticallyAdjustKeyboardInsets
