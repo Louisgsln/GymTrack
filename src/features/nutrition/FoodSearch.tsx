@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -104,6 +112,13 @@ export function FoodSearch({
 
   const [activeTab, setActiveTab] = useState<FoodSearchTab>(initialTab);
   const [query, setQuery] = useState(initialQuery);
+  const lastReportedQueryRef = useRef(initialQuery);
+  useEffect(() => {
+    if (initialQuery !== lastReportedQueryRef.current) {
+      lastReportedQueryRef.current = initialQuery;
+      setQuery(initialQuery);
+    }
+  }, [initialQuery]);
   const [focused, setFocused] = useState(false);
   const [pending, setPending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -137,6 +152,7 @@ export function FoodSearch({
 
   const changeQuery = (text: string) => {
     if (timer.current) clearTimeout(timer.current);
+    lastReportedQueryRef.current = text;
     setQuery(text);
     setSubmitted(false);
     onQueryChange?.(text);
@@ -212,22 +228,63 @@ export function FoodSearch({
     }
   };
 
-  const handleQuickLog = async (food: CanonicalFoodItem) => {
-    if (!onQuickLog || quickLogPending.current) return;
+  const latestRef = useRef({
+    onSelectFood,
+    onToggleFavorite,
+    onQuickLog,
+    onClose,
+    locale,
+  });
+  useLayoutEffect(() => {
+    latestRef.current = {
+      onSelectFood,
+      onToggleFavorite,
+      onQuickLog,
+      onClose,
+      locale,
+    };
+  });
+
+  const handleSelectFoodRow = useCallback((food: CanonicalFoodItem) => {
+    latestRef.current.onSelectFood(food);
+  }, []);
+
+  const handleToggleFavoriteRow = useCallback((food: CanonicalFoodItem) => {
+    const toggle = latestRef.current.onToggleFavorite;
+    if (!toggle) return;
+    void Promise.resolve(toggle(food)).catch(() => {
+      setActionError(
+        tNutrition(latestRef.current.locale, 'nutrition.errorGeneric'),
+      );
+    });
+  }, []);
+
+  const handleQuickLog = useCallback(async (food: CanonicalFoodItem) => {
+    const quickLog = latestRef.current.onQuickLog;
+    if (!quickLog || quickLogPending.current) return;
     quickLogPending.current = true;
     setActionError(null);
     setQuickLogging(true);
     try {
-      await onQuickLog(food);
+      await quickLog(food);
       // Leaving this search during the write must not close a newer screen.
-      if (quickLogPending.current) onClose?.();
+      if (quickLogPending.current) latestRef.current.onClose?.();
     } catch {
-      setActionError(t('nutrition.errorGeneric'));
+      setActionError(
+        tNutrition(latestRef.current.locale, 'nutrition.errorGeneric'),
+      );
     } finally {
       quickLogPending.current = false;
       setQuickLogging(false);
     }
-  };
+  }, []);
+
+  const handleAddFoodRow = useCallback(
+    (food: CanonicalFoodItem) => {
+      void handleQuickLog(food);
+    },
+    [handleQuickLog],
+  );
 
   const term = query.trim();
   const barcode =
@@ -523,21 +580,11 @@ export function FoodSearch({
                   divider={i > 0}
                   favorite={favoriteSet.has(food.id)}
                   busy={quickLogging}
-                  onSelect={() => onSelectFood(food)}
+                  onSelect={handleSelectFoodRow}
                   onFavorite={
-                    onToggleFavorite
-                      ? async () => {
-                          try {
-                            await onToggleFavorite(food);
-                          } catch {
-                            setActionError(t('nutrition.errorGeneric'));
-                          }
-                        }
-                      : undefined
+                    onToggleFavorite ? handleToggleFavoriteRow : undefined
                   }
-                  onAdd={
-                    onQuickLog ? () => void handleQuickLog(food) : undefined
-                  }
+                  onAdd={onQuickLog ? handleAddFoodRow : undefined}
                 />
                 {canEditCustom && (
                   <View style={s.customEditRow}>

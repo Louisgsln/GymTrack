@@ -750,7 +750,8 @@ describe('Cime Nutrition / Health / Progress / Planning / Social Fixes (NU-1..NU
       'src/features/social/ConnectedSocialView.tsx',
       'utf8',
     );
-    expect(socialSource).toContain('targetDate: shareLookupDate || todayDate');
+    expect(socialSource).toContain('targetDate: resolvedShareTargetDate');
+    expect(socialSource).toContain('isValidDiaryDate(shareLookupDate.trim())');
     expect(socialSource).toContain(
       "queryClient.invalidateQueries({ queryKey: ['progress'] })",
     );

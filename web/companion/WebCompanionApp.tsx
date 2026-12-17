@@ -1090,7 +1090,7 @@ export function WebCompanionApp({
   // Editable Goals state (P0-09)
   const [goalsFormOpen, setGoalsFormOpen] = useState(false);
   const [goalCaloriesInput, setGoalCaloriesInput] = useState(
-    String(snapshot.diary.dailyGoal?.effectiveCalories ?? 2200),
+    String(snapshot.diary.dailyGoal?.baseCalories ?? 2200),
   );
   const [goalProteinInput, setGoalProteinInput] = useState(
     String(snapshot.diary.dailyGoal?.proteinG ?? 160),
@@ -1418,13 +1418,17 @@ export function WebCompanionApp({
       setExportStatus(t.profile.exportUnavailable);
       return;
     }
-    const payload = await onExportJson({
-      includeSensitiveHealth: false,
-      includePrivateNotes: false,
-    });
-    setExportStatus(
-      `${t.profile.exportReady} (JSON, ${payload.length} ${t.byteUnit})`,
-    );
+    try {
+      const payload = await onExportJson({
+        includeSensitiveHealth: false,
+        includePrivateNotes: false,
+      });
+      setExportStatus(
+        `${t.profile.exportReady} (JSON, ${payload.length} ${t.byteUnit})`,
+      );
+    } catch {
+      setExportStatus(t.profile.exportUnavailable);
+    }
   };
 
   const handleExportDiaryCsv = async () => {
@@ -1432,10 +1436,14 @@ export function WebCompanionApp({
       setExportStatus(t.profile.exportUnavailable);
       return;
     }
-    const csv = await onExportDiaryCsv();
-    setExportStatus(
-      `${t.profile.exportReady} (${t.exportDiaryCsvLabel}, ${csv.length} ${t.byteUnit})`,
-    );
+    try {
+      const csv = await onExportDiaryCsv();
+      setExportStatus(
+        `${t.profile.exportReady} (${t.exportDiaryCsvLabel}, ${csv.length} ${t.byteUnit})`,
+      );
+    } catch {
+      setExportStatus(t.profile.exportUnavailable);
+    }
   };
 
   const handleExportWorkoutsCsv = async () => {
@@ -1443,10 +1451,14 @@ export function WebCompanionApp({
       setExportStatus(t.profile.exportUnavailable);
       return;
     }
-    const csv = await onExportWorkoutsCsv();
-    setExportStatus(
-      `${t.profile.exportReady} (${t.exportWorkoutsCsvLabel}, ${csv.length} ${t.byteUnit})`,
-    );
+    try {
+      const csv = await onExportWorkoutsCsv();
+      setExportStatus(
+        `${t.profile.exportReady} (${t.exportWorkoutsCsvLabel}, ${csv.length} ${t.byteUnit})`,
+      );
+    } catch {
+      setExportStatus(t.profile.exportUnavailable);
+    }
   };
 
   const handlePrint = () => {
@@ -1800,7 +1812,7 @@ export function WebCompanionApp({
                   onClick={() => {
                     if (!goalsFormOpen && snapshot.diary.dailyGoal) {
                       setGoalCaloriesInput(
-                        String(snapshot.diary.dailyGoal.effectiveCalories),
+                        String(snapshot.diary.dailyGoal.baseCalories),
                       );
                       setGoalProteinInput(
                         String(snapshot.diary.dailyGoal.proteinG),

@@ -1,4 +1,10 @@
-import React, { useState } from 'react';
+import React, {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
@@ -140,6 +146,8 @@ function resolveAuthorName(
   return UUID_PATTERN.test(authorId) ? fallback : authorId;
 }
 
+const EMPTY_COMMENTS: readonly Comment[] = [];
+
 function getBaseLikeEntry(item: FeedItem): OptimisticLikeEntry {
   return createOptimisticLikeEntry({
     liked: item.likedByViewer,
@@ -147,6 +155,337 @@ function getBaseLikeEntry(item: FeedItem): OptimisticLikeEntry {
     reaction: item.viewerReaction,
   });
 }
+
+interface FeedPostCardProps {
+  item: FeedItem;
+  targetKey: string;
+  locale: 'fr' | 'en';
+  isOwn: boolean;
+  authorLabel: string;
+  authorNames?: Record<string, string>;
+  optimisticLike?: OptimisticLikeEntry;
+  commentsExpanded: boolean;
+  itemComments: readonly Comment[];
+  commentDraft: string;
+  commentError?: string;
+  isPendingDelete: boolean;
+  deleteError: string | null;
+  busy: boolean;
+  canDelete: boolean;
+  canReport: boolean;
+  canComment: boolean;
+  onReact: (item: FeedItem, reaction: LikeReaction) => void;
+  onToggleComments: (targetKey: string) => void;
+  onRequestDelete: (targetKey: string) => void;
+  onConfirmDelete: (item: FeedItem) => void;
+  onCancelDelete: () => void;
+  onReport: (item: FeedItem) => void;
+  onChangeCommentDraft: (targetKey: string, value: string) => void;
+  onSubmitComment: (item: FeedItem) => void;
+}
+
+const FeedPostCard = memo(function FeedPostCard({
+  item,
+  targetKey,
+  locale,
+  isOwn,
+  authorLabel,
+  authorNames,
+  optimisticLike,
+  commentsExpanded,
+  itemComments,
+  commentDraft,
+  commentError,
+  isPendingDelete,
+  deleteError,
+  busy,
+  canDelete,
+  canReport,
+  canComment,
+  onReact,
+  onToggleComments,
+  onRequestDelete,
+  onConfirmDelete,
+  onCancelDelete,
+  onReport,
+  onChangeCommentDraft,
+  onSubmitComment,
+}: FeedPostCardProps) {
+  const theme = useTheme();
+  const t = (
+    key: SocialFeedMessageKey,
+    params?: Record<string, string | number>,
+  ) => tSocialFeed(locale, key, params);
+
+  const likeEntry = optimisticLike ?? getBaseLikeEntry(item);
+  const reactionSummary = likeEntry.liked
+    ? t('socialFeed.like.activeAction', { count: likeEntry.count })
+    : t('socialFeed.like.count', { count: likeEntry.count });
+
+  return (
+    <Card>
+      <View style={styles.cardHeader}>
+        <Text style={[styles.authorName, { color: theme.text }]}>
+          {authorLabel}
+        </Text>
+        <Text style={[styles.metaText, { color: theme.muted }]}>
+          {`${t(
+            item.kind === 'WORKOUT_POST'
+              ? 'socialFeed.card.workoutBadge'
+              : 'socialFeed.card.postBadge',
+          )} · ${t(VISIBILITY_LABEL_KEYS[item.visibility])}`}
+        </Text>
+      </View>
+
+      {item.kind === 'POST' ? (
+        <Label>{item.post.body}</Label>
+      ) : (
+        <View style={styles.workoutBody}>
+          <Text style={[styles.workoutTitle, { color: theme.text }]}>
+            {item.workoutPost.title}
+          </Text>
+          {item.workoutPost.caption ? (
+            <Label>{item.workoutPost.caption}</Label>
+          ) : null}
+          <Row>
+            {item.workoutPost.summary.durationMinutes !== undefined ? (
+              <Text style={[styles.metricBadge, { color: theme.text }]}>
+                {t('socialFeed.card.duration', {
+                  minutes: item.workoutPost.summary.durationMinutes,
+                })}
+              </Text>
+            ) : null}
+            {item.workoutPost.summary.totalSets !== undefined ? (
+              <Text style={[styles.metricBadge, { color: theme.text }]}>
+                {t('socialFeed.card.sets', {
+                  count: item.workoutPost.summary.totalSets,
+                })}
+              </Text>
+            ) : null}
+            {item.workoutPost.summary.exerciseCount !== undefined ? (
+              <Text style={[styles.metricBadge, { color: theme.text }]}>
+                {t('socialFeed.card.exercises', {
+                  count: item.workoutPost.summary.exerciseCount,
+                })}
+              </Text>
+            ) : null}
+            {item.workoutPost.summary.prCount !== undefined &&
+            item.workoutPost.summary.prCount > 0 ? (
+              <Text style={[styles.metricBadge, { color: theme.accent }]}>
+                {t('socialFeed.card.prs', {
+                  count: item.workoutPost.summary.prCount,
+                })}
+              </Text>
+            ) : null}
+            {item.workoutPost.hideWeights ? (
+              <Text style={[styles.metricBadge, { color: theme.muted }]}>
+                {t('socialFeed.card.weightsHidden')}
+              </Text>
+            ) : item.workoutPost.summary.totalVolumeKg !== undefined ? (
+              <Text style={[styles.metricBadge, { color: theme.text }]}>
+                {t('socialFeed.card.volume', {
+                  kg: item.workoutPost.summary.totalVolumeKg,
+                })}
+              </Text>
+            ) : null}
+          </Row>
+        </View>
+      )}
+
+      {likeEntry.error ? (
+        <Text
+          accessibilityRole="alert"
+          style={[styles.errorText, { color: theme.danger }]}
+        >
+          {likeEntry.error}
+        </Text>
+      ) : null}
+
+      <Row>
+        {likeReactions.map((reaction) => {
+          const reactionLabel = tUiPolish(
+            locale,
+            REACTION_LABEL_KEYS[reaction],
+          );
+          const isActiveReaction =
+            likeEntry.liked && likeEntry.reaction === reaction;
+          return (
+            <Pressable
+              key={`${targetKey}-reaction-${reaction}`}
+              testID={`reaction-${reaction}-${item.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={tUiPolish(
+                locale,
+                'uiPolish.social.reaction.aria',
+                { reaction: reactionLabel },
+              )}
+              accessibilityState={{
+                selected: isActiveReaction,
+                disabled: likeEntry.pending,
+              }}
+              disabled={likeEntry.pending}
+              onPress={() => onReact(item, reaction)}
+              style={[
+                styles.reactionChip,
+                isActiveReaction
+                  ? selectedSurface(theme)
+                  : {
+                      backgroundColor: theme.raised,
+                      borderColor: theme.edge,
+                    },
+                { opacity: likeEntry.pending ? 0.5 : 1 },
+              ]}
+            >
+              <Icon
+                name={REACTION_ICONS[reaction]}
+                size={18}
+                color={theme.accent}
+              />
+              <Text
+                style={[
+                  styles.chipText,
+                  {
+                    color: isActiveReaction ? theme.accent : theme.text,
+                  },
+                ]}
+              >
+                {reactionLabel}
+              </Text>
+            </Pressable>
+          );
+        })}
+        <Text
+          testID={`reaction-count-${item.id}`}
+          style={[
+            styles.metaText,
+            { color: likeEntry.liked ? theme.accent : theme.muted },
+          ]}
+        >
+          {reactionSummary}
+        </Text>
+      </Row>
+
+      <Row>
+        <Button
+          title={t('socialFeed.comments.toggle', {
+            count: Math.max(item.commentCount, itemComments.length),
+          })}
+          secondary
+          onPress={() => onToggleComments(targetKey)}
+        />
+        {isOwn && canDelete && !isPendingDelete ? (
+          <Button
+            title={t('socialFeed.card.delete')}
+            secondary
+            disabled={busy}
+            onPress={() => onRequestDelete(targetKey)}
+          />
+        ) : null}
+        {!isOwn && canReport ? (
+          <Button
+            title={t('socialFeed.card.report')}
+            secondary
+            onPress={() => onReport(item)}
+          />
+        ) : null}
+      </Row>
+
+      {isOwn && canDelete && isPendingDelete ? (
+        <View
+          style={[
+            styles.errorBanner,
+            {
+              borderColor: theme.danger,
+              backgroundColor: theme.raised,
+              gap: spacing.sm,
+            },
+          ]}
+        >
+          <Text style={[styles.errorText, { color: theme.danger }]}>
+            {t('socialFeed.card.deleteConfirmPrompt')}
+          </Text>
+          {deleteError ? (
+            <Text
+              accessibilityRole="alert"
+              style={[styles.errorText, { color: theme.danger }]}
+            >
+              {deleteError}
+            </Text>
+          ) : null}
+          <Row>
+            <Button
+              title={t('socialFeed.card.deleteConfirm')}
+              disabled={busy}
+              onPress={() => onConfirmDelete(item)}
+            />
+            <Button
+              title={t('socialFeed.card.deleteCancel')}
+              secondary
+              disabled={busy}
+              onPress={onCancelDelete}
+            />
+          </Row>
+        </View>
+      ) : null}
+
+      {commentsExpanded ? (
+        <View
+          style={[
+            styles.commentsBox,
+            {
+              backgroundColor: theme.raised,
+              borderColor: theme.border,
+            },
+          ]}
+        >
+          {itemComments.length === 0 ? (
+            <Label muted>{t('socialFeed.comments.empty')}</Label>
+          ) : (
+            itemComments.map((comment) => (
+              <View key={comment.id} style={styles.commentRow}>
+                <Text style={[styles.commentAuthor, { color: theme.text }]}>
+                  {resolveAuthorName(
+                    comment.authorId,
+                    t('socialFeed.author.fallback'),
+                    authorNames,
+                  )}
+                </Text>
+                <Text style={[styles.commentBody, { color: theme.text }]}>
+                  {comment.body}
+                </Text>
+              </View>
+            ))
+          )}
+
+          {canComment ? (
+            <View style={styles.commentComposer}>
+              <Field
+                label={t('socialFeed.comments.inputLabel')}
+                placeholder={t('socialFeed.comments.inputPlaceholder')}
+                value={commentDraft}
+                onChangeText={(val) => onChangeCommentDraft(targetKey, val)}
+                editable={!busy}
+              />
+              {commentError ? (
+                <Text
+                  accessibilityRole="alert"
+                  style={[styles.errorText, { color: theme.danger }]}
+                >
+                  {commentError}
+                </Text>
+              ) : null}
+              <Button
+                title={t('socialFeed.comments.submit')}
+                disabled={busy}
+                onPress={() => onSubmitComment(item)}
+              />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </Card>
+  );
+});
 
 export function SocialFeedView({
   locale,
@@ -266,84 +605,123 @@ export function SocialFeedView({
     }
   };
 
-  const handleConfirmDeletePost = async (item: FeedItem) => {
-    if (!onDeletePost || busy) return;
+  const latestRef = useRef({
+    busy,
+    locale,
+    optimisticLikes,
+    commentDrafts,
+    onToggleLike,
+    onAddComment,
+    onDeletePost,
+    onOpenReport,
+  });
+  useLayoutEffect(() => {
+    latestRef.current = {
+      busy,
+      locale,
+      optimisticLikes,
+      commentDrafts,
+      onToggleLike,
+      onAddComment,
+      onDeletePost,
+      onOpenReport,
+    };
+  });
+
+  const handleConfirmDeletePost = useCallback(async (item: FeedItem) => {
+    const { onDeletePost: deletePost, busy: isBusy } = latestRef.current;
+    if (!deletePost || isBusy) return;
     setDeleteError(null);
     setBusyLocal(true);
     try {
-      await onDeletePost({
+      await deletePost({
         postId: item.id,
         targetType: item.kind === 'POST' ? 'POST' : 'WORKOUT_POST',
       });
       setPendingDeleteKey(null);
     } catch {
-      setDeleteError(t('socialFeed.card.deleteError'));
+      setDeleteError(
+        tSocialFeed(latestRef.current.locale, 'socialFeed.card.deleteError'),
+      );
     } finally {
       setBusyLocal(false);
     }
-  };
+  }, []);
 
-  const handleOptimisticLike = async (
-    item: FeedItem,
-    reaction: LikeReaction = 'LIKE',
-  ) => {
-    const targetType: LikeTargetType =
-      item.kind === 'POST' ? 'POST' : 'WORKOUT_POST';
-    const targetKey = makeLikeTargetKey(targetType, item.id);
-    const currentEntry = optimisticLikes[targetKey] ?? getBaseLikeEntry(item);
-    const snapshotState: OptimisticLikeState = {
-      ...optimisticLikes,
-      [targetKey]: currentEntry,
-    };
+  const handleOptimisticLike = useCallback(
+    async (item: FeedItem, reaction: LikeReaction = 'LIKE') => {
+      const targetType: LikeTargetType =
+        item.kind === 'POST' ? 'POST' : 'WORKOUT_POST';
+      const targetKey = makeLikeTargetKey(targetType, item.id);
+      const currentLikes = latestRef.current.optimisticLikes;
+      const currentEntry = currentLikes[targetKey] ?? getBaseLikeEntry(item);
+      const snapshotState: OptimisticLikeState = {
+        ...currentLikes,
+        [targetKey]: currentEntry,
+      };
 
-    const { nextState, previousEntry } = applyOptimisticLikeToggle(
-      snapshotState,
-      { targetKey, reaction },
-    );
-    const optimisticEntry = nextState[targetKey]!;
-
-    setLikeBannerError(null);
-    setOptimisticLikes(nextState);
-
-    try {
-      const result = await onToggleLike({
-        targetType,
-        targetId: item.id,
-        reaction,
-      });
-      setOptimisticLikes((prev) =>
-        commitOptimisticLikeToggle(prev, targetKey, {
-          liked: result ? result.liked : optimisticEntry.liked,
-          count: result ? result.likeCount : optimisticEntry.count,
-          reaction: result
-            ? (result.reaction ?? (result.liked ? reaction : null))
-            : optimisticEntry.reaction,
-        }),
+      const { nextState, previousEntry } = applyOptimisticLikeToggle(
+        snapshotState,
+        { targetKey, reaction },
       );
-    } catch {
-      const rollbackMsg = t('socialFeed.like.rollbackError');
-      setOptimisticLikes((prev) =>
-        rollbackOptimisticLikeToggle(
-          prev,
-          targetKey,
-          previousEntry,
-          rollbackMsg,
-        ),
-      );
-      setLikeBannerError(rollbackMsg);
-    }
-  };
+      const optimisticEntry = nextState[targetKey]!;
 
-  const handleAddComment = async (item: FeedItem) => {
-    if (!onAddComment || busy) return;
+      setLikeBannerError(null);
+      setOptimisticLikes(nextState);
+
+      try {
+        const result = await latestRef.current.onToggleLike({
+          targetType,
+          targetId: item.id,
+          reaction,
+        });
+        setOptimisticLikes((prev) =>
+          commitOptimisticLikeToggle(prev, targetKey, {
+            liked: result ? result.liked : optimisticEntry.liked,
+            count: result ? result.likeCount : optimisticEntry.count,
+            reaction: result
+              ? (result.reaction ?? (result.liked ? reaction : null))
+              : optimisticEntry.reaction,
+          }),
+        );
+      } catch {
+        const rollbackMsg = tSocialFeed(
+          latestRef.current.locale,
+          'socialFeed.like.rollbackError',
+        );
+        setOptimisticLikes((prev) =>
+          rollbackOptimisticLikeToggle(
+            prev,
+            targetKey,
+            previousEntry,
+            rollbackMsg,
+          ),
+        );
+        setLikeBannerError(rollbackMsg);
+      }
+    },
+    [],
+  );
+
+  const handleAddComment = useCallback(async (item: FeedItem) => {
+    const {
+      onAddComment: addComment,
+      busy: isBusy,
+      commentDrafts: drafts,
+      locale: currentLocale,
+    } = latestRef.current;
+    if (!addComment || isBusy) return;
     const targetType: CommentTargetType =
       item.kind === 'POST' ? 'POST' : 'WORKOUT_POST';
     const targetKey = `${targetType}:${item.id}`;
-    const trimmed = (commentDrafts[targetKey] ?? '').trim();
+    const trimmed = (drafts[targetKey] ?? '').trim();
     if (!trimmed) {
       setCommentErrors((prev) => ({
         ...prev,
-        [targetKey]: t('socialFeed.comments.emptyError'),
+        [targetKey]: tSocialFeed(
+          currentLocale,
+          'socialFeed.comments.emptyError',
+        ),
       }));
       return;
     }
@@ -354,18 +732,80 @@ export function SocialFeedView({
     });
     setBusyLocal(true);
     try {
-      await onAddComment({ targetType, targetId: item.id, body: trimmed });
+      await addComment({ targetType, targetId: item.id, body: trimmed });
       setCommentDrafts((prev) => ({ ...prev, [targetKey]: '' }));
     } catch (error) {
       const msg =
         error instanceof DomainError && error.code === 'USER_BLOCKED'
-          ? t('socialFeed.comments.blockedError')
-          : t('socialFeed.comments.submitError');
+          ? tSocialFeed(
+              latestRef.current.locale,
+              'socialFeed.comments.blockedError',
+            )
+          : tSocialFeed(
+              latestRef.current.locale,
+              'socialFeed.comments.submitError',
+            );
       setCommentErrors((prev) => ({ ...prev, [targetKey]: msg }));
     } finally {
       setBusyLocal(false);
     }
-  };
+  }, []);
+
+  const handleReactCard = useCallback(
+    (item: FeedItem, reaction: LikeReaction) => {
+      void handleOptimisticLike(item, reaction);
+    },
+    [handleOptimisticLike],
+  );
+
+  const handleToggleCommentsCard = useCallback((targetKey: string) => {
+    setExpandedComments((prev) => ({
+      ...prev,
+      [targetKey]: !prev[targetKey],
+    }));
+  }, []);
+
+  const handleRequestDeleteCard = useCallback((targetKey: string) => {
+    setDeleteError(null);
+    setPendingDeleteKey(targetKey);
+  }, []);
+
+  const handleConfirmDeleteCard = useCallback(
+    (item: FeedItem) => {
+      void handleConfirmDeletePost(item);
+    },
+    [handleConfirmDeletePost],
+  );
+
+  const handleCancelDeleteCard = useCallback(() => {
+    setDeleteError(null);
+    setPendingDeleteKey(null);
+  }, []);
+
+  const handleReportCard = useCallback((item: FeedItem) => {
+    latestRef.current.onOpenReport?.({
+      targetType: item.kind === 'POST' ? 'POST' : 'WORKOUT_POST',
+      targetId: item.id,
+      targetOwnerId: item.authorId,
+    });
+  }, []);
+
+  const handleChangeCommentDraftCard = useCallback(
+    (targetKey: string, val: string) => {
+      setCommentDrafts((prev) => ({
+        ...prev,
+        [targetKey]: val,
+      }));
+    },
+    [],
+  );
+
+  const handleSubmitCommentCard = useCallback(
+    (item: FeedItem) => {
+      void handleAddComment(item);
+    },
+    [handleAddComment],
+  );
 
   const renderVisibilityPicker = (
     current: SocialVisibility,
@@ -649,319 +1089,41 @@ export function SocialFeedView({
           const targetType: LikeTargetType =
             item.kind === 'POST' ? 'POST' : 'WORKOUT_POST';
           const targetKey = makeLikeTargetKey(targetType, item.id);
-          const likeEntry =
-            optimisticLikes[targetKey] ?? getBaseLikeEntry(item);
-          const authorLabel = resolveAuthorName(
-            item.authorId,
-            t('socialFeed.author.fallback'),
-            authorNames,
-          );
-          const isOwn = item.authorId === viewerId;
-          const commentsExpanded = Boolean(expandedComments[targetKey]);
-          const itemComments = commentsByTarget[targetKey] ?? [];
-          const reactionSummary = likeEntry.liked
-            ? t('socialFeed.like.activeAction', { count: likeEntry.count })
-            : t('socialFeed.like.count', { count: likeEntry.count });
+          const isPendingDelete = pendingDeleteKey === targetKey;
 
           return (
-            <Card key={targetKey}>
-              <View style={styles.cardHeader}>
-                <Text style={[styles.authorName, { color: theme.text }]}>
-                  {authorLabel}
-                </Text>
-                <Text style={[styles.metaText, { color: theme.muted }]}>
-                  {`${t(
-                    item.kind === 'WORKOUT_POST'
-                      ? 'socialFeed.card.workoutBadge'
-                      : 'socialFeed.card.postBadge',
-                  )} · ${t(VISIBILITY_LABEL_KEYS[item.visibility])}`}
-                </Text>
-              </View>
-
-              {item.kind === 'POST' ? (
-                <Label>{item.post.body}</Label>
-              ) : (
-                <View style={styles.workoutBody}>
-                  <Text style={[styles.workoutTitle, { color: theme.text }]}>
-                    {item.workoutPost.title}
-                  </Text>
-                  {item.workoutPost.caption ? (
-                    <Label>{item.workoutPost.caption}</Label>
-                  ) : null}
-                  <Row>
-                    {item.workoutPost.summary.durationMinutes !== undefined ? (
-                      <Text style={[styles.metricBadge, { color: theme.text }]}>
-                        {t('socialFeed.card.duration', {
-                          minutes: item.workoutPost.summary.durationMinutes,
-                        })}
-                      </Text>
-                    ) : null}
-                    {item.workoutPost.summary.totalSets !== undefined ? (
-                      <Text style={[styles.metricBadge, { color: theme.text }]}>
-                        {t('socialFeed.card.sets', {
-                          count: item.workoutPost.summary.totalSets,
-                        })}
-                      </Text>
-                    ) : null}
-                    {item.workoutPost.summary.exerciseCount !== undefined ? (
-                      <Text style={[styles.metricBadge, { color: theme.text }]}>
-                        {t('socialFeed.card.exercises', {
-                          count: item.workoutPost.summary.exerciseCount,
-                        })}
-                      </Text>
-                    ) : null}
-                    {item.workoutPost.summary.prCount !== undefined &&
-                    item.workoutPost.summary.prCount > 0 ? (
-                      <Text
-                        style={[styles.metricBadge, { color: theme.accent }]}
-                      >
-                        {t('socialFeed.card.prs', {
-                          count: item.workoutPost.summary.prCount,
-                        })}
-                      </Text>
-                    ) : null}
-                    {item.workoutPost.hideWeights ? (
-                      <Text
-                        style={[styles.metricBadge, { color: theme.muted }]}
-                      >
-                        {t('socialFeed.card.weightsHidden')}
-                      </Text>
-                    ) : item.workoutPost.summary.totalVolumeKg !== undefined ? (
-                      <Text style={[styles.metricBadge, { color: theme.text }]}>
-                        {t('socialFeed.card.volume', {
-                          kg: item.workoutPost.summary.totalVolumeKg,
-                        })}
-                      </Text>
-                    ) : null}
-                  </Row>
-                </View>
+            <FeedPostCard
+              key={targetKey}
+              item={item}
+              targetKey={targetKey}
+              locale={locale}
+              isOwn={item.authorId === viewerId}
+              authorLabel={resolveAuthorName(
+                item.authorId,
+                t('socialFeed.author.fallback'),
+                authorNames,
               )}
-
-              {likeEntry.error ? (
-                <Text
-                  accessibilityRole="alert"
-                  style={[styles.errorText, { color: theme.danger }]}
-                >
-                  {likeEntry.error}
-                </Text>
-              ) : null}
-
-              <Row>
-                {likeReactions.map((reaction) => {
-                  const reactionLabel = tUiPolish(
-                    locale,
-                    REACTION_LABEL_KEYS[reaction],
-                  );
-                  const isActiveReaction =
-                    likeEntry.liked && likeEntry.reaction === reaction;
-                  return (
-                    <Pressable
-                      key={`${targetKey}-reaction-${reaction}`}
-                      testID={`reaction-${reaction}-${item.id}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={tUiPolish(
-                        locale,
-                        'uiPolish.social.reaction.aria',
-                        { reaction: reactionLabel },
-                      )}
-                      accessibilityState={{
-                        selected: isActiveReaction,
-                        disabled: likeEntry.pending,
-                      }}
-                      disabled={likeEntry.pending}
-                      onPress={() => {
-                        void handleOptimisticLike(item, reaction);
-                      }}
-                      style={[
-                        styles.reactionChip,
-                        isActiveReaction
-                          ? selectedSurface(theme)
-                          : {
-                              backgroundColor: theme.raised,
-                              borderColor: theme.edge,
-                            },
-                        { opacity: likeEntry.pending ? 0.5 : 1 },
-                      ]}
-                    >
-                      <Icon
-                        name={REACTION_ICONS[reaction]}
-                        size={18}
-                        color={theme.accent}
-                      />
-                      <Text
-                        style={[
-                          styles.chipText,
-                          {
-                            color: isActiveReaction ? theme.accent : theme.text,
-                          },
-                        ]}
-                      >
-                        {reactionLabel}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-                <Text
-                  testID={`reaction-count-${item.id}`}
-                  style={[
-                    styles.metaText,
-                    { color: likeEntry.liked ? theme.accent : theme.muted },
-                  ]}
-                >
-                  {reactionSummary}
-                </Text>
-              </Row>
-
-              <Row>
-                <Button
-                  title={t('socialFeed.comments.toggle', {
-                    count: Math.max(item.commentCount, itemComments.length),
-                  })}
-                  secondary
-                  onPress={() =>
-                    setExpandedComments((prev) => ({
-                      ...prev,
-                      [targetKey]: !prev[targetKey],
-                    }))
-                  }
-                />
-                {isOwn && onDeletePost && pendingDeleteKey !== targetKey ? (
-                  <Button
-                    title={t('socialFeed.card.delete')}
-                    secondary
-                    disabled={busy}
-                    onPress={() => {
-                      setDeleteError(null);
-                      setPendingDeleteKey(targetKey);
-                    }}
-                  />
-                ) : null}
-                {!isOwn && onOpenReport ? (
-                  <Button
-                    title={t('socialFeed.card.report')}
-                    secondary
-                    onPress={() =>
-                      onOpenReport({
-                        targetType:
-                          item.kind === 'POST' ? 'POST' : 'WORKOUT_POST',
-                        targetId: item.id,
-                        targetOwnerId: item.authorId,
-                      })
-                    }
-                  />
-                ) : null}
-              </Row>
-
-              {isOwn && onDeletePost && pendingDeleteKey === targetKey ? (
-                <View
-                  style={[
-                    styles.errorBanner,
-                    {
-                      borderColor: theme.danger,
-                      backgroundColor: theme.raised,
-                      gap: spacing.sm,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.errorText, { color: theme.danger }]}>
-                    {t('socialFeed.card.deleteConfirmPrompt')}
-                  </Text>
-                  {deleteError ? (
-                    <Text
-                      accessibilityRole="alert"
-                      style={[styles.errorText, { color: theme.danger }]}
-                    >
-                      {deleteError}
-                    </Text>
-                  ) : null}
-                  <Row>
-                    <Button
-                      title={t('socialFeed.card.deleteConfirm')}
-                      disabled={busy}
-                      onPress={() => {
-                        void handleConfirmDeletePost(item);
-                      }}
-                    />
-                    <Button
-                      title={t('socialFeed.card.deleteCancel')}
-                      secondary
-                      disabled={busy}
-                      onPress={() => {
-                        setDeleteError(null);
-                        setPendingDeleteKey(null);
-                      }}
-                    />
-                  </Row>
-                </View>
-              ) : null}
-
-              {commentsExpanded ? (
-                <View
-                  style={[
-                    styles.commentsBox,
-                    {
-                      backgroundColor: theme.raised,
-                      borderColor: theme.border,
-                    },
-                  ]}
-                >
-                  {itemComments.length === 0 ? (
-                    <Label muted>{t('socialFeed.comments.empty')}</Label>
-                  ) : (
-                    itemComments.map((comment) => (
-                      <View key={comment.id} style={styles.commentRow}>
-                        <Text
-                          style={[styles.commentAuthor, { color: theme.text }]}
-                        >
-                          {resolveAuthorName(
-                            comment.authorId,
-                            t('socialFeed.author.fallback'),
-                            authorNames,
-                          )}
-                        </Text>
-                        <Text
-                          style={[styles.commentBody, { color: theme.text }]}
-                        >
-                          {comment.body}
-                        </Text>
-                      </View>
-                    ))
-                  )}
-
-                  {onAddComment ? (
-                    <View style={styles.commentComposer}>
-                      <Field
-                        label={t('socialFeed.comments.inputLabel')}
-                        placeholder={t('socialFeed.comments.inputPlaceholder')}
-                        value={commentDrafts[targetKey] ?? ''}
-                        onChangeText={(val) =>
-                          setCommentDrafts((prev) => ({
-                            ...prev,
-                            [targetKey]: val,
-                          }))
-                        }
-                        editable={!busy}
-                      />
-                      {commentErrors[targetKey] ? (
-                        <Text
-                          accessibilityRole="alert"
-                          style={[styles.errorText, { color: theme.danger }]}
-                        >
-                          {commentErrors[targetKey]}
-                        </Text>
-                      ) : null}
-                      <Button
-                        title={t('socialFeed.comments.submit')}
-                        disabled={busy}
-                        onPress={() => {
-                          void handleAddComment(item);
-                        }}
-                      />
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
-            </Card>
+              authorNames={authorNames}
+              optimisticLike={optimisticLikes[targetKey]}
+              commentsExpanded={Boolean(expandedComments[targetKey])}
+              itemComments={commentsByTarget[targetKey] ?? EMPTY_COMMENTS}
+              commentDraft={commentDrafts[targetKey] ?? ''}
+              commentError={commentErrors[targetKey]}
+              isPendingDelete={isPendingDelete}
+              deleteError={isPendingDelete ? deleteError : null}
+              busy={busy}
+              canDelete={Boolean(onDeletePost)}
+              canReport={Boolean(onOpenReport)}
+              canComment={Boolean(onAddComment)}
+              onReact={handleReactCard}
+              onToggleComments={handleToggleCommentsCard}
+              onRequestDelete={handleRequestDeleteCard}
+              onConfirmDelete={handleConfirmDeleteCard}
+              onCancelDelete={handleCancelDeleteCard}
+              onReport={handleReportCard}
+              onChangeCommentDraft={handleChangeCommentDraftCard}
+              onSubmitComment={handleSubmitCommentCard}
+            />
           );
         })
       )}

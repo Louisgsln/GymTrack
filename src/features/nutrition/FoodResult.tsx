@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
@@ -14,9 +14,9 @@ type FoodResultProps = {
   favorite: boolean;
   busy: boolean;
   divider: boolean;
-  onSelect: () => void;
-  onFavorite?: () => void;
-  onAdd?: () => void;
+  onSelect: (food: CanonicalFoodItem) => void;
+  onFavorite?: (food: CanonicalFoodItem) => void;
+  onAdd?: (food: CanonicalFoodItem) => void;
 };
 
 function preview(food: CanonicalFoodItem) {
@@ -29,7 +29,7 @@ function preview(food: CanonicalFoodItem) {
   }
 }
 
-export function FoodResult({
+export const FoodResult = memo(function FoodResult({
   food,
   locale,
   favorite,
@@ -71,7 +71,7 @@ export function FoodResult({
         accessibilityRole="button"
         accessibilityLabel={food.name}
         accessibilityHint={`${details}, ${calories}`}
-        onPress={onSelect}
+        onPress={() => onSelect(food)}
         style={({ pressed }) => [styles.main, { opacity: pressed ? 0.65 : 1 }]}
       >
         <View style={styles.line}>
@@ -102,7 +102,7 @@ export function FoodResult({
           accessibilityRole="button"
           accessibilityLabel={`${tNutrition(locale, favorite ? 'nutrition.details.favoriteRemove' : 'nutrition.details.favoriteAdd')} · ${food.name}`}
           accessibilityState={{ selected: favorite }}
-          onPress={onFavorite}
+          onPress={() => onFavorite(food)}
           style={styles.action}
         >
           <Icon name="star" size={18} color={favorite ? c.accent : c.muted} />
@@ -115,7 +115,7 @@ export function FoodResult({
           accessibilityHint={`${portion}, ${calories}`}
           accessibilityState={{ disabled: busy }}
           disabled={busy}
-          onPress={onAdd}
+          onPress={() => onAdd(food)}
           style={({ pressed }) => [
             styles.action,
             { opacity: busy || pressed ? 0.5 : 1 },
@@ -128,7 +128,7 @@ export function FoodResult({
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   row: {

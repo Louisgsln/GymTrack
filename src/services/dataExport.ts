@@ -1,4 +1,3 @@
-import { webFontFaces } from '../theme/webTypography';
 import { palettes } from '../theme/colors';
 import { APP_NAME } from '../constants/brand';
 import type { Database, SqlConnection } from '../database/connection';
@@ -7,6 +6,27 @@ import { isPullOnlyEntityType, SYNCABLE_ENTITY_ORDER } from '../types/authSync';
 import { schemas, type Entities, type EntityType } from '../types/entities';
 import { DomainError } from '../utils/errors';
 import { localDay } from '../features/history/dates';
+import { invalidateDailyAggregateTx } from './dailyAggregates';
+
+let webFontFacesLoader: ((standalone?: boolean) => string) | null = null;
+
+/**
+ * Registers a preloaded `webFontFaces` renderer (used by `web/server.ts` so
+ * Vite SSR CLI subprocesses don't run dynamic `import()` after Vite closes,
+ * while keeping mobile cold start completely free of `webFonts.json`).
+ */
+export function registerWebFontFaces(
+  fn: (standalone?: boolean) => string,
+): void {
+  webFontFacesLoader = fn;
+}
+
+async function loadWebFontFaces(standalone = false): Promise<string> {
+  if (webFontFacesLoader) return webFontFacesLoader(standalone);
+  const { webFontFaces } = await import('../theme/webTypography');
+  webFontFacesLoader = webFontFaces;
+  return webFontFaces(standalone);
+}
 
 export const SENSITIVE_HEALTH_EXPORT_TABLES: readonly EntityType[] = [
   'optional_medication_logs',
@@ -330,6 +350,8 @@ export async function importExportedData(
   await db.transaction(async (tx) => {
     const idMap = new Map<string, string>();
     const now = repo.runtime.now();
+    const affectedAggregateDates = new Set<string>();
+    let invalidateAllAggregates = false;
 
     // Preload existing natural keys to avoid UNIQUE constraint collisions on
     // re-import or restore onto an account with default slots/types/profile.
@@ -504,6 +526,24 @@ export async function importExportedData(
         }
 
         await repo.save(table, record as unknown as Entities[typeof table], tx);
+        if (
+          table === 'food_diary_entries' ||
+          table === 'water_logs' ||
+          table === 'activity_entries' ||
+          table === 'step_entries' ||
+          table === 'weight_entries' ||
+          table === 'daily_completions'
+        ) {
+          if (typeof record.diaryDate === 'string' && record.diaryDate) {
+            affectedAggregateDates.add(record.diaryDate);
+          }
+        } else if (table === 'workouts') {
+          if (typeof record.startedAt === 'string' && record.startedAt) {
+            affectedAggregateDates.add(localDay(record.startedAt));
+          }
+        } else if (table === 'workout_exercises' || table === 'workout_sets') {
+          invalidateAllAggregates = true;
+        }
         tableImported += 1;
         importedCount += 1;
       }
@@ -511,6 +551,16 @@ export async function importExportedData(
       if (tableImported > 0) {
         importedByTable[table] = tableImported;
       }
+    }
+
+    if (invalidateAllAggregates) {
+      await tx.run('DELETE FROM daily_aggregates WHERE owner_id = ?', [
+        ownerId,
+      ]);
+    } else if (affectedAggregateDates.size > 0) {
+      await invalidateDailyAggregateTx(tx, ownerId, [
+        ...affectedAggregateDates,
+      ]);
     }
   });
 
@@ -654,6 +704,7 @@ export async function exportWorkoutsCsv(
   );
   const weByWorkout = new Map<string, typeof workoutExercises>();
   for (const we of workoutExercises) {
+    if (we.deletedAt) continue;
     const list = weByWorkout.get(we.workoutId) ?? [];
     list.push(we);
     weByWorkout.set(we.workoutId, list);
@@ -821,6 +872,7 @@ export async function generatePrintableReportHtml(
 
   const weByWorkout = new Map<string, string[]>();
   for (const we of workoutExercises) {
+    if (we.deletedAt) continue;
     const ids = weByWorkout.get(we.workoutId) ?? [];
     ids.push(we.id);
     weByWorkout.set(we.workoutId, ids);
@@ -1051,6 +1103,8 @@ export async function generatePrintableReportHtml(
           <div class="stat"><span>${escapeHtml(labels.weightChange)}</span><strong>${weightDelta >= 0 ? '+' : ''}${weightDelta} kg</strong></div>
         </div>`;
 
+  const fontFacesCss = await loadWebFontFaces(true);
+
   return `<!DOCTYPE html>
 <html lang="${locale}">
 <head>
@@ -1058,7 +1112,7 @@ export async function generatePrintableReportHtml(
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(labels.title)}</title>
   <style>
-    ${webFontFaces(true)}
+    ${fontFacesCss}
     h1,h2,h3,strong,th { font-family: "Manrope", sans-serif; font-weight: 700; }
     body { font-family: "DM Sans", sans-serif; color: ${palettes.light.text}; background:${palettes.light.background};margin:24px; line-height: 1.5; }
     header { border-bottom: 2px solid ${palettes.light.text}; padding-bottom: 12px; margin-bottom: 20px; }

@@ -119,6 +119,7 @@ export interface BoundDiaryViewProps {
   authSync?: AuthSyncServices;
   userAllergens?: string[];
   initialAction?: 'quick-add' | 'barcode' | 'search';
+  initialSearchQuery?: string;
   initialDate?: string;
   todayDate?: string;
   initialSection?: NutritionSectionTab;
@@ -578,6 +579,7 @@ export function BoundDiaryView({
   userAllergens: explicitUserAllergens,
   initialDate,
   initialAction,
+  initialSearchQuery,
   todayDate,
   initialSection = 'DIARY',
   searchDebounceMs = 125,
@@ -1638,7 +1640,12 @@ export function BoundDiaryView({
   const handleSaveRecipe = useCallback(
     async (input: CreateRecipeInput) => {
       if (editingRecipe) {
-        await advanced.updateRecipe(editingRecipe.recipe.id, input);
+        await advanced.updateRecipe(editingRecipe.recipe.id, {
+          ...input,
+          description: input.description ?? null,
+          totalYieldGrams: input.totalYieldGrams ?? null,
+          instructions: input.instructions ?? [],
+        });
       } else {
         await advanced.createRecipe(input);
       }
@@ -2237,6 +2244,7 @@ export function BoundDiaryView({
             title={sections.DIARY}
             headerAction={toolsAction}
             initialAction={initialAction}
+            initialSearchQuery={initialSearchQuery}
             calorieGoal={computedGoal?.effectiveCalories}
             baseCalorieGoal={computedGoal?.baseCalories}
             exerciseCaloriesAdded={computedGoal?.exerciseCaloriesAdded}

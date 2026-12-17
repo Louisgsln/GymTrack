@@ -26,6 +26,7 @@ import {
 } from '../types/social';
 import { DomainError } from '../utils/errors';
 import { sha256Hex } from '../utils/sha256';
+import { invalidateDailyAggregateTx } from './dailyAggregates';
 
 /**
  * Deterministic SHA-256 hex digest for share tokens (§141).
@@ -1001,6 +1002,14 @@ export async function copyFriendMeal(
       const parsed = diaryEntrySchema.parse(candidate);
       const saved = await viewerRepo.save('food_diary_entries', parsed, tx);
       created.push(saved);
+    }
+
+    if (created.length > 0) {
+      await invalidateDailyAggregateTx(
+        tx,
+        viewerRepo.ownerId,
+        input.targetDate,
+      );
     }
 
     if (receiptKey) {

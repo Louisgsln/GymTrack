@@ -51,6 +51,8 @@ export interface BoundPlanningViewProps {
   authSync?: AuthSyncServices;
   userAllergens?: string[];
   initialSubTab?: PlanningSubTab;
+  initialPlanId?: string;
+  initialRecipeQuery?: string;
   referenceDate?: string;
 }
 
@@ -75,6 +77,8 @@ export function BoundPlanningView({
   authSync,
   userAllergens: explicitUserAllergens,
   initialSubTab = 'PLANNER',
+  initialPlanId,
+  initialRecipeQuery,
   referenceDate,
 }: BoundPlanningViewProps) {
   const t = useTranslation();
@@ -83,7 +87,20 @@ export function BoundPlanningView({
 
   const todayDate = referenceDate ?? localDiaryDate(new Date());
   const [subTab, setSubTab] = useState<PlanningSubTab>(initialSubTab);
-  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(
+    initialPlanId ?? null,
+  );
+  const [prevInitialPlanId, setPrevInitialPlanId] = useState(initialPlanId);
+  if (prevInitialPlanId !== initialPlanId) {
+    setPrevInitialPlanId(initialPlanId);
+    if (initialPlanId) {
+      setSelectedPlanId(initialPlanId);
+    }
+  }
+  const initialRecipeFilter = useMemo(
+    () => (initialRecipeQuery ? { query: initialRecipeQuery } : undefined),
+    [initialRecipeQuery],
+  );
   const [selectedGroceryListId, setSelectedGroceryListId] = useState<
     string | null
   >(null);
@@ -593,6 +610,7 @@ export function BoundPlanningView({
           recipes={recipes}
           userAllergens={resolvedUserAllergens}
           activePlan={activePlanDetails}
+          initialFilter={initialRecipeFilter}
           locale={locale}
           onUseInPlan={handleUseRecipeInPlan}
           onInsertRecipeInPlan={handleInsertRecipeInPlan}

@@ -6,7 +6,7 @@ import {
 } from './browser-assets';
 import { mineralCss } from './mineralCss';
 import { APP_NAME } from '../src/constants/brand';
-import { webFontData } from '../src/theme/webTypography';
+import { webFontData, webFontFaces } from '../src/theme/webTypography';
 import { readFile } from 'node:fs/promises';
 import {
   createHash,
@@ -52,7 +52,10 @@ import {
   verifyFood,
 } from '../src/services/adminService';
 import { createAuthSyncServices } from '../src/services/authSync';
-import { serializeUserDataExportJson } from '../src/services/dataExport';
+import {
+  registerWebFontFaces,
+  serializeUserDataExportJson,
+} from '../src/services/dataExport';
 import { createEcosystemPlatformServices } from '../src/services/ecosystemPlatform';
 import { createHealthProgressServices } from '../src/services/healthProgress';
 import { createNutritionAdvancedServices } from '../src/services/nutritionAdvanced';
@@ -102,6 +105,8 @@ import type {
   CompanionProgramSummary,
   ReportRangeDays,
 } from './companion/WebCompanionApp';
+
+registerWebFontFaces(webFontFaces);
 
 export type GymTrackWebServerMode = 'companion' | 'admin';
 
@@ -1819,8 +1824,11 @@ export async function createGymTrackWebServer(
 
         if (normalizedPath === '/api/companion/goals') {
           const input = companionGoalsBodySchema.parse(rawBody);
+          const activeGoal =
+            await companionServices.nutritionAdvanced.getActiveNutritionGoal();
           const savedGoal =
             await companionServices.nutritionAdvanced.saveNutritionGoal({
+              ...(activeGoal ? { id: activeGoal.id } : {}),
               mode: input.mode,
               targetCalories: input.targetCalories,
               ...(input.proteinG !== undefined

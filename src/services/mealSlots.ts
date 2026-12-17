@@ -10,6 +10,7 @@ import {
 } from '../types/nutrition';
 import { DomainError } from '../utils/errors';
 import { sha256Hex } from '../utils/sha256';
+import { invalidateDailyAggregateTx } from './dailyAggregates';
 import { queryEntriesForDate } from './diaryEntries';
 
 const slotLabelSchema = z.string().trim().min(1).max(100);
@@ -468,6 +469,7 @@ export async function deleteMealSlot(
     const deletedAt = repo.runtime.now();
     if (contents) {
       let activeSlots: MealSlot[] | undefined;
+      let deletedAnyEntry = false;
       for (const id of new Set(contents.entryIds)) {
         const entry = await repo.get('food_diary_entries', id, tx);
         if (entry.deletedAt) continue;
@@ -485,6 +487,10 @@ export async function deleteMealSlot(
         }
         if (currentSlotId !== slotId) throw new DomainError('CONFLICT');
         await repo.save('food_diary_entries', { ...entry, deletedAt }, tx);
+        deletedAnyEntry = true;
+      }
+      if (deletedAnyEntry) {
+        await invalidateDailyAggregateTx(tx, repo.ownerId, contents.diaryDate);
       }
       const { diaryDate } = contents;
       if (slot.isDefault) {

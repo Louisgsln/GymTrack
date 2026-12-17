@@ -4,7 +4,6 @@ import {
   type NutrientValues,
 } from '../types/nutrition';
 import {
-  recipeLibraryItemSchema,
   type GroceryCategory,
   type GroceryUnit,
   type MealPlanBudgetLevel,
@@ -117,7 +116,7 @@ function defineCuratedRecipe(spec: RawRecipeSpec): RecipeLibraryItem {
     1 / spec.totalServings,
   );
 
-  return recipeLibraryItemSchema.parse({
+  return {
     id: spec.id,
     title: spec.titleEn,
     titleFr: spec.titleFr,
@@ -135,7 +134,7 @@ function defineCuratedRecipe(spec: RawRecipeSpec): RecipeLibraryItem {
     instructionsFr: [...spec.instructionsFr],
     instructionsEn: [...spec.instructionsEn],
     nutrientsPerServing,
-  });
+  };
 }
 
 const RAW_RECIPES: readonly RawRecipeSpec[] = [

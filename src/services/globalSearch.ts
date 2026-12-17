@@ -517,7 +517,7 @@ export class SqliteGlobalSearchProvider implements SearchEngineProvider {
                     ? `${recipe.totalServings} portion(s)`
                     : `${recipe.totalServings} servings`),
                 badge: 'CUSTOM',
-                route: '/meal-plan',
+                route: 'diary',
                 params: {
                   entityId: recipe.id,
                   recipeId: recipe.id,

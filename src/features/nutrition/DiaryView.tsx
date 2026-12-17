@@ -57,6 +57,7 @@ export interface DiaryViewProps {
   headerAction?: ReactNode;
   title?: string;
   initialAction?: 'quick-add' | 'barcode' | 'search';
+  initialSearchQuery?: string;
   calorieGoal?: number;
   baseCalorieGoal?: number;
   exerciseCaloriesAdded?: number;
@@ -186,6 +187,7 @@ export function DiaryView({
   title,
   headerAction,
   initialAction,
+  initialSearchQuery,
   calorieGoal,
   baseCalorieGoal,
   exerciseCaloriesAdded,
@@ -292,8 +294,18 @@ export function DiaryView({
     onSubViewChange?.(subView);
   }, [onSubViewChange, subView]);
   const [openScanner, setOpenScanner] = useState(initialAction === 'barcode');
-  const [searchText, setSearchText] = useState('');
+  const [searchText, setSearchText] = useState(initialSearchQuery ?? '');
   const [searchTab, setSearchTab] = useState<FoodSearchTab>('SEARCH');
+  const appliedInitialQueryRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const trimmed = initialSearchQuery?.trim();
+    if (!trimmed || appliedInitialQueryRef.current === trimmed) return;
+    appliedInitialQueryRef.current = trimmed;
+    setSearchText(initialSearchQuery ?? '');
+    if (subView === 'SEARCH') {
+      void onSearchFoods?.(trimmed);
+    }
+  }, [initialSearchQuery, onSearchFoods, subView]);
   const exitSearch = () => {
     setSearchText('');
     setSearchTab('SEARCH');

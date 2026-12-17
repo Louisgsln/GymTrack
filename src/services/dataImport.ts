@@ -8,6 +8,7 @@ import {
   type Nutrients,
 } from '../types/entities';
 import { DomainError } from '../utils/errors';
+import { invalidateDailyAggregateTx } from './dailyAggregates';
 
 export interface ImportRowError {
   rowNumber: number;
@@ -704,6 +705,7 @@ export async function commitNutritionImport(
 
   return db.transaction(async (tx) => {
     const entryIds: string[] = [];
+    const affectedDates = new Set<string>();
     for (const rawItem of items) {
       const parsed = importedNutritionItemSchema.safeParse(rawItem);
       if (!parsed.success) {
@@ -747,6 +749,11 @@ export async function commitNutritionImport(
         tx,
       );
       entryIds.push(saved.id);
+      affectedDates.add(item.diaryDate);
+    }
+
+    if (affectedDates.size > 0) {
+      await invalidateDailyAggregateTx(tx, ownerId, [...affectedDates]);
     }
 
     return {
@@ -803,11 +810,13 @@ export async function commitWorkoutImport(
     }
 
     const workoutIds: string[] = [];
+    const affectedDates = new Set<string>();
     let exercisesCreated = 0;
     let setsImported = 0;
 
     for (const groupItems of workoutGroups.values()) {
       const first = groupItems[0]!;
+      affectedDates.add(first.workoutDate);
       const startedAt = `${first.workoutDate}T12:00:00.000Z`;
       const finishedAt = `${first.workoutDate}T13:00:00.000Z`;
 
@@ -905,6 +914,10 @@ export async function commitWorkoutImport(
           setsImported++;
         }
       }
+    }
+
+    if (affectedDates.size > 0) {
+      await invalidateDailyAggregateTx(tx, ownerId, [...affectedDates]);
     }
 
     return {

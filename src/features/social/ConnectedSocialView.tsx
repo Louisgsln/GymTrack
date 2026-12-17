@@ -46,7 +46,7 @@ import { DomainError } from '../../utils/errors';
 import { sha256Hex } from '../../utils/sha256';
 import { localDay } from '../history/dates';
 import { localDiaryDate } from '../nutrition/calculations';
-import { shiftDiaryDate } from '../nutrition/diaryOperations';
+import { isValidDiaryDate, shiftDiaryDate } from '../nutrition/diaryOperations';
 import { computeUserStreaks } from '../progress/overview';
 import { summarizeSets } from '../training/calculations';
 import { buildPerformance } from '../training/performance';
@@ -882,8 +882,11 @@ export function BoundSocialView({
         );
         finishedWorkoutsCount = finishedWorkouts.length;
         const finishedWorkoutIds = new Set(finishedWorkouts.map((w) => w.id));
+        const activeWorkoutExercises = workoutExercises.filter(
+          (we) => !we.deletedAt,
+        );
         const workoutIdByExerciseItemId = new Map(
-          workoutExercises.map((we) => [we.id, we.workoutId]),
+          activeWorkoutExercises.map((we) => [we.id, we.workoutId]),
         );
         const finishedSets = workoutSets.filter(
           (s) =>
@@ -921,7 +924,7 @@ export function BoundSocialView({
         const performance = buildPerformance({
           workouts,
           exercises,
-          workoutExercises,
+          workoutExercises: activeWorkoutExercises,
           sets: workoutSets,
         });
         const prCount = Object.values(performance.recordsByWorkoutId).reduce(
@@ -1429,18 +1432,22 @@ export function BoundSocialView({
     [invalidateSocial, social],
   );
 
+  const resolvedShareTargetDate = isValidDiaryDate(shareLookupDate.trim())
+    ? shareLookupDate.trim()
+    : todayDate;
+
   const handleCopySharedMeal = useCallback(
     async (mealGroup: SharedDiaryMealGroup) => {
       await social.diarySharing.copyFriendMeal({
         sharedEntries: mealGroup.entries,
-        targetDate: shareLookupDate || todayDate,
+        targetDate: resolvedShareTargetDate,
         targetMealName: mealGroup.meal,
       });
       await queryClient.invalidateQueries({ queryKey: ['nutrition'] });
       await queryClient.invalidateQueries({ queryKey: ['today'] });
       await queryClient.invalidateQueries({ queryKey: ['progress'] });
     },
-    [queryClient, shareLookupDate, social, todayDate],
+    [queryClient, resolvedShareTargetDate, social],
   );
 
   const handleLookupSharedDiary = useCallback(async () => {
@@ -1901,7 +1908,7 @@ export function BoundSocialView({
               }
               sharedDiary={sharedDiary}
               errorCode={sharedDiaryError}
-              targetDate={shareLookupDate || todayDate}
+              targetDate={resolvedShareTargetDate}
               onCopyMeal={handleCopySharedMeal}
             />
           ) : null}

@@ -290,7 +290,14 @@ async function postCompanionMutation(
   return payload;
 }
 
-function ConnectedCompanionBrowser({
+export function resolvePopStateDiaryDate(
+  urlDate: string | null,
+  initialDiaryDate: string,
+): string {
+  return urlDate ?? initialDiaryDate;
+}
+
+export function ConnectedCompanionBrowser({
   initialSnapshot,
   initialPrograms,
   initialRoute,
@@ -310,6 +317,7 @@ function ConnectedCompanionBrowser({
 
   const localeRef = useRef<WebCompanionLocale>(initialLocale);
   const themeRef = useRef<WebTheme>(initialTheme);
+  const initialDiaryDateRef = useRef<string>(initialSnapshot.diary.diaryDate);
   const diaryDateRef = useRef<string>(initialSnapshot.diary.diaryDate);
   const rangeDaysRef = useRef<ReportRangeDays>(initialRangeDays);
 
@@ -440,9 +448,13 @@ function ConnectedCompanionBrowser({
       const urlDate =
         current.searchParams.get('date') ??
         current.searchParams.get('diaryDate');
+      const targetDate = resolvePopStateDiaryDate(
+        urlDate,
+        initialDiaryDateRef.current,
+      );
       if (
         rangeChanged ||
-        (urlDate && urlDate !== diaryDateRef.current) ||
+        targetDate !== diaryDateRef.current ||
         (urlLocale && urlLocale !== snapshot.locale)
       ) {
         const params = new URLSearchParams(current.searchParams);
@@ -690,9 +702,11 @@ async function boot() {
   );
 }
 
-void boot().catch((error) =>
-  console.error(
-    APP_NAME,
-    error instanceof Error ? error.message : 'Browser unavailable',
-  ),
-);
+if (typeof document !== 'undefined') {
+  void boot().catch((error) =>
+    console.error(
+      APP_NAME,
+      error instanceof Error ? error.message : 'Browser unavailable',
+    ),
+  );
+}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
@@ -122,6 +122,16 @@ export function RecipeLibraryView({
     tMealPlanner(locale, key, params);
 
   const [query, setQuery] = useState(initialFilter?.query ?? '');
+  const deferredQuery = useDeferredValue(query);
+  const [prevInitialQuery, setPrevInitialQuery] = useState(
+    initialFilter?.query,
+  );
+  if (prevInitialQuery !== initialFilter?.query) {
+    setPrevInitialQuery(initialFilter?.query);
+    if (initialFilter?.query !== undefined) {
+      setQuery(initialFilter.query);
+    }
+  }
   const [mealSlot, setMealSlot] = useState<string>(
     initialFilter?.mealSlot ?? 'ALL',
   );
@@ -154,8 +164,10 @@ export function RecipeLibraryView({
   const [selectedDayId, setSelectedDayId] = useState<string | null>(null);
   const [selectedSlotKey, setSelectedSlotKey] = useState<string>('LUNCH');
   const [insertingToPlan, setInsertingToPlan] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const openPlanPicker = (recipe: RecipeLibraryItem) => {
+    setActionError(null);
     if (!onInsertRecipeInPlan) {
       onUseInPlan?.(recipe);
       return;
@@ -185,6 +197,7 @@ export function RecipeLibraryView({
         normalizeMealSlotKey(meal.slotKey) ===
         normalizeMealSlotKey(selectedSlotKey),
     );
+    setActionError(null);
     setInsertingToPlan(true);
     try {
       await onInsertRecipeInPlan({
@@ -194,6 +207,8 @@ export function RecipeLibraryView({
         ...(matchingMeal ? { mealId: matchingMeal.id } : {}),
       });
       setPickingRecipeId(null);
+    } catch {
+      setActionError(t('mealPlanner.errorGeneric'));
     } finally {
       setInsertingToPlan(false);
     }
@@ -232,10 +247,15 @@ export function RecipeLibraryView({
   };
 
   const handleImportOnline = async (recipe: ExternalRecipeLibraryItem) => {
-    if (onImportExternalRecipe) {
-      await onImportExternalRecipe(recipe);
+    setActionError(null);
+    try {
+      if (onImportExternalRecipe) {
+        await onImportExternalRecipe(recipe);
+      }
+      setImportedIds((prev) => ({ ...prev, [recipe.id]: true }));
+    } catch {
+      setActionError(t('mealPlanner.errorGeneric'));
     }
-    setImportedIds((prev) => ({ ...prev, [recipe.id]: true }));
   };
 
   const parsedMaxPrep = useMemo(() => {
@@ -244,6 +264,31 @@ export function RecipeLibraryView({
     const numeric = Number(trimmed);
     return Number.isFinite(numeric) && numeric >= 0 ? numeric : undefined;
   }, [maxPrepText]);
+
+  const recipeHaystackById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const recipe of recipes) {
+      map.set(
+        recipe.id,
+        normalizeFoodSearchText(
+          [
+            recipe.title,
+            recipe.titleFr,
+            recipe.titleEn,
+            recipe.descriptionFr,
+            recipe.descriptionEn,
+            ...recipe.dietaryTags,
+            ...recipe.ingredients.flatMap((ingredient) => [
+              ingredient.name,
+              ingredient.normalizedName,
+              localizeIngredientName(ingredient.name, 'fr'),
+            ]),
+          ].join(' '),
+        ),
+      );
+    }
+    return map;
+  }, [recipes]);
 
   const filteredRecipes = useMemo(() => {
     const baseFiltered = filterRecipeLibrary(
@@ -258,31 +303,17 @@ export function RecipeLibraryView({
       },
       recipes,
     );
-    const normalizedQuery = query.trim()
-      ? normalizeFoodSearchText(query.trim())
+    const normalizedQuery = deferredQuery.trim()
+      ? normalizeFoodSearchText(deferredQuery.trim())
       : '';
     if (!normalizedQuery) return baseFiltered;
-    return baseFiltered.filter((recipe) => {
-      const haystack = normalizeFoodSearchText(
-        [
-          recipe.title,
-          recipe.titleFr,
-          recipe.titleEn,
-          recipe.descriptionFr,
-          recipe.descriptionEn,
-          ...recipe.dietaryTags,
-          ...recipe.ingredients.flatMap((ingredient) => [
-            ingredient.name,
-            ingredient.normalizedName,
-            localizeIngredientName(ingredient.name, 'fr'),
-          ]),
-        ].join(' '),
-      );
-      return haystack.includes(normalizedQuery);
-    });
+    return baseFiltered.filter((recipe) =>
+      (recipeHaystackById.get(recipe.id) ?? '').includes(normalizedQuery),
+    );
   }, [
     recipes,
-    query,
+    recipeHaystackById,
+    deferredQuery,
     mealSlot,
     budgetLevel,
     parsedMaxPrep,
@@ -300,6 +331,7 @@ export function RecipeLibraryView({
     setOnlineRecipes([]);
     setOnlineNotice(null);
     setOnlineTranslatedInfo(null);
+    setActionError(null);
   };
 
   const renderPlanPicker = (
@@ -516,6 +548,18 @@ export function RecipeLibraryView({
         </Row>
         {onlineNotice ? <Label muted>{onlineNotice}</Label> : null}
       </Card>
+
+      {actionError ? (
+        <Card>
+          <Text
+            testID="recipe-library-action-error"
+            accessibilityRole="alert"
+            style={[styles.detailLine, { color: c.danger }]}
+          >
+            {actionError}
+          </Text>
+        </Card>
+      ) : null}
 
       {onlineRecipes.length > 0 ? (
         <View style={styles.section}>
