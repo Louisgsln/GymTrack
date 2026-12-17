@@ -36,12 +36,16 @@ export function createAppConfig(
 
   return {
     ...BRAND_CONFIG,
+    owner: 'louisgsln',
     version: '1.0.0',
     icon: './assets/images/cime-icon.png',
     orientation: 'portrait',
     userInterfaceStyle: 'automatic',
     platforms: ['ios', 'android'],
-    extra: { androidRunMap: !!env.GOOGLE_MAPS_ANDROID_KEY?.trim() },
+    extra: {
+      androidRunMap: !!env.GOOGLE_MAPS_ANDROID_KEY?.trim(),
+      eas: { projectId: '2e05b7e4-9b8b-4409-bca7-4f448d3be03e' },
+    },
     locales: {
       en: {
         ios: {
