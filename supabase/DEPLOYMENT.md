@@ -1,6 +1,6 @@
 # Guide de Déploiement Supabase — Orbit
 
-Runbook de mise en production du backend Supabase (Base PostgreSQL, 21 migrations SQL, 5 Edge Functions, 6 buckets Storage privés, OAuth Apple/Google).
+Runbook de mise en production du backend Supabase (Base PostgreSQL, 23 migrations SQL, 5 Edge Functions, 6 buckets Storage privés, OAuth Apple/Google).
 
 ---
 
@@ -27,7 +27,7 @@ npx supabase@3 link <PROJECT_REF>
 
 ---
 
-## 3. Application des 21 migrations SQL
+## 3. Application des 23 migrations SQL
 
 Toutes les tables utilisateur utilisent Row-Level Security (RLS) avec isolation stricte `owner_id = auth.uid()`, et les RPC de synchronisation exposent **62 tables pushables / 64 tables pullables** (`subscriptions` et `entitlements` étant strictement pull-only).
 
@@ -37,7 +37,7 @@ npx supabase@3 db push --remote --dry-run
 npx supabase@3 db push --remote
 ```
 
-Liste des **21 migrations** appliquées dans l'ordre (`supabase/migrations/`) :
+Liste des **23 migrations** appliquées dans l'ordre (`supabase/migrations/`) :
 
 1. `202609050001_training_sync.sql` — Tables training initiales & RPC sync
 2. `202609060001_routines.sql` — Routines, exercices et séries de routine
@@ -60,6 +60,8 @@ Liste des **21 migrations** appliquées dans l'ordre (`supabase/migrations/`) :
 19. `202609220001_remove_ai_coach.sql` — Suppression définitive des tables AI Coach & nettoyage des 10 feature flags
 20. `202609230001_sprint0_gdpr_billing_hardening.sql` — Journal de suppression de compte et traitement transactionnel des événements de facturation.
 21. `202612120001_restrict_client_access.sql` — Retrait des privilèges sur la table historique des profils et isolation des fonctions internes utilisées par les politiques de sécurité.
+22. `20261214230350_profile_training_interest.sql` — Ajout du champ `trainingInterest` (`strength` / `running` / `both`) dans le schéma `user_profiles`.
+23. `20261216213247_meal_slot_visibility.sql` — Ajout de la visibilité calendaire des créneaux de repas (`hiddenDates`, `visibleFrom`, `hiddenFrom`) avec validation stricte `gymtrack_private.valid_meal_slot_dates`.
 
 Vérifier l’état des migrations
 

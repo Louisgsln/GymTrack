@@ -1,0 +1,5 @@
+{
+  "imports": {
+    "./_shared/http": "./_shared/http.ts"
+  }
+}

@@ -143,15 +143,19 @@ describe('RN-1 & RN-6: native step sync modules', () => {
     expect(source).not.toContain('(0..<7).contains(distance)');
   });
 
-  it('RN-6: Android OrbitStepsModule reports unavailable on API < 34 instead of fake opt-in', () => {
+  it('RN-6: Android OrbitStepsModule routes API 28-33 to LegacyHealthConnectSteps and reports unavailable on API < 28', () => {
     const ktPath = resolve(
       process.cwd(),
       'modules/orbit-steps/android/src/main/java/app/orbit/steps/OrbitStepsModule.kt',
     );
     const source = readFileSync(ktPath, 'utf8');
-    expect(source).toContain('Build.VERSION.SDK_INT < 34 -> "unavailable"');
+    expect(source).toContain('Build.VERSION.SDK_INT < 28 -> "unavailable"');
+    expect(source).toContain(
+      'Build.VERSION.SDK_INT <= 33 -> LegacyHealthConnectSteps.sdkStatus(context)',
+    );
     expect(source).not.toContain('isLegacyHealthConnectInstalled');
     expect(source).toContain('readStepsInChunks(startDate, endDate)');
+    expect(source).toContain('LegacyHealthConnectSteps.read(');
   });
 });
 
