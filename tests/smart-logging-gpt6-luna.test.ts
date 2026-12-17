@@ -142,17 +142,19 @@ describe('smart-logging Edge Function — OpenAI GPT-6 Luna max photo mode', () 
     );
     const sentBody = JSON.parse(String(calledInit.body)) as {
       model: string;
+      instructions: string;
       reasoning: { effort: string };
       input: { role: string; content: Record<string, unknown>[] }[];
       text: { format: { type: string; strict: boolean } };
     };
     expect(sentBody.model).toBe(DEFAULT_SMART_LOG_MODEL);
+    expect(sentBody.instructions).toContain('French');
     expect(sentBody.reasoning).toEqual({
       effort: DEFAULT_SMART_LOG_REASONING_EFFORT,
     });
     expect(sentBody.text.format.type).toBe('json_schema');
     expect(sentBody.text.format.strict).toBe(true);
-    const imageBlock = sentBody.input[1]?.content.find(
+    const imageBlock = sentBody.input[0]?.content.find(
       (c) => c.type === 'input_image',
     );
     expect(imageBlock).toEqual({
@@ -236,7 +238,7 @@ describe('smart-logging Edge Function — OpenAI GPT-6 Luna max photo mode', () 
       input: { content: Record<string, unknown>[] }[];
     };
     expect(sentBody.reasoning).toEqual({ effort: 'high' });
-    const imageBlock = sentBody.input[1]?.content.find(
+    const imageBlock = sentBody.input[0]?.content.find(
       (c) => c.type === 'input_image',
     );
     expect(imageBlock?.image_url).toBe('data:image/webp;base64,UklGRg==');

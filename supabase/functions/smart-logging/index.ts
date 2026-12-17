@@ -508,16 +508,8 @@ async function callOpenAiResponsesProvider(params: {
 
   const requestBody: Record<string, unknown> = {
     model,
+    instructions: buildOpenAiSystemPrompt(providerRequest.locale),
     input: [
-      {
-        role: 'system',
-        content: [
-          {
-            type: 'input_text',
-            text: buildOpenAiSystemPrompt(providerRequest.locale),
-          },
-        ],
-      },
       {
         role: 'user',
         content: userContent,
@@ -531,13 +523,8 @@ async function callOpenAiResponsesProvider(params: {
         schema: MEAL_ITEMS_JSON_SCHEMA,
       },
     },
+    reasoning: { effort: reasoningEffort },
   };
-
-  if (reasoningEffort !== 'none') {
-    requestBody.reasoning = { effort: reasoningEffort };
-  } else {
-    requestBody.reasoning = { effort: 'none' };
-  }
 
   const upstream = await fetchFn(url, {
     method: 'POST',
@@ -551,11 +538,36 @@ async function callOpenAiResponsesProvider(params: {
   });
 
   if (!upstream.ok) {
+    let upstreamDetail = '';
+    try {
+      const errText = await upstream.text();
+      const errJson = JSON.parse(errText) as {
+        error?: { code?: unknown; type?: unknown; message?: unknown };
+      };
+      const errCode =
+        typeof errJson.error?.code === 'string'
+          ? errJson.error.code
+          : typeof errJson.error?.type === 'string'
+            ? errJson.error.type
+            : '';
+      const errMsg =
+        typeof errJson.error?.message === 'string'
+          ? errJson.error.message.slice(0, 200)
+          : errText.slice(0, 200);
+      upstreamDetail = [errCode, errMsg].filter(Boolean).join(': ');
+    } catch {
+      // Ignore unreadable upstream error body.
+    }
+    console.error(
+      `[smart-logging] OpenAI Responses HTTP ${upstream.status}${upstreamDetail ? ` — ${upstreamDetail}` : ''}`,
+    );
     return {
       ok: false,
       status: 502,
       code: 'UPSTREAM_ERROR',
-      message: `Smart logging provider returned HTTP ${upstream.status}.`,
+      message: upstreamDetail
+        ? `Smart logging provider returned HTTP ${upstream.status} (${upstreamDetail}).`
+        : `Smart logging provider returned HTTP ${upstream.status}.`,
     };
   }
 
