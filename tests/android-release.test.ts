@@ -1,6 +1,9 @@
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
+
+const require = createRequire(import.meta.url);
 
 it('shrinks Android resources and preserves the barcode scanner without microphone access', () => {
   // Inspect the combined plugin output. A later plugin can silently remove a
@@ -46,6 +49,18 @@ it('shrinks Android resources and preserves the barcode scanner without micropho
   expect(enabled).not.toContain('android.permission.READ_MEDIA_AUDIO');
 
   // The resource shrinker follows native references in manifests and styles.
+  expect(manifest.$['xmlns:tools']).toBe('http://schemas.android.com/tools');
+  expect(manifest['uses-sdk']).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        $: expect.objectContaining({
+          'tools:overrideLibrary': expect.stringContaining(
+            'androidx.health.connect.client',
+          ),
+        }),
+      }),
+    ]),
+  );
   expect(manifest.application[0].$['android:icon']).toMatch(/^@mipmap\//);
   expect(android.styles.resources.style).toContainEqual(
     expect.objectContaining({
@@ -68,3 +83,48 @@ it('shrinks Android resources and preserves the barcode scanner without micropho
     ]);
   }
 }, 30_000);
+
+it('merges Health Connect overrideLibrary idempotently while preserving existing uses-sdk attributes', async () => {
+  const withAndroidRelease = require('../plugins/with-android-release') as (
+    config: Record<string, unknown>,
+  ) => {
+    mods: {
+      android: {
+        manifest: (mod: {
+          modResults: { manifest: Record<string, unknown> };
+        }) => Promise<{ modResults: { manifest: Record<string, unknown> } }>;
+      };
+    };
+  };
+
+  const applyManifest = withAndroidRelease({}).mods.android.manifest;
+  const manifest = {
+    $: { 'xmlns:android': 'http://schemas.android.com/apk/res/android' },
+    'uses-sdk': [
+      {
+        $: {
+          'android:minSdkVersion': '24',
+          'tools:overrideLibrary': 'com.example.existing',
+        },
+      },
+    ],
+    'uses-permission': [],
+  };
+
+  await applyManifest({ modResults: { manifest } });
+  await applyManifest({ modResults: { manifest } });
+
+  expect(manifest.$).toEqual({
+    'xmlns:android': 'http://schemas.android.com/apk/res/android',
+    'xmlns:tools': 'http://schemas.android.com/tools',
+  });
+  expect(manifest['uses-sdk']).toEqual([
+    {
+      $: {
+        'android:minSdkVersion': '24',
+        'tools:overrideLibrary':
+          'com.example.existing,androidx.health.connect.client',
+      },
+    },
+  ]);
+});
