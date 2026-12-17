@@ -47,23 +47,33 @@ export function useRunRecord(
   }).data;
 }
 
-export function useRunHistory(health: HealthProgressServices, enabled = true) {
+export function useRunHistory(
+  health: HealthProgressServices,
+  enabled = true,
+  refetchOnMount?: boolean | 'always',
+) {
   const { ownerId, repo } = health;
   const runs = useQuery({
     queryKey: ['progress', ownerId, 'activity', 'runs'],
     queryFn: () => readRuns(repo),
     enabled,
+    ...(refetchOnMount !== undefined ? { refetchOnMount } : {}),
   });
   const unit = useRunUnit(health, enabled);
   return { runs, unit };
 }
 
-function useRunSchedule(health: HealthProgressServices, enabled = true) {
+function useRunSchedule(
+  health: HealthProgressServices,
+  enabled = true,
+  refetchOnMount?: boolean | 'always',
+) {
   const scheduleKey = ['run-schedule', health.ownerId] as const;
   const schedule = useQuery({
     queryKey: scheduleKey,
     queryFn: () => readSchedule(health.repo),
     enabled,
+    ...(refetchOnMount !== undefined ? { refetchOnMount } : {}),
   });
   return { scheduleKey, schedule };
 }
@@ -79,11 +89,16 @@ export function useRunSessions(
   health: HealthProgressServices,
   anchor: string,
   enabled = true,
+  refetchOnMount?: boolean | 'always',
 ) {
   const client = useQueryClient();
   const mixed = useTrainingInterest() === 'both';
   const { data: week } = useProgramWeek(enabled && mixed);
-  const { schedule, scheduleKey } = useRunSchedule(health, enabled);
+  const { schedule, scheduleKey } = useRunSchedule(
+    health,
+    enabled,
+    refetchOnMount,
+  );
   const strength = useMemo(() => {
     const map = new Map<number, string>();
     if (enabled && mixed) {

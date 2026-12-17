@@ -323,7 +323,7 @@ it('finds all Cime demos and filters by muscle in the offline library', async ()
     expect(thumbnail?.props.source).toBe(
       exerciseClips.get(canonical)?.thumbnail,
     );
-    expect(thumbnail?.props.source).toContain('/' + slug + '-thumb.jpg');
+    expect(thumbnail?.props.source).toContain('/' + slug + '-thumb.webp');
   }
   await type(fr.search, 'Cime pectoraux écarté');
   expect(
@@ -336,7 +336,9 @@ it.each(originals)(
   'plays the matching Cime animation for %s',
   async (canonical, name, slug) => {
     const player = await openDemo(name);
-    expect(exerciseClips.get(canonical)?.poster).toContain('/' + slug + '.jpg');
+    expect(exerciseClips.get(canonical)?.poster).toContain(
+      '/' + slug + '.webp',
+    );
     expect(detailNodes('Image').map((n) => n.props.source)).toEqual([
       exerciseClips.get(canonical)?.poster,
     ]);

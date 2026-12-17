@@ -95,7 +95,8 @@ function RunningWorkspace({
       ? { kind: 'timer', direct: true }
       : null;
   });
-  const { runs, unit: profile } = useRunHistory(health);
+  const refreshOnMount = planId !== undefined ? ('always' as const) : undefined;
+  const { runs, unit: profile } = useRunHistory(health, true, refreshOnMount);
   const {
     scheduleKey,
     schedule,
@@ -103,7 +104,7 @@ function RunningWorkspace({
     days,
     save: saveChange,
     assign,
-  } = useRunSessions(health, anchor);
+  } = useRunSessions(health, anchor, true, refreshOnMount);
   const unit = profile.data ?? 'km';
   const completed = useMemo(() => linkedRuns(runs.data ?? []), [runs.data]);
   const selectedRun =

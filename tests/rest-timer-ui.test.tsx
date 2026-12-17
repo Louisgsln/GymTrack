@@ -83,7 +83,7 @@ beforeEach(async () => {
     theme: 'light',
     weightUnit: 'kg',
     effort: 'OFF',
-    ...({ hapticsEnabled: true } as object),
+    ...({ hapticsEnabled: true, restSoundEnabled: true } as object),
   });
   vibrateMock.mockReset();
   onlineManager.setOnline(false);
@@ -602,15 +602,33 @@ it('plays optional foreground audio chime and double-pulse vibration on rest com
     expect(vibrateMock).toHaveBeenCalledWith([0, 15, 45, 25]);
     expect(oscStart).not.toHaveBeenCalled();
 
-    // Disabling haptics suppresses both cues cleanly
+    // Disabling haptics suppresses vibration while preserving the independent rest chime
     vibrateMock.mockClear();
+    oscStart.mockClear();
     usePreferences.setState({ hapticsEnabled: false });
+    expect(triggerRestFinishedCue()).toEqual({
+      vibrated: false,
+      chimed: true,
+    });
+    expect(vibrateMock).not.toHaveBeenCalled();
+    expect(oscStart).toHaveBeenCalledTimes(2);
+
+    // Disabling both haptics and rest sound suppresses both cues cleanly
+    vibrateMock.mockClear();
+    oscStart.mockClear();
+    usePreferences.setState({
+      ...({ hapticsEnabled: false, restSoundEnabled: false } as object),
+    });
     expect(triggerRestFinishedCue()).toEqual({
       vibrated: false,
       chimed: false,
     });
     expect(vibrateMock).not.toHaveBeenCalled();
+    expect(oscStart).not.toHaveBeenCalled();
   } finally {
+    usePreferences.setState({
+      ...({ hapticsEnabled: true, restSoundEnabled: true } as object),
+    });
     vi.unstubAllGlobals();
   }
 });
