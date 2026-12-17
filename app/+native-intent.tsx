@@ -71,7 +71,7 @@ export function redirectSystemPath({
   initial: boolean;
 }): string {
   const relative =
-    /^\/?(today|diary|workout|train|plan|profile|progress|history|notifications|meal-plan|account|water)(?:[/?#]|$)/i.test(
+    /^\/?(today|feed|diary|workout|train|plan|profile|progress|history|notifications|meal-plan|account|water)(?:[/?#]|$)/i.test(
       path,
     );
   if (
@@ -117,6 +117,10 @@ export function redirectSystemPath({
       }
       query.set('section', 'water');
       return '/progress?' + query.toString();
+    }
+
+    if (name === 'feed') {
+      return '/feed';
     }
 
     if (

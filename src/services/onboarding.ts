@@ -21,6 +21,8 @@ const PATCHABLE_FIELDS: readonly OnboardingProfileField[] = [
   'displayName',
   'username',
   'avatarUrl',
+  'bio',
+  'accountVisibility',
   'locale',
   'weightUnit',
   'distanceUnit',

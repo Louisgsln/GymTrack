@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { accountVisibilitySchema } from './authSync';
 import { hhmmTimeSchema } from './healthProgress';
 
 const socialBase = {
@@ -384,6 +385,7 @@ export type RateLimitBucket = z.infer<typeof rateLimitBucketSchema>;
 
 /** Privacy-first social settings defaulting all sharing/opt-ins to OFF / PRIVATE (§137, §140, §148–§149). */
 export const socialPrivacySettingsSchema = z.object({
+  accountVisibility: accountVisibilitySchema.default('PRIVATE'),
   nutritionDiaryVisibility: diaryShareScopeSchema,
   leaderboardOptIn: z.boolean(),
   comparisonOptIn: z.boolean(),
@@ -393,6 +395,7 @@ export const socialPrivacySettingsSchema = z.object({
 export type SocialPrivacySettings = z.infer<typeof socialPrivacySettingsSchema>;
 
 export const DEFAULT_SOCIAL_PRIVACY_SETTINGS: SocialPrivacySettings = {
+  accountVisibility: 'PRIVATE',
   nutritionDiaryVisibility: 'PRIVATE',
   leaderboardOptIn: false,
   comparisonOptIn: false,

@@ -103,6 +103,7 @@ export interface SocialFeedViewProps {
     targetId: string;
     targetOwnerId?: string | null;
   }): void;
+  onPressAuthor?(authorId: string): void;
 }
 
 const FEED_SCOPES: readonly FeedScope[] = ['FOLLOWING', 'COMMUNITY', 'MINE'];
@@ -195,6 +196,7 @@ interface FeedPostCardProps {
   onReport: (item: FeedItem) => void;
   onChangeCommentDraft: (targetKey: string, value: string) => void;
   onSubmitComment: (item: FeedItem) => void;
+  onPressAuthor?: (authorId: string) => void;
 }
 
 const FeedPostCard = memo(function FeedPostCard({
@@ -223,6 +225,7 @@ const FeedPostCard = memo(function FeedPostCard({
   onReport,
   onChangeCommentDraft,
   onSubmitComment,
+  onPressAuthor,
 }: FeedPostCardProps) {
   const theme = useTheme();
   const t = (
@@ -238,9 +241,23 @@ const FeedPostCard = memo(function FeedPostCard({
   return (
     <Card>
       <View style={styles.cardHeader}>
-        <Text style={[styles.authorName, { color: theme.text }]}>
-          {authorLabel}
-        </Text>
+        {onPressAuthor ? (
+          <Pressable
+            testID={`feed-author-${item.id}`}
+            accessibilityRole="button"
+            accessibilityLabel={authorLabel}
+            onPress={() => onPressAuthor(item.authorId)}
+            style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
+          >
+            <Text style={[styles.authorName, { color: theme.accent }]}>
+              {authorLabel}
+            </Text>
+          </Pressable>
+        ) : (
+          <Text style={[styles.authorName, { color: theme.text }]}>
+            {authorLabel}
+          </Text>
+        )}
         <Text style={[styles.metaText, { color: theme.muted }]}>
           {`${t(
             item.kind === 'WORKOUT_POST'
@@ -517,6 +534,7 @@ export function SocialFeedView({
   onAddComment,
   onDeletePost,
   onOpenReport,
+  onPressAuthor,
 }: SocialFeedViewProps) {
   const theme = useTheme();
   const t = (
@@ -860,6 +878,7 @@ export function SocialFeedView({
           onReport={handleReportCard}
           onChangeCommentDraft={handleChangeCommentDraftCard}
           onSubmitComment={handleSubmitCommentCard}
+          onPressAuthor={onPressAuthor}
         />
       );
     },
@@ -884,6 +903,7 @@ export function SocialFeedView({
       onAddComment,
       onDeletePost,
       onOpenReport,
+      onPressAuthor,
       optimisticLikes,
       pendingDeleteKey,
       viewerId,

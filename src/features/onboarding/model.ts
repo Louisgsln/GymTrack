@@ -1,4 +1,5 @@
 import {
+  accountVisibilitySchema,
   activityLevelValues,
   bodyMeasurementUnitValues,
   distanceUnitValues,
@@ -9,6 +10,7 @@ import {
   trainingInterestSchema,
   usernameSchema,
   weightUnitValues,
+  type AccountVisibility,
   type ActivityLevel,
   type FitnessGoal,
   type LiftingExperience,
@@ -68,6 +70,8 @@ export interface OnboardingProfilePatch {
   displayName?: string | null;
   username?: string | null;
   avatarUrl?: string | null;
+  bio?: string | null;
+  accountVisibility?: AccountVisibility | null;
   locale?: (typeof profileLocaleValues)[number] | null;
   weightUnit?: (typeof weightUnitValues)[number] | null;
   distanceUnit?: (typeof distanceUnitValues)[number] | null;
@@ -198,6 +202,8 @@ export type OnboardingFieldErrorCode =
   | 'INVALID_DISPLAY_NAME'
   | 'INVALID_USERNAME'
   | 'INVALID_AVATAR_URL'
+  | 'INVALID_BIO'
+  | 'INVALID_ACCOUNT_VISIBILITY'
   | 'INVALID_LOCALE'
   | 'INVALID_WEIGHT_UNIT'
   | 'INVALID_DISTANCE_UNIT'
@@ -421,6 +427,16 @@ function validateField(
         errors.avatarUrl = 'INVALID_AVATAR_URL';
       }
       break;
+    case 'bio':
+      if (typeof value !== 'string' || value.trim().length > 240) {
+        errors.bio = 'INVALID_BIO';
+      }
+      break;
+    case 'accountVisibility':
+      if (!accountVisibilitySchema.safeParse(value).success) {
+        errors.accountVisibility = 'INVALID_ACCOUNT_VISIBILITY';
+      }
+      break;
     case 'locale':
       if (!isIncludedIn(profileLocaleValues, value)) {
         errors.locale = 'INVALID_LOCALE';
@@ -537,8 +553,11 @@ function validateField(
   }
 }
 
-const ALL_PROFILE_FIELDS: readonly OnboardingProfileField[] =
-  ONBOARDING_STEPS.flatMap((step) => step.fields);
+const ALL_PROFILE_FIELDS: readonly OnboardingProfileField[] = [
+  ...ONBOARDING_STEPS.flatMap((step) => step.fields),
+  'bio',
+  'accountVisibility',
+];
 
 const REQUIRED_ON_FIRST_RUN: OnboardingFieldErrors = {
   displayName: 'INVALID_DISPLAY_NAME',
@@ -626,6 +645,9 @@ export function normalizeProfilePatch(
   }
   if (typeof normalized.avatarUrl === 'string') {
     normalized.avatarUrl = normalized.avatarUrl.trim();
+  }
+  if (typeof normalized.bio === 'string') {
+    normalized.bio = normalized.bio.trim();
   }
   if (Array.isArray(normalized.availableEquipment)) {
     normalized.availableEquipment = canonicalizeEquipmentKeys(

@@ -6,6 +6,7 @@ import {
 } from '../providers/deviceAuth';
 import { createAccountSyncTransport } from '../providers/accountSync';
 import { createSupabaseEdgeMealVisionProvider } from '../providers/supabaseMealVision';
+import { createSupabaseSocialDiscoveryProvider } from '../providers/supabaseSocialDiscovery';
 import {
   createExpoSecureSessionStore,
   createSupabaseAuthTransport,
@@ -565,7 +566,12 @@ export async function bootstrap(options?: BootstrapOptions) {
         medicationReminderAdapter: lazyExpoReminderNotifications,
       },
     );
-    const social = createSocialServices(repo);
+    const social = createSocialServices(repo, {
+      remoteDiscovery:
+        identity.session && !deviceAccount && cloud.isConfigured()
+          ? createSupabaseSocialDiscoveryProvider(auth)
+          : null,
+    });
     const unsubscribeNotifications = social.notifications.wireEventBus(
       healthProgress.eventBus,
     );

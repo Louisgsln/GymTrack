@@ -22,6 +22,7 @@ import type {
 } from '../../services/leaderboards';
 import type { NotificationPreferencesPatch } from '../../services/notifications';
 import type { SocialServices } from '../../services/social';
+import { updateUserProfile } from '../../services/onboarding';
 import type { FeedScope } from '../../services/socialFeed';
 import type { SocialPrivacySettingsPatch } from '../../services/socialGraph';
 import { usePreferences } from '../../store/preferences';
@@ -1055,9 +1056,17 @@ export function BoundSocialView({
   const handleSavePrivacy = useCallback(
     async (patch: SocialPrivacySettingsPatch) => {
       await social.graph.savePrivacySettings(patch);
+      if (patch.accountVisibility) {
+        await updateUserProfile(social.db, social.repo, social.ownerId, {
+          accountVisibility: patch.accountVisibility,
+        });
+      }
       await invalidateSocial();
+      await queryClient.invalidateQueries({
+        queryKey: ['feed-discover', social.ownerId],
+      });
     },
-    [invalidateSocial, social],
+    [invalidateSocial, queryClient, social],
   );
 
   const handleCreateGroup = useCallback(

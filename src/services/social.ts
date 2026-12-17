@@ -75,6 +75,11 @@ import {
   type UnreadNotificationCountOptions,
 } from './notifications';
 import {
+  discoverPublicProfiles,
+  getDiscoverableProfileDetail,
+  type RemoteSocialDiscoveryProvider,
+} from './profileDiscovery';
+import {
   addComment,
   createPost,
   deleteComment,
@@ -121,18 +126,61 @@ import {
   type UnfollowUserInput,
 } from './socialGraph';
 
+export interface CreateSocialServicesOptions {
+  remoteDiscovery?: RemoteSocialDiscoveryProvider | null;
+}
+
 /**
  * Unified owner-bound Wave 7 Social facade exposing graph, feed, diary sharing,
- * leaderboards, community groups, notifications, and abuse prevention (§137–§150, §225).
+ * leaderboards, community groups, notifications, profile discovery, and abuse prevention (§137–§150, §225).
  */
-export function createSocialServices(repo: EntityRepository) {
+export function createSocialServices(
+  repo: EntityRepository,
+  options: CreateSocialServicesOptions = {},
+) {
   const db = repo.db;
   const ownerId = repo.ownerId;
+  const remoteDiscovery = options.remoteDiscovery ?? null;
 
   return {
     repo,
     db,
     ownerId,
+    isRemoteDiscoveryConnected: remoteDiscovery !== null,
+
+    discovery: {
+      discoverPublicProfiles: (opts?: { query?: string; limit?: number }) =>
+        discoverPublicProfiles(repo, ownerId, {
+          ...opts,
+          remote: remoteDiscovery,
+        }),
+      getProfileDetail: (
+        targetUserId: string,
+        opts?: {
+          localFeedItems?: readonly import('./socialFeed').FeedItem[];
+          knownFallback?: {
+            displayName?: string;
+            username?: string;
+            accountVisibility?: import('../types/authSync').AccountVisibility;
+          };
+        },
+      ) =>
+        getDiscoverableProfileDetail(repo, ownerId, targetUserId, {
+          ...opts,
+          remote: remoteDiscovery,
+        }),
+      listRemoteFeed: (
+        scope: import('./socialFeed').FeedScope,
+        limit?: number,
+      ) =>
+        remoteDiscovery
+          ? remoteDiscovery.listRemoteFeed(scope, limit)
+          : Promise.resolve({
+              items: [],
+              authorNames: {},
+              authorVisibility: {},
+            }),
+    },
 
     graph: {
       getPrivacySettings: () => getSocialPrivacySettings(db, ownerId),

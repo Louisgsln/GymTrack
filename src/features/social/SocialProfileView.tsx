@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
+import { Icon } from '../../components/Icon';
 import { Button, Card, Label, Row } from '../../components/ui';
 import { tSocialFeed, type SocialFeedMessageKey } from '../../i18n/socialFeed';
 import type { SocialPrivacySettingsPatch } from '../../services/socialGraph';
@@ -134,6 +135,9 @@ export function SocialProfileView({
     );
   };
 
+  const isLockedPrivateProfile =
+    !isOwnProfile && !isBlocked && profile.isPrivateAccount === true;
+
   return (
     <View style={styles.container}>
       <Card>
@@ -149,27 +153,49 @@ export function SocialProfileView({
           ) : null}
         </View>
 
-        {profile.bio ? <Label>{profile.bio}</Label> : null}
+        {isLockedPrivateProfile ? (
+          <View
+            testID="social-profile-private-locked"
+            style={[
+              styles.noticeBox,
+              { backgroundColor: theme.raised, borderColor: theme.border },
+            ]}
+          >
+            <View
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+            >
+              <Icon name="lock" size={18} color={theme.muted} />
+              <Text style={[styles.noticeText, { color: theme.text }]}>
+                {t('socialFeed.profile.privateLockedTitle')}
+              </Text>
+            </View>
+            <Label muted>{t('socialFeed.profile.privateLockedBody')}</Label>
+          </View>
+        ) : (
+          <>
+            {profile.bio ? <Label>{profile.bio}</Label> : null}
 
-        <Row>
-          <Text style={[styles.statText, { color: theme.text }]}>
-            {t('socialFeed.profile.followers', {
-              count: profile.followerCount,
-            })}
-          </Text>
-          <Text style={[styles.statText, { color: theme.text }]}>
-            {t('socialFeed.profile.following', {
-              count: profile.followingCount,
-            })}
-          </Text>
-          {profile.workoutPostCount !== undefined ? (
-            <Text style={[styles.statText, { color: theme.muted }]}>
-              {t('socialFeed.profile.workoutPosts', {
-                count: profile.workoutPostCount,
-              })}
-            </Text>
-          ) : null}
-        </Row>
+            <Row>
+              <Text style={[styles.statText, { color: theme.text }]}>
+                {t('socialFeed.profile.followers', {
+                  count: profile.followerCount,
+                })}
+              </Text>
+              <Text style={[styles.statText, { color: theme.text }]}>
+                {t('socialFeed.profile.following', {
+                  count: profile.followingCount,
+                })}
+              </Text>
+              {profile.workoutPostCount !== undefined ? (
+                <Text style={[styles.statText, { color: theme.muted }]}>
+                  {t('socialFeed.profile.workoutPosts', {
+                    count: profile.workoutPostCount,
+                  })}
+                </Text>
+              ) : null}
+            </Row>
+          </>
+        )}
 
         {errorMessage ? (
           <View
@@ -316,6 +342,51 @@ export function SocialProfileView({
             })}
           </Text>
           <View style={styles.toggleList}>
+            <Pressable
+              key="accountVisibility"
+              testID="social-privacy-account-visibility"
+              accessibilityRole="switch"
+              accessibilityLabel={t('socialFeed.accountVisibility.toggleLabel')}
+              accessibilityState={{
+                checked: privacySettings.accountVisibility === 'PUBLIC',
+                disabled: busy,
+              }}
+              disabled={busy || !onSavePrivacySettings}
+              onPress={() => {
+                if (!onSavePrivacySettings) return;
+                void runAction(() =>
+                  onSavePrivacySettings({
+                    accountVisibility:
+                      privacySettings.accountVisibility === 'PUBLIC'
+                        ? 'PRIVATE'
+                        : 'PUBLIC',
+                  }),
+                );
+              }}
+              style={[
+                styles.toggleRow,
+                { backgroundColor: theme.raised, borderColor: theme.border },
+              ]}
+            >
+              <Text style={[styles.toggleLabel, { color: theme.text }]}>
+                {t('socialFeed.accountVisibility.toggleLabel')}
+              </Text>
+              <Text
+                style={[
+                  styles.toggleValue,
+                  {
+                    color:
+                      privacySettings.accountVisibility === 'PUBLIC'
+                        ? theme.accent
+                        : theme.muted,
+                  },
+                ]}
+              >
+                {privacySettings.accountVisibility === 'PUBLIC'
+                  ? t('socialFeed.accountVisibility.publicBadge')
+                  : t('socialFeed.accountVisibility.privateBadge')}
+              </Text>
+            </Pressable>
             {renderPrivacyToggle(
               'socialFeed.privacy.autoPublishWorkouts',
               privacySettings.autoPublishWorkouts,

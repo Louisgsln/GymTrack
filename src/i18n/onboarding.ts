@@ -207,6 +207,9 @@ export const onboardingFr = {
     'Le nom d’utilisateur doit contenir 3 à 32 caractères (a-z, 0-9, _ ou -).',
   'onboarding.error.INVALID_AVATAR_URL':
     'L’adresse d’avatar renseignée est invalide.',
+  'onboarding.error.INVALID_BIO': 'La bio ne doit pas dépasser 240 caractères.',
+  'onboarding.error.INVALID_ACCOUNT_VISIBILITY':
+    'Visibilité du compte invalide.',
   'onboarding.error.INVALID_LOCALE': 'Langue non prise en charge.',
   'onboarding.error.INVALID_WEIGHT_UNIT': 'Unité de poids invalide.',
   'onboarding.error.INVALID_DISTANCE_UNIT': 'Unité de distance invalide.',
@@ -451,6 +454,8 @@ export const onboardingEn: Record<OnboardingMessageKey, string> = {
   'onboarding.error.INVALID_USERNAME':
     'Username must be 3–32 characters (a-z, 0-9, _ or -).',
   'onboarding.error.INVALID_AVATAR_URL': 'Avatar URL is invalid.',
+  'onboarding.error.INVALID_BIO': 'Bio must be 240 characters or fewer.',
+  'onboarding.error.INVALID_ACCOUNT_VISIBILITY': 'Invalid account visibility.',
   'onboarding.error.INVALID_LOCALE': 'Unsupported language.',
   'onboarding.error.INVALID_WEIGHT_UNIT': 'Invalid weight unit.',
   'onboarding.error.INVALID_DISTANCE_UNIT': 'Invalid distance unit.',

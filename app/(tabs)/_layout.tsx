@@ -32,6 +32,7 @@ import { radius } from '../../src/theme/radius';
 
 const tabs = [
   ['index', 'today', 'house'],
+  ['feed', 'feedNav', 'users'],
   ['diary', 'diaryNav', 'book-open'],
   ['train', 'train', 'dumbbell'],
   ['progress', 'progressNav', 'chart-no-axes-column-increasing'],

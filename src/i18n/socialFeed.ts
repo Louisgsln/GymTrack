@@ -179,6 +179,52 @@ export const socialFeedFr = {
   'socialFeed.requests.actionError':
     'Impossible de traiter cette demande pour le moment.',
 
+  // Account visibility & public profile discovery
+  'socialFeed.tab.following': 'Abonnements',
+  'socialFeed.tab.discover': 'Découvrir',
+  'socialFeed.accountVisibility.title': 'Visibilité du compte',
+  'socialFeed.accountVisibility.publicLabel': 'Compte public',
+  'socialFeed.accountVisibility.privateLabel': 'Compte privé',
+  'socialFeed.accountVisibility.publicBadge': 'Public',
+  'socialFeed.accountVisibility.privateBadge': 'Privé',
+  'socialFeed.accountVisibility.publicHint':
+    'Votre profil apparaît dans la découverte publique et vos publications publiques sont consultables.',
+  'socialFeed.accountVisibility.privateHint':
+    'Votre compte est privé par défaut : il n’apparaît pas dans la découverte et ne peut pas être consulté.',
+  'socialFeed.accountVisibility.toggleLabel': 'Compte public (découvrable)',
+  'socialFeed.accountVisibility.bioLabel': 'Bio publique (facultatif)',
+  'socialFeed.accountVisibility.bioPlaceholder':
+    'Ex. Prépa semi-marathon & force 4x/semaine…',
+  'socialFeed.accountVisibility.save': 'Enregistrer',
+  'socialFeed.accountVisibility.saved': 'Visibilité mise à jour.',
+  'socialFeed.discover.searchPlaceholder':
+    'Rechercher un profil public (@pseudo, nom)…',
+  'socialFeed.discover.privacyBanner':
+    'Seuls les comptes réglés en public apparaissent ici. Les comptes privés restent masqués et inaccessibles.',
+  'socialFeed.discover.ownPrivateBannerTitle': 'Votre compte est privé',
+  'socialFeed.discover.ownPrivateBannerBody':
+    'Personne ne peut vous découvrir ni consulter votre profil tant qu’il reste privé.',
+  'socialFeed.discover.ownPrivateBannerAction': 'Gérer ma visibilité',
+  'socialFeed.discover.empty': 'Aucun profil public trouvé pour le moment.',
+  'socialFeed.discover.emptySearch':
+    'Aucun profil public ne correspond à « {query} ».',
+  'socialFeed.discover.followingBadge': 'Abonné',
+  'socialFeed.discover.postsCount': '{count} pub.',
+  'socialFeed.discover.followersShort': '{count} abonné(s)',
+  'socialFeed.discover.viewProfile': 'Voir le profil',
+  'socialFeed.discover.sport.strength': 'Musculation',
+  'socialFeed.discover.sport.running': 'Course',
+  'socialFeed.discover.sport.both': 'Hybride',
+  'socialFeed.profile.privateLockedTitle': 'Compte privé',
+  'socialFeed.profile.privateLockedBody':
+    'Ce compte est privé. Son profil, ses statistiques et ses publications ne peuvent pas être consultés.',
+  'socialFeed.profile.notFoundTitle': 'Profil introuvable',
+  'socialFeed.profile.notFoundBody':
+    'Ce profil n’est pas disponible ou a été supprimé.',
+  'socialFeed.profile.publicPostsTitle': 'Publications publiques',
+  'socialFeed.profile.publicPostsEmpty':
+    'Aucune publication publique pour le moment.',
+
   // Report modal (§147)
   'socialFeed.report.title': 'Signaler un contenu',
   'socialFeed.report.subtitle':
@@ -380,6 +426,50 @@ export const socialFeedEn: Record<SocialFeedMessageKey, string> = {
   'socialFeed.requests.cancel': 'Cancel Request',
   'socialFeed.requests.actionError':
     'Unable to process this request right now.',
+
+  // Account visibility & public profile discovery
+  'socialFeed.tab.following': 'Following',
+  'socialFeed.tab.discover': 'Discover',
+  'socialFeed.accountVisibility.title': 'Account Visibility',
+  'socialFeed.accountVisibility.publicLabel': 'Public account',
+  'socialFeed.accountVisibility.privateLabel': 'Private account',
+  'socialFeed.accountVisibility.publicBadge': 'Public',
+  'socialFeed.accountVisibility.privateBadge': 'Private',
+  'socialFeed.accountVisibility.publicHint':
+    'Your profile appears in public discovery and your public posts can be viewed.',
+  'socialFeed.accountVisibility.privateHint':
+    'Your account is private by default: it never appears in discovery and cannot be viewed.',
+  'socialFeed.accountVisibility.toggleLabel': 'Public account (discoverable)',
+  'socialFeed.accountVisibility.bioLabel': 'Public bio (optional)',
+  'socialFeed.accountVisibility.bioPlaceholder':
+    'e.g. Half-marathon prep & strength 4x/week…',
+  'socialFeed.accountVisibility.save': 'Save',
+  'socialFeed.accountVisibility.saved': 'Visibility updated.',
+  'socialFeed.discover.searchPlaceholder':
+    'Search public profiles (@handle, name)…',
+  'socialFeed.discover.privacyBanner':
+    'Only accounts set to public appear here. Private accounts stay hidden and cannot be viewed.',
+  'socialFeed.discover.ownPrivateBannerTitle': 'Your account is private',
+  'socialFeed.discover.ownPrivateBannerBody':
+    'No one can discover or view your profile while it stays private.',
+  'socialFeed.discover.ownPrivateBannerAction': 'Manage visibility',
+  'socialFeed.discover.empty': 'No public profiles to discover yet.',
+  'socialFeed.discover.emptySearch': 'No public profile matches “{query}”.',
+  'socialFeed.discover.followingBadge': 'Following',
+  'socialFeed.discover.postsCount': '{count} posts',
+  'socialFeed.discover.followersShort': '{count} follower(s)',
+  'socialFeed.discover.viewProfile': 'View profile',
+  'socialFeed.discover.sport.strength': 'Strength',
+  'socialFeed.discover.sport.running': 'Running',
+  'socialFeed.discover.sport.both': 'Hybrid',
+  'socialFeed.profile.privateLockedTitle': 'Private account',
+  'socialFeed.profile.privateLockedBody':
+    'This account is private. Its profile, stats, and posts cannot be viewed.',
+  'socialFeed.profile.notFoundTitle': 'Profile unavailable',
+  'socialFeed.profile.notFoundBody':
+    'This profile is not available or was deleted.',
+  'socialFeed.profile.publicPostsTitle': 'Public posts',
+  'socialFeed.profile.publicPostsEmpty': 'No public posts yet.',
 
   // Report modal (§147)
   'socialFeed.report.title': 'Report Content',

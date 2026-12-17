@@ -68,6 +68,7 @@ export async function saveSocialPrivacySettings(
   return db.transaction(async (tx) => {
     const current = await readSocialPrivacySettings(tx, ownerId);
     const merged: SocialPrivacySettings = {
+      accountVisibility: patch.accountVisibility ?? current.accountVisibility,
       nutritionDiaryVisibility:
         patch.nutritionDiaryVisibility ?? current.nutritionDiaryVisibility,
       leaderboardOptIn: patch.leaderboardOptIn ?? current.leaderboardOptIn,
