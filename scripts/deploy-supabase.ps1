@@ -19,7 +19,7 @@ npx --yes supabase@3 link --project-ref $ProjectRef
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 if (-not $SkipDbPush) {
-  Write-Host "==> 3/4 Application des 24 migrations SQL (tables + RLS + 6 buckets Storage privés)..." -ForegroundColor Cyan
+  Write-Host "==> 3/4 Application des 25 migrations SQL (tables + RLS InitPlan + index FK + 6 buckets Storage privés)..." -ForegroundColor Cyan
   npx --yes supabase@3 db push --remote
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
