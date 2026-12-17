@@ -1231,8 +1231,8 @@ describe('Nutrition Core end-to-end offline integration', () => {
       await tap(nutritionCoreFr['nutrition.diary.editSave']);
 
       await waitFor(
-        () => allText().includes(nutritionCoreFr['nutrition.diary.editSaved']),
-        'entry updated confirmation shown',
+        () => allText().includes('330 kcal'),
+        'entry updated in diary totals',
       );
       const dayAfterEdit = await s.nutritionCore.getDayDiary('2026-09-05');
       expect(dayAfterEdit.entriesBySlot[lunch.id]?.length).toBe(1);
@@ -1249,10 +1249,10 @@ describe('Nutrition Core end-to-end offline integration', () => {
       );
       await tap(nutritionCoreFr['nutrition.diary.saveAsMealConfirm']);
 
-      await waitFor(
-        () => allText().includes('Repas enregistré : Déjeuner Poulet.'),
-        'slot saved as meal confirmation shown',
-      );
+      await waitFor(async () => {
+        const list = await s.nutritionAdvanced.listSavedMeals();
+        return list.some((m) => m.meal.name === 'Déjeuner Poulet');
+      }, 'slot saved as meal persisted');
       const savedMealsAfterSlot = await s.nutritionAdvanced.listSavedMeals();
       expect(savedMealsAfterSlot.map((m) => m.meal.name)).toContain(
         'Déjeuner Poulet',
@@ -1283,10 +1283,10 @@ describe('Nutrition Core end-to-end offline integration', () => {
       await tap(
         `${mealsRecipesFr['mealsRecipes.savedMeals.log']} — Assiette Poulet`,
       );
-      await waitFor(
-        () => allText().includes('Assiette Poulet ajouté à Dîner.'),
-        'saved meal logged to Dîner toast shown',
-      );
+      await waitFor(async () => {
+        const day = await s.nutritionCore.getDayDiary('2026-09-05');
+        return (day.entriesBySlot[dinner.id]?.length ?? 0) === 1;
+      }, 'saved meal logged to Dîner persisted');
 
       const dayAfterSavedMeal = await s.nutritionCore.getDayDiary('2026-09-05');
       expect(dayAfterSavedMeal.entriesBySlot[dinner.id]?.length).toBe(1);
@@ -1562,10 +1562,10 @@ describe('Nutrition Core end-to-end offline integration', () => {
       await typeText(nutritionCoreFr['nutrition.diary.editQuantity'], '200');
       await tap(nutritionCoreFr['nutrition.diary.editSave']);
 
-      await waitFor(
-        () => allText().includes(nutritionCoreFr['nutrition.diary.editSaved']),
-        'first ml edit saved',
-      );
+      await waitFor(() => {
+        const text = allText();
+        return text.includes('200 ml') && text.includes('122 kcal');
+      }, 'first ml edit saved');
 
       const afterFirstEdit = await s.nutritionCore.getDayDiary('2026-09-05');
       const entryAfter200 = afterFirstEdit.entriesBySlot[breakfast!.id]?.[0];

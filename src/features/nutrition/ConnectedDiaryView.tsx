@@ -1,4 +1,6 @@
-import { BackHandler, View } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import { AppText as Text } from '../../components/AppText';
+import { Icon } from '../../components/Icon';
 import {
   CircleAction,
   Group,
@@ -10,6 +12,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Field, Label, Row } from '../../components/ui';
 import { SkeletonCard, TabLoadingCards } from '../../components/Skeleton';
+import { radius } from '../../theme/radius';
+import { spacing } from '../../theme/spacing';
+import { inset, panel, selectedSurface } from '../../theme/surfaces';
+import { typography } from '../../theme/typography';
+import { useTheme } from '../../theme/useTheme';
 import { useTranslation } from '../../i18n/useTranslation';
 import { tNutrition } from '../../i18n/nutritionCore';
 import { usePreferences } from '../../store/preferences';
@@ -620,9 +627,9 @@ export function BoundDiaryView({
   const [smartLogPhotoSource, setSmartLogPhotoSource] =
     useState<MealPhotoSourceMode>('GALLERY');
   const [smartLogSlotId, setSmartLogSlotId] = useState<string | null>(null);
+  const c = useTheme();
   const [recipeLogSlotId, setRecipeLogSlotId] = useState<string | null>(null);
   const [smartLogNotice, setSmartLogNotice] = useState<string | null>(null);
-  const [diaryToast, setDiaryToast] = useState<string | null>(null);
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const [lastShareToken, setLastShareToken] = useState<{
     linkId: string;
@@ -1283,7 +1290,6 @@ export function BoundDiaryView({
         note: trimmedNote || null,
       });
       setEditingEntry(null);
-      setDiaryToast(tNutrition(locale, 'nutrition.diary.editSaved'));
       await refreshDiaryTotals([editingEntry.diaryDate]);
     } catch {
       setEditError(tNutrition(locale, 'nutrition.errorGeneric'));
@@ -1309,14 +1315,9 @@ export function BoundDiaryView({
         mealSlotId: slot.id,
         name: mealName,
       });
-      setDiaryToast(
-        tNutrition(locale, 'nutrition.diary.saveAsMealSaved', {
-          name: mealName,
-        }),
-      );
       await invalidateNutrition();
     },
-    [advanced, date, invalidateNutrition, locale],
+    [advanced, date, invalidateNutrition],
   );
 
   const handleCreateMealSlot = useCallback(
@@ -1485,14 +1486,6 @@ export function BoundDiaryView({
         mealName: resolvedSlotLabel,
         scale,
       });
-      if (resolvedSlotLabel) {
-        setDiaryToast(
-          tNutrition(locale, 'nutrition.diary.loggedToSlot', {
-            name: savedMealEntry?.meal.name ?? t('nutritionTabMeals'),
-            slot: resolvedSlotLabel,
-          }),
-        );
-      }
       await refreshDiaryTotals();
     },
     [
@@ -1502,7 +1495,6 @@ export function BoundDiaryView({
       refreshDiaryTotals,
       locale,
       mealsRecipesQuery.data?.savedMeals,
-      t,
     ],
   );
 
@@ -1610,7 +1602,6 @@ export function BoundDiaryView({
       }
       setEditingSavedMeal(null);
       setMealsSubView('LIST');
-      setDiaryToast(tNutrition(locale, 'nutrition.savedMealEditor.saved'));
       await invalidateNutrition();
     } catch {
       setSmError(tNutrition(locale, 'nutrition.errorGeneric'));
@@ -1667,9 +1658,6 @@ export function BoundDiaryView({
       const resolvedSlotLabel = targetSlot
         ? mealSlotLabel(targetSlot, locale)
         : undefined;
-      const recipeItem = mealsRecipesQuery.data?.recipes.find(
-        (r) => r.recipe.id === recipeId,
-      );
       await advanced.logRecipeServing({
         recipeId,
         diaryDate: date,
@@ -1677,14 +1665,6 @@ export function BoundDiaryView({
         mealName: resolvedSlotLabel,
         servings,
       });
-      if (resolvedSlotLabel) {
-        setDiaryToast(
-          tNutrition(locale, 'nutrition.diary.loggedToSlot', {
-            name: recipeItem?.recipe.name ?? t('nutritionRecipesSection'),
-            slot: resolvedSlotLabel,
-          }),
-        );
-      }
       await refreshDiaryTotals();
     },
     [
@@ -1693,9 +1673,7 @@ export function BoundDiaryView({
       dayData?.slots,
       refreshDiaryTotals,
       locale,
-      mealsRecipesQuery.data?.recipes,
       recipeLogSlotId,
-      t,
     ],
   );
 
@@ -1954,20 +1932,9 @@ export function BoundDiaryView({
     async (payload: MealScanConfirmPayload) => {
       await smartHealth.smartLogging.confirmMealScan(payload);
       await refreshDiaryTotals([payload.diaryDate]);
-      const fallbackSlot = dayData?.slots[0];
-      setDiaryToast(
-        tNutrition(locale, 'nutrition.diary.loggedToSlot', {
-          name: t('smartLogScanAction'),
-          slot:
-            payload.mealName ??
-            (fallbackSlot
-              ? mealSlotLabel(fallbackSlot, locale)
-              : t('diaryNav')),
-        }),
-      );
       setSection('DIARY');
     },
-    [dayData?.slots, refreshDiaryTotals, locale, smartHealth, t],
+    [refreshDiaryTotals, smartHealth],
   );
 
   const handleParseVoiceTranscript = useCallback(
@@ -1991,15 +1958,9 @@ export function BoundDiaryView({
     async (payload: VoiceLogConfirmPayload) => {
       await smartHealth.smartLogging.confirmVoiceLog(payload);
       await refreshDiaryTotals([payload.diaryDate]);
-      setDiaryToast(
-        tNutrition(locale, 'nutrition.diary.loggedToSlot', {
-          name: t('smartLogVoiceAction'),
-          slot: payload.mealName ?? t('diaryNav'),
-        }),
-      );
       setSection('DIARY');
     },
-    [refreshDiaryTotals, locale, smartHealth, t],
+    [refreshDiaryTotals, smartHealth],
   );
 
   const diarySharingQuery = useQuery({
@@ -2149,18 +2110,6 @@ export function BoundDiaryView({
 
   return (
     <View style={{ gap: 14 }}>
-      {diaryToast ? (
-        <Card>
-          <Row>
-            <Label>{diaryToast}</Label>
-            <Button
-              title={t('close')}
-              secondary
-              onPress={() => setDiaryToast(null)}
-            />
-          </Row>
-        </Card>
-      ) : null}
       {section !== 'DIARY' && (
         <CircleAction
           icon="arrow-left"
@@ -2416,94 +2365,235 @@ export function BoundDiaryView({
       )}
 
       {section === 'SMART_LOG' && (
-        <View style={{ gap: 12 }}>
-          {mealSlots.length > 0 ? (
-            <Card>
-              <Label muted>
-                {tNutrition(locale, 'nutrition.smartLog.targetSlot')}
-              </Label>
-              <Row>
-                {mealSlots.map((slot) => {
-                  const selected = activeSmartLogSlot?.id === slot.id;
-                  return (
-                    <Button
-                      key={slot.id}
-                      title={slot.label}
-                      selected={selected}
-                      secondary={!selected}
-                      onPress={() => setSmartLogSlotId(slot.id)}
-                    />
-                  );
-                })}
-              </Row>
-            </Card>
-          ) : null}
-          <Row>
-            <Button
-              title={t('smartLogVoiceAction')}
-              selected={smartLogMode === 'VOICE'}
-              secondary={smartLogMode !== 'VOICE'}
-              onPress={() => {
-                setSmartLogNotice(null);
-                setSmartLogMode('VOICE');
-              }}
-            />
-            <Button
-              title={t('smartLogScanAction')}
-              selected={smartLogMode === 'SCAN'}
-              secondary={smartLogMode !== 'SCAN'}
+        <View style={smartLogStyles.container}>
+          {/* Cime segmented mode bar */}
+          <View style={[smartLogStyles.modeTrack, panel(c)]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('smartLogScanAction')}
+              accessibilityState={{ selected: smartLogMode === 'SCAN' }}
               onPress={() => {
                 setSmartLogNotice(null);
                 setSmartLogMode('SCAN');
               }}
-            />
-          </Row>
+              style={({ pressed }) => [
+                smartLogStyles.modeTab,
+                smartLogMode === 'SCAN'
+                  ? selectedSurface(c)
+                  : smartLogStyles.modeTabIdle,
+                pressed && { opacity: 0.8 },
+              ]}
+            >
+              <Icon
+                name="camera"
+                size={18}
+                color={smartLogMode === 'SCAN' ? c.accent : c.muted}
+              />
+              <Text
+                style={[
+                  smartLogStyles.modeTabText,
+                  { color: smartLogMode === 'SCAN' ? c.text : c.muted },
+                ]}
+              >
+                {t('smartLogScanAction')}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('smartLogVoiceAction')}
+              accessibilityState={{ selected: smartLogMode === 'VOICE' }}
+              onPress={() => {
+                setSmartLogNotice(null);
+                setSmartLogMode('VOICE');
+              }}
+              style={({ pressed }) => [
+                smartLogStyles.modeTab,
+                smartLogMode === 'VOICE'
+                  ? selectedSurface(c)
+                  : smartLogStyles.modeTabIdle,
+                pressed && { opacity: 0.8 },
+              ]}
+            >
+              <Icon
+                name="notebook"
+                size={18}
+                color={smartLogMode === 'VOICE' ? c.accent : c.muted}
+              />
+              <Text
+                style={[
+                  smartLogStyles.modeTabText,
+                  { color: smartLogMode === 'VOICE' ? c.text : c.muted },
+                ]}
+              >
+                {t('smartLogVoiceAction')}
+              </Text>
+            </Pressable>
+          </View>
+
+          {/* Compact Cime target meal slot strip */}
+          {mealSlots.length > 0 ? (
+            <View style={[smartLogStyles.slotPanel, panel(c)]}>
+              <Text style={[smartLogStyles.slotHeading, { color: c.muted }]}>
+                {tNutrition(locale, 'nutrition.smartLog.targetSlot')}
+              </Text>
+              <View style={smartLogStyles.chipRow}>
+                {mealSlots.map((slot) => {
+                  const selected = activeSmartLogSlot?.id === slot.id;
+                  return (
+                    <Pressable
+                      key={slot.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={slot.label}
+                      accessibilityState={{ selected }}
+                      onPress={() => setSmartLogSlotId(slot.id)}
+                      style={({ pressed }) => [
+                        smartLogStyles.slotChip,
+                        selected
+                          ? selectedSurface(c)
+                          : {
+                              backgroundColor: c.raised,
+                              borderColor: c.border,
+                              borderWidth: 1,
+                            },
+                        pressed && { opacity: 0.78 },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          smartLogStyles.slotChipText,
+                          { color: selected ? c.accent : c.text },
+                        ]}
+                      >
+                        {slot.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+
+          {/* Cime photo source toggle */}
           {smartLogMode === 'SCAN' && (
-            <Row>
-              <Button
-                title={t('nutrition.smartLog.photoSourceGallery')}
-                selected={smartLogPhotoSource === 'GALLERY'}
-                secondary={smartLogPhotoSource !== 'GALLERY'}
+            <View style={[smartLogStyles.sourceTrack, inset(c)]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('nutrition.smartLog.photoSourceGallery')}
+                accessibilityState={{
+                  selected: smartLogPhotoSource === 'GALLERY',
+                }}
                 onPress={() => setSmartLogPhotoSource('GALLERY')}
-              />
-              <Button
-                title={t('nutrition.smartLog.photoSourceCamera')}
-                selected={smartLogPhotoSource === 'CAMERA'}
-                secondary={smartLogPhotoSource !== 'CAMERA'}
+                style={({ pressed }) => [
+                  smartLogStyles.sourcePill,
+                  smartLogPhotoSource === 'GALLERY'
+                    ? selectedSurface(c)
+                    : smartLogStyles.modeTabIdle,
+                  pressed && { opacity: 0.8 },
+                ]}
+              >
+                <Icon
+                  name="photo"
+                  size={16}
+                  color={smartLogPhotoSource === 'GALLERY' ? c.accent : c.muted}
+                />
+                <Text
+                  style={[
+                    smartLogStyles.sourcePillText,
+                    {
+                      color:
+                        smartLogPhotoSource === 'GALLERY' ? c.text : c.muted,
+                    },
+                  ]}
+                >
+                  {t('nutrition.smartLog.photoSourceGallery')}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('nutrition.smartLog.photoSourceCamera')}
+                accessibilityState={{
+                  selected: smartLogPhotoSource === 'CAMERA',
+                }}
                 onPress={() => setSmartLogPhotoSource('CAMERA')}
-              />
-            </Row>
+                style={({ pressed }) => [
+                  smartLogStyles.sourcePill,
+                  smartLogPhotoSource === 'CAMERA'
+                    ? selectedSurface(c)
+                    : smartLogStyles.modeTabIdle,
+                  pressed && { opacity: 0.8 },
+                ]}
+              >
+                <Icon
+                  name="camera"
+                  size={16}
+                  color={smartLogPhotoSource === 'CAMERA' ? c.accent : c.muted}
+                />
+                <Text
+                  style={[
+                    smartLogStyles.sourcePillText,
+                    {
+                      color:
+                        smartLogPhotoSource === 'CAMERA' ? c.text : c.muted,
+                    },
+                  ]}
+                >
+                  {t('nutrition.smartLog.photoSourceCamera')}
+                </Text>
+              </Pressable>
+            </View>
           )}
+
           {((smartLogMode === 'VOICE' &&
             !smartHealth.smartLogging.speechProvider.isConfigured()) ||
             (smartLogMode === 'SCAN' &&
               !smartHealth.smartLogging.mealVisionProvider.isConfigured())) && (
-            <Card>
-              <View testID="smart-log-provider-status">
-                <Label>
-                  {smartLogMode === 'SCAN'
-                    ? tNutrition(
-                        locale,
-                        'nutrition.smartLog.visionProviderRequired',
-                      )
-                    : tNutrition(
-                        locale,
-                        'nutrition.smartLog.voiceProviderRequired',
-                      )}
-                </Label>
-              </View>
-            </Card>
+            <View
+              testID="smart-log-provider-status"
+              style={[
+                smartLogStyles.alertCard,
+                {
+                  backgroundColor: c.surface,
+                  borderColor: c.edge,
+                  borderLeftColor: c.warning,
+                },
+              ]}
+            >
+              <Icon name="info" size={18} color={c.warning} />
+              <Text
+                style={[smartLogStyles.alertText, { color: c.muted, flex: 1 }]}
+              >
+                {smartLogMode === 'SCAN'
+                  ? tNutrition(
+                      locale,
+                      'nutrition.smartLog.visionProviderRequired',
+                    )
+                  : tNutrition(
+                      locale,
+                      'nutrition.smartLog.voiceProviderRequired',
+                    )}
+              </Text>
+            </View>
           )}
+
           {smartLogNotice ? (
-            <Card>
-              <Label>{smartLogNotice}</Label>
+            <View
+              style={[
+                smartLogStyles.noticeCard,
+                panel(c),
+                { borderColor: c.danger },
+              ]}
+            >
+              <Text style={[smartLogStyles.alertText, { color: c.text }]}>
+                {smartLogNotice}
+              </Text>
               <Button
                 title={t('nutrition.smartLog.fallbackSearchCta')}
                 secondary
                 onPress={() => setSection('DIARY')}
               />
-            </Card>
+            </View>
           ) : null}
+
           {smartLogMode === 'SCAN' ? (
             <MealScanView
               locale={locale}
@@ -2949,3 +3039,96 @@ export function BoundDiaryView({
     </View>
   );
 }
+
+const smartLogStyles = StyleSheet.create({
+  container: {
+    gap: spacing.md,
+  },
+  modeTrack: {
+    flexDirection: 'row',
+    padding: 4,
+    gap: 6,
+  },
+  modeTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+  },
+  modeTabIdle: {
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  modeTabText: {
+    fontSize: typography.caption,
+    fontWeight: '700',
+  },
+  slotPanel: {
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  slotHeading: {
+    fontSize: typography.micro,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  slotChip: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  slotChipText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+  },
+  sourceTrack: {
+    flexDirection: 'row',
+    padding: 4,
+    gap: 6,
+  },
+  sourcePill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    minHeight: 40,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.sm,
+  },
+  sourcePillText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+  },
+  alertCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderLeftWidth: 3,
+  },
+  noticeCard: {
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  alertText: {
+    fontSize: typography.caption,
+    lineHeight: 19,
+    fontWeight: '500',
+  },
+});

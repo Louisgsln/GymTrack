@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
-import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { Icon } from '../../components/Icon';
+import { Button, Field, Row } from '../../components/ui';
 import {
   tSmartLogging,
   type SmartLoggingMessageKey,
@@ -15,6 +16,7 @@ import {
 import type { VoiceLogProposalResult } from '../../services/voiceLogging';
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
+import { iconTile, inset, panel, selectedSurface } from '../../theme/surfaces';
 import { typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
 import { nutrientsToNutrientValues } from '../../types/nutrition';
@@ -285,49 +287,80 @@ export function VoiceLogView({
 
   return (
     <View style={styles.container}>
-      <Card>
-        <Label large>{t('smartLogging.voiceLog.title')}</Label>
-        <Label muted>{t('smartLogging.voiceLog.subtitle')}</Label>
-
-        <View
-          style={[
-            styles.noticeBanner,
-            { backgroundColor: c.raised, borderColor: c.border },
-          ]}
-        >
-          <Text style={[styles.noticeText, { color: c.text }]}>
-            {t('smartLogging.common.estimateWarning')}
-          </Text>
+      {/* Hero Input Card */}
+      <View style={[styles.card, panel(c)]}>
+        <View style={styles.heroHeader}>
+          <View style={iconTile(c, 44)}>
+            <Icon name="notebook" size={22} color={c.accent} />
+          </View>
+          <View style={styles.heroTitleBlock}>
+            <Text style={[styles.heroTitle, { color: c.text }]}>
+              {t('smartLogging.voiceLog.title')}
+            </Text>
+            <Text style={[styles.heroSubtitle, { color: c.muted }]}>
+              {t('smartLogging.voiceLog.subtitle')}
+            </Text>
+          </View>
         </View>
 
         {showConfigRequired ? (
           <View
             style={[
-              styles.noticeBanner,
+              styles.alertStrip,
               { backgroundColor: c.raised, borderColor: c.danger },
             ]}
           >
-            <Text style={[styles.noticeText, { color: c.danger }]}>
+            <Icon name="info" size={16} color={c.danger} />
+            <Text style={[styles.noticeText, { color: c.danger, flex: 1 }]}>
               {t('smartLogging.voiceLog.configRequiredNotice')}
             </Text>
           </View>
         ) : (
-          <Label muted>
-            {t('smartLogging.voiceLog.providerReady', {
-              name: speechProvider.name,
-            })}
-          </Label>
+          <View style={[styles.statusPill, inset(c)]}>
+            <View style={[styles.statusDot, { backgroundColor: c.success }]} />
+            <Text style={[styles.statusText, { color: c.muted }]}>
+              {t('smartLogging.voiceLog.providerReady', {
+                name: speechProvider.name,
+              })}
+            </Text>
+          </View>
         )}
 
-        {proposal?.providerStatus === 'OFFLINE' ? (
-          <Text style={[styles.noticeText, { color: c.danger }]}>
-            {t('smartLogging.common.providerOffline')}
+        <View
+          style={[
+            styles.infoStrip,
+            { backgroundColor: c.raised, borderColor: c.edge },
+          ]}
+        >
+          <Icon name="info" size={15} color={c.accent} />
+          <Text style={[styles.noticeText, { color: c.muted, flex: 1 }]}>
+            {t('smartLogging.common.estimateWarning')}
           </Text>
+        </View>
+
+        {proposal?.providerStatus === 'OFFLINE' ? (
+          <View
+            style={[
+              styles.alertStrip,
+              { backgroundColor: c.raised, borderColor: c.danger },
+            ]}
+          >
+            <Text style={[styles.noticeText, { color: c.danger }]}>
+              {t('smartLogging.common.providerOffline')}
+            </Text>
+          </View>
         ) : null}
         {proposal?.providerStatus === 'UNAVAILABLE' ? (
-          <Text style={[styles.noticeText, { color: c.danger }]}>
-            {t('smartLogging.common.providerUnavailable')}
-          </Text>
+          <View
+            style={[
+              styles.alertStrip,
+              { backgroundColor: c.raised, borderColor: c.danger },
+            ]}
+          >
+            <Text style={[styles.noticeText, { color: c.danger }]}>
+              {t('smartLogging.common.providerUnavailable')}
+            </Text>
+          </View>
         ) : null}
 
         <Field
@@ -341,59 +374,90 @@ export function VoiceLogView({
           multiline
         />
 
-        <Row>
-          {onRecordVoice ? (
-            <Button
-              title={t('smartLogging.voiceLog.recordButton')}
-              secondary={!speechProvider.isConfigured()}
-              disabled={busy}
-              onPress={() => void handleRecordVoice()}
-            />
-          ) : null}
-          <Button
-            title={t('smartLogging.voiceLog.parseButton')}
+        <View style={styles.actionsColumn}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('smartLogging.voiceLog.parseButton')}
+            accessibilityState={{ disabled: busy || !onParseTranscript }}
             disabled={busy || !onParseTranscript}
             onPress={() => void handleParseText()}
-          />
-          {proposal || onRetry ? (
-            <Button
-              title={t('smartLogging.common.retry')}
-              secondary
-              disabled={busy}
-              onPress={() => void handleRetry()}
-            />
+            style={({ pressed }) => [
+              styles.primaryCta,
+              {
+                backgroundColor: c.primary,
+                opacity: busy || !onParseTranscript ? 0.55 : pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Icon name="zap" size={18} color={c.onPrimary} />
+            <Text style={[styles.primaryCtaText, { color: c.onPrimary }]}>
+              {t('smartLogging.voiceLog.parseButton')}
+            </Text>
+          </Pressable>
+
+          {onRecordVoice || proposal || onRetry || onCancel ? (
+            <Row>
+              {onRecordVoice ? (
+                <Button
+                  title={t('smartLogging.voiceLog.recordButton')}
+                  secondary={!speechProvider.isConfigured()}
+                  disabled={busy}
+                  onPress={() => void handleRecordVoice()}
+                />
+              ) : null}
+              {proposal || onRetry ? (
+                <Button
+                  title={t('smartLogging.common.retry')}
+                  secondary
+                  disabled={busy}
+                  onPress={() => void handleRetry()}
+                />
+              ) : null}
+              {onCancel ? (
+                <Button
+                  title={t('smartLogging.common.cancel')}
+                  secondary
+                  disabled={busy}
+                  onPress={onCancel}
+                />
+              ) : null}
+            </Row>
           ) : null}
-          {onCancel ? (
-            <Button
-              title={t('smartLogging.common.cancel')}
-              secondary
-              disabled={busy}
-              onPress={onCancel}
-            />
-          ) : null}
-        </Row>
+        </View>
 
         {actionError && !proposal ? (
           <Text style={[styles.errorText, { color: c.danger }]}>
             {actionError}
           </Text>
         ) : null}
-      </Card>
+      </View>
 
+      {/* Review & Confirmation Panel */}
       {proposal ? (
-        <Card>
-          <Label large>{t('smartLogging.common.reviewTitle')}</Label>
+        <View style={[styles.card, panel(c)]}>
+          <View style={styles.reviewHeader}>
+            <Text style={[styles.reviewTitle, { color: c.text }]}>
+              {t('smartLogging.common.reviewTitle')}
+            </Text>
+            {mealName ? (
+              <View style={[styles.slotBadge, selectedSurface(c)]}>
+                <Text style={[styles.slotBadgeText, { color: c.accent }]}>
+                  {mealName}
+                </Text>
+              </View>
+            ) : null}
+          </View>
 
           {proposal.rawTranscript ? (
             <View
               style={[
                 styles.transcriptBox,
-                { backgroundColor: c.background, borderColor: c.border },
+                { backgroundColor: c.raised, borderColor: c.edge },
               ]}
             >
-              <Label muted>
+              <Text style={[styles.transcriptHeading, { color: c.muted }]}>
                 {t('smartLogging.voiceLog.rawTranscriptTitle')}
-              </Label>
+              </Text>
               <Text style={[styles.transcriptText, { color: c.text }]}>
                 {proposal.rawTranscript}
               </Text>
@@ -401,127 +465,263 @@ export function VoiceLogView({
           ) : null}
 
           {items.length === 0 ? (
-            <Label muted>{t('smartLogging.common.emptyProposal')}</Label>
+            <View style={[styles.emptyBox, inset(c)]}>
+              <Text style={[styles.noticeText, { color: c.muted }]}>
+                {t('smartLogging.common.emptyProposal')}
+              </Text>
+            </View>
           ) : (
-            items.map((item) => {
-              const macros = nutrientsToNutrientValues(item.nutrients);
-              const hasMacros = Object.keys(item.nutrients).length > 0;
-              return (
-                <View
-                  key={item.itemId}
-                  style={[
-                    styles.itemBox,
-                    {
-                      backgroundColor: c.background,
-                      borderColor: item.selected ? c.accent : c.border,
-                      opacity: item.selected ? 1 : 0.6,
-                    },
-                  ]}
-                >
-                  <Row>
-                    <Text style={[styles.itemName, { color: c.text }]}>
-                      {item.foodName}
-                    </Text>
-                    <Text style={[styles.badge, { color: c.muted }]}>
-                      {t(confidenceMessageKey(item.confidenceLabel))}
-                    </Text>
-                    <Text style={[styles.badge, { color: c.muted }]}>
-                      {item.matchedFoodId
-                        ? t('smartLogging.common.matchedBadge')
-                        : t('smartLogging.common.unmatchedBadge')}
-                    </Text>
-                    {item.isEstimate ? (
-                      <Text style={[styles.badge, { color: c.muted }]}>
-                        {t('smartLogging.common.estimateBadge')}
+            <View style={styles.itemsList}>
+              {items.map((item) => {
+                const macros = nutrientsToNutrientValues(item.nutrients);
+                const hasMacros = Object.keys(item.nutrients).length > 0;
+                const confidenceTone =
+                  item.confidenceLabel === 'HIGH'
+                    ? c.success
+                    : item.confidenceLabel === 'MEDIUM'
+                      ? c.warning
+                      : c.muted;
+
+                return (
+                  <View
+                    key={item.itemId}
+                    style={[
+                      styles.itemBox,
+                      {
+                        backgroundColor: c.raised,
+                        borderColor: item.selected ? c.accent : c.border,
+                        opacity: item.selected ? 1 : 0.56,
+                      },
+                    ]}
+                  >
+                    <View style={styles.itemHeaderRow}>
+                      <Text
+                        style={[styles.itemName, { color: c.text, flex: 1 }]}
+                      >
+                        {item.foodName}
+                      </Text>
+                      {hasMacros ? (
+                        <Text style={[styles.itemKcal, { color: c.text }]}>
+                          {`${formatNumber(macros.calories)} kcal`}
+                        </Text>
+                      ) : null}
+                    </View>
+
+                    <View style={styles.badgesRow}>
+                      <View
+                        style={[
+                          styles.microPill,
+                          { backgroundColor: c.surface, borderColor: c.edge },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.miniDot,
+                            { backgroundColor: confidenceTone },
+                          ]}
+                        />
+                        <Text
+                          style={[styles.badgeText, { color: confidenceTone }]}
+                        >
+                          {t(confidenceMessageKey(item.confidenceLabel))}
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.microPill,
+                          { backgroundColor: c.surface, borderColor: c.edge },
+                        ]}
+                      >
+                        <Text style={[styles.badgeText, { color: c.muted }]}>
+                          {item.matchedFoodId
+                            ? t('smartLogging.common.matchedBadge')
+                            : t('smartLogging.common.unmatchedBadge')}
+                        </Text>
+                      </View>
+                      {item.isEstimate ? (
+                        <View
+                          style={[
+                            styles.microPill,
+                            { backgroundColor: c.surface, borderColor: c.edge },
+                          ]}
+                        >
+                          <Text style={[styles.badgeText, { color: c.muted }]}>
+                            {t('smartLogging.common.estimateBadge')}
+                          </Text>
+                        </View>
+                      ) : null}
+                      <View
+                        style={[
+                          styles.microPill,
+                          {
+                            backgroundColor: item.selected
+                              ? c.selected
+                              : c.surface,
+                            borderColor: item.selected ? c.accent : c.edge,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.badgeText,
+                            { color: item.selected ? c.accent : c.muted },
+                          ]}
+                        >
+                          {item.selected
+                            ? t('smartLogging.common.includedTag')
+                            : t('smartLogging.common.excludedTag')}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.qtyRow}>
+                      <View style={styles.qtyFieldWrap}>
+                        <Field
+                          label={t('smartLogging.common.quantityForItem', {
+                            name: item.foodName,
+                          })}
+                          value={
+                            quantityDrafts[item.itemId] ?? String(item.quantity)
+                          }
+                          onChangeText={(value) =>
+                            handleQuantityChange(item.itemId, value)
+                          }
+                          keyboardType="decimal-pad"
+                        />
+                      </View>
+                      <View style={styles.unitMeta}>
+                        <Text style={[styles.unitText, { color: c.text }]}>
+                          {t('smartLogging.common.unitValue', {
+                            unit: item.unit,
+                          })}
+                        </Text>
+                        {item.estimatedGrams !== undefined ? (
+                          <Text style={[styles.unitSub, { color: c.muted }]}>
+                            {t('smartLogging.common.estimatedGrams', {
+                              grams: formatNumber(item.estimatedGrams),
+                            })}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+
+                    {itemErrors[item.itemId] ? (
+                      <Text style={[styles.errorText, { color: c.danger }]}>
+                        {itemErrors[item.itemId]}
                       </Text>
                     ) : null}
-                    <Text style={[styles.badge, { color: c.muted }]}>
-                      {item.selected
-                        ? t('smartLogging.common.includedTag')
-                        : t('smartLogging.common.excludedTag')}
-                    </Text>
-                  </Row>
 
-                  <Row>
-                    <Field
-                      label={t('smartLogging.common.quantityForItem', {
-                        name: item.foodName,
-                      })}
-                      value={
-                        quantityDrafts[item.itemId] ?? String(item.quantity)
-                      }
-                      onChangeText={(value) =>
-                        handleQuantityChange(item.itemId, value)
-                      }
-                      keyboardType="decimal-pad"
-                    />
-                    <Label muted>
-                      {t('smartLogging.common.unitValue', { unit: item.unit })}
-                    </Label>
-                    {item.estimatedGrams !== undefined ? (
-                      <Label muted>
-                        {t('smartLogging.common.estimatedGrams', {
-                          grams: formatNumber(item.estimatedGrams),
+                    {hasMacros ? (
+                      <View style={styles.macroRow}>
+                        <View style={styles.macroPill}>
+                          <View
+                            style={[
+                              styles.macroDot,
+                              { backgroundColor: c.protein },
+                            ]}
+                          />
+                          <Text style={[styles.macroLabel, { color: c.muted }]}>
+                            {`P ${formatNumber(macros.proteinG)} g`}
+                          </Text>
+                        </View>
+                        <View style={styles.macroPill}>
+                          <View
+                            style={[
+                              styles.macroDot,
+                              { backgroundColor: c.carbs },
+                            ]}
+                          />
+                          <Text style={[styles.macroLabel, { color: c.muted }]}>
+                            {`G ${formatNumber(macros.carbsG)} g`}
+                          </Text>
+                        </View>
+                        <View style={styles.macroPill}>
+                          <View
+                            style={[
+                              styles.macroDot,
+                              { backgroundColor: c.fat },
+                            ]}
+                          />
+                          <Text style={[styles.macroLabel, { color: c.muted }]}>
+                            {`L ${formatNumber(macros.fatG)} g`}
+                          </Text>
+                        </View>
+                      </View>
+                    ) : (
+                      <Text style={[styles.noticeText, { color: c.muted }]}>
+                        {t('smartLogging.common.unmatchedMacros')}
+                      </Text>
+                    )}
+
+                    <Row>
+                      <Button
+                        title={
+                          item.selected
+                            ? t('smartLogging.common.excludeItem', {
+                                name: item.foodName,
+                              })
+                            : t('smartLogging.common.includeItem', {
+                                name: item.foodName,
+                              })
+                        }
+                        secondary
+                        disabled={busy}
+                        onPress={() => handleToggleItem(item.itemId)}
+                      />
+                      <Button
+                        title={t('smartLogging.common.removeItem', {
+                          name: item.foodName,
                         })}
-                      </Label>
-                    ) : null}
-                  </Row>
-
-                  {itemErrors[item.itemId] ? (
-                    <Text style={[styles.errorText, { color: c.danger }]}>
-                      {itemErrors[item.itemId]}
-                    </Text>
-                  ) : null}
-
-                  <Label muted>
-                    {hasMacros
-                      ? t('smartLogging.common.itemMacros', {
-                          kcal: formatNumber(macros.calories),
-                          protein: formatNumber(macros.proteinG),
-                          carbs: formatNumber(macros.carbsG),
-                          fat: formatNumber(macros.fatG),
-                        })
-                      : t('smartLogging.common.unmatchedMacros')}
-                  </Label>
-
-                  <Row>
-                    <Button
-                      title={
-                        item.selected
-                          ? t('smartLogging.common.excludeItem', {
-                              name: item.foodName,
-                            })
-                          : t('smartLogging.common.includeItem', {
-                              name: item.foodName,
-                            })
-                      }
-                      secondary
-                      disabled={busy}
-                      onPress={() => handleToggleItem(item.itemId)}
-                    />
-                    <Button
-                      title={t('smartLogging.common.removeItem', {
-                        name: item.foodName,
-                      })}
-                      secondary
-                      disabled={busy}
-                      onPress={() => handleRemoveItem(item.itemId)}
-                    />
-                  </Row>
-                </View>
-              );
-            })
+                        secondary
+                        disabled={busy}
+                        onPress={() => handleRemoveItem(item.itemId)}
+                      />
+                    </Row>
+                  </View>
+                );
+              })}
+            </View>
           )}
 
-          <Text style={[styles.totalText, { color: c.text }]}>
-            {t('smartLogging.common.totalSummary', {
-              count: selectedItems.length,
-              kcal: formatNumber(totalValues.calories),
-              protein: formatNumber(totalValues.proteinG),
-              carbs: formatNumber(totalValues.carbsG),
-              fat: formatNumber(totalValues.fatG),
-            })}
-          </Text>
+          {/* Cime Macro Summary Footer */}
+          <View
+            style={[
+              styles.summaryBox,
+              { backgroundColor: c.raised, borderColor: c.edge },
+            ]}
+          >
+            <Text style={[styles.totalText, { color: c.text }]}>
+              {t('smartLogging.common.totalSummary', {
+                count: selectedItems.length,
+                kcal: formatNumber(totalValues.calories),
+                protein: formatNumber(totalValues.proteinG),
+                carbs: formatNumber(totalValues.carbsG),
+                fat: formatNumber(totalValues.fatG),
+              })}
+            </Text>
+            <View style={styles.macroRow}>
+              <View style={styles.macroPill}>
+                <View
+                  style={[styles.macroDot, { backgroundColor: c.protein }]}
+                />
+                <Text style={[styles.macroLabel, { color: c.muted }]}>
+                  {`P ${formatNumber(totalValues.proteinG)} g`}
+                </Text>
+              </View>
+              <View style={styles.macroPill}>
+                <View style={[styles.macroDot, { backgroundColor: c.carbs }]} />
+                <Text style={[styles.macroLabel, { color: c.muted }]}>
+                  {`G ${formatNumber(totalValues.carbsG)} g`}
+                </Text>
+              </View>
+              <View style={styles.macroPill}>
+                <View style={[styles.macroDot, { backgroundColor: c.fat }]} />
+                <Text style={[styles.macroLabel, { color: c.muted }]}>
+                  {`L ${formatNumber(totalValues.fatG)} g`}
+                </Text>
+              </View>
+            </View>
+          </View>
 
           {actionError ? (
             <Text style={[styles.errorText, { color: c.danger }]}>
@@ -530,15 +730,31 @@ export function VoiceLogView({
           ) : null}
 
           {confirmedCount !== null ? (
-            <Text style={[styles.successText, { color: c.accent }]}>
-              {t('smartLogging.common.confirmedSuccess', {
-                count: confirmedCount,
-              })}
-            </Text>
+            <View
+              style={[
+                styles.successBanner,
+                { backgroundColor: c.raised, borderColor: c.success },
+              ]}
+            >
+              <Icon name="check" size={16} color={c.success} />
+              <Text style={[styles.successText, { color: c.success }]}>
+                {t('smartLogging.common.confirmedSuccess', {
+                  count: confirmedCount,
+                })}
+              </Text>
+            </View>
           ) : null}
 
-          <Button
-            title={t('smartLogging.common.confirmAndLog')}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('smartLogging.common.confirmAndLog')}
+            accessibilityState={{
+              disabled:
+                busy ||
+                selectedItems.length === 0 ||
+                Object.keys(itemErrors).length > 0 ||
+                !onConfirmLog,
+            }}
             disabled={
               busy ||
               selectedItems.length === 0 ||
@@ -546,8 +762,28 @@ export function VoiceLogView({
               !onConfirmLog
             }
             onPress={() => void handleConfirm()}
-          />
-        </Card>
+            style={({ pressed }) => [
+              styles.primaryCta,
+              {
+                backgroundColor: c.primary,
+                opacity:
+                  busy ||
+                  selectedItems.length === 0 ||
+                  Object.keys(itemErrors).length > 0 ||
+                  !onConfirmLog
+                    ? 0.45
+                    : pressed
+                      ? 0.85
+                      : 1,
+              },
+            ]}
+          >
+            <Icon name="check" size={18} color={c.onPrimary} />
+            <Text style={[styles.primaryCtaText, { color: c.onPrimary }]}>
+              {t('smartLogging.common.confirmAndLog')}
+            </Text>
+          </Pressable>
+        </View>
       ) : null}
     </View>
   );
@@ -555,40 +791,216 @@ export function VoiceLogView({
 
 const styles = StyleSheet.create({
   container: {
-    gap: spacing.lg,
+    gap: spacing.md,
   },
-  noticeBanner: {
+  card: {
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  heroHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  heroTitleBlock: {
+    flex: 1,
+    gap: 2,
+  },
+  heroTitle: {
+    fontSize: typography.heading,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+  },
+  heroSubtitle: {
+    fontSize: typography.caption,
+    lineHeight: 19,
+  },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+  },
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  statusText: {
+    fontSize: typography.micro,
+    fontWeight: '600',
+  },
+  infoStrip: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
     borderWidth: 1,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
+    padding: spacing.sm,
+  },
+  alertStrip: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: radius.md,
     padding: spacing.md,
   },
   noticeText: {
     fontSize: typography.caption,
+    lineHeight: 18,
     fontWeight: '500',
+  },
+  actionsColumn: {
+    gap: spacing.sm,
+  },
+  primaryCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 50,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.md,
+  },
+  primaryCtaText: {
+    fontSize: typography.body,
+    fontWeight: '700',
+  },
+  reviewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  reviewTitle: {
+    fontSize: typography.heading,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    flex: 1,
+  },
+  slotBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+  },
+  slotBadgeText: {
+    fontSize: typography.micro,
+    fontWeight: '700',
   },
   transcriptBox: {
     borderWidth: 1,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     padding: spacing.md,
-    gap: spacing.xs,
+    gap: 4,
+  },
+  transcriptHeading: {
+    fontSize: typography.micro,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   transcriptText: {
     fontSize: typography.body,
     fontWeight: '500',
   },
+  emptyBox: {
+    padding: spacing.md,
+  },
+  itemsList: {
+    gap: spacing.sm,
+  },
   itemBox: {
     borderWidth: 1,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     padding: spacing.md,
     gap: spacing.sm,
   },
+  itemHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
   itemName: {
-    fontSize: typography.body,
+    fontSize: typography.cardTitle,
     fontWeight: '700',
   },
-  badge: {
+  itemKcal: {
+    fontSize: typography.caption,
+    fontWeight: '700',
+  },
+  badgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  microPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  miniDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  badgeText: {
+    fontSize: typography.micro,
+    fontWeight: '600',
+  },
+  qtyRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: spacing.md,
+  },
+  qtyFieldWrap: {
+    flex: 1,
+  },
+  unitMeta: {
+    paddingBottom: 10,
+    alignItems: 'flex-end',
+    gap: 2,
+  },
+  unitText: {
     fontSize: typography.caption,
     fontWeight: '600',
+  },
+  unitSub: {
+    fontSize: typography.micro,
+  },
+  macroRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+    alignItems: 'center',
+  },
+  macroPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  macroDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  macroLabel: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+  },
+  summaryBox: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: 8,
   },
   totalText: {
     fontSize: typography.body,
@@ -598,8 +1010,17 @@ const styles = StyleSheet.create({
     fontSize: typography.caption,
     fontWeight: '600',
   },
+  successBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
   successText: {
-    fontSize: typography.body,
+    fontSize: typography.caption,
     fontWeight: '700',
+    flex: 1,
   },
 });
