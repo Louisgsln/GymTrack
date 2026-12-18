@@ -10,6 +10,7 @@ import type { IconName } from '../theme/icons';
 import { fontFace } from '../theme/typography';
 import { useTheme } from '../theme/useTheme';
 import { radius } from '../theme/radius';
+import { palettes } from '../theme/colors';
 import { iconTile } from '../theme/surfaces';
 import { AppText } from './AppText';
 import { Icon } from './Icon';
@@ -102,6 +103,7 @@ export function EntryButton({
   variant?: 'primary' | 'secondary';
 }) {
   const c = useTheme();
+  const dark = c === palettes.dark;
   const primary = variant === 'primary';
   return (
     <Pressable
@@ -118,7 +120,10 @@ export function EntryButton({
           borderColor: primary ? c.primary : c.edge,
           opacity: disabled ? 0.52 : pressed ? 0.84 : 1,
         },
-        primary && s.primaryShadow,
+        primary &&
+          (dark
+            ? { boxShadow: '0 8px 24px rgba(112, 232, 255, 0.18)' }
+            : { boxShadow: '0 8px 22px rgba(0, 104, 158, 0.22)' }),
       ]}
     >
       <AppText
@@ -132,7 +137,9 @@ export function EntryButton({
             s.actionIconWrap,
             {
               backgroundColor: primary
-                ? 'rgba(6, 26, 42, 0.14)'
+                ? dark
+                  ? 'rgba(6, 26, 42, 0.14)'
+                  : 'rgba(255, 255, 255, 0.2)'
                 : c.iconSurface,
             },
           ]}
@@ -192,9 +199,6 @@ const s = StyleSheet.create({
     paddingVertical: 12,
     paddingLeft: 24,
     paddingRight: 12,
-  },
-  primaryShadow: {
-    boxShadow: '0 8px 24px rgba(112, 232, 255, 0.18)',
   },
   actionText: {
     fontSize: 16,

@@ -9,18 +9,27 @@ import {
 } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import lake from '../../assets/images/cime-lake.webp';
+import lakeLight from '../../assets/images/cime-lake-light.webp';
 import strength from '../../assets/images/cime-strength.webp';
+import strengthLight from '../../assets/images/cime-strength-light.webp';
 import run from '../../assets/images/cime-run.webp';
+import runLight from '../../assets/images/cime-run-light.webp';
 import nutrition from '../../assets/images/cime-nutrition.webp';
+import nutritionLight from '../../assets/images/cime-nutrition-light.webp';
 import security from '../../assets/images/cime-security.webp';
+import securityLight from '../../assets/images/cime-security-light.webp';
 import identity from '../../assets/images/cime-identity.webp';
+import identityLight from '../../assets/images/cime-identity-light.webp';
 import metrics from '../../assets/images/cime-metrics.webp';
+import metricsLight from '../../assets/images/cime-metrics-light.webp';
 import goals from '../../assets/images/cime-goals.webp';
+import goalsLight from '../../assets/images/cime-goals-light.webp';
 import summit from '../../assets/images/cime-summit.webp';
+import summitLight from '../../assets/images/cime-summit-light.webp';
 import { palettes } from '../theme/colors';
 import { useTheme } from '../theme/useTheme';
 
-const photos = {
+const darkPhotos = {
   lake,
   strength,
   run,
@@ -31,7 +40,20 @@ const photos = {
   goals,
   summit,
 };
-type Scene = keyof typeof photos;
+
+const lightPhotos = {
+  lake: lakeLight,
+  strength: strengthLight,
+  run: runLight,
+  nutrition: nutritionLight,
+  security: securityLight,
+  identity: identityLight,
+  metrics: metricsLight,
+  goals: goalsLight,
+  summit: summitLight,
+};
+
+type Scene = keyof typeof darkPhotos;
 
 export function BrandPhoto({
   scene,
@@ -44,13 +66,19 @@ export function BrandPhoto({
   maxWidth?: number;
   style?: StyleProp<ImageStyle>;
 }) {
+  const c = useTheme();
+  const dark = c === palettes.dark;
   return (
     <Image
-      source={photos[scene]}
+      source={dark ? darkPhotos[scene] : lightPhotos[scene]}
       accessible={false}
       resizeMode="cover"
       resizeMethod="resize"
-      style={[s.photo, { width, maxWidth }, style]}
+      style={[
+        s.photo,
+        { width, maxWidth, backgroundColor: c.background },
+        style,
+      ]}
     />
   );
 }
@@ -95,7 +123,6 @@ const s = StyleSheet.create({
     alignSelf: 'center',
     aspectRatio: 1,
     borderRadius: 20,
-    backgroundColor: palettes.dark.background,
   },
 });
 

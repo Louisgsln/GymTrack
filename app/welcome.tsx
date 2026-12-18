@@ -17,17 +17,19 @@ import { Icon } from '../src/components/Icon';
 import { useServices } from '../src/providers/AppProvider';
 import { usePreferences } from '../src/store/preferences';
 import { tMineral } from '../src/i18n/mineralCopy';
+import { useTranslation } from '../src/i18n/useTranslation';
+import { palettes } from '../src/theme/colors';
 import { radius } from '../src/theme/radius';
-import { ThemeOverride, useTheme } from '../src/theme/useTheme';
+import { useTheme } from '../src/theme/useTheme';
 import { BrandWordmark } from '../src/components/WorkoutHero';
 import { BrandPhoto } from '../src/components/BrandArt';
 
-const heroScrimXml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600" preserveAspectRatio="none">
+const darkHeroScrimXml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600" preserveAspectRatio="none">
   <defs>
     <linearGradient id="top" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#061A2A" stop-opacity="0.72"/>
-      <stop offset="22%" stop-color="#061A2A" stop-opacity="0.18"/>
-      <stop offset="56%" stop-color="#061A2A" stop-opacity="0.34"/>
+      <stop offset="22%" stop-color="#061A2A" stop-opacity="0.16"/>
+      <stop offset="56%" stop-color="#061A2A" stop-opacity="0.32"/>
       <stop offset="82%" stop-color="#061A2A" stop-opacity="0.88"/>
       <stop offset="100%" stop-color="#061A2A" stop-opacity="1"/>
     </linearGradient>
@@ -40,16 +42,28 @@ const heroScrimXml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 6
   <rect width="400" height="600" fill="url(#glow)"/>
 </svg>`;
 
-export default function Welcome() {
-  return (
-    <ThemeOverride mode="dark">
-      <WelcomeContent />
-    </ThemeOverride>
-  );
-}
+const lightHeroScrimXml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="topFrost" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E8FBFF" stop-opacity="0.76"/>
+      <stop offset="22%" stop-color="#E8FBFF" stop-opacity="0.14"/>
+      <stop offset="56%" stop-color="#E8FBFF" stop-opacity="0.28"/>
+      <stop offset="82%" stop-color="#E8FBFF" stop-opacity="0.90"/>
+      <stop offset="100%" stop-color="#E8FBFF" stop-opacity="1"/>
+    </linearGradient>
+    <radialGradient id="glowFrost" cx="50%" cy="88%" r="58%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#E8FBFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="600" fill="url(#topFrost)"/>
+  <rect width="400" height="600" fill="url(#glowFrost)"/>
+</svg>`;
 
-function WelcomeContent() {
+export default function Welcome() {
   const c = useTheme(),
+    dark = c === palettes.dark,
+    t = useTranslation(),
     locale = usePreferences((s) => s.locale),
     { settings } = useServices();
   const { height, width, fontScale } = useWindowDimensions();
@@ -90,11 +104,33 @@ function WelcomeContent() {
     void settings.save(nextPrefs).catch(() => {});
   };
 
+  const selectTheme = (nextTheme: 'light' | 'dark') => {
+    const active = dark ? 'dark' : 'light';
+    if (active === nextTheme && usePreferences.getState().theme === nextTheme) {
+      return;
+    }
+    const current = usePreferences.getState();
+    const nextPrefs = {
+      locale: current.locale,
+      theme: nextTheme,
+      weightUnit: current.weightUnit,
+      effort: current.effort,
+      hapticsEnabled: current.hapticsEnabled,
+    };
+    usePreferences.setState({ theme: nextTheme });
+    void settings.save(nextPrefs).catch(() => {});
+  };
+
+  const chromeBg = dark ? 'rgba(6, 26, 42, 0.65)' : 'rgba(255, 255, 255, 0.78)';
+  const chromeBorder = dark
+    ? 'rgba(112, 232, 255, 0.24)'
+    : 'rgba(0, 104, 158, 0.18)';
+
   return (
     <View style={[s.root, { backgroundColor: c.background }]}>
-      <StatusBar style="light" />
+      <StatusBar style={dark ? 'light' : 'dark'} />
 
-      {/* Full-bleed atmospheric alpine lake backdrop */}
+      {/* Full-bleed theme-aware Cime alpine lake backdrop */}
       <View
         pointerEvents="none"
         style={[s.heroBackdrop, { height: backdropHeight }]}
@@ -102,7 +138,7 @@ function WelcomeContent() {
         <BrandPhoto scene="lake" width="100%" style={s.heroPhoto} />
         <View style={StyleSheet.absoluteFill}>
           <SvgXml
-            xml={heroScrimXml}
+            xml={dark ? darkHeroScrimXml : lightHeroScrimXml}
             width="100%"
             height="100%"
             accessible={false}
@@ -121,7 +157,13 @@ function WelcomeContent() {
         >
           <View style={s.topRow}>
             <BrandWordmark />
-            <View testID="welcome-locale-switcher" style={s.localeSwitcher}>
+            <View
+              testID="welcome-locale-switcher"
+              style={[
+                s.localeSwitcher,
+                { backgroundColor: chromeBg, borderColor: chromeBorder },
+              ]}
+            >
               {(['fr', 'en'] as const).map((loc) => {
                 const selected = locale === loc;
                 return (
@@ -156,10 +198,22 @@ function WelcomeContent() {
             </View>
           </View>
 
-          <View style={{ flex: 1, minHeight: compact ? 28 : 96 }} />
+          <View style={{ flex: 1, minHeight: compact ? 24 : 78 }} />
 
           <View style={[s.heroCopy, compact && { gap: 10 }]}>
-            <View style={s.eyebrowPill}>
+            <View
+              style={[
+                s.eyebrowPill,
+                {
+                  backgroundColor: dark
+                    ? 'rgba(18, 73, 94, 0.74)'
+                    : 'rgba(255, 255, 255, 0.84)',
+                  borderColor: dark
+                    ? 'rgba(112, 232, 255, 0.28)'
+                    : 'rgba(0, 104, 158, 0.22)',
+                },
+              ]}
+            >
               <View style={[s.eyebrowDot, { backgroundColor: c.accent }]} />
               <AppText style={[s.eyebrowText, { color: c.accent }]}>
                 {locale === 'fr'
@@ -200,7 +254,20 @@ function WelcomeContent() {
             {!compact && (
               <View style={s.pillarsRow}>
                 {pillars.map(({ icon, label }) => (
-                  <View key={label} style={s.pillarChip}>
+                  <View
+                    key={label}
+                    style={[
+                      s.pillarChip,
+                      {
+                        backgroundColor: dark
+                          ? 'rgba(13, 41, 60, 0.78)'
+                          : 'rgba(255, 255, 255, 0.82)',
+                        borderColor: dark
+                          ? 'rgba(40, 83, 102, 0.85)'
+                          : c.border,
+                      },
+                    ]}
+                  >
                     <Icon name={icon} size={13} color={c.accent} />
                     <AppText style={[s.pillarText, { color: c.text }]}>
                       {label}
@@ -209,6 +276,65 @@ function WelcomeContent() {
                 ))}
               </View>
             )}
+          </View>
+
+          {/* Givre / Minuit quick appearance choice directly on first screen */}
+          <View
+            testID="welcome-theme-switcher"
+            accessibilityRole="radiogroup"
+            accessibilityLabel={t('theme')}
+            style={[
+              s.themeRow,
+              { backgroundColor: chromeBg, borderColor: chromeBorder },
+            ]}
+          >
+            {(
+              [
+                {
+                  key: 'light' as const,
+                  label: t('light'),
+                  icon: 'sun' as const,
+                },
+                {
+                  key: 'dark' as const,
+                  label: t('dark'),
+                  icon: 'moon' as const,
+                },
+              ] as const
+            ).map((option) => {
+              const selected = (dark ? 'dark' : 'light') === option.key;
+              return (
+                <Pressable
+                  key={option.key}
+                  testID={`welcome-theme-${option.key}`}
+                  accessibilityRole="radio"
+                  accessibilityLabel={option.label}
+                  accessibilityState={{ selected, disabled: false }}
+                  onPress={() => selectTheme(option.key)}
+                  style={({ pressed }) => [
+                    s.themeOption,
+                    selected && {
+                      backgroundColor: c.accent,
+                    },
+                    { opacity: pressed ? 0.75 : 1 },
+                  ]}
+                >
+                  <Icon
+                    name={option.icon}
+                    size={15}
+                    color={selected ? c.accentText : c.muted}
+                  />
+                  <AppText
+                    style={[
+                      s.themeLabel,
+                      { color: selected ? c.accentText : c.text },
+                    ]}
+                  >
+                    {option.label}
+                  </AppText>
+                </Pressable>
+              );
+            })}
           </View>
 
           <View style={s.actions}>
@@ -233,10 +359,14 @@ function WelcomeContent() {
                       ? {
                           backgroundColor: c.primary,
                           borderColor: c.primary,
-                          boxShadow: '0 10px 26px rgba(112, 232, 255, 0.22)',
+                          boxShadow: dark
+                            ? '0 10px 26px rgba(112, 232, 255, 0.22)'
+                            : '0 10px 24px rgba(0, 104, 158, 0.24)',
                         }
                       : {
-                          backgroundColor: 'rgba(13, 41, 60, 0.88)',
+                          backgroundColor: dark
+                            ? 'rgba(13, 41, 60, 0.88)'
+                            : 'rgba(255, 255, 255, 0.92)',
                           borderColor: c.edge,
                         },
                     { opacity: pressed ? 0.8 : 1 },
@@ -258,7 +388,16 @@ function WelcomeContent() {
                     )}
                   </AppText>
                   {primary && (
-                    <View style={s.arrowDisc}>
+                    <View
+                      style={[
+                        s.arrowDisc,
+                        {
+                          backgroundColor: dark
+                            ? 'rgba(6, 26, 42, 0.14)'
+                            : 'rgba(255, 255, 255, 0.22)',
+                        },
+                      ]}
+                    >
                       <Icon name="arrow-right" color={c.onPrimary} size={17} />
                     </View>
                   )}
@@ -299,8 +438,8 @@ const s = StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: 22,
     paddingTop: 10,
-    paddingBottom: 14,
-    gap: 20,
+    paddingBottom: 16,
+    gap: 16,
   },
   topRow: {
     flexDirection: 'row',
@@ -313,8 +452,6 @@ const s = StyleSheet.create({
     alignItems: 'center',
     borderRadius: radius.pill,
     borderWidth: 1,
-    borderColor: 'rgba(112, 232, 255, 0.24)',
-    backgroundColor: 'rgba(6, 26, 42, 0.65)',
     padding: 3,
     gap: 2,
   },
@@ -337,9 +474,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(18, 73, 94, 0.72)',
     borderWidth: 1,
-    borderColor: 'rgba(112, 232, 255, 0.28)',
   },
   eyebrowDot: {
     width: 6,
@@ -355,7 +490,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginTop: 4,
+    marginTop: 2,
   },
   pillarChip: {
     flexDirection: 'row',
@@ -364,18 +499,37 @@ const s = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(13, 41, 60, 0.78)',
     borderWidth: 1,
-    borderColor: 'rgba(40, 83, 102, 0.85)',
   },
   pillarText: {
     fontSize: 12,
     fontWeight: '600',
     letterSpacing: -0.1,
   },
+  themeRow: {
+    flexDirection: 'row',
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    padding: 4,
+    gap: 4,
+  },
+  themeOption: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: radius.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+  },
+  themeLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
   actions: {
     gap: 10,
-    paddingTop: 4,
   },
   action: {
     borderRadius: radius.pill,
@@ -391,7 +545,6 @@ const s = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: 'rgba(6, 26, 42, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },

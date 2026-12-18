@@ -951,4 +951,61 @@ describe('Welcome & Account polish', () => {
       root!.root.findAllByProps({ testID: 'auth-device-note' }),
     ).toHaveLength(0);
   });
+
+  it('defaults to system theme, renders Givre/Minuit switcher on Welcome, and swaps Cime artwork', async () => {
+    expect(usePreferences.getInitialState().theme).toBe('system');
+
+    usePreferences.setState({ theme: 'system' });
+    mockState.colorScheme = 'light';
+    await mount(<Welcome />);
+
+    const lightRadio = root!.root.findByProps({
+      testID: 'welcome-theme-light',
+    });
+    const darkRadio = root!.root.findByProps({ testID: 'welcome-theme-dark' });
+    expect(
+      flattenStyle(lightRadio.props.style).minHeight,
+    ).toBeGreaterThanOrEqual(44);
+    expect(lightRadio.props.accessibilityState).toEqual({
+      selected: true,
+      disabled: false,
+    });
+    expect(darkRadio.props.accessibilityState).toEqual({
+      selected: false,
+      disabled: false,
+    });
+
+    const heroImage = () => root!.root.find((n) => String(n.type) === 'Image');
+    expect(String(heroImage().props.source)).toContain('cime-lake-light');
+
+    await act(async () => {
+      darkRadio.props.onPress();
+    });
+    expect(usePreferences.getState().theme).toBe('dark');
+    expect(mockState.settingsSave).toHaveBeenCalledWith(
+      expect.objectContaining({ theme: 'dark' }),
+    );
+    expect(String(heroImage().props.source)).toContain('cime-lake');
+    expect(String(heroImage().props.source)).not.toContain('cime-lake-light');
+
+    // System dark mode should immediately render Minuit + dark illustration
+    usePreferences.setState({ theme: 'system' });
+    mockState.colorScheme = 'dark';
+    await mount(<Welcome />);
+    expect(
+      root!.root.findByProps({ testID: 'welcome-theme-dark' }).props
+        .accessibilityState,
+    ).toEqual({ selected: true, disabled: false });
+    expect(String(heroImage().props.source)).not.toContain('cime-lake-light');
+
+    // Switching back to Givre persists light theme and swaps back to frost illustration
+    await act(async () => {
+      root!.root.findByProps({ testID: 'welcome-theme-light' }).props.onPress();
+    });
+    expect(usePreferences.getState().theme).toBe('light');
+    expect(mockState.settingsSave).toHaveBeenCalledWith(
+      expect.objectContaining({ theme: 'light' }),
+    );
+    expect(String(heroImage().props.source)).toContain('cime-lake-light');
+  });
 });

@@ -55,15 +55,26 @@ const DONE_TITLE_KEYS: Record<'confirm' | 'sent' | 'changed', MineralCopyKey> =
     changed: 'mineral.account.changed',
   };
 
-const heroFadeXml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" preserveAspectRatio="none">
+const darkHeroFadeXml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" preserveAspectRatio="none">
   <defs>
     <linearGradient id="scrim" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#061A2A" stop-opacity="0.16"/>
-      <stop offset="55%" stop-color="#061A2A" stop-opacity="0.52"/>
-      <stop offset="100%" stop-color="#061A2A" stop-opacity="0.92"/>
+      <stop offset="55%" stop-color="#061A2A" stop-opacity="0.54"/>
+      <stop offset="100%" stop-color="#061A2A" stop-opacity="0.94"/>
     </linearGradient>
   </defs>
   <rect width="400" height="200" fill="url(#scrim)"/>
+</svg>`;
+
+const lightHeroFadeXml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="scrimFrost" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E8FBFF" stop-opacity="0.10"/>
+      <stop offset="52%" stop-color="#E8FBFF" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#E8FBFF" stop-opacity="0.96"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="200" fill="url(#scrimFrost)"/>
 </svg>`;
 
 function passwordScore(value: string): {
@@ -85,6 +96,7 @@ function passwordScore(value: string): {
 
 function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
   const c = useTheme(),
+    dark = c === palettes.dark,
     locale = usePreferences((s) => s.locale),
     m = (key: MineralCopyKey) => tMineral(locale, key),
     { authSync } = useServices(),
@@ -297,8 +309,8 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
               <View
                 style={[
                   styles.heroBanner,
-                  panel(palettes.dark),
-                  { height: compact ? 148 : 176 },
+                  panel(c),
+                  { height: compact ? 150 : 178 },
                 ]}
               >
                 <BrandPhoto
@@ -308,14 +320,26 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                 />
                 <View pointerEvents="none" style={StyleSheet.absoluteFill}>
                   <SvgXml
-                    xml={heroFadeXml}
+                    xml={dark ? darkHeroFadeXml : lightHeroFadeXml}
                     width="100%"
                     height="100%"
                     accessible={false}
                   />
                 </View>
                 <View style={styles.heroOverlay}>
-                  <View style={styles.heroEyebrow}>
+                  <View
+                    style={[
+                      styles.heroEyebrow,
+                      {
+                        backgroundColor: dark
+                          ? 'rgba(18, 73, 94, 0.78)'
+                          : 'rgba(255, 255, 255, 0.86)',
+                        borderColor: dark
+                          ? 'rgba(112, 232, 255, 0.3)'
+                          : 'rgba(0, 104, 158, 0.22)',
+                      },
+                    ]}
+                  >
                     <Icon
                       name={
                         mode === 'register'
@@ -325,9 +349,11 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                             : 'lock'
                       }
                       size={12}
-                      color={palettes.dark.accent}
+                      color={c.accent}
                     />
-                    <AppText style={styles.heroEyebrowText}>
+                    <AppText
+                      style={[styles.heroEyebrowText, { color: c.accent }]}
+                    >
                       {eyebrowText}
                     </AppText>
                   </View>
@@ -339,6 +365,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                     }
                     style={[
                       styles.heroTitle,
+                      { color: dark ? '#FFFFFF' : c.text },
                       compact && { fontSize: 27, lineHeight: 31 },
                     ]}
                   >
@@ -349,7 +376,10 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                       local && credentials ? 'auth-device-note' : undefined
                     }
                     numberOfLines={2}
-                    style={styles.heroHint}
+                    style={[
+                      styles.heroHint,
+                      { color: dark ? '#D8EEF5' : c.muted },
+                    ]}
                   >
                     {m(hint)}
                   </AppText>
@@ -411,6 +441,11 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                   style={[
                     panel(c),
                     styles.form,
+                    {
+                      boxShadow: dark
+                        ? '0 10px 30px rgba(0, 9, 20, 0.28)'
+                        : '0 10px 28px rgba(6, 70, 99, 0.10)',
+                    },
                     compact && { padding: 16, gap: 14 },
                   ]}
                 >
@@ -723,7 +758,6 @@ const styles = StyleSheet.create({
   form: {
     gap: 16,
     padding: 20,
-    boxShadow: '0 10px 30px rgba(0, 9, 20, 0.22)',
   },
   doneCard: {
     padding: 24,

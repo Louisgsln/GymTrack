@@ -19,7 +19,7 @@ export type PreferencesState = z.output<typeof preferencesSchema> & {
 
 export const usePreferences = create<PreferencesState>((set) => ({
   locale: 'fr',
-  theme: 'light',
+  theme: 'system',
   weightUnit: 'kg',
   effort: 'RPE',
   trainingInterest: 'both',
