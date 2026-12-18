@@ -316,14 +316,14 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
             <View style={styles.topSpacer} />
           </View>
 
-          <View style={[styles.content, { gap: compact ? 14 : 18 }]}>
+          <View style={[styles.content, { gap: compact ? 10 : 12 }]}>
             {/* Cinematic Hero Banner */}
             {!done ? (
               <View
                 style={[
                   styles.heroBanner,
                   panel(c),
-                  { height: compact ? 150 : 178 },
+                  { height: compact ? 104 : 118 },
                 ]}
               >
                 <BrandPhoto
@@ -379,23 +379,25 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                     style={[
                       styles.heroTitle,
                       { color: dark ? '#FFFFFF' : c.text },
-                      compact && { fontSize: 27, lineHeight: 31 },
+                      compact && { fontSize: 25, lineHeight: 29 },
                     ]}
                   >
                     {m(MODE_TITLE_KEYS[mode])}
                   </AppText>
-                  <AppText
-                    testID={
-                      local && credentials ? 'auth-device-note' : undefined
-                    }
-                    numberOfLines={2}
-                    style={[
-                      styles.heroHint,
-                      { color: dark ? '#D8EEF5' : c.muted },
-                    ]}
-                  >
-                    {m(hint)}
-                  </AppText>
+                  {!compact && (
+                    <AppText
+                      testID={
+                        local && credentials ? 'auth-device-note' : undefined
+                      }
+                      numberOfLines={1}
+                      style={[
+                        styles.heroHint,
+                        { color: dark ? '#D8EEF5' : c.muted },
+                      ]}
+                    >
+                      {m(hint)}
+                    </AppText>
+                  )}
                 </View>
               </View>
             ) : (
@@ -676,81 +678,83 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                           style={[styles.orLine, { backgroundColor: c.border }]}
                         />
                       </View>
-                      <Pressable
-                        testID="auth-oauth-apple"
-                        accessibilityRole="button"
-                        accessibilityLabel={m('mineral.account.apple')}
-                        accessibilityState={{
-                          disabled: anyBusy,
-                          busy: oauthBusy === 'APPLE',
-                        }}
-                        disabled={anyBusy}
-                        onPress={() => void submitOAuth('APPLE')}
-                        style={({ pressed }) => [
-                          styles.oauthButton,
-                          softShadow(c),
-                          {
-                            backgroundColor: dark ? '#FFFFFF' : '#061A2A',
-                            borderColor: dark ? '#FFFFFF' : '#061A2A',
-                            opacity: anyBusy ? 0.55 : pressed ? 0.84 : 1,
-                            transform: [
-                              { scale: pressed && !anyBusy ? 0.985 : 1 },
-                            ],
-                          },
-                        ]}
-                      >
-                        <SvgXml
-                          xml={appleLogoXml(dark ? '#061A2A' : '#FFFFFF')}
-                          width={18}
-                          height={18}
-                          accessible={false}
-                        />
-                        <AppText
-                          style={[
-                            styles.oauthText,
-                            { color: dark ? '#061A2A' : '#FFFFFF' },
+                      <View style={styles.oauthRow}>
+                        <Pressable
+                          testID="auth-oauth-apple"
+                          accessibilityRole="button"
+                          accessibilityLabel={m('mineral.account.apple')}
+                          accessibilityState={{
+                            disabled: anyBusy,
+                            busy: oauthBusy === 'APPLE',
+                          }}
+                          disabled={anyBusy}
+                          onPress={() => void submitOAuth('APPLE')}
+                          style={({ pressed }) => [
+                            styles.oauthButton,
+                            softShadow(c),
+                            {
+                              backgroundColor: dark ? '#FFFFFF' : '#061A2A',
+                              borderColor: dark ? '#FFFFFF' : '#061A2A',
+                              opacity: anyBusy ? 0.55 : pressed ? 0.84 : 1,
+                              transform: [
+                                { scale: pressed && !anyBusy ? 0.985 : 1 },
+                              ],
+                            },
                           ]}
                         >
-                          {oauthBusy === 'APPLE'
-                            ? m('mineral.account.waiting')
-                            : m('mineral.account.apple')}
-                        </AppText>
-                      </Pressable>
-                      <Pressable
-                        testID="auth-oauth-google"
-                        accessibilityRole="button"
-                        accessibilityLabel={m('mineral.account.google')}
-                        accessibilityState={{
-                          disabled: anyBusy,
-                          busy: oauthBusy === 'GOOGLE',
-                        }}
-                        disabled={anyBusy}
-                        onPress={() => void submitOAuth('GOOGLE')}
-                        style={({ pressed }) => [
-                          styles.oauthButton,
-                          softShadow(c),
-                          {
-                            backgroundColor: dark ? c.raised : '#FFFFFF',
-                            borderColor: c.edge,
-                            opacity: anyBusy ? 0.55 : pressed ? 0.84 : 1,
-                            transform: [
-                              { scale: pressed && !anyBusy ? 0.985 : 1 },
-                            ],
-                          },
-                        ]}
-                      >
-                        <SvgXml
-                          xml={googleLogoXml}
-                          width={18}
-                          height={18}
-                          accessible={false}
-                        />
-                        <AppText style={[styles.oauthText, { color: c.text }]}>
-                          {oauthBusy === 'GOOGLE'
-                            ? m('mineral.account.waiting')
-                            : m('mineral.account.google')}
-                        </AppText>
-                      </Pressable>
+                          <SvgXml
+                            xml={appleLogoXml(dark ? '#061A2A' : '#FFFFFF')}
+                            width={18}
+                            height={18}
+                            accessible={false}
+                          />
+                          <AppText
+                            numberOfLines={1}
+                            style={[
+                              styles.oauthText,
+                              { color: dark ? '#061A2A' : '#FFFFFF' },
+                            ]}
+                          >
+                            {oauthBusy === 'APPLE' ? '…' : 'Apple'}
+                          </AppText>
+                        </Pressable>
+                        <Pressable
+                          testID="auth-oauth-google"
+                          accessibilityRole="button"
+                          accessibilityLabel={m('mineral.account.google')}
+                          accessibilityState={{
+                            disabled: anyBusy,
+                            busy: oauthBusy === 'GOOGLE',
+                          }}
+                          disabled={anyBusy}
+                          onPress={() => void submitOAuth('GOOGLE')}
+                          style={({ pressed }) => [
+                            styles.oauthButton,
+                            softShadow(c),
+                            {
+                              backgroundColor: dark ? c.raised : '#FFFFFF',
+                              borderColor: c.edge,
+                              opacity: anyBusy ? 0.55 : pressed ? 0.84 : 1,
+                              transform: [
+                                { scale: pressed && !anyBusy ? 0.985 : 1 },
+                              ],
+                            },
+                          ]}
+                        >
+                          <SvgXml
+                            xml={googleLogoXml}
+                            width={18}
+                            height={18}
+                            accessible={false}
+                          />
+                          <AppText
+                            numberOfLines={1}
+                            style={[styles.oauthText, { color: c.text }]}
+                          >
+                            {oauthBusy === 'GOOGLE' ? '…' : 'Google'}
+                          </AppText>
+                        </Pressable>
+                      </View>
                     </View>
                   )}
                 </View>
@@ -803,10 +807,10 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     flexGrow: 1,
     paddingHorizontal: 18,
-    paddingVertical: 12,
-    gap: 14,
+    paddingVertical: 8,
+    gap: 8,
   },
-  compact: { paddingHorizontal: 14, paddingVertical: 8 },
+  compact: { paddingHorizontal: 14, paddingVertical: 6 },
   top: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -820,8 +824,8 @@ const styles = StyleSheet.create({
   content: {
     flexGrow: 1,
     justifyContent: 'center',
-    paddingTop: 4,
-    paddingBottom: 20,
+    paddingTop: 0,
+    paddingBottom: 6,
   },
   heroBanner: {
     overflow: 'hidden',
@@ -839,8 +843,9 @@ const styles = StyleSheet.create({
     borderRadius: 0,
   },
   heroOverlay: {
-    padding: 18,
-    gap: 5,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 3,
   },
   heroEyebrow: {
     alignSelf: 'flex-start',
@@ -863,21 +868,21 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   heroTitle: {
-    fontSize: 32,
-    lineHeight: 36,
-    letterSpacing: -1.3,
+    fontSize: 28,
+    lineHeight: 32,
+    letterSpacing: -1.1,
     fontWeight: '800',
     color: '#FFFFFF',
   },
   heroHint: {
-    fontSize: 14,
-    lineHeight: 19,
+    fontSize: 13,
+    lineHeight: 17,
     color: '#D8EEF5',
     maxWidth: 340,
   },
   form: {
-    gap: 16,
-    padding: 20,
+    gap: 12,
+    padding: 16,
   },
   doneCard: {
     padding: 24,
@@ -914,7 +919,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  strengthBlock: { gap: 8, paddingTop: 2 },
+  strengthBlock: { gap: 6, paddingTop: 1 },
   strengthTrack: {
     flexDirection: 'row',
     gap: 5,
@@ -922,30 +927,30 @@ const styles = StyleSheet.create({
   },
   strengthBar: {
     flex: 1,
-    height: 4,
+    height: 3,
     borderRadius: 2,
   },
   reqGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 5,
   },
   reqChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: radius.pill,
     borderWidth: 1,
   },
   helpDot: {
-    width: 9,
-    height: 9,
+    width: 8,
+    height: 8,
     borderWidth: 1.4,
-    borderRadius: 5,
+    borderRadius: 4,
   },
-  caption: { fontSize: 12, fontWeight: '700', lineHeight: 16, flexShrink: 1 },
+  caption: { fontSize: 11, fontWeight: '700', lineHeight: 14, flexShrink: 1 },
   forgot: {
     alignSelf: 'flex-end',
     minHeight: 40,
@@ -968,7 +973,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: '600',
   },
-  links: { gap: 8, paddingTop: 2 },
+  links: { gap: 4, paddingTop: 0 },
   switchLine: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -979,32 +984,37 @@ const styles = StyleSheet.create({
   switchLabel: { fontSize: 14, letterSpacing: -0.15 },
   linkButton: { minHeight: 44, justifyContent: 'center' },
   link: { fontSize: 14, fontWeight: '700', letterSpacing: -0.2 },
-  oauthBlock: { gap: 10, paddingTop: 2 },
+  oauthBlock: { gap: 8, paddingTop: 0 },
+  oauthRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
   orRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 2,
+    paddingVertical: 0,
   },
   orLine: {
     flex: 1,
     height: StyleSheet.hairlineWidth,
   },
   orText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.6,
   },
   oauthButton: {
-    minHeight: 50,
+    flex: 1,
+    minHeight: 46,
     borderRadius: radius.pill,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
-    paddingHorizontal: 18,
+    gap: 8,
+    paddingHorizontal: 14,
   },
   oauthText: {
     fontSize: 15,
