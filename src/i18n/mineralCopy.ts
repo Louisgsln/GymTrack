@@ -15,8 +15,7 @@ export const mineralCopyFr = {
   'mineral.welcome.signIn': 'Me connecter',
   'mineral.account.login': 'Connexion',
   'mineral.account.loginHint': 'Reprenez là où vous vous êtes arrêté.',
-  'mineral.account.registerHint':
-    'Un seul compte pour vos séances, votre nutrition et vos progrès.',
+  'mineral.account.registerHint': 'Séances, nutrition et progrès réunis.',
   'mineral.account.newHere': 'Pas encore de compte ?',
   'mineral.account.alreadyHere': 'Déjà un compte ?',
   'mineral.account.orDivider': 'ou',
@@ -174,8 +173,7 @@ export const mineralCopyEn: Record<MineralCopyKey, string> = {
   'mineral.welcome.signIn': 'Sign in',
   'mineral.account.login': 'Sign in',
   'mineral.account.loginHint': 'Pick up where you left off.',
-  'mineral.account.registerHint':
-    'One account for your workouts, nutrition and progress.',
+  'mineral.account.registerHint': 'Workouts, nutrition and progress together.',
   'mineral.account.newHere': `New to ${APP_NAME}?`,
   'mineral.account.alreadyHere': 'Already have an account?',
   'mineral.account.orDivider': 'or',

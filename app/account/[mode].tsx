@@ -267,7 +267,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
     mode === 'login' ? 'mineral.account.register' : 'mineral.account.signIn',
   );
   const scene =
-    mode === 'register' ? 'run' : mode === 'login' ? 'strength' : 'security';
+    mode === 'register' ? 'summit' : mode === 'login' ? 'lake' : 'security';
   const eyebrowText =
     mode === 'login'
       ? locale === 'fr'
@@ -933,14 +933,18 @@ const styles = StyleSheet.create({
   reqGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 5,
+    justifyContent: 'space-between',
+    rowGap: 5,
+    columnGap: 6,
   },
   reqChip: {
+    width: '48.5%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
+    gap: 5,
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: radius.pill,
     borderWidth: 1,
   },
@@ -973,7 +977,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: '600',
   },
-  links: { gap: 4, paddingTop: 0 },
+  links: { gap: 4, paddingTop: 2, paddingBottom: 10 },
   switchLine: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -981,7 +985,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     columnGap: 6,
   },
-  switchLabel: { fontSize: 14, letterSpacing: -0.15 },
+  switchLabel: { fontSize: 14, lineHeight: 20, letterSpacing: -0.15 },
   linkButton: { minHeight: 44, justifyContent: 'center' },
   link: { fontSize: 14, fontWeight: '700', letterSpacing: -0.2 },
   oauthBlock: { gap: 8, paddingTop: 0 },
