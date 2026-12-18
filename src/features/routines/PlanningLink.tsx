@@ -88,7 +88,8 @@ export function PlanningLink({
       style={({ pressed }) => [
         tile ? s.tile : s.link,
         panel(c),
-        pressed && { backgroundColor: c.raised, transform: [{ scale: 0.985 }] },
+        pressed && { backgroundColor: c.raised },
+        { transform: [{ scale: pressed ? 0.985 : 1 }] },
       ]}
     >
       <View style={s.art}>

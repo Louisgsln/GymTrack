@@ -186,7 +186,7 @@ export function Button({
           ...(!secondary && !selected && !disabled ? ctaShadow(c) : null),
           ...(selected && selectedSurface(c)),
           opacity: disabled ? 0.45 : pressed ? 0.78 : 1,
-          transform: pressed && !disabled ? [{ scale: 0.985 }] : undefined,
+          transform: [{ scale: pressed && !disabled ? 0.985 : 1 }],
         },
       ]}
     >

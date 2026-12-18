@@ -82,7 +82,7 @@ function SportCard({
         wide ? s.wide : s.tile,
         {
           opacity: busy ? 0.62 : pressed ? 0.85 : 1,
-          transform: pressed && !busy ? [{ scale: 0.985 }] : undefined,
+          transform: [{ scale: pressed && !busy ? 0.985 : 1 }],
         },
       ]}
     >

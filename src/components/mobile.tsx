@@ -109,7 +109,7 @@ export function CircleAction({
             ...ctaShadow(c),
           }),
           opacity: disabled ? 0.45 : pressed ? 0.72 : 1,
-          transform: pressed && !disabled ? [{ scale: 0.94 }] : undefined,
+          transform: [{ scale: pressed && !disabled ? 0.94 : 1 }],
         },
       ]}
     >
@@ -332,7 +332,7 @@ export function Sheet({
             s.sheet,
             fixedBody === true && { height: '88%' },
             { backgroundColor: c.surface },
-            dragOffset > 0 && { transform: [{ translateY: dragOffset }] },
+            { transform: [{ translateY: dragOffset }] },
           ]}
         >
           <View testID="sheet-drag-handle" {...panHandlers}>

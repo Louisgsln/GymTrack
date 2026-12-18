@@ -280,7 +280,7 @@ export default function Profile() {
           panel(c),
           {
             opacity: pressed ? 0.85 : 1,
-            transform: pressed ? [{ scale: 0.985 }] : undefined,
+            transform: [{ scale: pressed ? 0.985 : 1 }],
           },
         ]}
       >

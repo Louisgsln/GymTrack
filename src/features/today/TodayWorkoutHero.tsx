@@ -240,7 +240,7 @@ function SessionCard({
             backgroundColor: c.primary,
             ...(!card.busy ? ctaShadow(c) : null),
             opacity: card.busy ? 0.5 : pressed ? 0.8 : 1,
-            transform: pressed && !card.busy ? [{ scale: 0.98 }] : undefined,
+            transform: [{ scale: pressed && !card.busy ? 0.98 : 1 }],
           },
         ]}
       >
