@@ -245,6 +245,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
+          bounces={false}
           automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
@@ -405,55 +406,6 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
 
             {!done && (
               <>
-                {/* Segmented Login / Register switcher */}
-                {credentials && (
-                  <View style={[panel(c), styles.segmentBar]}>
-                    {(
-                      [
-                        {
-                          key: 'login' as const,
-                          label: m('mineral.account.login'),
-                        },
-                        {
-                          key: 'register' as const,
-                          label: m('mineral.account.register'),
-                        },
-                      ] as const
-                    ).map((item) => {
-                      const active = mode === item.key;
-                      return (
-                        <Pressable
-                          key={item.key}
-                          accessibilityRole="tab"
-                          accessibilityState={{
-                            selected: active,
-                            disabled: busy,
-                          }}
-                          disabled={busy}
-                          onPress={() => {
-                            if (!active) go(item.key);
-                          }}
-                          style={({ pressed }) => [
-                            styles.segmentItem,
-                            active && selectedSurface(c),
-                            { opacity: pressed ? 0.78 : 1 },
-                          ]}
-                        >
-                          <AppText
-                            numberOfLines={1}
-                            style={[
-                              styles.segmentText,
-                              { color: active ? c.accent : c.muted },
-                            ]}
-                          >
-                            {item.label}
-                          </AppText>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                )}
-
                 {/* Form card */}
                 <View
                   style={[
@@ -767,24 +719,6 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     color: '#D8EEF5',
     maxWidth: 340,
-  },
-  segmentBar: {
-    flexDirection: 'row',
-    padding: 4,
-    gap: 4,
-    borderRadius: radius.pill,
-  },
-  segmentItem: {
-    flex: 1,
-    minHeight: 42,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 10,
-  },
-  segmentText: {
-    fontSize: 13,
-    fontWeight: '700',
   },
   form: {
     gap: 16,
