@@ -88,6 +88,7 @@ export function createAppConfig(
       './plugins/with-companions',
       'expo-sqlite',
       'expo-secure-store',
+      'expo-web-browser',
       'expo-localization',
       [
         'expo-location',

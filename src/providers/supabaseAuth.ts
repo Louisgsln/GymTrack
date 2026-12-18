@@ -23,6 +23,11 @@ export interface AuthTransport {
   signInWithEmail(email: string, password: string): Promise<AuthSession>;
   requestPasswordReset(email: string, challenge?: string): Promise<void>;
   exchangeRecoveryCode?(code: string, verifier: string): Promise<AuthSession>;
+  exchangeOAuthCode?(
+    code: string,
+    verifier: string,
+    provider: OAuthProviderKind,
+  ): Promise<AuthSession>;
   updatePassword?(accessToken: string, password: string): Promise<void>;
   deleteAccount?(session: AuthSession): Promise<void>;
   signInWithOAuth(
@@ -64,6 +69,53 @@ export function resolveAvailableOAuthProviders(
       return false;
     }
   });
+}
+
+export function buildSupabaseOAuthAuthorizeUrl(params: {
+  url: string;
+  provider: OAuthProviderKind;
+  redirectTo: string;
+  codeChallenge: string;
+}): string {
+  const base = params.url.replace(/\/+$/, '');
+  const query = new URLSearchParams({
+    provider: params.provider.toLowerCase(),
+    redirect_to: params.redirectTo,
+    code_challenge: params.codeChallenge,
+    code_challenge_method: 's256',
+  });
+  return `${base}/auth/v1/authorize?${query.toString()}`;
+}
+
+export async function isRemoteOAuthProviderEnabled(
+  provider: OAuthProviderKind,
+  config: { url?: string; anonKey?: string; fetchFn?: typeof fetch } = {},
+): Promise<boolean> {
+  const url = (
+    config.url ??
+    process.env.EXPO_PUBLIC_SUPABASE_URL ??
+    ''
+  ).replace(/\/+$/, '');
+  const anonKey = (
+    config.anonKey ??
+    process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ??
+    ''
+  ).trim();
+  const fetchImpl = config.fetchFn ?? fetch;
+  if (!url || !anonKey) return false;
+  try {
+    const response = await fetchImpl(`${url}/auth/v1/settings`, {
+      method: 'GET',
+      headers: { apikey: anonKey },
+    });
+    if (!response.ok) return false;
+    const payload = (await response.json()) as {
+      external?: Record<string, unknown>;
+    };
+    return payload?.external?.[provider.toLowerCase()] === true;
+  } catch {
+    return false;
+  }
 }
 
 /** In-memory SecureSessionStore suitable for tests and non-native fallback. */
@@ -673,6 +725,19 @@ export function createSupabaseAuthTransport(
       );
       if (!data) throw new DomainError('AUTH_SESSION_EXPIRED');
       return parseGoTrueSession(data, now());
+    },
+    async exchangeOAuthCode(code, verifier, provider) {
+      requireConfig();
+      if (provider !== 'APPLE' && provider !== 'GOOGLE') {
+        throw new DomainError('AUTH_PROVIDER_UNSUPPORTED');
+      }
+      const data = await request<GoTrueSessionPayload>(
+        '/auth/v1/token?grant_type=pkce',
+        { auth_code: code.trim(), code_verifier: verifier.trim() },
+        'oauth',
+      );
+      if (!data) throw new DomainError('AUTH_UNAVAILABLE');
+      return parseGoTrueSession(data, now(), { provider });
     },
     async updatePassword(accessToken, password) {
       await request(

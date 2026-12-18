@@ -297,6 +297,10 @@ export class AuthService {
     );
   }
 
+  async acceptOAuthSession(session: AuthSession): Promise<AuthState> {
+    return this.acceptSession(Promise.resolve(session));
+  }
+
   private async acceptSession(
     request: Promise<AuthSession>,
   ): Promise<AuthState> {

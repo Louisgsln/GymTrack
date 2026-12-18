@@ -19,6 +19,11 @@ export const mineralCopyFr = {
     'Un seul compte pour vos séances, votre nutrition et vos progrès.',
   'mineral.account.newHere': 'Pas encore de compte ?',
   'mineral.account.alreadyHere': 'Déjà un compte ?',
+  'mineral.account.orDivider': 'ou',
+  'mineral.account.apple': 'Continuer avec Apple',
+  'mineral.account.google': 'Continuer avec Google',
+  'mineral.account.oauthNotConfigured':
+    'La connexion {provider} n’est pas encore activée sur Supabase. Utilisez votre e-mail ou activez le fournisseur dans le tableau de bord Supabase.',
   'mineral.account.passwordHint':
     '8 caractères min., 1 majuscule, 1 chiffre et 1 caractère spécial',
   'mineral.account.reqLength': '8 caractères min.',
@@ -173,6 +178,11 @@ export const mineralCopyEn: Record<MineralCopyKey, string> = {
     'One account for your workouts, nutrition and progress.',
   'mineral.account.newHere': `New to ${APP_NAME}?`,
   'mineral.account.alreadyHere': 'Already have an account?',
+  'mineral.account.orDivider': 'or',
+  'mineral.account.apple': 'Continue with Apple',
+  'mineral.account.google': 'Continue with Google',
+  'mineral.account.oauthNotConfigured':
+    '{provider} sign-in is not enabled on Supabase yet. Use your email or enable the provider in the Supabase dashboard.',
   'mineral.account.passwordHint':
     'Min. 8 characters, 1 uppercase, 1 number and 1 special character',
   'mineral.account.reqLength': 'Min. 8 characters',

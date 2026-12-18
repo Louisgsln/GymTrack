@@ -110,6 +110,19 @@ vi.mock('react-native-svg', () => ({
   SvgXml: 'SvgXml',
 }));
 vi.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
+vi.mock('expo-web-browser', () => ({
+  maybeCompleteAuthSession: vi.fn(),
+  openAuthSessionAsync: vi.fn(async () => ({ type: 'cancel' })),
+}));
+vi.mock('expo-linking', () => ({
+  createURL: vi.fn((path: string) => `gymtrack://${path}`),
+}));
+vi.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  CryptoEncoding: { BASE64: 'base64' },
+  digestStringAsync: vi.fn(async () => 'abc'),
+  getRandomBytesAsync: vi.fn(async () => new Uint8Array(32)),
+}));
 vi.mock('expo-router/react-navigation', () => ({
   PlatformPressable: 'PlatformPressable',
 }));
@@ -1035,5 +1048,37 @@ describe('Welcome & Account polish', () => {
       pwInput().props.onChangeText('Abcdefg1!');
     });
     expect(reqState('special')).toEqual({ checked: true });
+  });
+
+  it('renders Apple and Google OAuth buttons in cloud login/register and hides them in forgot/offline', async () => {
+    mockState.cloudConfigured = false;
+    mockState.searchParams = { mode: 'login' };
+    await mount(<AccountRoute />);
+    expect(
+      root!.root.findAllByProps({ testID: 'auth-oauth-apple' }),
+    ).toHaveLength(0);
+    expect(
+      root!.root.findAllByProps({ testID: 'auth-oauth-google' }),
+    ).toHaveLength(0);
+
+    mockState.cloudConfigured = true;
+    await mount(<AccountRoute />);
+    expect(root!.root.findByProps({ testID: 'auth-oauth-apple' })).toBeTruthy();
+    expect(
+      root!.root.findByProps({ testID: 'auth-oauth-google' }),
+    ).toBeTruthy();
+
+    mockState.searchParams = { mode: 'register' };
+    await mount(<AccountRoute />);
+    expect(root!.root.findByProps({ testID: 'auth-oauth-apple' })).toBeTruthy();
+    expect(
+      root!.root.findByProps({ testID: 'auth-oauth-google' }),
+    ).toBeTruthy();
+
+    mockState.searchParams = { mode: 'forgot' };
+    await mount(<AccountRoute />);
+    expect(
+      root!.root.findAllByProps({ testID: 'auth-oauth-apple' }),
+    ).toHaveLength(0);
   });
 });
