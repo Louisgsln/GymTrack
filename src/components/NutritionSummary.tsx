@@ -71,15 +71,31 @@ export function NutritionSummary(props: NutritionSummaryProps) {
             </AppText>
           </AppText>
           {remaining !== undefined ? (
-            <AppText style={[styles.caption, { color: c.muted }]}>
-              {tToday(
-                locale,
-                remaining >= 0
-                  ? 'today.nutrition.remaining'
-                  : 'today.nutrition.overGoal',
-                { value: number(Math.abs(remaining)) },
-              )}
-            </AppText>
+            <View
+              style={[
+                styles.statusPill,
+                {
+                  backgroundColor:
+                    remaining >= 0 ? c.iconSurface : `${c.danger}1F`,
+                  borderColor: remaining >= 0 ? c.iconEdge : `${c.danger}40`,
+                },
+              ]}
+            >
+              <AppText
+                style={[
+                  styles.statusPillText,
+                  { color: remaining >= 0 ? c.accent : c.danger },
+                ]}
+              >
+                {tToday(
+                  locale,
+                  remaining >= 0
+                    ? 'today.nutrition.remaining'
+                    : 'today.nutrition.overGoal',
+                  { value: number(Math.abs(remaining)) },
+                )}
+              </AppText>
+            </View>
           ) : goal === undefined ? (
             <AppText style={[styles.caption, { color: c.muted }]}>
               {tToday(locale, 'today.nutrition.noGoal')}
@@ -137,13 +153,15 @@ export function NutritionSummary(props: NutritionSummaryProps) {
                 </AppText>
               </AppText>
               {known(consumed) && validGoal(target) && (
-                <View style={[styles.track, { backgroundColor: c.border }]}>
+                <View
+                  style={[styles.track, { backgroundColor: `${c[key]}22` }]}
+                >
                   <View
                     style={{
                       backgroundColor: c[key],
                       width: `${Math.max(0, Math.min(100, (100 * consumed) / target))}%`,
                       height: '100%',
-                      borderRadius: 3,
+                      borderRadius: 4,
                     }}
                   />
                 </View>
@@ -167,22 +185,35 @@ const styles = StyleSheet.create({
   },
   diaryTop: { flexDirection: 'row-reverse', gap: 15 },
   energy: { flexGrow: 1, flexShrink: 1, flexBasis: 150, gap: 3 },
-  amount: { fontSize: 32, fontWeight: '800', letterSpacing: -1.3 },
-  diaryAmount: { fontSize: 36 },
+  amount: { fontSize: 34, fontWeight: '800', letterSpacing: -1.4 },
+  diaryAmount: { fontSize: 38 },
   goal: { fontSize: 14, fontWeight: '600', letterSpacing: -0.35 },
-  macros: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  diaryMacros: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
-  macro: { flexBasis: 76, flexGrow: 1, gap: 3 },
-  macroLabel: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  dot: { width: 6, height: 6, borderRadius: 3 },
+  statusPill: {
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginTop: 2,
+  },
+  statusPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: -0.15,
+  },
+  macros: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  diaryMacros: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 14 },
+  macro: { flexBasis: 76, flexGrow: 1, gap: 4 },
+  macroLabel: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
   value: {
     fontSize: 17,
     lineHeight: 22,
-    fontWeight: '700',
-    letterSpacing: -0.4,
+    fontWeight: '800',
+    letterSpacing: -0.45,
   },
   caption: { fontSize: 13, fontWeight: '500', letterSpacing: -0.25 },
   diaryCaption: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
   diaryValue: { fontSize: 19, lineHeight: 24, fontWeight: '800' },
-  track: { height: 5, borderRadius: 3, marginTop: 5 },
+  track: { height: 7, borderRadius: 4, marginTop: 4, overflow: 'hidden' },
 });

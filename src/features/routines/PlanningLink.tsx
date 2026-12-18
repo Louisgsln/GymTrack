@@ -6,6 +6,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { tMineral } from '../../i18n/mineralCopy';
 import { usePreferences } from '../../store/preferences';
 import { panel } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 
 function iceIllustration(shapes: string) {
@@ -68,7 +69,16 @@ export function PlanningLink({
     locale,
     program ? 'mineral.train.planWeek' : 'mineral.train.routinesHint',
   );
-  const arrow = <Icon name="chevron-right" color={c.muted} size={19} />;
+  const arrow = (
+    <View
+      style={[
+        s.arrowChip,
+        { backgroundColor: c.iconSurface, borderColor: c.iconEdge },
+      ]}
+    >
+      <Icon name="chevron-right" color={c.accent} size={15} />
+    </View>
+  );
   return (
     <Pressable
       accessibilityRole="button"
@@ -78,10 +88,14 @@ export function PlanningLink({
       style={({ pressed }) => [
         tile ? s.tile : s.link,
         panel(c),
-        pressed && { backgroundColor: c.raised },
+        pressed && { backgroundColor: c.raised, transform: [{ scale: 0.985 }] },
       ]}
     >
       <View style={s.art}>
+        <View
+          pointerEvents="none"
+          style={[s.artGlow, { backgroundColor: `${c.accent}16` }]}
+        />
         <PlanningIcon program={program} />
         {tile && arrow}
       </View>
@@ -101,13 +115,29 @@ const s = StyleSheet.create({
     paddingVertical: 15,
     gap: 12,
   },
-  tile: { flex: 1, padding: 13, gap: 9 },
+  tile: { flex: 1, padding: 15, gap: 11 },
   art: {
     minWidth: 52,
-    height: 46,
+    height: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  artGlow: {
+    position: 'absolute',
+    left: 2,
+    top: 4,
+    width: 44,
+    height: 40,
+    borderRadius: 16,
+  },
+  arrowChip: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   text: { flexShrink: 1, flexGrow: 1, gap: 3 },
   title: { fontSize: 18, fontWeight: '800', letterSpacing: -0.55 },

@@ -19,9 +19,8 @@ import type { TodayWeightProgress } from './weightProgress';
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
-import { palettes } from '../../theme/colors';
 import { useTheme } from '../../theme/useTheme';
-import { panel } from '../../theme/surfaces';
+import { iconTile, panel } from '../../theme/surfaces';
 import {
   activeHomeCardOrder,
   type ActiveHomeCardId,
@@ -357,10 +356,7 @@ export function TodayDashboard({
           summary.workoutsCompletedToday > 1 ||
           (!showHistory && summary.workoutsCompletedToday === 1)) && (
           <Text
-            style={[
-              styles.captionText,
-              { color: palettes.dark.text, fontWeight: '600' },
-            ]}
+            style={[styles.captionText, { color: c.text, fontWeight: '600' }]}
           >
             {summary.activeWorkout
               ? tToday(locale, 'today.training.activeProgress', {
@@ -452,7 +448,9 @@ export function TodayDashboard({
         ]}
       >
         <View style={styles.tileHeading}>
-          <Icon name="droplets" color={c.accent} size={20} />
+          <View style={iconTile(c, 34)}>
+            <Icon name="droplets" color={c.accent} size={18} />
+          </View>
           <Text style={[styles.tileLabel, { color: c.text }]}>
             {tToday(locale, 'today.hydration.title')}
           </Text>
@@ -464,7 +462,9 @@ export function TodayDashboard({
           {waterDetail.replace(' %', '\u00a0%')}
         </Text>
         {waterFillPercent !== undefined ? (
-          <View style={[styles.progressTrack, { backgroundColor: c.border }]}>
+          <View
+            style={[styles.progressTrack, { backgroundColor: `${c.accent}20` }]}
+          >
             <View
               style={[
                 styles.progressFill,
@@ -514,7 +514,9 @@ export function TodayDashboard({
     <View style={[styles.tile, panel(c)]}>
       <View style={styles.tileSummary}>
         <View style={styles.tileHeading}>
-          <Icon name="footprints" color={c.accent} size={20} />
+          <View style={iconTile(c, 34)}>
+            <Icon name="footprints" color={c.accent} size={18} />
+          </View>
           <Text style={[styles.tileLabel, { color: c.text }]}>
             {tToday(locale, 'today.activity.title')}
           </Text>
@@ -877,7 +879,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   offlineBanner: {
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     borderWidth: 1,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
@@ -898,33 +900,33 @@ const styles = StyleSheet.create({
   },
   tile: {
     flexGrow: 1,
-    padding: 13,
-    gap: 10,
+    padding: 15,
+    gap: 12,
   },
   tileHeading: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 9,
   },
   tileSummary: {
     flexGrow: 1,
     gap: spacing.sm,
   },
   tileLabel: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
-    letterSpacing: -0.3,
+    letterSpacing: -0.35,
     flexShrink: 1,
   },
   tileValue: {
-    fontSize: 24,
+    fontSize: 26,
     fontWeight: '800',
-    letterSpacing: -0.9,
+    letterSpacing: -1.0,
   },
   waterActions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 7,
   },
   waterButton: {
     flexGrow: 1,
@@ -932,27 +934,28 @@ const styles = StyleSheet.create({
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radius.sm,
-    padding: 4,
+    borderRadius: radius.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
   },
   waterLabel: {
     fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: -0.15,
+    fontWeight: '800',
+    letterSpacing: -0.1,
     textAlign: 'center',
   },
   logActivity: {
     minHeight: 44,
-    gap: 4,
-    paddingHorizontal: 8,
+    gap: 5,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: radius.sm,
+    borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
   },
   progressTrack: {
-    height: 5,
+    height: 7,
     borderRadius: radius.pill,
     overflow: 'hidden',
   },
@@ -970,7 +973,7 @@ const styles = StyleSheet.create({
     flexBasis: 154,
   },
   fastingBox: {
-    borderRadius: radius.sm,
+    borderRadius: radius.lg,
     borderWidth: 1,
     padding: spacing.md,
     gap: spacing.sm,

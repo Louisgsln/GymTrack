@@ -19,6 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { palettes } from '../theme/colors';
 import { useTheme } from '../theme/useTheme';
 import { panel, selectedSurface } from '../theme/surfaces';
+import { ctaShadow, isDarkPalette } from '../theme/shadows';
 import { spacing } from '../theme/spacing';
 import { radius } from '../theme/radius';
 import { AppText as Text } from './AppText';
@@ -179,11 +180,13 @@ export function Button({
       style={({ pressed }) => [
         styles.button,
         {
-          backgroundColor: secondary ? c.iconSurface : c.primary,
-          borderColor: secondary ? c.iconEdge : c.primary,
+          backgroundColor: secondary ? c.surface : c.primary,
+          borderColor: secondary ? c.edge : c.primary,
           borderWidth: 1,
+          ...(!secondary && !selected && !disabled ? ctaShadow(c) : null),
           ...(selected && selectedSurface(c)),
-          opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
+          opacity: disabled ? 0.45 : pressed ? 0.78 : 1,
+          transform: pressed && !disabled ? [{ scale: 0.985 }] : undefined,
         },
       ]}
     >
@@ -191,7 +194,8 @@ export function Button({
         style={{
           color: selected ? c.accent : secondary ? c.text : c.onPrimary,
           fontSize: 15,
-          fontWeight: '700',
+          fontWeight: '800',
+          letterSpacing: -0.2,
           textAlign: 'center',
         }}
       >
@@ -236,6 +240,13 @@ export function Field({
               ) || ['numeric', 'decimal'].includes(props.inputMode ?? ''),
             ),
             borderColor: inputBorderColor(c, focused),
+            ...(focused
+              ? {
+                  boxShadow: isDarkPalette(c)
+                    ? '0 0 0 3px rgba(112, 232, 255, 0.16)'
+                    : '0 0 0 3px rgba(0, 104, 158, 0.12)',
+                }
+              : null),
           },
           props.style,
         ]}
@@ -249,7 +260,7 @@ export function Row({ children }: PropsWithChildren) {
 export const styles = StyleSheet.create({
   page: {
     padding: 18,
-    gap: 16,
+    gap: 18,
     paddingBottom: spacing.xxl,
     width: '100%',
     maxWidth: 720,
@@ -259,21 +270,22 @@ export const styles = StyleSheet.create({
     flex: 1,
   },
   card: {
-    padding: 16,
-    gap: 10,
+    padding: 18,
+    gap: 12,
   },
   button: {
-    minHeight: 48,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 11,
-    borderRadius: radius.md,
+    minHeight: 50,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 12,
+    borderRadius: radius.pill,
     justifyContent: 'center',
   },
   input: {
     borderWidth: 1,
-    borderRadius: radius.md,
+    borderRadius: radius.md + 2,
     fontVariant: ['tabular-nums'],
-    padding: spacing.md,
+    paddingHorizontal: 14,
+    paddingVertical: spacing.md,
     minHeight: 48,
     fontSize: 16,
   },

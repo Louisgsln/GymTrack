@@ -1838,9 +1838,9 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   meals: {
-    paddingHorizontal: 14,
-    paddingTop: 9,
-    paddingBottom: 8,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 10,
   },
   mealsHeader: {
     flexDirection: 'row',
@@ -1872,7 +1872,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    borderRadius: radius.md,
+    borderRadius: radius.pill,
   },
   addMealLabel: {
     flexShrink: 1,
@@ -1945,10 +1945,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    minHeight: 30,
-    borderRadius: radius.sm,
+    minHeight: 32,
+    borderRadius: radius.pill,
     borderWidth: 1,
-    paddingHorizontal: 9,
+    paddingHorizontal: 11,
     paddingVertical: 4,
   },
   copyLabel: {
@@ -1974,8 +1974,8 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   summaryMetaPill: {
-    borderRadius: 12,
-    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    paddingHorizontal: 11,
     paddingVertical: 5,
   },
   summaryMetaText: {
@@ -1998,13 +1998,13 @@ const styles = StyleSheet.create({
   },
   bulkBar: {
     borderWidth: 1,
-    borderRadius: radius.sm,
+    borderRadius: radius.lg,
     padding: spacing.md,
     gap: spacing.sm,
   },
   banner: {
     borderWidth: 1,
-    borderRadius: radius.sm,
+    borderRadius: radius.lg,
     padding: spacing.md,
   },
   bannerText: {

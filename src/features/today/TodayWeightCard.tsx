@@ -141,7 +141,9 @@ export function TodayWeightCard({
         ]}
       >
         <View style={s.header}>
-          <Icon name="scale" size={20} color={c.accent} />
+          <View style={iconTile(c, 34)}>
+            <Icon name="scale" size={18} color={c.accent} />
+          </View>
           <Text style={[s.title, { color: c.text }]}>
             {tUiPolish(locale, 'uiPolish.today.progressCard.title')}
           </Text>
@@ -160,7 +162,17 @@ export function TodayWeightCard({
               </Text>
               {change && (
                 <View style={s.line}>
-                  <Text style={[s.delta, { color: c.accent }]}>{change}</Text>
+                  <View
+                    style={[
+                      s.deltaBadge,
+                      {
+                        backgroundColor: c.iconSurface,
+                        borderColor: c.iconEdge,
+                      },
+                    ]}
+                  >
+                    <Text style={[s.delta, { color: c.accent }]}>{change}</Text>
+                  </View>
                   <Text style={[s.detail, { color: c.muted }]}>{period}</Text>
                 </View>
               )}
@@ -185,7 +197,7 @@ export function TodayWeightCard({
               )}
             </View>
             {fraction !== undefined && (
-              <View style={[s.track, { backgroundColor: c.border }]}>
+              <View style={[s.track, { backgroundColor: `${c.accent}20` }]}>
                 <View
                   style={[
                     s.fill,
@@ -224,45 +236,51 @@ export function TodayWeightCard({
 }
 
 const s = StyleSheet.create({
-  card: { padding: 16, gap: 12 },
+  card: { padding: 18, gap: 14 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 10,
     paddingRight: 44,
-    minHeight: 28,
+    minHeight: 34,
   },
   title: {
     fontSize: 20,
     fontWeight: '800',
-    letterSpacing: -0.6,
+    letterSpacing: -0.65,
     flexShrink: 1,
   },
   add: {
     position: 'absolute',
-    top: 8,
-    right: 10,
+    top: 10,
+    right: 12,
     height: 44,
     width: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stats: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  reading: { flex: 1, gap: 3 },
-  number: { fontSize: 34, fontWeight: '800', letterSpacing: -1.1 },
+  stats: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  reading: { flex: 1, gap: 4 },
+  number: { fontSize: 36, fontWeight: '800', letterSpacing: -1.3 },
   unit: { fontSize: 16, fontWeight: '600', letterSpacing: 0 },
   line: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     flexWrap: 'wrap',
     columnGap: 6,
-    rowGap: 2,
+    rowGap: 4,
   },
-  delta: { fontSize: 14, fontWeight: '700' },
+  deltaBadge: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  delta: { fontSize: 12, fontWeight: '800' },
   detail: { fontSize: 13, fontWeight: '500' },
-  chart: { width: '43%', height: 66 },
+  chart: { width: '43%', height: 68 },
   goal: { gap: 8, marginTop: 2 },
-  percent: { fontSize: 13, fontWeight: '700', marginLeft: 'auto' },
-  track: { height: 5, borderRadius: 3, overflow: 'hidden' },
-  fill: { height: '100%', borderRadius: 3 },
+  percent: { fontSize: 13, fontWeight: '800', marginLeft: 'auto' },
+  track: { height: 7, borderRadius: 4, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 4 },
 });

@@ -3,10 +3,12 @@ import { Image, StyleSheet, View } from 'react-native';
 import { DayArtwork } from './DayArtwork';
 import type { IconName } from '../theme/icons';
 import strength from '../../assets/images/cime-strength.webp';
+import strengthLight from '../../assets/images/cime-strength-light.webp';
 import darkLogo from '../../assets/images/cime-horizontal.png';
 import lightLogo from '../../assets/images/cime-horizontal-light.png';
 import { APP_NAME } from '../constants/brand';
 import { palettes } from '../theme/colors';
+import { heroShadow } from '../theme/shadows';
 import { panel } from '../theme/surfaces';
 import { useTheme } from '../theme/useTheme';
 import { AppText } from './AppText';
@@ -26,9 +28,10 @@ export function BrandWordmark() {
 }
 
 export function TrainingPhoto({ height }: { height?: number }) {
+  const c = useTheme();
   return (
     <Image
-      source={strength}
+      source={c === palettes.dark ? strength : strengthLight}
       accessible={false}
       resizeMode="cover"
       style={
@@ -55,11 +58,14 @@ export function WorkoutHero({
   overlay?: ReactNode;
 } & PropsWithChildren) {
   const c = useTheme();
-  const tint = palettes.dark.surface;
   const singleWord = !/\s/.test(title.trim()) && title.length <= 13;
   return (
-    <View style={[panel(compact ? palettes.dark : c), styles.card]}>
-      {compact ? <DayArtwork tint={tint} /> : <TrainingPhoto height={170} />}
+    <View style={[panel(c), heroShadow(c), styles.card]}>
+      {compact ? (
+        <DayArtwork tint={c.surface} />
+      ) : (
+        <TrainingPhoto height={178} />
+      )}
       <View style={[styles.copy, compact && styles.compact]}>
         {(eyebrow || accessory) && (
           <View style={styles.heading}>

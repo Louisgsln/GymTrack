@@ -57,6 +57,7 @@ export function dockLayout(
 
 export function DockBackground() {
   const c = useTheme();
+  const dark = c === palettes.dark;
   return (
     <View
       pointerEvents="none"
@@ -64,11 +65,12 @@ export function DockBackground() {
         styles.capsule,
         {
           backgroundColor: c.navigation,
-          borderColor: c.edge,
-          boxShadow:
-            c === palettes.dark
-              ? '0 5px 16px rgba(0, 9, 20, 0.32)'
-              : '0 5px 18px rgba(6, 70, 99, 0.14)',
+          borderColor: dark
+            ? 'rgba(112, 232, 255, 0.20)'
+            : 'rgba(0, 104, 158, 0.14)',
+          boxShadow: dark
+            ? '0 10px 30px rgba(0, 8, 18, 0.50), 0 1px 0 rgba(189, 249, 255, 0.12) inset'
+            : '0 10px 28px rgba(6, 70, 99, 0.16), 0 1px 0 rgba(255, 255, 255, 0.9) inset',
         },
       ]}
     />

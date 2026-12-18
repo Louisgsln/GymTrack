@@ -11,6 +11,7 @@ import type { ProgramService } from '../../services/programs';
 import { useRunPlanning } from '../running/useRuns';
 import { usePreferences } from '../../store/preferences';
 import { iconTile, panel } from '../../theme/surfaces';
+import { ctaShadow } from '../../theme/shadows';
 import { radius } from '../../theme/radius';
 import { useTheme } from '../../theme/useTheme';
 import type { Workout } from '../../types/entities';
@@ -424,6 +425,7 @@ export function MixedWeek({
                       : pressed
                         ? c.raised
                         : 'transparent',
+                    ...(selected ? ctaShadow(c) : null),
                   },
                 ]}
               >
@@ -533,10 +535,10 @@ export function MixedWeek({
 
 const s = StyleSheet.create({
   card: {
-    paddingHorizontal: 13,
-    paddingTop: 6,
-    paddingBottom: 6,
-    gap: 8,
+    paddingHorizontal: 15,
+    paddingTop: 10,
+    paddingBottom: 10,
+    gap: 10,
   },
   top: {
     flexDirection: 'row',
@@ -552,28 +554,28 @@ const s = StyleSheet.create({
   },
   count: {
     fontSize: 12,
-    fontWeight: '700',
-    borderRadius: radius.sm,
+    fontWeight: '800',
+    borderRadius: radius.pill,
     overflow: 'hidden',
     paddingVertical: 4,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     marginLeft: 8,
   },
   space: { flex: 1 },
-  week: { gap: 2, flexDirection: 'row', marginHorizontal: -3 },
+  week: { gap: 3, flexDirection: 'row', marginHorizontal: -2 },
   day: {
     flex: 1,
     minWidth: 0,
-    gap: 2,
-    paddingVertical: 7,
+    gap: 3,
+    paddingVertical: 8,
     alignItems: 'center',
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
   },
-  weekday: { fontSize: 12, fontWeight: '600' },
+  weekday: { fontSize: 12, fontWeight: '700' },
   disc: {
     width: 31,
     height: 31,
-    borderRadius: radius.sm,
+    borderRadius: 16,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',

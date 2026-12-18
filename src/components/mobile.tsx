@@ -14,6 +14,8 @@ import { AppText } from './AppText';
 import { Icon } from './Icon';
 import type { IconName } from '../theme/icons';
 import { useTheme } from '../theme/useTheme';
+import { palettes } from '../theme/colors';
+import { ctaShadow, softShadow } from '../theme/shadows';
 import { iconTile, panel, selectedSurface } from '../theme/surfaces';
 import { radius } from '../theme/radius';
 import { usePreferences } from '../store/preferences';
@@ -39,8 +41,9 @@ export function Heading({
             style={{
               color: c.muted,
               fontSize: 13,
-              fontWeight: '500',
-              marginBottom: 3,
+              fontWeight: '600',
+              letterSpacing: 0.1,
+              marginBottom: 2,
             }}
           >
             {detail}
@@ -52,8 +55,8 @@ export function Heading({
           style={{
             color: c.text,
             fontSize: 34,
-            lineHeight: 42,
-            letterSpacing: -1.55,
+            lineHeight: 40,
+            letterSpacing: -1.65,
             fontWeight: '800',
           }}
         >
@@ -93,12 +96,20 @@ export function CircleAction({
       style={({ pressed }) => [
         iconTile(c, 44),
         {
+          borderRadius: 22,
+          backgroundColor:
+            c === palettes.dark ? 'rgba(13, 41, 60, 0.88)' : c.surface,
+          borderColor:
+            c === palettes.dark ? 'rgba(112, 232, 255, 0.18)' : c.edge,
+          ...softShadow(c),
           ...(selected && selectedSurface(c)),
           ...(primary && {
             backgroundColor: c.primary,
             borderColor: c.primary,
+            ...ctaShadow(c),
           }),
-          opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
+          opacity: disabled ? 0.45 : pressed ? 0.72 : 1,
+          transform: pressed && !disabled ? [{ scale: 0.94 }] : undefined,
         },
       ]}
     >
@@ -170,10 +181,10 @@ export function MenuRow({
       ]}
     >
       {icon && (
-        <View style={iconTile(c, 36)}>
+        <View style={iconTile(c, 38)}>
           <Icon
             name={icon}
-            size={20}
+            size={19}
             color={destructive ? c.danger : c.accent}
           />
         </View>
@@ -181,7 +192,8 @@ export function MenuRow({
       <View style={s.grow}>
         <AppText
           style={{
-            fontWeight: '600',
+            fontWeight: '700',
+            letterSpacing: -0.2,
             color: destructive ? c.danger : c.text,
             fontSize: 16,
           }}
@@ -189,7 +201,14 @@ export function MenuRow({
           {label}
         </AppText>
         {detail && (
-          <AppText style={{ color: c.muted, fontSize: 13, marginTop: 3 }}>
+          <AppText
+            style={{
+              color: c.muted,
+              fontSize: 13,
+              lineHeight: 18,
+              marginTop: 2,
+            }}
+          >
             {detail}
           </AppText>
         )}
@@ -216,10 +235,10 @@ export function SectionTitle({ children }: PropsWithChildren) {
       accessibilityRole="header"
       style={{
         fontWeight: '800',
-        fontSize: 20,
-        letterSpacing: -0.65,
+        fontSize: 21,
+        letterSpacing: -0.75,
         color: c.text,
-        marginTop: 5,
+        marginTop: 6,
       }}
     >
       {children}
@@ -386,24 +405,25 @@ const s = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 58,
-    paddingHorizontal: 15,
-    paddingVertical: 11,
+    gap: 13,
+    minHeight: 62,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
   shade: {
     flex: 1,
     justifyContent: 'flex-end',
     alignItems: 'center',
-    backgroundColor: 'rgba(6,26,42,0.46)',
+    backgroundColor: 'rgba(4,18,30,0.56)',
   },
   sheet: {
     width: '100%',
     maxWidth: 650,
     maxHeight: '88%',
     paddingHorizontal: 20,
-    borderTopLeftRadius: radius.lg + 4,
-    borderTopRightRadius: radius.lg + 4,
+    borderTopLeftRadius: radius.xxl,
+    borderTopRightRadius: radius.xxl,
+    boxShadow: '0 -12px 36px rgba(0, 12, 24, 0.24)',
   },
   grabberRow: {
     alignItems: 'center',

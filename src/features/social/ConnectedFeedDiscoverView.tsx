@@ -17,6 +17,7 @@ import type {
 import type { FeedItem, FeedScope } from '../../services/socialFeed';
 import { usePreferences } from '../../store/preferences';
 import { radius } from '../../theme/radius';
+import { softShadow } from '../../theme/shadows';
 import { spacing } from '../../theme/spacing';
 import { iconTile, inset, panel, selectedSurface } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
@@ -571,7 +572,7 @@ export function BoundFeedDiscoverView({
               onPress={() => setActiveTab(tab.key)}
               style={({ pressed }) => [
                 styles.segmentItem,
-                selected ? selectedSurface(c) : null,
+                selected ? [selectedSurface(c), softShadow(c)] : null,
                 { opacity: pressed ? 0.78 : 1 },
               ]}
             >
@@ -803,16 +804,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     padding: 4,
     gap: 4,
+    borderRadius: radius.pill,
   },
   segmentItem: {
     flex: 1,
-    minHeight: 42,
-    borderRadius: radius.md,
+    minHeight: 44,
+    borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
   },
   segmentLabel: {
     fontSize: 14,

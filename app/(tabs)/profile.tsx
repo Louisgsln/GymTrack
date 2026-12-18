@@ -1,8 +1,9 @@
-import { RidgeBackdrop } from '../../src/components/BrandArt';
+import { BrandPhoto, RidgeBackdrop } from '../../src/components/BrandArt';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { SvgXml } from 'react-native-svg';
 import { ProfileAvatar } from '../../src/features/profile/ProfileAvatar';
 import { AppText } from '../../src/components/AppText';
 import { Icon } from '../../src/components/Icon';
@@ -23,6 +24,7 @@ import { ACCOUNT_DELETION_CONFIRMATION_PHRASE } from '../../src/services/gdpr';
 import { usePreferences } from '../../src/store/preferences';
 import { radius } from '../../src/theme/radius';
 import { palettes } from '../../src/theme/colors';
+import { heroShadow } from '../../src/theme/shadows';
 import { panel, iconTile } from '../../src/theme/surfaces';
 import { useTheme } from '../../src/theme/useTheme';
 import { useTranslation } from '../../src/i18n/useTranslation';
@@ -147,6 +149,17 @@ export default function Profile() {
     .join(' · ');
   const name = profile?.displayName?.trim();
   const preferencesLabel = tMineral(locale, 'mineral.profile.preferences');
+  const dark = c === palettes.dark;
+  const coverFadeXml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 220" preserveAspectRatio="none">
+    <defs>
+      <linearGradient id="pfFade" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="${c.surface}" stop-opacity="${dark ? '0.26' : '0.18'}"/>
+        <stop offset="54%" stop-color="${c.surface}" stop-opacity="${dark ? '0.78' : '0.76'}"/>
+        <stop offset="100%" stop-color="${c.surface}" stop-opacity="0.99"/>
+      </linearGradient>
+    </defs>
+    <rect width="400" height="220" fill="url(#pfFade)"/>
+  </svg>`;
   return (
     <Page>
       <Heading
@@ -161,13 +174,40 @@ export default function Profile() {
           />
         }
       />
-      <View style={styles.identity}>
-        <ProfileAvatar
-          db={authSync.db}
-          ownerId={authSync.ownerId}
-          name={name ?? ''}
-          locale={locale}
-        />
+      <View style={[styles.identityCard, panel(c), heroShadow(c)]}>
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <BrandPhoto
+            scene="summit"
+            width="100%"
+            style={styles.identityCoverPhoto}
+          />
+          <SvgXml
+            xml={coverFadeXml}
+            width="100%"
+            height="100%"
+            accessible={false}
+          />
+        </View>
+        <View
+          style={[
+            styles.avatarHalo,
+            {
+              borderColor: dark
+                ? 'rgba(112, 232, 255, 0.35)'
+                : 'rgba(0, 104, 158, 0.22)',
+              backgroundColor: dark
+                ? 'rgba(6, 26, 42, 0.45)'
+                : 'rgba(255, 255, 255, 0.72)',
+            },
+          ]}
+        >
+          <ProfileAvatar
+            db={authSync.db}
+            ownerId={authSync.ownerId}
+            name={name ?? ''}
+            locale={locale}
+          />
+        </View>
         <View style={styles.copy}>
           <AppText
             style={[styles.name, { color: c.text }]}
@@ -184,10 +224,38 @@ export default function Profile() {
           >
             {detail}
           </AppText>
+          {!!summary && (
+            <View
+              style={[
+                styles.sportPill,
+                {
+                  backgroundColor: dark
+                    ? 'rgba(18, 73, 94, 0.78)'
+                    : 'rgba(226, 248, 253, 0.92)',
+                  borderColor: dark ? 'rgba(112, 232, 255, 0.28)' : c.iconEdge,
+                },
+              ]}
+            >
+              <Icon
+                name={
+                  interest === 'running'
+                    ? 'runner'
+                    : interest === 'strength'
+                      ? 'dumbbell'
+                      : 'calendar-days'
+                }
+                size={13}
+                color={c.accent}
+              />
+              <AppText style={[styles.sportPillText, { color: c.accent }]}>
+                {summary}
+              </AppText>
+            </View>
+          )}
         </View>
       </View>
       {!session && (
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: 10 }}>
           <Button
             testID="profile-login"
             title={tMineral(locale, 'mineral.profile.signIn')}
@@ -209,14 +277,17 @@ export default function Profile() {
         onPress={() => prefs('training')}
         style={({ pressed }) => [
           styles.training,
-          panel(palettes.dark),
-          { opacity: pressed ? 0.8 : 1 },
+          panel(c),
+          {
+            opacity: pressed ? 0.85 : 1,
+            transform: pressed ? [{ scale: 0.985 }] : undefined,
+          },
         ]}
       >
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <RidgeBackdrop />
         </View>
-        <View style={iconTile(palettes.dark, 44)}>
+        <View style={iconTile(c, 46)}>
           <Icon
             name={
               interest === 'running'
@@ -226,16 +297,27 @@ export default function Profile() {
                   : 'calendar-days'
             }
             size={22}
-            color={palettes.dark.accent}
+            color={c.accent}
           />
         </View>
         <View style={styles.sportText}>
-          <AppText style={[styles.trainingTitle, { color: '#E8FBFF' }]}>
+          <AppText style={[styles.trainingTitle, { color: c.text }]}>
             {trainingLabel}
           </AppText>
-          {!!summary && <AppText style={styles.summary}>{summary}</AppText>}
+          {!!summary && (
+            <AppText style={[styles.summary, { color: c.muted }]}>
+              {summary}
+            </AppText>
+          )}
         </View>
-        <Icon name="arrow-right" color="#E8FBFF" size={20} />
+        <View
+          style={[
+            styles.trainingArrow,
+            { backgroundColor: c.iconSurface, borderColor: c.iconEdge },
+          ]}
+        >
+          <Icon name="arrow-right" color={c.accent} size={17} />
+        </View>
       </Pressable>
       <SectionTitle>{locale === 'fr' ? 'Compte' : 'Account'}</SectionTitle>
       <Group>
@@ -438,33 +520,76 @@ export default function Profile() {
 }
 
 const styles = StyleSheet.create({
-  identity: { alignItems: 'center', gap: 13, paddingBottom: 6 },
-  copy: { alignItems: 'center', gap: 4, width: '100%' },
+  identityCard: {
+    alignItems: 'center',
+    gap: 14,
+    paddingHorizontal: 20,
+    paddingTop: 26,
+    paddingBottom: 22,
+    overflow: 'hidden',
+  },
+  identityCoverPhoto: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: '100%',
+    aspectRatio: undefined,
+    borderRadius: 0,
+  },
+  avatarHalo: {
+    padding: 5,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+  },
+  copy: { alignItems: 'center', gap: 5, width: '100%' },
   name: {
     fontWeight: '800',
-    fontSize: 26,
-    letterSpacing: -0.9,
-    lineHeight: 32,
+    fontSize: 27,
+    letterSpacing: -1.0,
+    lineHeight: 33,
     textAlign: 'center',
   },
   email: { fontSize: 14, fontWeight: '500', textAlign: 'center' },
+  sportPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    marginTop: 4,
+  },
+  sportPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: -0.1,
+  },
   training: {
-    minHeight: 78,
+    minHeight: 82,
     paddingHorizontal: 16,
     paddingVertical: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 13,
     overflow: 'hidden',
   },
   sportText: { flex: 1, gap: 3 },
-  trainingTitle: { fontSize: 17, fontWeight: '700', letterSpacing: -0.35 },
+  trainingTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.4 },
   summary: {
     fontSize: 13,
     lineHeight: 18,
     fontWeight: '500',
     letterSpacing: -0.15,
-    color: '#E8FBFF',
+  },
+  trainingArrow: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   accountEmail: {
     flexDirection: 'row',

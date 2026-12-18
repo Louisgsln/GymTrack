@@ -6,7 +6,9 @@ import { SkeletonLine } from '../../components/Skeleton';
 import { WorkoutHero } from '../../components/WorkoutHero';
 import { tToday } from '../../i18n/today';
 import { radius } from '../../theme/radius';
-import { ThemeOverride, useTheme } from '../../theme/useTheme';
+import { palettes } from '../../theme/colors';
+import { ctaShadow, softShadow } from '../../theme/shadows';
+import { useTheme } from '../../theme/useTheme';
 import type { TrainingInterest } from '../../types/authSync';
 
 export interface TodayRunning {
@@ -78,11 +80,7 @@ interface Props {
 }
 
 export function TodayWorkoutHero(props: PropsWithChildren<Props>) {
-  return (
-    <ThemeOverride mode="dark">
-      <SessionCard {...props} />
-    </ThemeOverride>
-  );
+  return <SessionCard {...props} />;
 }
 
 function SessionCard({
@@ -95,6 +93,7 @@ function SessionCard({
   children,
 }: PropsWithChildren<Props>) {
   const c = useTheme();
+  const dark = c === palettes.dark;
   const [switched, setSwitched] = useState(false);
   const mixed = interest === 'both' && !!running;
   const showRun =
@@ -158,9 +157,14 @@ function SessionCard({
             style={[
               styles.streak,
               {
-                backgroundColor: c.background,
-                borderColor: c.iconEdge,
+                backgroundColor: dark
+                  ? 'rgba(6, 26, 42, 0.86)'
+                  : 'rgba(255, 255, 255, 0.90)',
+                borderColor: dark
+                  ? 'rgba(112, 232, 255, 0.28)'
+                  : 'rgba(0, 104, 158, 0.20)',
                 borderWidth: 1,
+                ...softShadow(c),
               },
             ]}
           >
@@ -234,7 +238,9 @@ function SessionCard({
           styles.startButton,
           {
             backgroundColor: c.primary,
+            ...(!card.busy ? ctaShadow(c) : null),
             opacity: card.busy ? 0.5 : pressed ? 0.8 : 1,
+            transform: pressed && !card.busy ? [{ scale: 0.98 }] : undefined,
           },
         ]}
       >
@@ -281,7 +287,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     maxWidth: '54%',
     padding: 3,
-    borderRadius: radius.md,
+    borderRadius: radius.pill,
     borderWidth: 1,
   },
   sport: {
@@ -290,7 +296,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 10,
     minHeight: 32,
-    borderRadius: radius.sm,
+    borderRadius: radius.pill,
     flexShrink: 1,
   },
   switchTarget: {
@@ -320,18 +326,18 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 11,
     minHeight: 48,
-    minWidth: 136,
+    minWidth: 140,
     maxWidth: '100%',
-    borderRadius: radius.md,
+    borderRadius: radius.pill,
     gap: 8,
   },
   startLabel: {
     flexShrink: 1,
     textAlign: 'center',
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '800',
   },
 });

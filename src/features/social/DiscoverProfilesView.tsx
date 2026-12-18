@@ -7,6 +7,7 @@ import { tSocialFeed, type SocialFeedMessageKey } from '../../i18n/socialFeed';
 import type { DiscoverableProfile } from '../../services/profileDiscovery';
 import type { AccountVisibility, TrainingInterest } from '../../types/authSync';
 import { radius } from '../../theme/radius';
+import { softShadow } from '../../theme/shadows';
 import { spacing } from '../../theme/spacing';
 import { iconTile, inset, panel, selectedSurface } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
@@ -70,6 +71,7 @@ export function DiscoverProfilesView({
       <View
         style={[
           styles.searchBar,
+          softShadow(c),
           {
             backgroundColor: c.surface,
             borderColor: c.edge,
@@ -317,9 +319,9 @@ const styles = StyleSheet.create({
   },
   searchBar: {
     minHeight: 48,
-    borderRadius: radius.lg,
+    borderRadius: radius.pill,
     borderWidth: 1,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -327,7 +329,7 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     fontSize: 15,
-    paddingVertical: 10,
+    paddingVertical: 11,
   },
   clearBtn: {
     width: 32,
@@ -340,9 +342,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     borderWidth: 1,
-    borderRadius: radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderRadius: radius.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
   },
   privacyText: {
     flex: 1,
@@ -351,8 +353,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   ownPrivateCard: {
-    padding: 14,
-    gap: 12,
+    padding: 16,
+    gap: 13,
   },
   ownPrivateTop: {
     flexDirection: 'row',
@@ -372,9 +374,9 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   manageBtn: {
-    minHeight: 40,
-    borderRadius: radius.md,
-    paddingHorizontal: 12,
+    minHeight: 42,
+    borderRadius: radius.pill,
+    paddingHorizontal: 15,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -395,11 +397,11 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   list: {
-    gap: 10,
+    gap: 12,
   },
   profileCard: {
-    padding: 14,
-    gap: 10,
+    padding: 16,
+    gap: 11,
   },
   cardTopRow: {
     flexDirection: 'row',

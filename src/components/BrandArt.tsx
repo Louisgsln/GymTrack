@@ -126,8 +126,7 @@ const s = StyleSheet.create({
   },
 });
 
-/** A single dark backdrop keeps white labels legible in either appearance. */
-const ridge = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 140" preserveAspectRatio="none">
+const darkRidge = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 140" preserveAspectRatio="none">
   <defs>
     <linearGradient id="sky" x1="0%" y1="50%" x2="100%" y2="10%">
       <stop stop-color="#0D293C"/>
@@ -136,16 +135,43 @@ const ridge = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 140" pre
     </linearGradient>
     <linearGradient id="ice" x1="0%" y1="100%" x2="0%" y2="0%">
       <stop stop-color="#061A2A" stop-opacity=".7"/>
-      <stop offset="1" stop-color="#70E8FF" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#70E8FF" stop-opacity=".24"/>
     </linearGradient>
   </defs>
   <rect width="360" height="140" fill="url(#sky)"/>
   <path d="M75 140 175 68 207 89 288 22 360 89V140Z" fill="url(#ice)"/>
   <path d="M115 140 222 57 257 87 312 39 360 71V140Z" fill="url(#ice)"/>
-  <path d="m115 140 107-83 35 30 55-48 48 32" stroke="#70E8FF" stroke-opacity=".33" fill="none"/>
+  <path d="m115 140 107-83 35 30 55-48 48 32" stroke="#70E8FF" stroke-opacity=".42" fill="none"/>
   <path d="M180 140 293 71 313 88 360 56V140Z" fill="#061A2A" opacity=".38"/>
 </svg>`;
 
+const lightRidge = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 140" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="skyFrost" x1="0%" y1="50%" x2="100%" y2="10%">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset=".55" stop-color="#D9F4FC"/>
+      <stop offset="1" stop-color="#A6E3F7"/>
+    </linearGradient>
+    <linearGradient id="iceFrost" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop stop-color="#00689E" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#0095D6" stop-opacity=".06"/>
+    </linearGradient>
+  </defs>
+  <rect width="360" height="140" fill="url(#skyFrost)"/>
+  <path d="M75 140 175 68 207 89 288 22 360 89V140Z" fill="url(#iceFrost)"/>
+  <path d="M115 140 222 57 257 87 312 39 360 71V140Z" fill="url(#iceFrost)"/>
+  <path d="m115 140 107-83 35 30 55-48 48 32" stroke="#00689E" stroke-opacity=".28" fill="none"/>
+  <path d="M180 140 293 71 313 88 360 56V140Z" fill="#00689E" opacity=".10"/>
+</svg>`;
+
 export const RidgeBackdrop = memo(function RidgeBackdrop() {
-  return <SvgXml xml={ridge} width="100%" height="100%" accessible={false} />;
+  const c = useTheme();
+  return (
+    <SvgXml
+      xml={c === palettes.dark ? darkRidge : lightRidge}
+      width="100%"
+      height="100%"
+      accessible={false}
+    />
+  );
 });
