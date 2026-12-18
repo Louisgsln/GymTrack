@@ -20,12 +20,7 @@ import { EntryButton, EntryInput } from '../../src/components/EntryDesign';
 import { useAppSession, useServices } from '../../src/providers/AppProvider';
 import { usePreferences } from '../../src/store/preferences';
 import { tMineral, type MineralCopyKey } from '../../src/i18n/mineralCopy';
-import {
-  iconTile,
-  inset,
-  panel,
-  selectedSurface,
-} from '../../src/theme/surfaces';
+import { iconTile, inset, panel } from '../../src/theme/surfaces';
 import { useTheme } from '../../src/theme/useTheme';
 import { radius } from '../../src/theme/radius';
 import { palettes } from '../../src/theme/colors';
@@ -237,11 +232,6 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
   );
   const scene =
     mode === 'register' ? 'run' : mode === 'login' ? 'strength' : 'security';
-  const storageBadge = local
-    ? locale === 'fr'
-      ? 'Appareil'
-      : 'Device'
-    : 'Cloud';
   const eyebrowText =
     mode === 'login'
       ? locale === 'fr'
@@ -287,26 +277,7 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
               <Icon name="arrow-left" color={c.text} size={20} />
             </Pressable>
             <BrandWordmark />
-            <View
-              style={[
-                styles.storageChip,
-                local ? inset(c) : selectedSurface(c),
-              ]}
-            >
-              <Icon
-                name={local ? 'layers' : 'globe'}
-                size={12}
-                color={local ? c.muted : c.accent}
-              />
-              <AppText
-                style={[
-                  styles.storageChipText,
-                  { color: local ? c.muted : c.accent },
-                ]}
-              >
-                {storageBadge}
-              </AppText>
-            </View>
+            <View style={styles.topSpacer} />
           </View>
 
           <View style={[styles.content, { gap: compact ? 14 : 18 }]}>
@@ -715,18 +686,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
-  storageChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: 32,
-    paddingHorizontal: 10,
-    borderRadius: radius.pill,
-  },
-  storageChipText: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.2,
+  topSpacer: {
+    width: 44,
+    height: 44,
   },
   content: {
     flexGrow: 1,
