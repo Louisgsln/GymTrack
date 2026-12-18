@@ -1,10 +1,13 @@
 import { Modal, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
-import { Button, Card, Label } from '../../components/ui';
+import { Icon } from '../../components/Icon';
+import { Button, Label } from '../../components/ui';
 import { tAuth } from '../../i18n/auth';
 import type { LocalMigrationCandidates } from '../../services/accountMigration';
+import type { IconName } from '../../theme/icons';
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
+import { iconTile, inset, panel, selectedSurface } from '../../theme/surfaces';
 import { typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
 
@@ -40,35 +43,76 @@ export function LocalMigrationPrompt({
 
   if (!visible) return null;
 
+  const domainRows: { icon: IconName; label: string; count: number }[] = [
+    {
+      icon: 'dumbbell',
+      label: tAuth(locale, 'auth.migration.domain.training'),
+      count: candidates.domains.training,
+    },
+    {
+      icon: 'apple',
+      label: tAuth(locale, 'auth.migration.domain.nutrition'),
+      count: candidates.domains.nutrition,
+    },
+    {
+      icon: 'activity',
+      label: tAuth(locale, 'auth.migration.domain.health'),
+      count: candidates.domains.health,
+    },
+    ...(candidates.domains.profile > 0
+      ? [
+          {
+            icon: 'circle-user-round' as const,
+            label: tAuth(locale, 'auth.migration.domain.profile'),
+            count: candidates.domains.profile,
+          },
+        ]
+      : []),
+  ];
+
   const content = (
-    <Card>
-      <Label large>{tAuth(locale, 'auth.migration.title')}</Label>
-      <Label muted>{tAuth(locale, 'auth.migration.subtitle')}</Label>
+    <View style={[panel(c), styles.card]}>
+      <View style={styles.heroRow}>
+        <View style={iconTile(c, 48)}>
+          <Icon name="layers" size={22} color={c.accent} />
+        </View>
+        <View style={styles.heroCopy}>
+          <Label large>{tAuth(locale, 'auth.migration.title')}</Label>
+          <Label muted>{tAuth(locale, 'auth.migration.subtitle')}</Label>
+        </View>
+      </View>
 
       {targetEmail ? (
-        <Text style={[styles.targetText, { color: c.text }]}>
-          {tAuth(locale, 'auth.migration.targetAccount', {
-            email: targetEmail,
-          })}
-        </Text>
+        <View style={[styles.targetChip, inset(c)]}>
+          <Icon name="mail" size={15} color={c.accent} />
+          <Text style={[styles.targetText, { color: c.text }]}>
+            {tAuth(locale, 'auth.migration.targetAccount', {
+              email: targetEmail,
+            })}
+          </Text>
+        </View>
       ) : null}
 
       <View
         style={[
           styles.warningBox,
-          { backgroundColor: c.raised, borderColor: c.border },
+          inset(c),
+          { borderColor: c.edge, borderWidth: 1 },
         ]}
       >
-        <Text style={[styles.warningText, { color: c.text }]}>
-          {tAuth(locale, 'auth.migration.neverAutoClaimWarning')}
-        </Text>
+        <View style={styles.warningHeader}>
+          <Icon name="lock" size={15} color={c.accent} />
+          <Text style={[styles.warningText, { color: c.text }]}>
+            {tAuth(locale, 'auth.migration.neverAutoClaimWarning')}
+          </Text>
+        </View>
         <Text style={[styles.metaText, { color: c.muted }]}>
           {tAuth(locale, 'auth.migration.localPreservedNote')}
         </Text>
       </View>
 
       <View style={styles.countsSection}>
-        <Text style={[styles.headingText, { color: c.text }]}>
+        <Text style={[styles.headingText, { color: c.muted }]}>
           {tAuth(locale, 'auth.migration.summaryHeading')}
         </Text>
 
@@ -76,85 +120,49 @@ export function LocalMigrationPrompt({
           <Label muted>{tAuth(locale, 'auth.migration.empty')}</Label>
         ) : (
           <View style={styles.domainList}>
-            <View
-              style={[
-                styles.domainRow,
-                { borderColor: c.border, backgroundColor: c.background },
-              ]}
-            >
-              <Text style={[styles.domainLabel, { color: c.text }]}>
-                {tAuth(locale, 'auth.migration.domain.training')}
-              </Text>
-              <Text style={[styles.domainCount, { color: c.muted }]}>
-                {tAuth(locale, 'auth.migration.countItems', {
-                  count: candidates.domains.training,
-                })}
-              </Text>
-            </View>
-
-            <View
-              style={[
-                styles.domainRow,
-                { borderColor: c.border, backgroundColor: c.background },
-              ]}
-            >
-              <Text style={[styles.domainLabel, { color: c.text }]}>
-                {tAuth(locale, 'auth.migration.domain.nutrition')}
-              </Text>
-              <Text style={[styles.domainCount, { color: c.muted }]}>
-                {tAuth(locale, 'auth.migration.countItems', {
-                  count: candidates.domains.nutrition,
-                })}
-              </Text>
-            </View>
-
-            <View
-              style={[
-                styles.domainRow,
-                { borderColor: c.border, backgroundColor: c.background },
-              ]}
-            >
-              <Text style={[styles.domainLabel, { color: c.text }]}>
-                {tAuth(locale, 'auth.migration.domain.health')}
-              </Text>
-              <Text style={[styles.domainCount, { color: c.muted }]}>
-                {tAuth(locale, 'auth.migration.countItems', {
-                  count: candidates.domains.health,
-                })}
-              </Text>
-            </View>
-
-            {candidates.domains.profile > 0 ? (
-              <View
-                style={[
-                  styles.domainRow,
-                  { borderColor: c.border, backgroundColor: c.background },
-                ]}
-              >
-                <Text style={[styles.domainLabel, { color: c.text }]}>
-                  {tAuth(locale, 'auth.migration.domain.profile')}
-                </Text>
-                <Text style={[styles.domainCount, { color: c.muted }]}>
+            {domainRows.map((row) => (
+              <View key={row.label} style={[styles.domainRow, inset(c)]}>
+                <View style={styles.domainLeft}>
+                  <View style={iconTile(c, 34)}>
+                    <Icon name={row.icon} size={17} color={c.accent} />
+                  </View>
+                  <Text style={[styles.domainLabel, { color: c.text }]}>
+                    {row.label}
+                  </Text>
+                </View>
+                <Text style={[styles.domainCount, { color: c.accent }]}>
                   {tAuth(locale, 'auth.migration.countItems', {
-                    count: candidates.domains.profile,
+                    count: row.count,
                   })}
                 </Text>
               </View>
-            ) : null}
+            ))}
 
-            <Text style={[styles.totalText, { color: c.text }]}>
-              {tAuth(locale, 'auth.migration.totalItems', {
-                count: candidates.totalEntities,
-              })}
-            </Text>
+            <View style={[styles.totalBar, selectedSurface(c)]}>
+              <Icon name="check" size={16} color={c.accent} />
+              <Text style={[styles.totalText, { color: c.text }]}>
+                {tAuth(locale, 'auth.migration.totalItems', {
+                  count: candidates.totalEntities,
+                })}
+              </Text>
+            </View>
           </View>
         )}
       </View>
 
       {errorMessage ? (
-        <Text style={[styles.errorText, { color: c.danger }]}>
-          {errorMessage}
-        </Text>
+        <View
+          accessibilityRole="alert"
+          style={[
+            styles.errorBox,
+            { backgroundColor: c.raised, borderColor: c.danger },
+          ]}
+        >
+          <Icon name="info" size={15} color={c.danger} />
+          <Text style={[styles.errorText, { color: c.danger }]}>
+            {errorMessage}
+          </Text>
+        </View>
       ) : null}
 
       <View style={styles.actions}>
@@ -176,7 +184,7 @@ export function LocalMigrationPrompt({
           onPress={onKeepSeparate}
         />
       </View>
-    </Card>
+    </View>
   );
 
   if (!asModal) return content;
@@ -200,66 +208,119 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     padding: spacing.lg,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    backgroundColor: 'rgba(6, 26, 42, 0.72)',
   },
   sheet: {
     width: '100%',
     maxWidth: 560,
     alignSelf: 'center',
   },
+  card: {
+    padding: 20,
+    gap: 16,
+  },
+  heroRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  heroCopy: {
+    flex: 1,
+    gap: 3,
+  },
+  targetChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
   targetText: {
-    fontSize: typography.caption,
-    fontWeight: '600',
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
   },
   warningBox: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    padding: spacing.md,
-    gap: spacing.xs,
+    borderRadius: radius.md,
+    padding: 13,
+    gap: 6,
+  },
+  warningHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
   },
   warningText: {
-    fontSize: typography.caption,
-    fontWeight: '600',
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 18,
   },
   metaText: {
-    fontSize: typography.caption,
+    fontSize: 12,
+    lineHeight: 17,
+    paddingLeft: 23,
   },
   countsSection: {
-    gap: spacing.sm,
+    gap: 10,
   },
   headingText: {
-    fontSize: typography.body,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
   },
   domainList: {
-    gap: spacing.xs,
+    gap: 8,
   },
   domainRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
+    paddingVertical: 9,
+    paddingHorizontal: 11,
+  },
+  domainLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   domainLabel: {
-    fontSize: typography.body,
-    fontWeight: '600',
+    fontSize: 15,
+    fontWeight: '700',
   },
   domainCount: {
-    fontSize: typography.caption,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  totalBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 2,
   },
   totalText: {
-    fontSize: typography.caption,
-    fontWeight: '700',
-    marginTop: spacing.xs,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   errorText: {
+    flex: 1,
     fontSize: typography.caption,
     fontWeight: '600',
   },
   actions: {
-    gap: spacing.sm,
+    gap: 10,
   },
 });

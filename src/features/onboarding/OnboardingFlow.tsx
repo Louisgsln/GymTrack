@@ -32,7 +32,7 @@ import { usePreferences } from '../../store/preferences';
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
-import { panel } from '../../theme/surfaces';
+import { iconTile, inset, panel } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import {
   activityLevelValues,
@@ -1787,27 +1787,34 @@ export function OnboardingFlow({
             <View
               style={[
                 styles.energyCard,
-                { backgroundColor: c.raised, borderColor: c.border },
+                inset(c),
+                { borderColor: c.accent + '44' },
               ]}
             >
-              <Text
-                style={{
-                  color: c.text,
-                  fontSize: typography.body,
-                  fontWeight: '700',
-                }}
-              >
-                {tOnboarding(activeLocale, 'onboarding.review.energyTitle')}
-              </Text>
+              <View style={styles.energyHeader}>
+                <View style={[iconTile(c, 34), { borderRadius: 10 }]}>
+                  <Icon name="flame" size={17} color={c.accent} />
+                </View>
+                <Text
+                  style={{
+                    flex: 1,
+                    color: c.text,
+                    fontSize: typography.body,
+                    fontWeight: '800',
+                  }}
+                >
+                  {tOnboarding(activeLocale, 'onboarding.review.energyTitle')}
+                </Text>
+              </View>
 
               {energyPreview ? (
                 <View style={styles.group}>
                   <Text
                     style={{
                       color: c.accent,
-                      fontSize: 29,
-                      lineHeight: 35,
-                      letterSpacing: -1.1,
+                      fontSize: 32,
+                      lineHeight: 38,
+                      letterSpacing: -1.3,
                       fontWeight: '800',
                     }}
                   >
@@ -1836,7 +1843,15 @@ export function OnboardingFlow({
                         }}
                         disabled={busy}
                         onPress={() => setApplyEnergyGoal((value) => !value)}
-                        style={styles.consent}
+                        style={[
+                          styles.consent,
+                          {
+                            backgroundColor: applyEnergyGoal
+                              ? c.selected
+                              : c.surface,
+                            borderColor: applyEnergyGoal ? c.accent : c.edge,
+                          },
+                        ]}
                       >
                         <View
                           style={[
@@ -1845,23 +1860,20 @@ export function OnboardingFlow({
                               borderColor: applyEnergyGoal ? c.accent : c.muted,
                               backgroundColor: applyEnergyGoal
                                 ? c.accent
-                                : c.surface,
+                                : 'transparent',
                             },
                           ]}
                         >
                           {applyEnergyGoal && (
-                            <Text
-                              style={{ color: c.accentText, fontWeight: '800' }}
-                            >
-                              ✓
-                            </Text>
+                            <Icon name="check" size={14} color={c.accentText} />
                           )}
                         </View>
                         <Text
                           style={{
                             flex: 1,
                             color: c.text,
-                            fontSize: typography.body,
+                            fontSize: 14,
+                            lineHeight: 19,
                             fontWeight: '700',
                           }}
                         >
@@ -1903,10 +1915,16 @@ export function OnboardingFlow({
       </View>
 
       {firstRun && cloudProfile && (step === 0 || step === 5) && (
-        <View style={styles.notice}>
-          <Icon name="lock" size={15} color={c.muted} />
+        <View
+          style={[
+            styles.notice,
+            inset(c),
+            { borderColor: c.edge, borderWidth: 1 },
+          ]}
+        >
+          <Icon name="lock" size={15} color={c.accent} />
           <Text
-            style={{ flex: 1, color: c.muted, fontSize: 13, lineHeight: 18 }}
+            style={{ flex: 1, color: c.muted, fontSize: 12, lineHeight: 17 }}
           >
             {tOnboarding(activeLocale, 'onboarding.cloudProfile')}
           </Text>
@@ -1984,30 +2002,32 @@ export function OnboardingFlow({
 }
 
 const styles = StyleSheet.create({
-  interests: { gap: 8, padding: 16 },
+  interests: { gap: 10, padding: 16 },
   form: {
-    gap: 12,
-    paddingHorizontal: 13,
-    paddingVertical: 15,
+    gap: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 18,
   },
   notice: {
     flexDirection: 'row',
-    gap: 7,
-    paddingHorizontal: 5,
-    alignItems: 'flex-start',
+    gap: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
   },
   footer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: 10,
+    paddingTop: 2,
   },
   skip: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
   },
   goals: {
     flexDirection: 'row',
@@ -2017,25 +2037,29 @@ const styles = StyleSheet.create({
   },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   measurement: { flexGrow: 1, flexBasis: 134, gap: 5 },
-  settings: { gap: 5, paddingTop: 10, borderTopWidth: 1 },
-  review: { gap: 6 },
+  settings: { gap: 8, paddingTop: 12, borderTopWidth: 1 },
+  review: { gap: 10 },
   groupTitle: {
-    fontSize: 16,
-    lineHeight: 21,
+    fontSize: 13,
+    lineHeight: 18,
     fontWeight: '800',
-    letterSpacing: -0.5,
+    letterSpacing: 0.2,
     marginBottom: 2,
   },
   consent: {
     flexDirection: 'row',
-    minHeight: 48,
-    gap: spacing.sm,
+    minHeight: 50,
+    gap: 10,
     alignItems: 'center',
     marginTop: spacing.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
   },
   checkbox: {
-    width: 24,
-    height: 24,
+    width: 22,
+    height: 22,
     borderWidth: 2,
     borderRadius: 7,
     alignItems: 'center',
@@ -2046,11 +2070,16 @@ const styles = StyleSheet.create({
   },
   section: { gap: 14 },
   profileFields: { gap: 20, paddingTop: 2, paddingBottom: 6 },
-  group: { gap: 8 },
+  group: { gap: 9 },
   energyCard: {
-    padding: spacing.md,
-    borderRadius: radius.md,
+    padding: 15,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    gap: spacing.xs,
+    gap: 10,
+  },
+  energyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
 });

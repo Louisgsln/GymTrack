@@ -10,6 +10,7 @@ import type { IconName } from '../theme/icons';
 import { fontFace } from '../theme/typography';
 import { useTheme } from '../theme/useTheme';
 import { radius } from '../theme/radius';
+import { iconTile } from '../theme/surfaces';
 import { AppText } from './AppText';
 import { Icon } from './Icon';
 import { inputBorderColor } from './ui';
@@ -36,7 +37,9 @@ export function EntryInput({
   const [focused, setFocused] = useState(false);
   return (
     <View style={s.field}>
-      <AppText style={[s.label, { color: c.text }]}>{label}</AppText>
+      <AppText style={[s.label, { color: focused ? c.accent : c.muted }]}>
+        {label}
+      </AppText>
       <View
         testID={containerID}
         style={[
@@ -48,7 +51,18 @@ export function EntryInput({
           focused && s.focused,
         ]}
       >
-        <Icon name={icon} color={focused ? c.accent : c.muted} size={19} />
+        <View
+          style={[
+            iconTile(c, 36),
+            s.leadTile,
+            focused && {
+              backgroundColor: c.selected,
+              borderColor: c.accent,
+            },
+          ]}
+        >
+          <Icon name={icon} color={focused ? c.accent : c.muted} size={18} />
+        </View>
         <TextInput
           ref={inputRef}
           testID={inputID}
@@ -78,14 +92,17 @@ export function EntryButton({
   disabled = false,
   testID,
   icon = 'arrow-right',
+  variant = 'primary',
 }: {
   title: string;
   onPress(): void;
   disabled?: boolean;
   testID?: string;
   icon?: IconName;
+  variant?: 'primary' | 'secondary';
 }) {
   const c = useTheme();
+  const primary = variant === 'primary';
   return (
     <Pressable
       testID={testID}
@@ -97,13 +114,36 @@ export function EntryButton({
       style={({ pressed }) => [
         s.action,
         {
-          backgroundColor: c.primary,
-          opacity: disabled ? 0.55 : pressed ? 0.82 : 1,
+          backgroundColor: primary ? c.primary : c.surface,
+          borderColor: primary ? c.primary : c.edge,
+          opacity: disabled ? 0.52 : pressed ? 0.84 : 1,
         },
+        primary && s.primaryShadow,
       ]}
     >
-      <AppText style={[s.actionText, { color: c.onPrimary }]}>{title}</AppText>
-      {!disabled && <Icon name={icon} color={c.onPrimary} size={20} />}
+      <AppText
+        style={[s.actionText, { color: primary ? c.onPrimary : c.text }]}
+      >
+        {title}
+      </AppText>
+      {!disabled && (
+        <View
+          style={[
+            s.actionIconWrap,
+            {
+              backgroundColor: primary
+                ? 'rgba(6, 26, 42, 0.14)'
+                : c.iconSurface,
+            },
+          ]}
+        >
+          <Icon
+            name={icon}
+            color={primary ? c.onPrimary : c.accent}
+            size={18}
+          />
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -111,47 +151,64 @@ export function EntryButton({
 const s = StyleSheet.create({
   field: { gap: 7, minWidth: 0 },
   label: {
-    fontSize: 14,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: '700',
-    letterSpacing: -0.2,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+    paddingLeft: 2,
   },
   fieldBody: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingLeft: 14,
-    paddingRight: 6,
-    borderRadius: radius.md,
+    gap: 11,
+    paddingLeft: 9,
+    paddingRight: 8,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    minHeight: 52,
+    minHeight: 56,
   },
-  focused: { borderWidth: 2, paddingLeft: 13, paddingRight: 5 },
+  focused: { borderWidth: 1.5, paddingLeft: 8.5, paddingRight: 7.5 },
+  leadTile: {
+    borderRadius: 11,
+  },
   input: {
     flex: 1,
     minWidth: 0,
-    fontFamily: fontFace(500),
+    fontFamily: fontFace(600),
     fontSize: 16,
     minHeight: 48,
     paddingHorizontal: 0,
     paddingVertical: 9,
   },
   action: {
-    minHeight: 54,
-    borderRadius: radius.md,
+    minHeight: 56,
+    borderRadius: radius.pill,
+    borderWidth: 1,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 12,
-    paddingHorizontal: 20,
+    paddingLeft: 24,
+    paddingRight: 12,
+  },
+  primaryShadow: {
+    boxShadow: '0 8px 24px rgba(112, 232, 255, 0.18)',
   },
   actionText: {
     fontSize: 16,
-    fontWeight: '700',
-    letterSpacing: -0.32,
+    fontWeight: '800',
+    letterSpacing: -0.3,
     lineHeight: 21,
     flexShrink: 1,
     textAlign: 'center',
+  },
+  actionIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

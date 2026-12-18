@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
-import { Button, Card, Field, Label, Row } from '../../components/ui';
+import { Icon } from '../../components/Icon';
+import { Button, Field, Label } from '../../components/ui';
 import { tAuth, type AuthMessageKey } from '../../i18n/auth';
 import type { OAuthProviderKind } from '../../providers/supabaseAuth';
 import { validateEmail, validatePasswordStrength } from '../../services/auth';
 import { radius } from '../../theme/radius';
 import { spacing } from '../../theme/spacing';
+import { iconTile, inset, panel, selectedSurface } from '../../theme/surfaces';
 import { typography } from '../../theme/typography';
 import { useTheme } from '../../theme/useTheme';
 import type { AuthProviderKind, AuthState } from '../../types/authSync';
@@ -59,6 +61,12 @@ function resolveAuthErrorMessage(
   return tAuth(locale, key);
 }
 
+function avatarInitial(email: string | null | undefined): string {
+  const clean = email?.trim();
+  if (!clean) return 'C';
+  return clean[0]!.toUpperCase();
+}
+
 /**
  * Prop-driven Account & Authentication screen (§10, §167).
  * Shows honest `CONFIG_REQUIRED` notice when cloud auth is not configured,
@@ -95,6 +103,12 @@ export function AuthScreen({
     localErrorCode ?? errorCode,
   );
   const activeInfoMessage = localInfo ?? infoMessage;
+
+  const statusColor = isAuthenticated
+    ? c.success
+    : isUnconfigured
+      ? c.warning
+      : c.accent;
 
   const switchTab = (next: AuthScreenTab) => {
     setTab(next);
@@ -179,16 +193,30 @@ export function AuthScreen({
 
   return (
     <View style={styles.container}>
-      <Card>
-        <Label large>{tAuth(locale, 'auth.title')}</Label>
-        <Label muted>{tAuth(locale, 'auth.subtitle')}</Label>
+      {/* Hero identity & status card */}
+      <View style={[panel(c), styles.heroCard]}>
+        <View style={styles.heroHeader}>
+          <View style={iconTile(c, 46)}>
+            <Icon
+              name={isAuthenticated ? 'circle-user-round' : 'lock'}
+              size={22}
+              color={c.accent}
+            />
+          </View>
+          <View style={styles.heroCopy}>
+            <Label large>{tAuth(locale, 'auth.title')}</Label>
+            <Label muted>{tAuth(locale, 'auth.subtitle')}</Label>
+          </View>
+        </View>
 
         <View
           style={[
-            styles.statusBadge,
-            { backgroundColor: c.raised, borderColor: c.border },
+            styles.statusPill,
+            inset(c),
+            { borderColor: statusColor + '55', borderWidth: 1 },
           ]}
         >
+          <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
           <Text style={[styles.statusText, { color: c.text }]}>
             {tAuth(locale, STATUS_KEYS[authState.status])}
           </Text>
@@ -196,31 +224,49 @@ export function AuthScreen({
 
         {isAuthenticated && authState.session ? (
           <View style={styles.section}>
-            <Label>
-              {authState.session.email
-                ? tAuth(locale, 'auth.signedInAs', {
-                    email: authState.session.email,
-                  })
-                : tAuth(locale, 'auth.signedInNoEmail', {
-                    provider: tAuth(
-                      locale,
-                      PROVIDER_KEYS[authState.session.provider],
-                    ),
-                  })}
-            </Label>
-            <Label muted>{tAuth(locale, 'auth.isolationNote')}</Label>
+            <View style={[styles.identityRow, inset(c)]}>
+              <View
+                style={[
+                  styles.avatarCircle,
+                  { backgroundColor: c.selected, borderColor: c.accent },
+                ]}
+              >
+                <Text style={[styles.avatarText, { color: c.accent }]}>
+                  {avatarInitial(authState.session.email)}
+                </Text>
+              </View>
+              <View style={styles.identityCopy}>
+                <Label>
+                  {authState.session.email
+                    ? tAuth(locale, 'auth.signedInAs', {
+                        email: authState.session.email,
+                      })
+                    : tAuth(locale, 'auth.signedInNoEmail', {
+                        provider: tAuth(
+                          locale,
+                          PROVIDER_KEYS[authState.session.provider],
+                        ),
+                      })}
+                </Label>
+              </View>
+            </View>
+
+            <View style={[styles.infoStrip, inset(c)]}>
+              <Icon name="lock" size={15} color={c.muted} />
+              <Text style={[styles.infoStripText, { color: c.muted }]}>
+                {tAuth(locale, 'auth.isolationNote')}
+              </Text>
+            </View>
             <Label muted>{tAuth(locale, 'auth.signOutNote')}</Label>
 
             {authState.hasUnmigratedLocalData ? (
-              <View
-                style={[
-                  styles.noticeBox,
-                  { backgroundColor: c.raised, borderColor: c.border },
-                ]}
-              >
-                <Text style={[styles.noticeText, { color: c.text }]}>
-                  {tAuth(locale, 'auth.unmigratedBanner')}
-                </Text>
+              <View style={[styles.noticeBox, selectedSurface(c)]}>
+                <View style={styles.noticeRow}>
+                  <Icon name="layers" size={18} color={c.accent} />
+                  <Text style={[styles.noticeText, { color: c.text }]}>
+                    {tAuth(locale, 'auth.unmigratedBanner')}
+                  </Text>
+                </View>
                 {onOpenLocalMigration ? (
                   <Button
                     title={tAuth(locale, 'auth.action.reviewLocalData')}
@@ -245,42 +291,81 @@ export function AuthScreen({
             />
           </View>
         ) : (
-          <Label muted>{tAuth(locale, 'auth.isolationNote')}</Label>
+          <View style={[styles.infoStrip, inset(c)]}>
+            <Icon name="lock" size={15} color={c.muted} />
+            <Text style={[styles.infoStripText, { color: c.muted }]}>
+              {tAuth(locale, 'auth.isolationNote')}
+            </Text>
+          </View>
         )}
-      </Card>
+      </View>
 
       {isUnconfigured ? (
-        <Card>
-          <Label large>{tAuth(locale, 'auth.unconfiguredTitle')}</Label>
-          <Label muted>{tAuth(locale, 'auth.unconfiguredBody')}</Label>
-        </Card>
+        <View
+          style={[
+            panel(c),
+            styles.unconfiguredCard,
+            { borderColor: c.warning + '66' },
+          ]}
+        >
+          <View style={iconTile(c, 40)}>
+            <Icon name="info" size={19} color={c.warning} />
+          </View>
+          <View style={styles.heroCopy}>
+            <Label large>{tAuth(locale, 'auth.unconfiguredTitle')}</Label>
+            <Label muted>{tAuth(locale, 'auth.unconfiguredBody')}</Label>
+          </View>
+        </View>
       ) : null}
 
       {!isAuthenticated ? (
-        <Card>
-          <Row>
-            <Button
-              title={tAuth(locale, 'auth.tab.signIn')}
-              secondary={tab !== 'signIn'}
-              selected={tab === 'signIn'}
-              disabled={isWorking}
-              onPress={() => switchTab('signIn')}
-            />
-            <Button
-              title={tAuth(locale, 'auth.tab.signUp')}
-              secondary={tab !== 'signUp'}
-              selected={tab === 'signUp'}
-              disabled={isWorking}
-              onPress={() => switchTab('signUp')}
-            />
-            <Button
-              title={tAuth(locale, 'auth.tab.reset')}
-              secondary={tab !== 'reset'}
-              selected={tab === 'reset'}
-              disabled={isWorking}
-              onPress={() => switchTab('reset')}
-            />
-          </Row>
+        <View style={[panel(c), styles.formCard]}>
+          {/* Segmented 3-tab bar */}
+          <View style={[styles.tabTrack, inset(c)]}>
+            {(
+              [
+                {
+                  key: 'signIn' as const,
+                  label: tAuth(locale, 'auth.tab.signIn'),
+                },
+                {
+                  key: 'signUp' as const,
+                  label: tAuth(locale, 'auth.tab.signUp'),
+                },
+                {
+                  key: 'reset' as const,
+                  label: tAuth(locale, 'auth.tab.reset'),
+                },
+              ] as const
+            ).map((item) => {
+              const selected = tab === item.key;
+              return (
+                <Pressable
+                  key={item.key}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.label}
+                  accessibilityState={{ selected, disabled: isWorking }}
+                  disabled={isWorking}
+                  onPress={() => switchTab(item.key)}
+                  style={({ pressed }) => [
+                    styles.tabItem,
+                    selected && selectedSurface(c),
+                    { opacity: isWorking ? 0.5 : pressed ? 0.75 : 1 },
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.tabLabel,
+                      { color: selected ? c.accent : c.muted },
+                    ]}
+                  >
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
 
           <Field
             label={tAuth(locale, 'auth.field.email')}
@@ -306,21 +391,38 @@ export function AuthScreen({
                 editable={!isWorking && !isUnconfigured}
               />
               {tab === 'signUp' ? (
-                <Label muted>{tAuth(locale, 'auth.passwordRule')}</Label>
+                <View style={styles.ruleRow}>
+                  <Icon name="info" size={14} color={c.muted} />
+                  <Text style={[styles.ruleText, { color: c.muted }]}>
+                    {tAuth(locale, 'auth.passwordRule')}
+                  </Text>
+                </View>
               ) : null}
             </View>
           ) : null}
 
           {activeErrorMessage ? (
-            <Text style={[styles.errorText, { color: c.danger }]}>
-              {activeErrorMessage}
-            </Text>
+            <View
+              accessibilityRole="alert"
+              style={[
+                styles.alertBanner,
+                { backgroundColor: c.raised, borderColor: c.danger },
+              ]}
+            >
+              <Icon name="info" size={16} color={c.danger} />
+              <Text style={[styles.errorText, { color: c.danger }]}>
+                {activeErrorMessage}
+              </Text>
+            </View>
           ) : null}
 
           {activeInfoMessage ? (
-            <Text style={[styles.infoText, { color: c.text }]}>
-              {activeInfoMessage}
-            </Text>
+            <View style={[styles.alertBanner, selectedSurface(c)]}>
+              <Icon name="check" size={16} color={c.accent} />
+              <Text style={[styles.infoText, { color: c.text }]}>
+                {activeInfoMessage}
+              </Text>
+            </View>
           ) : null}
 
           <Button
@@ -339,26 +441,63 @@ export function AuthScreen({
             }}
           />
 
-          <Label muted>{tAuth(locale, 'auth.oauthDivider')}</Label>
-          <Row>
-            <Button
-              title={tAuth(locale, 'auth.action.oauthApple')}
-              secondary
+          <View style={styles.dividerRow}>
+            <View style={[styles.dividerLine, { backgroundColor: c.edge }]} />
+            <Text style={[styles.dividerText, { color: c.muted }]}>
+              {tAuth(locale, 'auth.oauthDivider')}
+            </Text>
+            <View style={[styles.dividerLine, { backgroundColor: c.edge }]} />
+          </View>
+
+          <View style={styles.oauthRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tAuth(locale, 'auth.action.oauthApple')}
+              accessibilityState={{ disabled: isWorking || isUnconfigured }}
               disabled={isWorking || isUnconfigured}
               onPress={() => {
                 void handleOAuth('APPLE');
               }}
-            />
-            <Button
-              title={tAuth(locale, 'auth.action.oauthGoogle')}
-              secondary
+              style={({ pressed }) => [
+                styles.oauthBtn,
+                inset(c),
+                {
+                  borderColor: c.edge,
+                  borderWidth: 1,
+                  opacity:
+                    isWorking || isUnconfigured ? 0.45 : pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.oauthText, { color: c.text }]}>
+                {tAuth(locale, 'auth.action.oauthApple')}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tAuth(locale, 'auth.action.oauthGoogle')}
+              accessibilityState={{ disabled: isWorking || isUnconfigured }}
               disabled={isWorking || isUnconfigured}
               onPress={() => {
                 void handleOAuth('GOOGLE');
               }}
-            />
-          </Row>
-        </Card>
+              style={({ pressed }) => [
+                styles.oauthBtn,
+                inset(c),
+                {
+                  borderColor: c.edge,
+                  borderWidth: 1,
+                  opacity:
+                    isWorking || isUnconfigured ? 0.45 : pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.oauthText, { color: c.text }]}>
+                {tAuth(locale, 'auth.action.oauthGoogle')}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
       ) : null}
     </View>
   );
@@ -368,37 +507,172 @@ const styles = StyleSheet.create({
   container: {
     gap: spacing.lg,
   },
+  heroCard: {
+    padding: 18,
+    gap: 14,
+  },
+  heroHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  heroCopy: {
+    flex: 1,
+    gap: 3,
+  },
+  statusPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  statusText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  identityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+  },
+  avatarCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  identityCopy: {
+    flex: 1,
+  },
+  infoStrip: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: 11,
+  },
+  infoStripText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  unconfiguredCard: {
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  formCard: {
+    padding: 18,
+    gap: 14,
+  },
+  tabTrack: {
+    flexDirection: 'row',
+    padding: 4,
+    gap: 4,
+    borderRadius: radius.pill,
+  },
+  tabItem: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  tabLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
   section: {
     gap: spacing.sm,
   },
-  statusBadge: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    padding: spacing.md,
-    gap: spacing.xs,
+  ruleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 2,
   },
-  statusText: {
-    fontSize: typography.body,
-    fontWeight: '700',
-  },
-  metaText: {
+  ruleText: {
+    flex: 1,
     fontSize: typography.caption,
   },
   noticeBox: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    padding: spacing.md,
+    borderRadius: radius.md,
+    padding: 12,
     gap: spacing.sm,
   },
+  noticeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   noticeText: {
+    flex: 1,
     fontSize: typography.caption,
+    fontWeight: '600',
+  },
+  alertBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   errorText: {
+    flex: 1,
     fontSize: typography.caption,
     fontWeight: '600',
   },
   infoText: {
+    flex: 1,
     fontSize: typography.caption,
     fontWeight: '600',
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingTop: 2,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+  },
+  dividerText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  oauthRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  oauthBtn: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  oauthText: {
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

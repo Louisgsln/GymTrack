@@ -638,11 +638,12 @@ describe('Tab Bar 375 px & Floating Active Workout Banner', () => {
     },
   );
 
-  it('passes through all five tab names, links and press handlers while only expanding the selected tab', async () => {
+  it('passes through all six tab names, links and press handlers while only expanding the selected tab', async () => {
     await mount(<TabNavigation />);
     const screens = root!.root.findAll((n) => String(n.type) === 'TabsScreen');
     expect(screens.map((n) => n.props.options.tabBarButtonTestID)).toEqual([
       'tab-index',
+      'tab-feed',
       'tab-diary',
       'tab-train',
       'tab-progress',
@@ -654,7 +655,7 @@ describe('Tab Bar 375 px & Floating Active Workout Banner', () => {
       options.tabBarButton({
         testID: options.tabBarButtonTestID,
         'aria-label': options.tabBarAccessibilityLabel,
-        'aria-selected': index === 2,
+        'aria-selected': index === 3,
         href: '/' + name,
         onPress,
         onLongPress,
@@ -672,20 +673,21 @@ describe('Tab Bar 375 px & Floating Active Workout Banner', () => {
     );
     expect(controls.map((n) => n.props['aria-label'])).toEqual([
       'Aujourd’hui',
+      'Fil',
       'Journal',
       'Séance',
       'Progrès',
       'Profil',
     ]);
-    const { item, extra } = dockLayout(375, 34, 5, true);
+    const { item, extra } = dockLayout(375, 34, 6, true);
     for (const [i, control] of controls.entries()) {
       expect(control.parent!.props.style.width).toBeCloseTo(
-        i === 2 ? item + extra : item,
+        i === 3 ? item + extra : item,
       );
     }
-    expect(controls[2]!.props.href).toBe('/train');
-    controls[2]!.props.onLongPress();
-    controls[4]!.props.onPress();
+    expect(controls[3]!.props.href).toBe('/train');
+    controls[3]!.props.onLongPress();
+    controls[5]!.props.onPress();
     expect(onLongPress).toHaveBeenCalledOnce();
     expect(onPress).toHaveBeenCalledOnce();
   });

@@ -2,7 +2,8 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { tOnboarding } from '../../i18n/onboarding';
-import { inset, selectedSurface } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
+import { iconTile, inset, selectedSurface } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import {
   activityLevelValues,
@@ -64,14 +65,31 @@ export function ProfileGoals({
           >
             {selected && (
               <View style={[s.check, { backgroundColor: c.primary }]}>
-                <Icon name="check" size={12} color={c.onPrimary} />
+                <Icon name="check" size={11} color={c.onPrimary} />
               </View>
             )}
-            <Icon name={goalSymbols[goal]} size={22} color={c.accent} />
+            <View
+              style={[
+                iconTile(c, 38),
+                {
+                  borderRadius: 12,
+                  ...(selected && {
+                    backgroundColor: c.primary + '22',
+                    borderColor: c.accent,
+                  }),
+                },
+              ]}
+            >
+              <Icon
+                name={goalSymbols[goal]}
+                size={19}
+                color={selected ? c.accent : c.muted}
+              />
+            </View>
             <Text
               style={[s.goalLabel, { color: selected ? c.accent : c.text }]}
               adjustsFontSizeToFit={columns === 3}
-              minimumFontScale={0.88}
+              minimumFontScale={0.84}
               numberOfLines={columns === 3 ? 1 : undefined}
             >
               {short}
@@ -103,6 +121,7 @@ export function ProfileActivity({
               style={{
                 backgroundColor: c.accent,
                 height: '100%',
+                borderRadius: 2,
                 width: `${(selectedIndex / (activityLevelValues.length - 1)) * 100}%`,
               }}
             />
@@ -129,7 +148,7 @@ export function ProfileActivity({
               onPress={() => onSelect(level)}
               style={({ pressed }) => [
                 s.step,
-                { opacity: disabled ? 0.55 : pressed ? 0.7 : 1 },
+                { opacity: disabled ? 0.55 : pressed ? 0.72 : 1 },
               ]}
             >
               <View
@@ -139,15 +158,12 @@ export function ProfileActivity({
                     backgroundColor: selected
                       ? c.primary
                       : active
-                        ? c.soft
+                        ? c.selected
                         : c.raised,
+                    borderColor: selected ? c.soft : active ? c.accent : c.edge,
+                    borderWidth: selected ? 4 : 1,
                   },
-                  selected && {
-                    borderColor: c.soft,
-                    borderWidth: 4,
-                    width: 44,
-                    height: 44,
-                  },
+                  selected && s.activeDisc,
                 ]}
               >
                 <Text
@@ -170,6 +186,7 @@ export function ProfileActivity({
           );
         })}
       </View>
+
       <View style={s.endpoints}>
         {(['SEDENTARY', 'VERY_ACTIVE'] as const).map((level) => (
           <Pressable
@@ -186,12 +203,19 @@ export function ProfileActivity({
           </Pressable>
         ))}
       </View>
+
       <View
-        style={[s.description, inset(c)]}
+        style={[
+          s.description,
+          inset(c),
+          { borderColor: c.edge, borderWidth: 1 },
+        ]}
         accessibilityLiveRegion="polite"
         accessible
       >
-        <Icon name="activity" size={22} color={c.accent} />
+        <View style={[iconTile(c, 40), { borderRadius: 12 }]}>
+          <Icon name="activity" size={20} color={c.accent} />
+        </View>
         <View style={s.descriptionText}>
           {value && (
             <Text style={[s.selectedLevel, { color: c.accent }]}>
@@ -216,7 +240,8 @@ const s = StyleSheet.create({
     flexGrow: 1,
     minWidth: 0,
     overflow: 'hidden',
-    minHeight: 82,
+    borderRadius: radius.lg,
+    minHeight: 96,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 13,
@@ -226,7 +251,7 @@ const s = StyleSheet.create({
   goalLabel: {
     fontSize: 13,
     fontWeight: '700',
-    letterSpacing: -0.3,
+    letterSpacing: -0.25,
     textAlign: 'center',
   },
   check: {
@@ -234,20 +259,26 @@ const s = StyleSheet.create({
     top: 7,
     right: 7,
     borderRadius: 9,
-    width: 16,
-    height: 16,
+    width: 17,
+    height: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  activity: { gap: 2 },
+  activity: { gap: 4 },
   scale: { flexDirection: 'row', alignItems: 'center' },
   step: {
     flex: 1,
-    minHeight: 48,
+    minHeight: 50,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  track: { position: 'absolute', left: '10%', right: '10%', height: 3 },
+  track: {
+    position: 'absolute',
+    left: '10%',
+    right: '10%',
+    height: 4,
+    borderRadius: 2,
+  },
   disc: {
     width: 34,
     height: 34,
@@ -255,18 +286,23 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  level: { fontSize: 15, fontWeight: '700' },
+  activeDisc: {
+    width: 44,
+    height: 44,
+  },
+  level: { fontSize: 15, fontWeight: '800' },
   endpoints: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
-  endpoint: { fontSize: 12, fontWeight: '500', flexShrink: 1 },
+  endpoint: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
   description: {
-    minHeight: 88,
-    marginTop: 10,
+    minHeight: 78,
+    marginTop: 8,
     padding: 13,
+    borderRadius: radius.lg,
     flexDirection: 'row',
-    gap: 11,
+    gap: 12,
     alignItems: 'center',
   },
   descriptionText: { flex: 1, gap: 2 },
-  selectedLevel: { fontSize: 15, fontWeight: '700', letterSpacing: -0.25 },
+  selectedLevel: { fontSize: 15, fontWeight: '800', letterSpacing: -0.25 },
   hint: { fontSize: 13, lineHeight: 18 },
 });

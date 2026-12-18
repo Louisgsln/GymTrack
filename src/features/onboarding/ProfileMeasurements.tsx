@@ -12,6 +12,7 @@ import { tOnboarding, type OnboardingMessageKey } from '../../i18n/onboarding';
 import type { IconName } from '../../theme/icons';
 import { fontFace } from '../../theme/typography';
 import { radius } from '../../theme/radius';
+import { iconTile, inset, selectedSurface } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import { profileBiologicalSexValues } from '../../types/authSync';
 import {
@@ -87,8 +88,23 @@ function MeasureField({
         ]}
       >
         <View style={s.labelRow}>
-          <Icon name={icon} size={20} color={c.accent} />
-          <Text style={[s.label, { color: c.text }]}>{title}</Text>
+          <View
+            style={[
+              iconTile(c, 30),
+              {
+                borderRadius: 9,
+                ...(focused && {
+                  backgroundColor: c.selected,
+                  borderColor: c.accent,
+                }),
+              },
+            ]}
+          >
+            <Icon name={icon} size={15} color={focused ? c.accent : c.muted} />
+          </View>
+          <Text style={[s.label, { color: focused ? c.accent : c.muted }]}>
+            {title}
+          </Text>
         </View>
         <View style={[s.valueRow, !tile && !dateFormat && s.grow]}>
           <TextInput
@@ -117,18 +133,23 @@ function MeasureField({
               { color: c.text },
             ]}
           />
-          {unit && <Text style={[s.unit, { color: c.muted }]}>{unit}</Text>}
+          {unit && (
+            <View style={[s.unitChip, selectedSurface(c)]}>
+              <Text style={[s.unit, { color: c.accent }]}>{unit}</Text>
+            </View>
+          )}
           {dateDetail && (
-            <View
-              style={[s.age, { backgroundColor: focused ? c.soft : c.surface }]}
-            >
+            <View style={[s.age, selectedSurface(c)]}>
               <Text style={[s.ageText, { color: c.accent }]}>{dateDetail}</Text>
             </View>
           )}
         </View>
       </Pressable>
       {error && (
-        <Text accessibilityRole="alert" style={[s.note, { color: c.danger }]}>
+        <Text
+          accessibilityRole="alert"
+          style={[s.errorText, { color: c.danger }]}
+        >
           {error}
         </Text>
       )}
@@ -220,14 +241,17 @@ export function ProfileMeasurements({
           error={errorText('birthDate')}
         />
       </View>
+
       <View style={s.group}>
         <View style={s.titleRow}>
-          <Text style={[s.title, { color: c.text }]}>
+          <Text style={[s.title, { color: c.muted }]}>
             {t('onboarding.sport.sex')}
           </Text>
-          <Text style={[s.note, { color: c.muted }]}>
-            {t('onboarding.optional')}
-          </Text>
+          <View style={[s.optionalPill, inset(c)]}>
+            <Text style={[s.optionalText, { color: c.muted }]}>
+              {t('onboarding.optional')}
+            </Text>
+          </View>
         </View>
         <ProfileSegments
           options={profileBiologicalSexValues}
@@ -241,7 +265,7 @@ export function ProfileMeasurements({
             })
           }
         />
-        <View style={s.noteRow}>
+        <View style={[s.noteBox, inset(c)]}>
           <Icon name="info" color={c.muted} size={15} />
           <Text style={[s.note, { color: c.muted }]}>
             {t('onboarding.sport.sexHint')}
@@ -253,48 +277,58 @@ export function ProfileMeasurements({
 }
 
 const s = StyleSheet.create({
-  form: { gap: 20, paddingVertical: 5 },
+  form: { gap: 18, paddingVertical: 4 },
   group: { gap: 10 },
   weights: { flexDirection: 'row', gap: 10 },
   field: { gap: 4, minWidth: 0 },
   tile: { flexGrow: 1, flexBasis: 0 },
   box: {
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     paddingHorizontal: 13,
     paddingTop: 12,
-    paddingBottom: 5,
+    paddingBottom: 9,
     borderWidth: 1.5,
+    gap: 4,
   },
   inline: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingTop: 5,
+    paddingVertical: 8,
     gap: 10,
   },
   grow: { flex: 1 },
-  labelRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  labelRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   label: {
-    fontSize: 14,
-    fontWeight: '600',
-    letterSpacing: -0.35,
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.2,
     flexShrink: 1,
   },
-  valueRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  valueRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   input: {
     flex: 1,
     minWidth: 0,
-    minHeight: 48,
-    paddingVertical: 4,
+    minHeight: 42,
+    paddingVertical: 2,
     paddingHorizontal: 0,
     fontSize: 20,
-    fontFamily: fontFace(700),
+    fontFamily: fontFace(800),
     letterSpacing: -0.5,
   },
-  weight: { fontSize: 26, fontFamily: fontFace(800) },
+  weight: { fontSize: 28, fontFamily: fontFace(800) },
   right: { textAlign: 'right' },
-  unit: { fontSize: 15, fontWeight: '600' },
-  age: { borderRadius: radius.sm, paddingVertical: 4, paddingHorizontal: 10 },
-  ageText: { fontSize: 13, fontWeight: '700' },
+  unitChip: {
+    borderRadius: radius.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  unit: { fontSize: 12, fontWeight: '800' },
+  age: {
+    borderRadius: radius.pill,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+  },
+  ageText: { fontSize: 12, fontWeight: '800' },
   titleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -302,8 +336,27 @@ const s = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 6,
   },
-  title: { fontSize: 16, fontWeight: '800', letterSpacing: -0.5 },
+  title: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+    paddingHorizontal: 2,
+  },
+  optionalPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
+  optionalText: { fontSize: 11, fontWeight: '600' },
   vertical: { flexDirection: 'column' },
-  noteRow: { flexDirection: 'row', gap: 6, alignItems: 'center' },
-  note: { fontSize: 13, fontWeight: '500', flexShrink: 1 },
+  noteBox: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+  },
+  note: { fontSize: 12, fontWeight: '500', lineHeight: 17, flexShrink: 1 },
+  errorText: { fontSize: 12, fontWeight: '600', paddingHorizontal: 4 },
 });

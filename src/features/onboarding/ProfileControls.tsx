@@ -84,30 +84,43 @@ export function ProfileHeading({
           now: step + 1,
         }}
       >
-        {ONBOARDING_STEPS.map(({ index }) => (
-          <View
-            key={index}
-            style={[
-              s.segment,
-              { backgroundColor: index <= step ? c.accent : c.accent + '28' },
-            ]}
-          />
-        ))}
+        {ONBOARDING_STEPS.map(({ index }) => {
+          const active = index === step;
+          const completed = index < step;
+          return (
+            <View
+              key={index}
+              style={[
+                s.segment,
+                active && s.activeSegment,
+                {
+                  backgroundColor: active || completed ? c.accent : c.border,
+                  opacity: completed ? 0.65 : 1,
+                },
+              ]}
+            />
+          );
+        })}
       </View>
+
       <View style={s.hero}>
         <View style={s.heroText}>
           <View style={s.eyebrow}>
-            <Text style={[s.step, { color: c.accent }]}>
-              {firstRun
-                ? progress
-                : tOnboarding(locale, 'onboarding.title') +
-                  '  ·  ' +
-                  tOnboarding(locale, 'onboarding.stepBadge', count)}
-            </Text>
-            {optional && firstRun && (
-              <Text style={[s.step, { color: c.muted }]}>
-                · {tOnboarding(locale, 'onboarding.optional')}
+            <View style={[s.stepBadge, selectedSurface(c)]}>
+              <Text style={[s.stepBadgeText, { color: c.accent }]}>
+                {firstRun
+                  ? progress
+                  : tOnboarding(locale, 'onboarding.title') +
+                    ' · ' +
+                    tOnboarding(locale, 'onboarding.stepBadge', count)}
               </Text>
+            </View>
+            {optional && firstRun && (
+              <View style={[s.optionalBadge, inset(c)]}>
+                <Text style={[s.optionalBadgeText, { color: c.muted }]}>
+                  {tOnboarding(locale, 'onboarding.optional')}
+                </Text>
+              </View>
             )}
           </View>
           <Text
@@ -117,20 +130,31 @@ export function ProfileHeading({
           >
             {title}
           </Text>
+          <Text style={[s.subtitle, { color: c.muted }]}>{subtitle}</Text>
         </View>
         {fontScale <= 1.15 && (
-          <BrandPhoto
-            scene={
-              running && stepArtwork[step] === 'strength'
-                ? 'run'
-                : stepArtwork[step]
-            }
-            width={compact ? '32%' : '39%'}
-            maxWidth={158}
-          />
+          <View
+            style={[
+              s.artworkFrame,
+              {
+                borderColor: c.edge,
+                width: compact ? 92 : 112,
+                height: compact ? 92 : 112,
+              },
+            ]}
+          >
+            <BrandPhoto
+              scene={
+                running && stepArtwork[step] === 'strength'
+                  ? 'run'
+                  : stepArtwork[step]
+              }
+              width="100%"
+              style={s.artworkImage}
+            />
+          </View>
         )}
       </View>
-      <Text style={[s.subtitle, { color: c.muted }]}>{subtitle}</Text>
     </View>
   );
 }
@@ -156,7 +180,11 @@ export function Choice({
 }) {
   const c = useTheme();
   const filled = selected && !goal && !segmented;
-  const foreground = filled ? c.onPrimary : c.text;
+  const foreground = filled
+    ? c.onPrimary
+    : goal && selected
+      ? c.accent
+      : c.text;
   return (
     <Pressable
       testID={testID}
@@ -170,21 +198,38 @@ export function Choice({
         {
           backgroundColor: filled ? c.primary : c.raised,
           borderColor: filled ? c.primary : c.edge,
-          opacity: disabled ? 0.5 : pressed ? 0.72 : 1,
+          opacity: disabled ? 0.5 : pressed ? 0.74 : 1,
         },
         multiple && s.multiChoice,
         goal && s.goal,
         goal && selected && selectedSurface(c),
         segmented && s.segmented,
-        segmented && selected && { backgroundColor: c.primary },
+        segmented && selected && selectedSurface(c),
       ]}
     >
       {goal && (
         <View style={s.symbolRow}>
-          <Icon name={goalSymbols[goal]} color={c.accent} size={22} />
+          <View
+            style={[
+              iconTile(c, 36),
+              {
+                borderRadius: 11,
+                ...(selected && {
+                  backgroundColor: c.primary + '22',
+                  borderColor: c.accent,
+                }),
+              },
+            ]}
+          >
+            <Icon
+              name={goalSymbols[goal]}
+              color={selected ? c.accent : c.muted}
+              size={19}
+            />
+          </View>
           {selected && (
             <View style={[s.check, { backgroundColor: c.primary }]}>
-              <Icon name="check" color={c.onPrimary} size={14} />
+              <Icon name="check" color={c.onPrimary} size={12} />
             </View>
           )}
         </View>
@@ -200,8 +245,11 @@ export function Choice({
         style={[
           s.choiceText,
           goal && s.goalText,
-          { color: foreground, fontWeight: goal || segmented ? '700' : '600' },
-          segmented && { color: selected ? c.onPrimary : c.muted },
+          {
+            color: foreground,
+            fontWeight: goal || segmented || selected ? '700' : '600',
+          },
+          segmented && { color: selected ? c.accent : c.muted },
         ]}
       >
         {label}
@@ -219,10 +267,16 @@ export function Setting({
   return (
     <View style={s.setting}>
       <View style={s.settingTitle}>
-        <Icon name={icon} color={c.accent} size={20} />
+        <View style={[iconTile(c, 34), { borderRadius: 10 }]}>
+          <Icon name={icon} color={c.accent} size={17} />
+        </View>
         <Text style={[s.label, { color: c.text }]}>{title}</Text>
       </View>
-      <View style={[s.switch, inset(c)]}>{children}</View>
+      <View
+        style={[s.switch, inset(c), { borderColor: c.edge, borderWidth: 1 }]}
+      >
+        {children}
+      </View>
     </View>
   );
 }
@@ -244,7 +298,7 @@ export function ReviewGroup({
   const c = useTheme();
   const edit = tOnboarding(locale, 'onboarding.edit');
   return (
-    <View style={[s.review, { borderColor: c.border }]}>
+    <View style={[s.review, inset(c), { borderColor: c.edge, borderWidth: 1 }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={edit + ' ' + title}
@@ -256,11 +310,15 @@ export function ReviewGroup({
           { opacity: disabled ? 0.45 : pressed ? 0.65 : 1 },
         ]}
       >
-        <Icon name={symbols[index]} size={20} color={c.accent} />
+        <View style={[iconTile(c, 32), { borderRadius: 10 }]}>
+          <Icon name={symbols[index]} size={16} color={c.accent} />
+        </View>
         <Text style={[s.reviewTitle, { color: c.text }]}>{title}</Text>
-        <Text style={[s.edit, { color: c.accent }]}>{edit}</Text>
+        <View style={[s.editPill, selectedSurface(c)]}>
+          <Text style={[s.edit, { color: c.accent }]}>{edit}</Text>
+        </View>
       </Pressable>
-      {children}
+      <View style={s.reviewBody}>{children}</View>
     </View>
   );
 }
@@ -284,21 +342,29 @@ export function EnergyDetails({
 }) {
   const c = useTheme();
   return (
-    <>
+    <View style={{ gap: 10 }}>
       <Label muted>
         {tOnboarding(locale, 'onboarding.review.energyFormula')}
       </Label>
-      <View style={[s.energyMetrics, { borderColor: c.border }]}>
+      <View style={s.energyGrid}>
         {(['bmr', 'tdee'] as const).map((metric) => (
-          <SummaryRow
+          <View
             key={metric}
-            label={tOnboarding(locale, `onboarding.review.${metric}`)}
-            value={tOnboarding(
-              locale,
-              'onboarding.review.recommendedCalories',
-              { value: Math.round(preview[metric]) },
-            )}
-          />
+            style={[
+              s.energyTile,
+              inset(c),
+              { borderColor: c.edge, borderWidth: 1 },
+            ]}
+          >
+            <Text style={[s.energyMetricLabel, { color: c.muted }]}>
+              {tOnboarding(locale, `onboarding.review.${metric}`)}
+            </Text>
+            <Text style={[s.energyMetricValue, { color: c.text }]}>
+              {tOnboarding(locale, 'onboarding.review.recommendedCalories', {
+                value: Math.round(preview[metric]),
+              })}
+            </Text>
+          </View>
         ))}
       </View>
       {preview.dailyAdjustmentKcal !== 0 && (
@@ -309,14 +375,14 @@ export function EnergyDetails({
         </Text>
       )}
       {preview.clampedToFloor && (
-        <Text style={{ color: c.muted, fontSize: typography.caption }}>
+        <Text style={{ color: c.warning, fontSize: typography.caption }}>
           {tOnboarding(locale, 'onboarding.review.floorNotice')}
         </Text>
       )}
       <Text style={{ color: c.muted, fontSize: typography.caption }}>
         {tOnboarding(locale, 'onboarding.review.nonMedicalDisclaimer')}
       </Text>
-    </>
+    </View>
   );
 }
 
@@ -350,12 +416,17 @@ export function SessionCounter({
         style={({ pressed }) => [
           s.countButton,
           standalone && s.largeDisc,
-          { opacity: off ? 0.44 : pressed ? 0.68 : 1 },
+          { opacity: off ? 0.42 : pressed ? 0.68 : 1 },
         ]}
       >
-        <View style={iconTile(c, standalone ? 48 : 36)}>
+        <View
+          style={[
+            iconTile(c, standalone ? 48 : 36),
+            { borderRadius: standalone ? 16 : 11 },
+          ]}
+        >
           <Icon
-            size={standalone ? 22 : 18}
+            size={standalone ? 22 : 17}
             color={c.accent}
             name={delta < 0 ? 'minus' : 'plus'}
           />
@@ -364,7 +435,16 @@ export function SessionCounter({
     );
   };
   return (
-    <View style={[s.counter, standalone && [s.fullCounter, inset(c)]]}>
+    <View
+      style={[
+        s.counter,
+        standalone && [
+          s.fullCounter,
+          inset(c),
+          { borderColor: c.edge, borderWidth: 1 },
+        ],
+      ]}
+    >
       {button(-1)}
       {standalone && (
         <TextInput
@@ -391,58 +471,90 @@ export function SessionCounter({
 }
 
 const s = StyleSheet.create({
-  heading: { gap: 10 },
-  progress: { flexDirection: 'row', gap: 5 },
-  segment: { height: 4, borderRadius: 6, flex: 1 },
-  hero: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  heroText: { flex: 1, gap: 8 },
+  heading: { gap: 14 },
+  progress: { flexDirection: 'row', gap: 6, alignItems: 'center' },
+  segment: { height: 4, borderRadius: 4, flex: 1 },
+  activeSegment: { height: 5, flex: 1.8 },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  heroText: { flex: 1, gap: 6 },
   eyebrow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    columnGap: 7,
+    gap: 6,
     alignItems: 'center',
   },
-  step: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
+  stepBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
+  stepBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+  optionalBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
+  optionalBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  artworkFrame: {
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    overflow: 'hidden',
+    flexShrink: 0,
+  },
+  artworkImage: {
+    width: '100%',
+    height: '100%',
+    aspectRatio: undefined,
+    borderRadius: 0,
+  },
   title: {
-    fontSize: 32,
-    lineHeight: 36,
-    letterSpacing: -1.45,
+    fontSize: 29,
+    lineHeight: 33,
+    letterSpacing: -1.25,
     fontWeight: '800',
   },
-  compactTitle: { fontSize: 27, lineHeight: 31, letterSpacing: -1.15 },
-  subtitle: { fontSize: 15, lineHeight: 21, letterSpacing: -0.16 },
+  compactTitle: { fontSize: 25, lineHeight: 29, letterSpacing: -1.0 },
+  subtitle: { fontSize: 14, lineHeight: 20, letterSpacing: -0.1 },
   choice: {
     minWidth: 44,
     maxWidth: '100%',
     borderWidth: 1,
-    borderRadius: radius.md,
+    borderRadius: radius.pill,
     minHeight: 44,
-    paddingHorizontal: 11,
+    paddingHorizontal: 13,
     paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 5,
   },
   choiceText: {
-    fontSize: 14,
-    letterSpacing: -0.2,
-    lineHeight: 19,
+    fontSize: 13,
+    letterSpacing: -0.15,
+    lineHeight: 18,
     flexShrink: 1,
     textAlign: 'center',
   },
-  multiChoice: { paddingHorizontal: 10, gap: 4 },
+  multiChoice: { paddingHorizontal: 12, gap: 5 },
   goal: {
+    borderRadius: radius.lg,
     flexDirection: 'column',
     alignItems: 'flex-start',
     justifyContent: 'flex-start',
-    gap: 7,
+    gap: 9,
     flexBasis: '46%',
     flexGrow: 1,
-    paddingVertical: 10,
-    paddingHorizontal: 9,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
   },
-  goalText: { textAlign: 'left', flexShrink: 0, lineHeight: 18 },
+  goalText: { textAlign: 'left', flexShrink: 0, lineHeight: 18, fontSize: 14 },
   check: {
     width: 20,
     height: 20,
@@ -457,10 +569,11 @@ const s = StyleSheet.create({
     width: '100%',
   },
   segmented: {
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     minWidth: 48,
+    minHeight: 38,
     flexGrow: 1,
-    borderRadius: radius.sm,
+    borderRadius: radius.pill,
     backgroundColor: 'transparent',
     borderColor: 'transparent',
   },
@@ -469,17 +582,18 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
+    paddingVertical: 3,
   },
   settingTitle: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    gap: 10,
     flexShrink: 1,
   },
   label: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
     lineHeight: 19,
     letterSpacing: -0.2,
     flexShrink: 1,
@@ -489,47 +603,75 @@ const s = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     padding: 3,
+    gap: 3,
     minWidth: '47%',
     maxWidth: '100%',
+    borderRadius: radius.pill,
   },
-  review: { gap: 7, paddingBottom: 14, borderBottomWidth: 1 },
+  review: {
+    borderRadius: radius.lg,
+    padding: 13,
+    gap: 9,
+  },
   reviewLink: {
-    minHeight: 44,
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 9,
   },
   reviewTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
-    letterSpacing: -0.42,
+    letterSpacing: -0.3,
     flex: 1,
   },
-  edit: { fontSize: 14, fontWeight: '700' },
-  energyMetrics: {
+  editPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+  },
+  edit: { fontSize: 12, fontWeight: '700' },
+  reviewBody: {
     gap: 6,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    paddingVertical: 12,
-    marginVertical: 3,
+    paddingTop: 2,
+  },
+  energyGrid: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  energyTile: {
+    flex: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 3,
+  },
+  energyMetricLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  energyMetricValue: {
+    fontSize: 16,
+    fontWeight: '800',
   },
   summary: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
-  key: { fontSize: 14, lineHeight: 20, flexShrink: 1, flexBasis: '44%' },
+  key: { fontSize: 13, lineHeight: 19, flexShrink: 1, flexBasis: '44%' },
   value: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 19,
     fontWeight: '700',
     textAlign: 'right',
     flexShrink: 1,
     flexBasis: '56%',
   },
-  counter: { flexDirection: 'row', alignItems: 'center' },
-  fullCounter: { padding: 10, gap: 6 },
+  counter: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  fullCounter: { padding: 12, gap: 8, borderRadius: radius.lg },
   sessionValue: {
     flex: 1,
-    minHeight: 50,
+    minHeight: 52,
     padding: 0,
-    fontSize: 30,
+    fontSize: 34,
     fontFamily: fontFace(800),
     textAlign: 'center',
   },

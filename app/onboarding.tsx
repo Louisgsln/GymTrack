@@ -1,6 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { type ComponentRef, useRef, useState } from 'react';
-import { Keyboard, Pressable, type ScrollView, View } from 'react-native';
+import {
+  Keyboard,
+  Pressable,
+  StyleSheet,
+  type ScrollView,
+  View,
+} from 'react-native';
 import { AppText } from '../src/components/AppText';
 import { Icon } from '../src/components/Icon';
 import { BrandWordmark } from '../src/components/WorkoutHero';
@@ -17,6 +23,8 @@ import { applyOnboarding } from '../src/services/applyOnboarding';
 import { readInitialProfile } from '../src/services/accountEntry';
 import { hasUserCreatedLocalData } from '../src/services/auth';
 import { usePreferences } from '../src/store/preferences';
+import { radius } from '../src/theme/radius';
+import { iconTile, inset, panel } from '../src/theme/surfaces';
 import { useTheme } from '../src/theme/useTheme';
 
 export default function Onboarding() {
@@ -112,28 +120,22 @@ export default function Onboarding() {
   }
   const error = tMineral(locale, 'mineral.profile.actionError');
   return (
-    <Page scrollRef={scroll} backdrop={<StudioLight height={440} />}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-        }}
-      >
+    <Page scrollRef={scroll} backdrop={<StudioLight height={480} />}>
+      <View style={s.header}>
         <BrandWordmark />
         <Pressable
           testID="setup-sign-out"
           accessibilityRole="button"
           disabled={busy}
-          style={({ pressed }) => ({
-            minHeight: 44,
-            flexDirection: 'row',
-            flexShrink: 1,
-            gap: 6,
-            alignItems: 'center',
-            opacity: busy || pressed ? 0.6 : 1,
-          })}
+          style={({ pressed }) => [
+            s.signOutPill,
+            inset(c),
+            {
+              borderColor: c.edge,
+              borderWidth: 1,
+              opacity: busy || pressed ? 0.62 : 1,
+            },
+          ]}
           onPress={() =>
             void run(async () => {
               await authSync.auth.signOut();
@@ -141,30 +143,55 @@ export default function Onboarding() {
             })
           }
         >
-          <Icon name="log-out" size={16} color={c.muted} />
-          <AppText
-            style={{
-              color: c.muted,
-              fontSize: 13,
-              fontWeight: '600',
-              flexShrink: 1,
-            }}
-          >
+          <Icon name="log-out" size={15} color={c.muted} />
+          <AppText style={[s.signOutText, { color: c.muted }]}>
             {tMineral(locale, 'mineral.profile.signOut')}
           </AppText>
         </Pressable>
       </View>
-      {failed && <Label>{error}</Label>}
-      {setup.data?.pendingSchema && (
-        <Label muted>{tMineral(locale, 'mineral.account.profileLocal')}</Label>
+
+      {failed && (
+        <View
+          accessibilityRole="alert"
+          style={[
+            s.noticeBanner,
+            { backgroundColor: c.raised, borderColor: c.danger },
+          ]}
+        >
+          <Icon name="info" size={16} color={c.danger} />
+          <AppText style={[s.noticeText, { color: c.danger }]}>{error}</AppText>
+        </View>
       )}
+
+      {setup.data?.pendingSchema && (
+        <View
+          style={[
+            s.noticeBanner,
+            { backgroundColor: c.iconSurface, borderColor: c.iconEdge },
+          ]}
+        >
+          <Icon name="info" size={16} color={c.accent} />
+          <AppText style={[s.noticeText, { color: c.muted }]}>
+            {tMineral(locale, 'mineral.account.profileLocal')}
+          </AppText>
+        </View>
+      )}
+
       {setup.isError ? (
-        <>
+        <View style={[panel(c), s.stateCard]}>
+          <View style={iconTile(c, 52)}>
+            <Icon name="info" size={24} color={c.danger} />
+          </View>
           <Label>{error}</Label>
           <Button title={t('retry')} onPress={() => void setup.refetch()} />
-        </>
+        </View>
       ) : !setup.data || profile?.onboardingCompleted || setup.isFetching ? (
-        <Label muted>{t('loading')}</Label>
+        <View style={[panel(c), s.stateCard]}>
+          <View style={iconTile(c, 52)}>
+            <Icon name="circle-user-round" size={24} color={c.accent} />
+          </View>
+          <Label muted>{t('loading')}</Label>
+        </View>
       ) : candidates && !separate ? (
         <LocalMigrationPrompt
           visible
@@ -210,3 +237,49 @@ export default function Onboarding() {
     </Page>
   );
 }
+
+const s = StyleSheet.create({
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 10,
+    paddingBottom: 2,
+  },
+  signOutPill: {
+    minHeight: 44,
+    borderRadius: radius.pill,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    flexShrink: 1,
+    gap: 7,
+    alignItems: 'center',
+  },
+  signOutText: {
+    fontSize: 13,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  noticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  noticeText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  stateCard: {
+    padding: 28,
+    alignItems: 'center',
+    gap: 14,
+    marginTop: 20,
+  },
+});

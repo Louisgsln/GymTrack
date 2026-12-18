@@ -2,7 +2,8 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { Icon } from '../../components/Icon';
 import { tOnboarding } from '../../i18n/onboarding';
-import { inset, selectedSurface } from '../../theme/surfaces';
+import { radius } from '../../theme/radius';
+import { iconTile, inset, selectedSurface } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import {
   trainingInterestSchema,
@@ -37,7 +38,7 @@ export function TrainingInterestPicker({
         {trainingInterestSchema.options.map((option) => {
           const checked = option === value;
           const label = tOnboarding(locale, `onboarding.interest.${option}`);
-          const color = c.accent;
+          const iconColor = checked ? c.accent : c.muted;
           return (
             <Pressable
               key={option}
@@ -57,17 +58,38 @@ export function TrainingInterestPicker({
                   borderWidth: 1,
                   borderColor: c.edge,
                   ...(checked && selectedSurface(c)),
-                  opacity: disabled ? 0.66 : pressed ? 0.78 : 1,
+                  opacity: disabled ? 0.6 : pressed ? 0.78 : 1,
                 },
               ]}
             >
-              <View style={s.row}>
-                {option !== 'running' && (
-                  <Icon name="dumbbell" size={22} color={color} />
-                )}
-                {option !== 'strength' && (
-                  <Icon name="runner" size={22} color={color} />
-                )}
+              <View
+                style={[
+                  iconTile(c, 42),
+                  {
+                    borderRadius: 13,
+                    ...(checked && {
+                      backgroundColor: c.primary + '22',
+                      borderColor: c.accent,
+                    }),
+                  },
+                ]}
+              >
+                <View style={s.iconCluster}>
+                  {option !== 'running' && (
+                    <Icon
+                      name="dumbbell"
+                      size={option === 'both' ? 16 : 20}
+                      color={iconColor}
+                    />
+                  )}
+                  {option !== 'strength' && (
+                    <Icon
+                      name="runner"
+                      size={option === 'both' ? 16 : 20}
+                      color={iconColor}
+                    />
+                  )}
+                </View>
               </View>
               <Text
                 style={[
@@ -77,13 +99,19 @@ export function TrainingInterestPicker({
                 ]}
                 numberOfLines={stacked ? undefined : 1}
                 adjustsFontSizeToFit={!stacked}
-                minimumFontScale={0.8}
+                minimumFontScale={0.78}
               >
                 {label}
               </Text>
               {checked && (
-                <View style={!stacked && s.tick}>
-                  <Icon name="check" size={stacked ? 18 : 13} color={color} />
+                <View
+                  style={[
+                    !stacked && s.tick,
+                    s.checkDisc,
+                    { backgroundColor: c.primary },
+                  ]}
+                >
+                  <Icon name="check" size={11} color={c.onPrimary} />
                 </View>
               )}
             </Pressable>
@@ -96,19 +124,34 @@ export function TrainingInterestPicker({
 
 const s = StyleSheet.create({
   group: { gap: 10 },
-  title: { fontSize: 17, fontWeight: '700', letterSpacing: -0.5 },
-  choices: { gap: 7 },
+  title: { fontSize: 15, fontWeight: '800', letterSpacing: -0.3 },
+  choices: { gap: 8 },
   row: { flexDirection: 'row' },
-  choice: { alignItems: 'center', paddingVertical: 12 },
+  iconCluster: { flexDirection: 'row', alignItems: 'center', gap: 1 },
+  choice: { alignItems: 'center', borderRadius: radius.lg },
   tile: {
     flex: 1,
     minWidth: 0,
-    paddingHorizontal: 3,
+    paddingVertical: 14,
+    paddingHorizontal: 6,
     justifyContent: 'center',
-    gap: 7,
+    gap: 8,
   },
-  wide: { flexDirection: 'row', minHeight: 48, paddingHorizontal: 14, gap: 12 },
-  label: { fontSize: 13, letterSpacing: -0.35, fontWeight: '700' },
+  wide: {
+    flexDirection: 'row',
+    minHeight: 58,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    gap: 12,
+  },
+  label: { fontSize: 13, letterSpacing: -0.25, fontWeight: '700' },
   wideLabel: { flex: 1, fontSize: 15 },
-  tick: { position: 'absolute', right: 4, top: 4 },
+  tick: { position: 'absolute', right: 7, top: 7 },
+  checkDisc: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

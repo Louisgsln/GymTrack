@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText as Text } from '../../components/AppText';
 import { radius } from '../../theme/radius';
-import { inset } from '../../theme/surfaces';
+import { inset, selectedSurface } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 
 export function ProfileSegments<T extends string>({
@@ -23,7 +23,14 @@ export function ProfileSegments<T extends string>({
 }) {
   const c = useTheme();
   return (
-    <View style={[s.segmented, inset(c), vertical && s.vertical]}>
+    <View
+      style={[
+        s.segmented,
+        inset(c),
+        { borderColor: c.edge, borderWidth: 1 },
+        vertical && s.vertical,
+      ]}
+    >
       {options.map((option) => {
         const selected = value === option;
         const title = label?.(option) ?? option;
@@ -41,13 +48,16 @@ export function ProfileSegments<T extends string>({
               compact && s.compact,
               !vertical && options.length === 2 && s.equal,
               { opacity: disabled ? 0.55 : pressed ? 0.75 : 1 },
-              selected && { backgroundColor: c.primary },
+              selected && selectedSurface(c),
             ]}
           >
             <Text
               style={[
                 s.optionLabel,
-                { color: selected ? c.onPrimary : c.text },
+                {
+                  color: selected ? c.accent : c.muted,
+                  fontWeight: selected ? '800' : '600',
+                },
               ]}
             >
               {title}
@@ -60,18 +70,24 @@ export function ProfileSegments<T extends string>({
 }
 
 const s = StyleSheet.create({
-  segmented: { flexDirection: 'row', padding: 4 },
-  vertical: { flexDirection: 'column' },
-  compact: { minHeight: 40 },
+  segmented: {
+    flexDirection: 'row',
+    padding: 4,
+    gap: 4,
+    borderRadius: radius.pill,
+  },
+  vertical: { flexDirection: 'column', borderRadius: radius.md },
+  compact: { minHeight: 38 },
   equal: { flexBasis: 0 },
   option: {
-    borderRadius: radius.sm,
+    borderRadius: radius.pill,
     minHeight: 44,
-    padding: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
     flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  optionLabel: { fontSize: 14, fontWeight: '600', letterSpacing: -0.3 },
+  optionLabel: { fontSize: 13, letterSpacing: -0.2 },
 });

@@ -5,6 +5,7 @@ import { Icon } from '../../components/Icon';
 import { Group, MenuRow } from '../../components/mobile';
 import { tOnboarding, type OnboardingMessageKey } from '../../i18n/onboarding';
 import { palettes } from '../../theme/colors';
+import { radius } from '../../theme/radius';
 import { panel, iconTile } from '../../theme/surfaces';
 import { useTheme } from '../../theme/useTheme';
 import {
@@ -110,15 +111,17 @@ export function SportsProfile({ draft, energy, onEdit }: Props) {
           <RidgeBackdrop />
         </View>
         <View style={s.row}>
-          <Icon name="target" color={palettes.dark.accent} size={22} />
+          <View style={[iconTile(palettes.dark, 32), { borderRadius: 10 }]}>
+            <Icon name="target" color={palettes.dark.accent} size={17} />
+          </View>
           <Text style={s.goalLabel}>{t('onboarding.field.fitnessGoal')}</Text>
-          <View style={iconTile(palettes.dark, 32)}>
-            <Icon name="pencil" size={16} color={palettes.dark.accent} />
+          <View style={[iconTile(palettes.dark, 32), { borderRadius: 16 }]}>
+            <Icon name="pencil" size={14} color={palettes.dark.accent} />
           </View>
         </View>
         <Text style={s.goalValue}>{goal}</Text>
-        <View style={s.row}>
-          <Icon name="activity" color="#70E8FF" size={17} />
+        <View style={s.activityPill}>
+          <Icon name="activity" color="#70E8FF" size={14} />
           <Text style={s.activity}>{activity}</Text>
         </View>
       </Pressable>
@@ -145,12 +148,14 @@ export function SportsProfile({ draft, energy, onEdit }: Props) {
         ]}
       >
         <View style={s.row}>
-          <Icon name="scale" size={22} color={c.accent} />
+          <View style={[iconTile(c, 32), { borderRadius: 10 }]}>
+            <Icon name="scale" size={17} color={c.accent} />
+          </View>
           <Text style={[s.title, { color: c.text }]}>
             {t('onboarding.sport.measures')}
           </Text>
-          <View style={iconTile(c, 32)}>
-            <Icon name="pencil" size={16} color={c.accent} />
+          <View style={[iconTile(c, 32), { borderRadius: 16 }]}>
+            <Icon name="pencil" size={14} color={c.accent} />
           </View>
         </View>
         <View style={vertical ? s.vertical : s.metrics}>
@@ -160,7 +165,7 @@ export function SportsProfile({ draft, energy, onEdit }: Props) {
               style={
                 vertical
                   ? s.row
-                  : [s.metric, i > 0 && [s.divider, { borderColor: c.border }]]
+                  : [s.metric, i > 0 && [s.divider, { borderColor: c.edge }]]
               }
             >
               <Text style={[s.caption, { color: c.muted }, vertical && s.grow]}>
@@ -212,13 +217,15 @@ export function SportsProfile({ draft, energy, onEdit }: Props) {
               {Math.round(energy.recommendedCalories)
                 .toLocaleString(locale)
                 .replaceAll('\u202f', '\u00a0')}
-              <Text style={[s.energyUnit, { color: c.muted }]}>
+              <Text style={[s.energyUnit, { color: c.accent }]}>
                 {' ' + t('onboarding.sport.energyUnit')}
               </Text>
             </Text>
           </View>
           {!vertical && (
-            <BrandPhoto scene="nutrition" width="29%" maxWidth={84} />
+            <View style={[s.energyArtWrap, { borderColor: c.edge }]}>
+              <BrandPhoto scene="nutrition" width="100%" style={s.energyArt} />
+            </View>
           )}
         </View>
       )}
@@ -227,55 +234,97 @@ export function SportsProfile({ draft, energy, onEdit }: Props) {
 }
 
 const s = StyleSheet.create({
-  stack: { gap: 16 },
+  stack: { gap: 14 },
   grow: { flex: 1, minWidth: 0 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   goal: {
     overflow: 'hidden',
     paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 19,
-    gap: 6,
+    paddingTop: 15,
+    paddingBottom: 18,
+    gap: 10,
   },
-  goalLabel: { color: '#E8FBFF', fontWeight: '700', fontSize: 14, flex: 1 },
+  goalLabel: {
+    color: '#E8FBFF',
+    fontWeight: '700',
+    fontSize: 12,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+    flex: 1,
+  },
   goalValue: {
     color: '#FFFFFF',
-    fontSize: 28,
+    fontSize: 29,
     lineHeight: 34,
     fontWeight: '800',
     letterSpacing: -1.1,
-    marginRight: 22,
-    marginBottom: 3,
+    marginRight: 16,
   },
-  activity: { color: '#E8FBFF', fontSize: 15, fontWeight: '500', flex: 1 },
+  activityPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(18, 73, 94, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(112, 232, 255, 0.25)',
+  },
+  activity: { color: '#E8FBFF', fontSize: 13, fontWeight: '600' },
   measures: {
     paddingHorizontal: 16,
     paddingTop: 14,
-    paddingBottom: 19,
-    gap: 15,
+    paddingBottom: 18,
+    gap: 14,
   },
-  title: { fontSize: 18, letterSpacing: -0.55, fontWeight: '700', flex: 1 },
+  title: { fontSize: 17, letterSpacing: -0.45, fontWeight: '800', flex: 1 },
   metrics: { flexDirection: 'row' },
   metric: { flex: 1, gap: 3, minWidth: 0 },
-  divider: { borderLeftWidth: StyleSheet.hairlineWidth, paddingLeft: 12 },
+  divider: { borderLeftWidth: 1, paddingLeft: 12 },
   vertical: { gap: 8 },
-  caption: { fontSize: 14, fontWeight: '500' },
-  number: { fontSize: 21, letterSpacing: -0.7, fontWeight: '800' },
-  unit: { fontSize: 14, letterSpacing: -0.1, fontWeight: '600' },
+  caption: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  number: { fontSize: 22, letterSpacing: -0.7, fontWeight: '800' },
+  unit: { fontSize: 13, letterSpacing: -0.1, fontWeight: '700' },
   energy: {
     overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 12,
     paddingHorizontal: 16,
-    paddingVertical: 15,
+    paddingVertical: 14,
     minHeight: 94,
   },
-  energyLabel: { fontSize: 15, fontWeight: '600', letterSpacing: -0.3 },
+  energyLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
   energyValue: {
     fontSize: 32,
     fontWeight: '800',
     letterSpacing: -1.2,
-    marginTop: 1,
+    marginTop: 2,
   },
-  energyUnit: { fontSize: 16, fontWeight: '600', letterSpacing: -0.35 },
+  energyUnit: { fontSize: 15, fontWeight: '700', letterSpacing: -0.2 },
+  energyArtWrap: {
+    width: 68,
+    height: 68,
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  energyArt: {
+    width: '100%',
+    height: '100%',
+    aspectRatio: undefined,
+    borderRadius: 0,
+  },
 });
