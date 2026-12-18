@@ -26,12 +26,12 @@ import {
 
 type Locale = NonNullable<UserProfile['locale']>;
 const stepArtwork = [
-  'run',
-  'strength',
-  'lake',
+  'identity',
+  'metrics',
+  'goals',
   'strength',
   'nutrition',
-  'lake',
+  'summit',
 ] as const;
 const symbols = [
   'circle-user-round',

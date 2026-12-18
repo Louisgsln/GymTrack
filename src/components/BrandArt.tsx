@@ -12,10 +12,25 @@ import lake from '../../assets/images/cime-lake.webp';
 import strength from '../../assets/images/cime-strength.webp';
 import run from '../../assets/images/cime-run.webp';
 import nutrition from '../../assets/images/cime-nutrition.webp';
+import security from '../../assets/images/cime-security.webp';
+import identity from '../../assets/images/cime-identity.webp';
+import metrics from '../../assets/images/cime-metrics.webp';
+import goals from '../../assets/images/cime-goals.webp';
+import summit from '../../assets/images/cime-summit.webp';
 import { palettes } from '../theme/colors';
 import { useTheme } from '../theme/useTheme';
 
-const photos = { lake, strength, run, nutrition };
+const photos = {
+  lake,
+  strength,
+  run,
+  nutrition,
+  security,
+  identity,
+  metrics,
+  goals,
+  summit,
+};
 type Scene = keyof typeof photos;
 
 export function BrandPhoto({

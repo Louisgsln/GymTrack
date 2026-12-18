@@ -931,51 +931,24 @@ describe('Welcome & Account polish', () => {
     );
   });
 
-  it('keeps discreet Continue on this device option accessible on Welcome and Account even when cloud is configured (P3-04)', async () => {
+  it('omits Continue on this device from Welcome and Account screens', async () => {
     mockState.cloudConfigured = true;
     await mount(<Welcome />);
 
-    const deviceBtn = root!.root.findByProps({
-      testID: 'welcome-device-mode',
-    });
-    expect(renderedText(deviceBtn)).toBe('Continuer sur cet appareil');
     expect(
-      flattenStyle(deviceBtn.props.style).minHeight,
-    ).toBeGreaterThanOrEqual(44);
+      root!.root.findAllByProps({ testID: 'welcome-device-mode' }),
+    ).toHaveLength(0);
+    expect(renderedText(root!.root)).not.toContain(
+      'Continuer sur cet appareil',
+    );
 
-    await act(async () => {
-      deviceBtn.props.onPress();
-    });
-    expect(mockState.routerPush).toHaveBeenCalledWith({
-      pathname: '/account/[mode]',
-      params: { mode: 'register', storage: 'device' },
-    });
-
-    // Account register screen with cloud configured shows discreet local-device toggle
     mockState.searchParams = { mode: 'register' };
     await mount(<AccountRoute />);
-    const switchStorage = root!.root.findByProps({
-      testID: 'auth-switch-storage',
-    });
-    expect(renderedText(switchStorage)).toBe('Continuer sur cet appareil');
+    expect(
+      root!.root.findAllByProps({ testID: 'auth-switch-storage' }),
+    ).toHaveLength(0);
     expect(
       root!.root.findAllByProps({ testID: 'auth-device-note' }),
     ).toHaveLength(0);
-
-    await act(async () => {
-      switchStorage.props.onPress();
-    });
-    expect(root!.root.findByProps({ testID: 'auth-device-note' })).toBeTruthy();
-
-    // Direct entry with storage=device initializes in local device mode (EN parity)
-    await act(async () => {
-      usePreferences.setState({ locale: 'en' });
-    });
-    mockState.searchParams = { mode: 'register', storage: 'device' };
-    await mount(<AccountRoute />);
-    expect(root!.root.findByProps({ testID: 'auth-device-note' })).toBeTruthy();
-    expect(
-      renderedText(root!.root.findByProps({ testID: 'auth-switch-storage' })),
-    ).toBe('Sign in to an online account');
   });
 });

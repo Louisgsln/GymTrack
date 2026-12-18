@@ -17,7 +17,6 @@ import { Icon } from '../src/components/Icon';
 import { useServices } from '../src/providers/AppProvider';
 import { usePreferences } from '../src/store/preferences';
 import { tMineral } from '../src/i18n/mineralCopy';
-import { useTranslation } from '../src/i18n/useTranslation';
 import { radius } from '../src/theme/radius';
 import { ThemeOverride, useTheme } from '../src/theme/useTheme';
 import { BrandWordmark } from '../src/components/WorkoutHero';
@@ -51,7 +50,6 @@ export default function Welcome() {
 
 function WelcomeContent() {
   const c = useTheme(),
-    t = useTranslation(),
     locale = usePreferences((s) => s.locale),
     { settings } = useServices();
   const { height, width, fontScale } = useWindowDimensions();
@@ -267,27 +265,6 @@ function WelcomeContent() {
                 </Pressable>
               );
             })}
-            <Pressable
-              testID="welcome-device-mode"
-              accessibilityRole="button"
-              accessibilityLabel={t('continueOnDevice')}
-              accessibilityState={{ disabled: false }}
-              onPress={() =>
-                router.push({
-                  pathname: '/account/[mode]',
-                  params: { mode: 'register', storage: 'device' },
-                })
-              }
-              style={({ pressed }) => [
-                s.deviceAction,
-                { opacity: pressed ? 0.62 : 1 },
-              ]}
-            >
-              <Icon name="layers" color={c.muted} size={15} />
-              <AppText style={[s.deviceActionText, { color: c.muted }]}>
-                {t('continueOnDevice')}
-              </AppText>
-            </Pressable>
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -417,18 +394,5 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(6, 26, 42, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  deviceAction: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    minHeight: 44,
-    paddingHorizontal: 14,
-  },
-  deviceActionText: {
-    fontSize: 13,
-    fontWeight: '600',
   },
 });
