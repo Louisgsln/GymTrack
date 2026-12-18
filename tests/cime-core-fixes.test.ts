@@ -472,7 +472,7 @@ describe('CR-3: deviceOnly signUpWithEmail uses AuthService.deviceSignIn without
 
     const state = await auth.signUpWithEmail(
       'local-only@example.com',
-      'StrongPass123',
+      'StrongPass123!',
       true,
     );
     expect(state.status).toBe('AUTHENTICATED');

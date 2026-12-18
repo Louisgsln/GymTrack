@@ -44,6 +44,27 @@ const UUID_PATTERN =
 export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_LENGTH = 128;
 
+export interface PasswordRequirements {
+  length: boolean;
+  uppercase: boolean;
+  digit: boolean;
+  special: boolean;
+}
+
+export function checkPasswordRequirements(
+  password: string,
+): PasswordRequirements {
+  const value = typeof password === 'string' ? password : '';
+  return {
+    length:
+      value.length >= MIN_PASSWORD_LENGTH &&
+      value.length <= MAX_PASSWORD_LENGTH,
+    uppercase: /[A-Z]/.test(value),
+    digit: /\d/.test(value),
+    special: /[^A-Za-z0-9]/.test(value),
+  };
+}
+
 /**
  * Returns the strictly isolated SQLite database filename for an authenticated account.
  * Each authenticated account lives in `gymtrack-<sanitized-uuid>.db`, completely
@@ -71,11 +92,8 @@ export function validateEmail(email: string): string {
 }
 
 export function validatePasswordStrength(password: string): string {
-  if (
-    typeof password !== 'string' ||
-    password.length < MIN_PASSWORD_LENGTH ||
-    password.length > MAX_PASSWORD_LENGTH
-  ) {
+  const req = checkPasswordRequirements(password);
+  if (!req.length || !req.uppercase || !req.digit || !req.special) {
     throw new DomainError('AUTH_WEAK_PASSWORD');
   }
   return password;

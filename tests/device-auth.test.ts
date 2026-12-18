@@ -32,7 +32,7 @@ function setup() {
 }
 
 const email = 'alex@example.org';
-const password = 'été'.repeat(30) + '1';
+const password = 'Ete!'.repeat(20) + '1';
 
 describe('device-only accounts', () => {
   it('restores a registered account across restarts, renews locally and signs back into the same database', async () => {
@@ -65,7 +65,7 @@ describe('device-only accounts', () => {
     ).rejects.toMatchObject({ code: 'AUTH_SESSION_EXPIRED' });
 
     await expect(
-      open().signUpWithEmail(email, 'new-secret'),
+      open().signUpWithEmail(email, 'NewSecret1!'),
     ).rejects.toMatchObject({ code: 'AUTH_EMAIL_IN_USE' });
     await expect(
       open().signInWithEmail(email, password.slice(0, -1) + '2'),

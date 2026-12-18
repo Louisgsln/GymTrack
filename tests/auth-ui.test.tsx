@@ -253,11 +253,11 @@ describe('AuthScreen UI (§10)', () => {
     expect(allText()).toContain(authEn['auth.error.AUTH_WEAK_PASSWORD']);
 
     // Valid password on Sign Up triggers callback & surfaces DomainError
-    await typeText(authEn['auth.field.password'], 'strongpass123');
+    await typeText(authEn['auth.field.password'], 'StrongPass123!');
     await tap(authEn['auth.action.signUp']);
     expect(onSignUpWithEmail).toHaveBeenCalledWith(
       'user@example.com',
-      'strongpass123',
+      'StrongPass123!',
     );
     expect(allText()).toContain(authEn['auth.error.AUTH_EMAIL_IN_USE']);
 
@@ -494,7 +494,7 @@ describe('P1-19: BoundAccountView device-to-cloud migration, local recovery & ho
     const deviceTransport = createDeviceAuthTransport(store);
     const created = await deviceTransport.signUpWithEmail(
       'local-user@example.com',
-      'DevicePass123',
+      'DevicePass123!',
     );
     await store.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(created));
 

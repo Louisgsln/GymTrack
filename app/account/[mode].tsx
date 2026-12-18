@@ -30,8 +30,7 @@ import { useTheme } from '../../src/theme/useTheme';
 import { radius } from '../../src/theme/radius';
 import { palettes } from '../../src/theme/colors';
 import {
-  MIN_PASSWORD_LENGTH,
-  MAX_PASSWORD_LENGTH,
+  checkPasswordRequirements,
   validateEmail,
   validatePasswordStrength,
 } from '../../src/services/auth';
@@ -82,16 +81,15 @@ function passwordScore(value: string): {
   label: 'weak' | 'ok' | 'strong';
 } {
   if (!value) return { level: 0, label: 'weak' };
-  const hasLen =
-    value.length >= MIN_PASSWORD_LENGTH && value.length <= MAX_PASSWORD_LENGTH;
-  if (!hasLen) return { level: 1, label: 'weak' };
-  const hasUpper = /[A-Z]/.test(value);
-  const hasDigit = /\d/.test(value);
-  const hasSymbol = /[^A-Za-z0-9]/.test(value);
-  const variety = Number(hasUpper) + Number(hasDigit) + Number(hasSymbol);
-  if (value.length >= 12 && variety >= 2) return { level: 3, label: 'strong' };
-  if (variety >= 1) return { level: 2, label: 'ok' };
-  return { level: 2, label: 'ok' };
+  const req = checkPasswordRequirements(value);
+  const metCount =
+    Number(req.length) +
+    Number(req.uppercase) +
+    Number(req.digit) +
+    Number(req.special);
+  if (metCount === 4) return { level: 3, label: 'strong' };
+  if (metCount >= 2) return { level: 2, label: 'ok' };
+  return { level: 1, label: 'weak' };
 }
 
 function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
@@ -187,10 +185,18 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
   }
 
   const local = !cloud;
-  const lengthOK =
-    password.length >= MIN_PASSWORD_LENGTH &&
-    password.length <= MAX_PASSWORD_LENGTH;
+  const req = checkPasswordRequirements(password);
   const strength = passwordScore(password);
+  const passwordChecklist = [
+    { key: 'length', met: req.length, label: m('mineral.account.reqLength') },
+    { key: 'upper', met: req.uppercase, label: m('mineral.account.reqUpper') },
+    { key: 'digit', met: req.digit, label: m('mineral.account.reqDigit') },
+    {
+      key: 'special',
+      met: req.special,
+      label: m('mineral.account.reqSpecial'),
+    },
+  ] as const;
   const strengthColor =
     strength.level === 3
       ? c.success
@@ -548,27 +554,52 @@ function AccountForm({ mode, code }: { mode: Mode; code?: string }) {
                               />
                             ))}
                           </View>
-                          <View style={styles.help}>
-                            {lengthOK ? (
-                              <Icon name="check" size={14} color={c.success} />
-                            ) : (
+                          <View style={styles.reqGrid}>
+                            {passwordChecklist.map((item) => (
                               <View
+                                key={item.key}
+                                testID={`auth-pw-req-${item.key}`}
+                                accessibilityState={{ checked: item.met }}
                                 style={[
-                                  styles.helpDot,
-                                  { borderColor: c.muted },
+                                  styles.reqChip,
+                                  {
+                                    backgroundColor: item.met
+                                      ? `${c.success}1A`
+                                      : c.raised,
+                                    borderColor: item.met
+                                      ? `${c.success}55`
+                                      : c.border,
+                                  },
                                 ]}
-                              />
-                            )}
-                            <AppText
-                              style={[
-                                styles.caption,
-                                {
-                                  color: lengthOK ? c.success : c.muted,
-                                },
-                              ]}
-                            >
-                              {m('mineral.account.passwordHint')}
-                            </AppText>
+                              >
+                                {item.met ? (
+                                  <Icon
+                                    name="check"
+                                    size={12}
+                                    color={c.success}
+                                  />
+                                ) : (
+                                  <View
+                                    style={[
+                                      styles.helpDot,
+                                      { borderColor: c.muted },
+                                    ]}
+                                  />
+                                )}
+                                <AppText
+                                  numberOfLines={1}
+                                  adjustsFontSizeToFit
+                                  style={[
+                                    styles.caption,
+                                    {
+                                      color: item.met ? c.success : c.muted,
+                                    },
+                                  ]}
+                                >
+                                  {item.label}
+                                </AppText>
+                              </View>
+                            ))}
                           </View>
                         </View>
                       )}
@@ -794,7 +825,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  strengthBlock: { gap: 6, paddingTop: 2 },
+  strengthBlock: { gap: 8, paddingTop: 2 },
   strengthTrack: {
     flexDirection: 'row',
     gap: 5,
@@ -802,17 +833,30 @@ const styles = StyleSheet.create({
   },
   strengthBar: {
     flex: 1,
-    height: 3,
+    height: 4,
     borderRadius: 2,
   },
-  help: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 2 },
+  reqGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  reqChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
   helpDot: {
-    width: 10,
-    height: 10,
+    width: 9,
+    height: 9,
     borderWidth: 1.4,
     borderRadius: 5,
   },
-  caption: { fontSize: 12, fontWeight: '600', lineHeight: 17, flexShrink: 1 },
+  caption: { fontSize: 12, fontWeight: '700', lineHeight: 16, flexShrink: 1 },
   forgot: {
     alignSelf: 'flex-end',
     minHeight: 40,

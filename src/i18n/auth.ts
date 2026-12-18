@@ -28,8 +28,9 @@ export const authFr = {
   'auth.field.email': 'Adresse e-mail',
   'auth.field.emailPlaceholder': 'vous@exemple.com',
   'auth.field.password': 'Mot de passe',
-  'auth.field.passwordPlaceholder': '8 caractères minimum',
-  'auth.passwordRule': 'Le mot de passe doit contenir au moins 8 caractères.',
+  'auth.field.passwordPlaceholder': '8 car. min., A-Z, 0-9, symbole',
+  'auth.passwordRule':
+    '8 caractères minimum, dont 1 majuscule, 1 chiffre et 1 caractère spécial.',
 
   // Actions
   'auth.action.signIn': 'Se connecter',
@@ -54,7 +55,7 @@ export const authFr = {
   'auth.error.AUTH_EMAIL_IN_USE':
     'Cette adresse e-mail est déjà associée à un compte.',
   'auth.error.AUTH_WEAK_PASSWORD':
-    'Mot de passe trop faible : saisissez au moins 8 caractères.',
+    'Mot de passe trop faible : utilisez au moins 8 caractères, 1 majuscule, 1 chiffre et 1 caractère spécial.',
   'auth.error.AUTH_SESSION_EXPIRED':
     'Votre session a expiré. Veuillez vous reconnecter.',
   'auth.error.AUTH_UNAVAILABLE':
@@ -129,8 +130,9 @@ export const authEn: Record<AuthMessageKey, string> = {
   'auth.field.email': 'Email address',
   'auth.field.emailPlaceholder': 'you@example.com',
   'auth.field.password': 'Password',
-  'auth.field.passwordPlaceholder': 'At least 8 characters',
-  'auth.passwordRule': 'Password must be at least 8 characters long.',
+  'auth.field.passwordPlaceholder': 'Min. 8 chars, A-Z, 0-9, symbol',
+  'auth.passwordRule':
+    'At least 8 characters, including 1 uppercase letter, 1 number, and 1 special character.',
 
   // Actions
   'auth.action.signIn': 'Sign In',
@@ -154,7 +156,7 @@ export const authEn: Record<AuthMessageKey, string> = {
   'auth.error.AUTH_EMAIL_IN_USE':
     'This email address is already registered to an account.',
   'auth.error.AUTH_WEAK_PASSWORD':
-    'Password is too weak: enter at least 8 characters.',
+    'Password is too weak: use at least 8 characters, 1 uppercase letter, 1 number, and 1 special character.',
   'auth.error.AUTH_SESSION_EXPIRED':
     'Your session has expired. Please sign in again.',
   'auth.error.AUTH_UNAVAILABLE':

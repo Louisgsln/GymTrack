@@ -119,7 +119,7 @@ it('preserves the previous email link when sending a replacement fails', async (
   expect([...mock.store.entries()]).toEqual(records);
   mock.store.set(records[0]![0], '{');
   await expect(
-    finishRecovery('email-code', 'example-pass-123'),
+    finishRecovery('email-code', 'ExamplePass123!'),
   ).rejects.toMatchObject({ code: 'AUTH_SESSION_EXPIRED' });
   expect(mock.exchange).not.toHaveBeenCalled();
 });
@@ -144,20 +144,20 @@ it('binds a recovery exchange to the address and retries a password update witho
     .mockResolvedValueOnce({ ...session, email: 'another@example.com' })
     .mockResolvedValueOnce(session);
   await expect(
-    finishRecovery('other-code', 'sample-here-123'),
+    finishRecovery('other-code', 'SampleHere123!'),
   ).rejects.toMatchObject({ code: 'AUTH_SESSION_EXPIRED' });
   expect(mock.update).not.toHaveBeenCalled();
   mock.update
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValueOnce(undefined);
-  await expect(finishRecovery('own-code', 'sample-here-123')).rejects.toThrow(
+  await expect(finishRecovery('own-code', 'SampleHere123!')).rejects.toThrow(
     'offline',
   );
-  await finishRecovery('own-code', 'sample-here-123');
+  await finishRecovery('own-code', 'SampleHere123!');
   expect(mock.exchange).toHaveBeenCalledTimes(2);
   expect(mock.store.size).toBe(0);
   await expect(
-    finishRecovery('own-code', 'sample-here-123'),
+    finishRecovery('own-code', 'SampleHere123!'),
   ).rejects.toMatchObject({ code: 'AUTH_SESSION_EXPIRED' });
 });
 
@@ -190,13 +190,10 @@ it('allows local device-only account registration and sign-in even when cloud au
     sessionStore: store,
   });
 
-  await deviceTransport.signUpWithEmail(
-    'offline@example.com',
-    'local-pass-123',
-  );
+  await deviceTransport.signUpWithEmail('offline@example.com', 'LocalPass123!');
   const state = await auth.signInWithEmail(
     'offline@example.com',
-    'local-pass-123',
+    'LocalPass123!',
     true,
   );
   expect(state.status).toBe('AUTHENTICATED');

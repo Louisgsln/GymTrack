@@ -19,7 +19,12 @@ export const mineralCopyFr = {
     'Un seul compte pour vos séances, votre nutrition et vos progrès.',
   'mineral.account.newHere': 'Pas encore de compte ?',
   'mineral.account.alreadyHere': 'Déjà un compte ?',
-  'mineral.account.passwordHint': '8 à 128 caractères',
+  'mineral.account.passwordHint':
+    '8 caractères min., 1 majuscule, 1 chiffre et 1 caractère spécial',
+  'mineral.account.reqLength': '8 caractères min.',
+  'mineral.account.reqUpper': '1 majuscule',
+  'mineral.account.reqDigit': '1 chiffre',
+  'mineral.account.reqSpecial': '1 caractère spécial',
   'mineral.account.recoveryHint':
     'Choisissez un nouveau mot de passe pour votre compte.',
   'mineral.account.useCloud': 'Se connecter au compte en ligne',
@@ -38,7 +43,8 @@ export const mineralCopyFr = {
   'mineral.account.save': 'Enregistrer le mot de passe',
   'mineral.account.show': 'Afficher le mot de passe',
   'mineral.account.hide': 'Masquer le mot de passe',
-  'mineral.account.short': 'Utilisez entre 8 et 128 caractères.',
+  'mineral.account.short':
+    'Utilisez entre 8 et 128 caractères avec au moins une majuscule, un chiffre et un caractère spécial.',
   'mineral.account.invalid': 'Saisissez une adresse e-mail valide.',
   'mineral.account.empty': 'Saisissez votre mot de passe.',
   'mineral.account.wrong':
@@ -167,7 +173,12 @@ export const mineralCopyEn: Record<MineralCopyKey, string> = {
     'One account for your workouts, nutrition and progress.',
   'mineral.account.newHere': `New to ${APP_NAME}?`,
   'mineral.account.alreadyHere': 'Already have an account?',
-  'mineral.account.passwordHint': '8 to 128 characters',
+  'mineral.account.passwordHint':
+    'Min. 8 characters, 1 uppercase, 1 number and 1 special character',
+  'mineral.account.reqLength': 'Min. 8 characters',
+  'mineral.account.reqUpper': '1 uppercase',
+  'mineral.account.reqDigit': '1 number',
+  'mineral.account.reqSpecial': '1 special character',
   'mineral.account.recoveryHint': 'Choose a new password for your account.',
   'mineral.account.useCloud': 'Sign in to an online account',
   'mineral.account.useDevice': 'Open a previous account on this device',
@@ -185,7 +196,8 @@ export const mineralCopyEn: Record<MineralCopyKey, string> = {
   'mineral.account.save': 'Save password',
   'mineral.account.show': 'Show password',
   'mineral.account.hide': 'Hide password',
-  'mineral.account.short': 'Use between 8 and 128 characters.',
+  'mineral.account.short':
+    'Use 8 to 128 characters with at least one uppercase letter, one number, and one special character.',
   'mineral.account.invalid': 'Enter a valid email address.',
   'mineral.account.empty': 'Enter your password.',
   'mineral.account.wrong': 'Check your email and password.',

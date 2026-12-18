@@ -99,7 +99,7 @@ async function launch() {
   app = await bootstrap();
   return app;
 }
-const credentials = ['member@example.org', 'test-password-123'] as const;
+const credentials = ['member@example.org', 'TestPass123!'] as const;
 function seedCounts(services: Services) {
   return services.authSync.db.first(`SELECT
     (SELECT COUNT(*) FROM exercises) AS exercises,

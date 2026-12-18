@@ -1008,4 +1008,32 @@ describe('Welcome & Account polish', () => {
     );
     expect(String(heroImage().props.source)).toContain('cime-lake-light');
   });
+
+  it('shows live 4-rule password checklist on Account register and enforces all rules', async () => {
+    mockState.searchParams = { mode: 'register' };
+    await mount(<AccountRoute />);
+
+    const reqState = (key: string) =>
+      root!.root.findByProps({ testID: `auth-pw-req-${key}` }).props
+        .accessibilityState;
+    expect(reqState('length')).toEqual({ checked: false });
+    expect(reqState('upper')).toEqual({ checked: false });
+    expect(reqState('digit')).toEqual({ checked: false });
+    expect(reqState('special')).toEqual({ checked: false });
+
+    const pwInput = () =>
+      root!.root.find((n) => n.props.testID === 'auth-password');
+    await act(async () => {
+      pwInput().props.onChangeText('Abcdefg1');
+    });
+    expect(reqState('length')).toEqual({ checked: true });
+    expect(reqState('upper')).toEqual({ checked: true });
+    expect(reqState('digit')).toEqual({ checked: true });
+    expect(reqState('special')).toEqual({ checked: false });
+
+    await act(async () => {
+      pwInput().props.onChangeText('Abcdefg1!');
+    });
+    expect(reqState('special')).toEqual({ checked: true });
+  });
 });

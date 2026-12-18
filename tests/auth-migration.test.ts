@@ -407,10 +407,19 @@ describe('AuthService & Per-Account Database Isolation (§10, §167)', () => {
 
     // Input validation
     await expect(
-      auth.signUpWithEmail('invalid-email', 'strongpass123'),
+      auth.signUpWithEmail('invalid-email', 'StrongPass123!'),
     ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
     await expect(
-      auth.signUpWithEmail('alice@example.com', 'short7!'),
+      auth.signUpWithEmail('alice@example.com', 'Sh0rt!'),
+    ).rejects.toMatchObject({ code: 'AUTH_WEAK_PASSWORD' });
+    await expect(
+      auth.signUpWithEmail('alice@example.com', 'strongpass123!'),
+    ).rejects.toMatchObject({ code: 'AUTH_WEAK_PASSWORD' });
+    await expect(
+      auth.signUpWithEmail('alice@example.com', 'StrongPass!'),
+    ).rejects.toMatchObject({ code: 'AUTH_WEAK_PASSWORD' });
+    await expect(
+      auth.signUpWithEmail('alice@example.com', 'StrongPass123'),
     ).rejects.toMatchObject({ code: 'AUTH_WEAK_PASSWORD' });
     await expect(
       auth.signInWithEmail('alice@example.com', ''),
@@ -420,7 +429,7 @@ describe('AuthService & Per-Account Database Isolation (§10, §167)', () => {
     // Sign up & verify SecureStore persistence + isolated DB filename
     const authedA = await auth.signUpWithEmail(
       '  ALICE@Example.com ',
-      'strongpass123',
+      'StrongPass123!',
     );
     expect(authedA.status).toBe('AUTHENTICATED');
     expect(authedA.activeOwnerId).toBe(accountA);
@@ -1160,7 +1169,7 @@ describe('P1-19: Device Account Local Recovery, Migration & OAuth Provider Avail
     const device = createDeviceAuthTransport(store);
     const email = 'lucas@local.example';
 
-    const created = await device.signUpWithEmail(email, 'InitialPass123');
+    const created = await device.signUpWithEmail(email, 'InitialPass123!');
     expect(await listDeviceAccountIds(store)).toEqual([created.accountId]);
 
     // 1. Generate local recovery code and reset forgotten password offline
@@ -1172,27 +1181,27 @@ describe('P1-19: Device Account Local Recovery, Migration & OAuth Provider Avail
       device.resetPasswordWithRecoveryCode(
         email,
         'AAAA-BBBB-CCCC-DDDD-EEEE-FFFF',
-        'NewSecretPass123',
+        'NewSecretPass123!',
       ),
     ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
 
     const recovered = await device.resetPasswordWithRecoveryCode(
       email,
       code,
-      'NewSecretPass123',
+      'NewSecretPass123!',
     );
     expect(recovered.accountId).toBe(created.accountId);
 
     // Single-use recovery code cannot be replayed
     await expect(
-      device.resetPasswordWithRecoveryCode(email, code, 'AnotherPass123'),
+      device.resetPasswordWithRecoveryCode(email, code, 'AnotherPass123!'),
     ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
 
     // Old password fails, new password succeeds and preserves same DB identity
     await expect(
-      device.signInWithEmail(email, 'InitialPass123'),
+      device.signInWithEmail(email, 'InitialPass123!'),
     ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
-    const signedIn = await device.signInWithEmail(email, 'NewSecretPass123');
+    const signedIn = await device.signInWithEmail(email, 'NewSecretPass123!');
     expect(signedIn.accountId).toBe(created.accountId);
 
     // 2. Interactive local reset challenge (for users who never saved a recovery code)
@@ -1200,18 +1209,18 @@ describe('P1-19: Device Account Local Recovery, Migration & OAuth Provider Avail
     expect(challengeCode).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
 
     await expect(
-      device.confirmLocalResetChallenge(email, 'ZZZZ-ZZZZ', 'ThirdPass123'),
+      device.confirmLocalResetChallenge(email, 'ZZZZ-ZZZZ', 'ThirdPass123!'),
     ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
 
     const resetSession = await device.confirmLocalResetChallenge(
       email,
       challengeCode,
-      'ThirdPass123',
+      'ThirdPass123!',
     );
     expect(resetSession.accountId).toBe(created.accountId);
     const activeAfterReset = await device.signInWithEmail(
       email,
-      'ThirdPass123',
+      'ThirdPass123!',
     );
     expect(activeAfterReset.accountId).toBe(created.accountId);
 
